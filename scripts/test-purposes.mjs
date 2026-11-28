@@ -188,6 +188,7 @@ SecurityReviewUploadAndRenderIsolation|安全评审：上传校验大小与真�
 SecurityReviewSessionsAndCSRF|安全评审：会话过期单会话撤销退出全部设备与跨站写入防护
 SecurityReviewLogRedaction|安全评审：运营与访问日志脱敏凭据令牌验证码与导出地址
 K63QuotaDataSoftAskAndHardAdmission|套餐配额作为数据下发、软上限每日每类至多向管理员发一次收件箱提问、硬上限仅在唯一入口拒绝新写入而保留读导出删除与登录
+OnboardingCreateWorkspaceIdempotentChain|工作区开通向导预选首个发布应用包并以幂等控制面动作链原子完成建租户装包与管理员授权
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };

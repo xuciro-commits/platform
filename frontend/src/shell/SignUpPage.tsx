@@ -59,7 +59,8 @@ export function SignUpPage({ mode: fixedMode }: { mode?: "signup" | "signin" }) 
     try {
       const answer = await verifyEmailCode(email.trim(), clean);
       enterVerifiedSession(answer);
-      void navigate("/", null, true);
+      const nextSearch = new URLSearchParams(search).get("library");
+      void navigate(nextSearch ? `/?library=${encodeURIComponent(nextSearch)}` : "/", null, true);
     } catch (problem) {
       setFailure(reasonOf(problem));
     } finally {

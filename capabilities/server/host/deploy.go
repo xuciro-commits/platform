@@ -241,6 +241,13 @@ func (d *Deployment) Serve(tenants ...*Tenant) (serveErr error) {
 			return t, nil
 		}
 	}
+	d.attachWorkspaceOnboarding(host, registry, files, func(t *Tenant) error {
+		if journal == nil {
+			memoryJournal(t)
+			return nil
+		}
+		return d.restoreTenants(ctx, journal, code, []*Tenant{t}, restored, fresh)
+	}, seed, watch)
 	if journal != nil && d.Rebuild != nil {
 		var recoveryMu sync.Mutex
 		host.Recover = func(ctx context.Context, id string) error {

@@ -3057,5 +3057,12 @@
   "Record workspace backup": "记录工作区备份",
   "Record the latest workspace backup status.": "记录最近一次工作区备份状态。",
   "Entries": "日志条数",
-  "Recorded by": "记录人"
+  "Recorded by": "记录人",
+  "Sign in to continue": "请先登录",
+  "Enter a workspace name": "请输入工作区名称",
+  "An idempotency key is required to create a workspace": "创建工作区需要提供幂等键",
+  "Idempotency key already used with different workspace parameters": "该幂等键已用于不同的工作区参数",
+  "This host does not create workspaces": "当前宿主未启用自助创建工作区",
+  "Select a starter package to review": "请选择要审阅的起步应用包",
+  "Workspace URL must use 2 to 32 lowercase letters, digits and hyphens, starting with a letter": "工作区标识须为以字母开头的 2 至 32 位小写字母、数字与连字符"
 }

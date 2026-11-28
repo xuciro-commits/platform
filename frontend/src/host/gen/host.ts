@@ -1609,6 +1609,29 @@ export type CreateTenantRequest = {
   settings?: Record<string, string>;
 };
 
+export type CreateWorkspaceAnswer = {
+  id: string;
+  name: string;
+  memberId: string;
+  language: string;
+  timezone: string;
+  installedApps: string[];
+  installedPackages: string[];
+};
+
+export type CreateWorkspaceRequest = {
+  idempotencyKey: string;
+  id?: string;
+  name: string;
+  language?: string;
+  timezone?: string;
+  packageId?: string;
+  packageVersion?: string;
+  packageUrl?: string;
+  packageSha256?: string;
+  libraryUrl?: string;
+};
+
 export type CredentialBinding = {
   consumer: string;
   origin: string;
@@ -3724,6 +3747,51 @@ export type ObservationUnknown = {
   since: string;
   until: string;
   reason: "coverage" | "gap" | "bad" | "uncertain" | "stale" | "late" | "rule";
+};
+
+export type OnboardingCatalogAnswer = {
+  preselectedId?: string;
+  packages: OnboardingPackageOption[];
+};
+
+export type OnboardingDependencyStep = {
+  id: string;
+  version: string;
+  title: string;
+  source: string;
+  url?: string;
+  sha256?: string;
+};
+
+export type OnboardingPackageOption = {
+  id: string;
+  version: string;
+  title: string;
+  description?: string;
+  kind?: string;
+  source: string;
+  url?: string;
+  sha256?: string;
+  listing?: PackageListing;
+  locales?: Record<string, CatalogLocale>;
+};
+
+export type OnboardingPackageReviewAnswer = {
+  descriptor: PackageDescriptor;
+  origin?: string;
+  sha256?: string;
+  dependencies: OnboardingDependencyStep[];
+  applications: string[];
+  roles: string[];
+  problems?: string[];
+};
+
+export type OnboardingPackageReviewRequest = {
+  id: string;
+  version?: string;
+  url?: string;
+  sha256?: string;
+  libraryUrl?: string;
 };
 
 export type OntologyField = {

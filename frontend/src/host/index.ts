@@ -14,4 +14,15 @@ export {
   useSession,
 } from "./session";
 export { type BatchRow, send, sendBatch } from "./write";
-export { enterVerifiedSession, finishSingleSignOn, requestEmailCode, returningFromSingleSignOn, signInWithPassword, signInDevelopment, startSingleSignOn, verifyEmailCode } from "./signin";
+export {
+  createWorkspace,
+  enterVerifiedSession,
+  finishSingleSignOn,
+  requestEmailCode,
+  returningFromSingleSignOn,
+  reviewOnboardingPackage,
+  signInDevelopment,
+  signInWithPassword,
+  startSingleSignOn,
+  verifyEmailCode,
+} from "./signin";

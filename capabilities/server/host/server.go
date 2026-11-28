@@ -49,6 +49,10 @@ type Host struct {
 	web                 *transport.WebFiles
 	Templates           func() []runtimeprotocol.TenantTemplate
 	CreateTenant        func(runtimeprotocol.CreateTenantRequest, string) (*Tenant, error)
+	CreateWorkspace     func(context.Context, runtimeprotocol.CreateWorkspaceRequest, string) (runtimeprotocol.CreateWorkspaceAnswer, bool, error)
+	OnWorkspaceStep     func(string) error
+	PackageIndex        *runtimeprotocol.PackageIndex
+	OnboardingFiles     platform.FileStore
 	Accounts            *idp.Accounts
 	MailEndpoint        runtimeprotocol.MailChannel
 	routes              []transport.Route

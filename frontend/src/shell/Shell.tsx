@@ -182,7 +182,7 @@ export function Shell() {
     }
     return <SignIn />;
   }
-  if (!session.tenant) return <WorkspaceEntry />;
+  if (!session.tenant || path === "/onboarding") return <WorkspaceEntry />;
   if (legacy) return null;
   const Entry = entries[`${app.id}/${item.id}`];
   const retiredLink = projected.status === "ready" && segments[3] && !directObject && !available.some((application) => application.id === segments[1]);

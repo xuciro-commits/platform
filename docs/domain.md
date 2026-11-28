@@ -54,8 +54,7 @@
 - 角色读取范围支持 `team`（同组织单元同事负责的记录），应用分组支持 `roles` 按角色裁剪菜单。负责人字段新建时为空就填成建它的人；`scope.assigned` 时只在建它的人读不到全部记录时才填，其余留空交给分配流程。
   应用的 `dashboard` 块（metric、funnel、share、bar、line）各有对象、`domain`、度量与分组，读取走对象集聚合，空值不计入度量。
 - 看板的泳道键与生命周期状态同名时，拖进那一列走对应的转换动作（需要参数先开对话框）；其余列走编辑，且只在初始状态里可拖。
-- `fields` 整表提交，行包含 `name`、`title`、`type`、
-  `required`、`search`、`choices`、`ref`、`group`、`aside`、`when`。`states` 在同一对象类型记录上声明状态的 `name`、`title`、`tone`、`description`。
+- `fields` 整表提交，行包含 `name`、`title`、`type`、`required`、`search`、`choices`、`ref`、`group`、`aside`、`when`；`states` 声明状态的 `name`、`title`、`tone`、`description`。
 - 转换定义在 `build.actiontype` 资源上。`build.actiontype.edit` 的 `definition` 包含动作名、标题、起始状态 `from` 与事务 `transaction`。
   事务通过更新业务记录的 `state` 执行转换。对象类型用 `actionTypes` 绑定动作类型的资源引用，发布时使用绑定的版本。
   安装到没有这条动作类型的租户时，按包里随对象冻结的定义建出它，作为该租户的第 1 版。
@@ -183,6 +182,8 @@
 | 支持访问 | 成员开启限时授权，到期自动撤销，全程审计 |
 | 宿主运维者 | 默认读不到租户数据，只管租户生命周期与套餐配额（套餐配额是数据：软上限每类每日至多向管理员发一次收件箱提问，硬上限只在接受入口拒绝新写入，读、导出、删除与登录不受限） |
 
+自助建工作区（名称、语言、时区与可选起步应用）是一条带幂等键的控制面动作链：建租户、按市场同一审阅与安装路径装包及依赖、给创建人授予管理员与应用角色，失败回滚不留半个租户。
+
 ## 变更与交付
 
 - 保存与发布是两步：保存改的是定义，留下的是草稿；发布把一组已保存的定义冻结并激活，业务用户此后才用到。
@@ -234,9 +235,8 @@
 
 读外部定义（Frappe 应用）的工具在官方包库的 `scripts/frappe-read.mjs`，是作者的构建工具，不是租户里的能力：
 
-- 只读来源的定义，从不执行来源里的代码。能转的是结构；控制器、客户端脚本、报表、打印格式不转，行为用动作与函数重建。
-- 许可随来源走：Framework、frappe-ui、Studio、Builder 是 MIT；ERPNext、HRMS、Lending、Webshop、Education 是 GPLv3；
-  CRM、Helpdesk、LMS、Insights、Drive、Gameplan 是 AGPLv3。
+- 只读来源定义，从不执行其代码；控制器、脚本、报表、打印格式不转，行为用动作与函数重建。
+- 许可随来源走：Framework、frappe-ui、Studio、Builder 为 MIT；ERPNext、HRMS、Lending、Webshop、Education 为 GPLv3；CRM、Helpdesk、LMS、Insights、Drive、Gameplan 为 AGPLv3。
 - 只转 GPLv3 的 ERPNext 与 HRMS，AGPLv3 的不转。只借流程、模块划分与字段含义的重新设计不是转换，以官方包库的 Apache-2.0 发布。
 - 转出来的包是原应用的衍生作品，沿用原许可，清单里记下来源与许可，放在本仓库之外；平台代码不从中复制，不用原产品的名字与商标。
 - 向客户交付含转换内容的包之前，负责人先取得法律意见。

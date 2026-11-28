@@ -41,6 +41,14 @@ export function verifyEmailCode(email: string, code: string) {
   return request<Api.AuthSession>("/v1/auth/email/verify", { body: { email, code } });
 }
 
+export function reviewOnboardingPackage(body: Api.OnboardingPackageReviewRequest) {
+  return request<Api.OnboardingPackageReviewAnswer>("/v1/onboarding/packages/review", { body });
+}
+
+export function createWorkspace(body: Api.CreateWorkspaceRequest) {
+  return request<Api.CreateWorkspaceAnswer>("/v1/onboarding/workspaces", { body });
+}
+
 export function enterVerifiedSession(answer: Api.AuthSession) {
   const token = answer.token ?? "";
   const tenant = "";

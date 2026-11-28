@@ -1,5 +1,6 @@
 const SCENARIOS = {
   runtime: {
+    signup: { tenants: [], seed: [] },
     records: { tenants: ["acceptance"] },
     gantt: { tenants: ["acceptance"] },
     workspace: { tenants: ["acceptance", "publisher"], seed: ["acceptance"] },

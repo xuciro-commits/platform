@@ -632,9 +632,10 @@ func (d *Console) JoinableSubject(subject string) bool {
 }
 
 type Specs struct {
-	mu   sync.Mutex
-	file string
-	list []protocol.TenantSpec
+	mu     sync.Mutex
+	file   string
+	list   []protocol.TenantSpec
+	staged map[string]protocol.TenantSpec
 }
 
 func (s *Specs) Load(file string, development protocol.TenantSpec) error {
@@ -673,7 +674,52 @@ func (s *Specs) Get(id string) (protocol.TenantSpec, bool) {
 			return t, true
 		}
 	}
+	if spec, ok := s.staged[id]; ok {
+		return spec, true
+	}
 	return protocol.TenantSpec{}, false
+}
+
+func (s *Specs) Stage(spec protocol.TenantSpec) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if slices.ContainsFunc(s.list, func(t protocol.TenantSpec) bool { return t.ID == spec.ID }) {
+		return fmt.Errorf("tenant %s exists", spec.ID)
+	}
+	if s.staged == nil {
+		s.staged = map[string]protocol.TenantSpec{}
+	}
+	s.staged[spec.ID] = spec
+	return nil
+}
+
+func (s *Specs) Unstage(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.staged, id)
+}
+
+func (s *Specs) CommitStage(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	spec, ok := s.staged[id]
+	if !ok {
+		return fmt.Errorf("tenant %s is not staged", id)
+	}
+	if slices.ContainsFunc(s.list, func(t protocol.TenantSpec) bool { return t.ID == spec.ID }) {
+		delete(s.staged, id)
+		return nil
+	}
+	next := append(slices.Clone(s.list), spec)
+	if s.file != "" {
+		raw, _ := json.MarshalIndent(next, "", "  ")
+		if err := os.WriteFile(s.file, append(raw, '\n'), 0o644); err != nil {
+			return err
+		}
+	}
+	s.list = next
+	delete(s.staged, id)
+	return nil
 }
 
 func (s *Specs) All() []protocol.TenantSpec {

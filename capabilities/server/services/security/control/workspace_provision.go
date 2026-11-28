@@ -1,0 +1,257 @@
+package control
+
+import (
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"platformserver/kernel/protocol"
+	"platformserver/platform"
+)
+
+var ErrIdempotencyConflict = errors.New("Idempotency key already used with different workspace parameters")
+
+type WorkspaceProvisionReceipt struct {
+	Key       string                         `json:"key"`
+	Subject   string                         `json:"subject"`
+	Digest    string                         `json:"digest"`
+	Status    string                         `json:"status"`
+	Answer    protocol.CreateWorkspaceAnswer `json:"answer"`
+	UpdatedAt time.Time                      `json:"updatedAt"`
+}
+
+type WorkspaceProvisioner struct {
+	mu       sync.Mutex
+	path     string
+	receipts map[string]WorkspaceProvisionReceipt
+}
+
+func NewWorkspaceProvisioner(path string) *WorkspaceProvisioner {
+	p := &WorkspaceProvisioner{
+		path:     path,
+		receipts: map[string]WorkspaceProvisionReceipt{},
+	}
+	if path != "" {
+		if raw, err := os.ReadFile(path); err == nil && len(raw) > 0 {
+			var saved map[string]WorkspaceProvisionReceipt
+			if json.Unmarshal(raw, &saved) == nil && saved != nil {
+				p.receipts = saved
+			}
+		}
+	}
+	return p
+}
+
+func (p *WorkspaceProvisioner) persistLocked() error {
+	if p.path == "" {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(p.path), 0o700); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(p.receipts, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := p.path + ".tmp"
+	if err := os.WriteFile(tmp, append(raw, '\n'), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p.path)
+}
+
+var nonSlugChars = regexp.MustCompile(`[^a-z0-9-]+`)
+
+func DeriveWorkspaceID(name, explicitID, key string) (string, error) {
+	if id := strings.TrimSpace(explicitID); id != "" {
+		if !ValidTenantID(id) {
+			return "", fmt.Errorf("Workspace URL must use 2 to 32 lowercase letters, digits and hyphens, starting with a letter")
+		}
+		return id, nil
+	}
+	slug := strings.Trim(nonSlugChars.ReplaceAllString(strings.ToLower(strings.TrimSpace(name)), "-"), "-")
+	for strings.Contains(slug, "--") {
+		slug = strings.ReplaceAll(slug, "--", "-")
+	}
+	if len(slug) > 0 && (slug[0] < 'a' || slug[0] > 'z') {
+		slug = "ws-" + slug
+	}
+	if len(slug) > 32 {
+		slug = strings.TrimRight(slug[:32], "-")
+	}
+	if ValidTenantID(slug) {
+		return slug, nil
+	}
+	sum := sha256.Sum256([]byte(strings.TrimSpace(name) + "\x00" + key))
+	return "ws-" + hex.EncodeToString(sum[:5]), nil
+}
+
+func NormalizeWorkspaceLocale(language, timezone string) (string, string, error) {
+	lang := strings.TrimSpace(language)
+	switch lang {
+	case "", "en", "en-US":
+		lang = "en"
+	case "zh", "zh-CN", "zh-Hans":
+		lang = "zh-CN"
+	default:
+		return "", "", fmt.Errorf("Unsupported workspace language %q", lang)
+	}
+	tz := cmp.Or(strings.TrimSpace(timezone), "UTC")
+	if _, err := time.LoadLocation(tz); err != nil {
+		return "", "", fmt.Errorf("Invalid workspace timezone %q", tz)
+	}
+	return lang, tz, nil
+}
+
+func workspaceRequestDigest(id string, req protocol.CreateWorkspaceRequest, lang, tz string) string {
+	canonical, _ := json.Marshal([]string{
+		id,
+		strings.TrimSpace(req.Name),
+		lang,
+		tz,
+		strings.TrimSpace(req.PackageID),
+		strings.TrimSpace(req.PackageVersion),
+		strings.TrimSpace(req.PackageURL),
+		strings.ToLower(strings.TrimSpace(req.PackageSha256)),
+	})
+	sum := sha256.Sum256(canonical)
+	return hex.EncodeToString(sum[:])
+}
+
+func (p *WorkspaceProvisioner) Execute(
+	subject string,
+	req protocol.CreateWorkspaceRequest,
+	now time.Time,
+	alreadyHosted func(id string) bool,
+	run func(id, name, lang, tz string) (protocol.CreateWorkspaceAnswer, error),
+) (answer protocol.CreateWorkspaceAnswer, replayed bool, err error) {
+	idemKey := strings.TrimSpace(req.IdempotencyKey)
+	if idemKey == "" {
+		return answer, false, fmt.Errorf("An idempotency key is required to create a workspace")
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		return answer, false, fmt.Errorf("Enter a workspace name")
+	}
+	id, err := DeriveWorkspaceID(name, req.ID, subject+":"+idemKey)
+	if err != nil {
+		return answer, false, err
+	}
+	lang, tz, err := NormalizeWorkspaceLocale(req.Language, req.Timezone)
+	if err != nil {
+		return answer, false, err
+	}
+	digest := workspaceRequestDigest(id, req, lang, tz)
+	compositeKey := subject + "\x00" + idemKey
+
+	p.mu.Lock()
+	if existing, ok := p.receipts[compositeKey]; ok && existing.Status == "completed" {
+		p.mu.Unlock()
+		if existing.Digest != digest {
+			return answer, false, ErrIdempotencyConflict
+		}
+		return existing.Answer, true, nil
+	}
+	if existing, ok := p.receipts[compositeKey]; ok && existing.Digest != digest {
+		p.mu.Unlock()
+		return answer, false, ErrIdempotencyConflict
+	}
+	if alreadyHosted(id) {
+		p.mu.Unlock()
+		return answer, false, fmt.Errorf("Workspace %s already exists", id)
+	}
+	p.receipts[compositeKey] = WorkspaceProvisionReceipt{
+		Key:       idemKey,
+		Subject:   subject,
+		Digest:    digest,
+		Status:    "provisioning",
+		UpdatedAt: now.UTC(),
+	}
+	_ = p.persistLocked()
+	p.mu.Unlock()
+
+	created, runErr := run(id, name, lang, tz)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if runErr != nil {
+		delete(p.receipts, compositeKey)
+		_ = p.persistLocked()
+		return answer, false, runErr
+	}
+	p.receipts[compositeKey] = WorkspaceProvisionReceipt{
+		Key:       idemKey,
+		Subject:   subject,
+		Digest:    digest,
+		Status:    "completed",
+		Answer:    created,
+		UpdatedAt: now.UTC(),
+	}
+	if err := p.persistLocked(); err != nil {
+		return answer, false, err
+	}
+	return created, false, nil
+}
+
+type AppRoleCandidate struct {
+	Role    string
+	Actions int
+}
+
+func BestAppRole(candidates []AppRoleCandidate) string {
+	filtered := slices.DeleteFunc(slices.Clone(candidates), func(c AppRoleCandidate) bool {
+		return c.Role == "" || c.Role == platform.AnyMember || c.Role == "builder"
+	})
+	if len(filtered) == 0 {
+		return ""
+	}
+	slices.SortFunc(filtered, func(a, b AppRoleCandidate) int {
+		if a.Actions != b.Actions {
+			return b.Actions - a.Actions
+		}
+		return strings.Compare(a.Role, b.Role)
+	})
+	return filtered[0].Role
+}
+
+func ServeCreateWorkspace(w http.ResponseWriter, r *http.Request, subject string, create func(protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceAnswer, bool, error)) {
+	w.Header().Set("Content-Type", "application/json")
+	if create == nil {
+		w.WriteHeader(http.StatusNotImplemented)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "This host does not create workspaces"})
+		return
+	}
+	var req protocol.CreateWorkspaceRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	ans, replayed, err := create(req)
+	if err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, ErrIdempotencyConflict) || strings.Contains(err.Error(), "already exists") {
+			status = http.StatusConflict
+		}
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	if replayed {
+		w.WriteHeader(http.StatusOK)
+	} else {
+		w.WriteHeader(http.StatusCreated)
+	}
+	_ = json.NewEncoder(w).Encode(ans)
+}
