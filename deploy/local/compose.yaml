@@ -6,11 +6,23 @@ services:
       context: ../..
       dockerfile: deploy/local/Dockerfile.postgres
     image: platform-postgres:18-vector
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=8
+      - -c
+      - archive_mode=${PLATFORM_WAL_ARCHIVE_MODE:-on}
+      - -c
+      - archive_timeout=${PLATFORM_WAL_ARCHIVE_TIMEOUT:-60}
+      - -c
+      - archive_command=test ! -f /var/lib/postgresql/wal-archive/%f && cp %p /var/lib/postgresql/wal-archive/%f
     environment:
       POSTGRES_DB: ${PLATFORM_DATABASE_NAME:?run make bootstrap}
       POSTGRES_USER: platform
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make bootstrap}
-    volumes: [pgdata:/var/lib/postgresql]
+    volumes: [pgdata:/var/lib/postgresql, pgwal:/var/lib/postgresql/wal-archive]
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "platform", "-d", "${PLATFORM_DATABASE_NAME}"]
       interval: 2s
@@ -133,6 +145,8 @@ services:
 volumes:
   pgdata:
     name: ${PLATFORM_DATA_NAMESPACE:?run make bootstrap}_pgdata
+  pgwal:
+    name: ${PLATFORM_DATA_NAMESPACE:?run make bootstrap}_pgwal
   rauthy:
     name: ${PLATFORM_DATA_NAMESPACE:?run make bootstrap}_rauthy
   files:

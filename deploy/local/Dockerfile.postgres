@@ -4,5 +4,8 @@ RUN apk add --no-cache --virtual .vector-build build-base git \
     && git clone --depth 1 --branch "v${PGVECTOR_VERSION}" https://github.com/pgvector/pgvector.git /tmp/pgvector \
     && make -C /tmp/pgvector with_llvm=no OPTFLAGS="" \
     && make -C /tmp/pgvector with_llvm=no install \
+    && mkdir -p /var/lib/postgresql/wal-archive \
+    && chown postgres:postgres /var/lib/postgresql/wal-archive \
+    && chmod 0700 /var/lib/postgresql/wal-archive \
     && rm -rf /tmp/pgvector \
     && apk del .vector-build

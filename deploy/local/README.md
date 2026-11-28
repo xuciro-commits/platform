@@ -48,3 +48,11 @@ Rauthy 的验证邮件通过部署环境的 `SMTP_URL`（主机名）、`SMTP_PO
 - 宿主启用自助开通时，已认证的用户可创建工作区，首位管理员由宿主从当前认证身份推导，不接受请求指定另一主体。
 - 添加已有账号与邀请是不同动作：添加建立成员关系，不继承来源工作区权限；邀请先建立草稿并配置预授角色，发送后七天内由对应认证邮箱显式接受才激活。撤回、过期或草稿均不提供访问权；接受和撤回进入接受日志。历史无邀请凭证的成员保持原行为。
 - 身份邀请使用宿主专用邮件端点（未配置时沿租户邮件通道）；收件人为登录身份邮箱，不取可编辑的联系邮箱。直接撤销、停用或移除最后一名管理员不得导致工作区无管理员。
+
+## 物理备份与时间点恢复
+
+`compose.yaml` 默认开启 PostgreSQL `wal_level=replica`、`archive_mode=on` 与 `archive_timeout=60`，连续归档写入独立数据卷 `${PLATFORM_DATA_NAMESPACE}_pgwal`（挂载于 `/var/lib/postgresql/wal-archive`）。
+
+- 全量物理备份加日志切分：`deploy/local/pg-backup.sh <备份目录>`（生成 `base/base.tar.gz`、`base/pg_wal.tar.gz`、`wal/` 与带 SHA256 校验的 `manifest.json`）；增量同步归档日志用 `deploy/local/pg-backup.sh --sync-wal <备份目录>`。
+- 按指定 UTC 时间点恢复：`deploy/local/pg-restore-pitr.sh <备份目录> <目标容器> "<YYYY-MM-DD HH:MM:SS.ffffff+00>"`，先逐文件校验 `manifest.json` 的 SHA256，再解压基础备份并回放 WAL 至目标时间点后自动提升（`promote`）。
+- 自动化演练与逐字节重放核对：`bash deploy/local/pitr-drill.sh`（输出至 `.build/pitr/latest.json`）。已归档 WAL 覆盖范围内已提交事务零丢失，稳态异步归档最大丢失窗口受 `PLATFORM_WAL_ARCHIVE_TIMEOUT`（默认 60 秒）约束。
