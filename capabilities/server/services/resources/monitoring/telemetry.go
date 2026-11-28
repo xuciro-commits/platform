@@ -87,6 +87,16 @@ func init() {
 }
 
 // A holder may name what it holds after its kind ("submit crm.lead.update"); metrics keep only the kind, the slow-hold log keeps both.
+func LaneHoldObserver(tenant string, record func(holder string, held time.Duration), slow func(holder string, held time.Duration)) func(holder string, waited, held time.Duration) {
+	base := LaneObserver(tenant, slow)
+	return func(holder string, waited, held time.Duration) {
+		if record != nil && held >= time.Millisecond {
+			record(holder, held)
+		}
+		base(holder, waited, held)
+	}
+}
+
 func LaneObserver(tenant string, slow func(holder string, held time.Duration)) func(holder string, waited, held time.Duration) {
 	return func(holder string, waited, held time.Duration) {
 		ctx := context.Background()

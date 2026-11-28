@@ -7,6 +7,8 @@ import (
 
 const MonitoringQuotaType = "monitoring.quota"
 const MonitoringBackupType = "monitoring.backup"
+const MonitoringAlertRuleType = "monitoring.alertrule"
+const MonitoringAlertType = "monitoring.alert"
 
 type MonitoringView struct {
 	platform.Record
@@ -159,4 +161,50 @@ type TenantUsageSummary struct {
 	AITokens          int64   `json:"aiTokens"`
 	AICost            float64 `json:"aiCost"`
 	InstalledPackages int64   `json:"installedPackages"`
+}
+
+type AlertRule struct {
+	platform.Record
+	Kind          string  `json:"kind"`
+	Title         string  `json:"title"`
+	Threshold     float64 `json:"threshold"`
+	Unit          string  `json:"unit"`
+	WindowSeconds int     `json:"windowSeconds,omitempty"`
+	Enabled       bool    `json:"enabled"`
+}
+
+type AlertRuleRequest struct {
+	ID            string   `json:"id"`
+	Threshold     *float64 `json:"threshold,omitempty"`
+	WindowSeconds *int     `json:"windowSeconds,omitempty"`
+	Enabled       *bool    `json:"enabled,omitempty"`
+	Reason        string   `json:"reason,omitempty"`
+}
+
+type WorkspaceAlert struct {
+	platform.Record
+	Kind       string     `json:"kind"`
+	Severity   string     `json:"severity"`
+	State      string     `json:"state"`
+	Title      string     `json:"title"`
+	Message    string     `json:"message"`
+	Value      float64    `json:"value"`
+	Threshold  float64    `json:"threshold"`
+	Unit       string     `json:"unit"`
+	NoticeKey  string     `json:"noticeKey,omitempty"`
+	OpenedAt   time.Time  `json:"openedAt"`
+	ResolvedAt *time.Time `json:"resolvedAt,omitempty"`
+}
+
+type OperationalAlert struct {
+	ID        string    `json:"id"`
+	Tenant    string    `json:"tenant"`
+	Kind      string    `json:"kind"`
+	Severity  string    `json:"severity"`
+	Title     string    `json:"title"`
+	Message   string    `json:"message"`
+	Value     float64   `json:"value"`
+	Threshold float64   `json:"threshold"`
+	Unit      string    `json:"unit"`
+	OpenedAt  time.Time `json:"openedAt"`
 }

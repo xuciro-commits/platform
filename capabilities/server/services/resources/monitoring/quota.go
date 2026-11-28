@@ -200,7 +200,7 @@ func QuotaExemptSubmission(s *pb.Submission) bool {
 		return true
 	}
 	schema := s.GetSchema().GetName()
-	if schema == "" || schema == SchemaQuotaSet || schema == SchemaBackupRecord || schema == protocol.WorkQuestionRequestSchema || schema == protocol.WorkQuestionType+".answer" ||
+	if schema == "" || schema == SchemaQuotaSet || schema == SchemaBackupRecord || schema == SchemaAlertRuleSet || schema == SchemaAlertSync || schema == protocol.WorkQuestionRequestSchema || schema == protocol.WorkQuestionType+".answer" ||
 		schema == "platform.member.join" || schema == "platform.notification.read" {
 		return true
 	}

@@ -19,6 +19,7 @@ import { type Api, reasonOf, reread, request, useRead } from "../host";
 import { t } from "../i18n";
 import { formatTenantNumber, NumberValue } from "../semantic";
 import { PageTitle, useGutter } from "./frame";
+import { HostAlertRulesDialog } from "./HostAlertRulesDialog";
 import { NewWorkspaceDialog } from "./NewWorkspaceDialog";
 
 type SortKey = "tenant" | "health" | "records" | "storage" | "lane" | "errorRate" | "backup";
@@ -204,6 +205,7 @@ export function HostTenantsPage() {
   const [descending, setDescending] = useState(true);
   const [lifecycleTarget, setLifecycleTarget] = useState<LifecycleTarget | null>(null);
   const [planTenant, setPlanTenant] = useState<Api.HostTenantView | null>(null);
+  const [rulesTenant, setRulesTenant] = useState<string>("");
   const [backingUp, setBackingUp] = useState("");
 
   const tenants = read.status === "ready" ? read.data.tenants : [];
@@ -218,7 +220,7 @@ export function HostTenantsPage() {
       if (statusFilter === "active") return !isSuspended(tenant) && !tenant.quarantined;
       if (statusFilter === "suspended") return isSuspended(tenant);
       if (statusFilter === "attention") {
-        return Boolean(tenant.quarantined || tenant.fault || tenant.failedWork > 0 || tenant.errorRate > 0 || tenant.lastBackup?.status === "failed" || (tenant.slowHoldMillis ?? 0) >= 10);
+        return Boolean(tenant.quarantined || tenant.fault || tenant.failedWork > 0 || tenant.errorRate > 0 || tenant.lastBackup?.status === "failed" || (tenant.slowHoldMillis ?? 0) >= 10 || (tenant.alerts?.length ?? 0) > 0);
       }
       return true;
     });
@@ -303,11 +305,35 @@ export function HostTenantsPage() {
                   </Card>
                   <Card padding={3}>
                     <VStack gap={1}>
-                      <Text type="supporting" color="secondary">{t("Active records")}</Text>
-                      <NumberValue value={totalRecords} size="lg" />
+                      <Text type="supporting" color="secondary">{t("Disk free")}</Text>
+                      <Text type="code" weight="semibold" hasTabularNumbers>
+                        {`${formatTenantNumber(read.data.diskFreePercent ?? 100, { maximumFractionDigits: 1 })}% (${formatBytes(read.data.diskFreeBytes ?? 0)})`}
+                      </Text>
+                      <Text type="supporting" color="secondary">
+                        {t("{count} total records").replace("{count}", formatTenantNumber(totalRecords, { maximumFractionDigits: 0 }))}
+                      </Text>
                     </VStack>
                   </Card>
                 </Grid>
+
+                {(read.data.alerts?.length ?? 0) > 0 && (
+                  <Card padding={3}>
+                    <VStack gap={2}>
+                      <HStack gap={2} vAlign="center">
+                        <Heading level={3}>{t("Active alerts")}</Heading>
+                        <Badge variant="error" label={String(read.data.alerts?.length ?? 0)} />
+                      </HStack>
+                      {read.data.alerts?.map((alert) => (
+                        <Banner
+                          key={`${alert.tenant}:${alert.id}`}
+                          status={alert.severity === "critical" ? "error" : "warning"}
+                          title={`${alert.tenant} · ${t(alert.title)}`}
+                          description={alert.message}
+                        />
+                      ))}
+                    </VStack>
+                  </Card>
+                )}
 
                 <Card padding={3}>
                   <HStack gap={3} vAlign="end" wrap="wrap">
@@ -384,6 +410,9 @@ export function HostTenantsPage() {
                                 <Heading level={3}>{tenant.id}</Heading>
                                 <Badge variant={health.variant} label={t(health.label)} />
                                 <Badge variant={planTitle ? "neutral" : "neutral"} label={planTitle ? t(planTitle) : t("Unassigned")} />
+                                {(tenant.alerts?.length ?? 0) > 0 && (
+                                  <Badge variant="error" label={t("{count} alerts").replace("{count}", String(tenant.alerts?.length ?? 0))} />
+                                )}
                                 {slowHold >= 10 && (
                                   <Badge
                                     variant="warning"
@@ -392,6 +421,12 @@ export function HostTenantsPage() {
                                 )}
                               </HStack>
                               <HStack gap={2} vAlign="center" wrap="wrap">
+                                <Button
+                                  label={t("Alert rules {id}").replace("{id}", tenant.id)}
+                                  variant="secondary"
+                                  size="sm"
+                                  onClick={() => setRulesTenant(tenant.id)}
+                                />
                                 <Button
                                   label={t("Plan for {id}").replace("{id}", tenant.id)}
                                   variant="secondary"
@@ -469,6 +504,7 @@ export function HostTenantsPage() {
           {creating && <NewWorkspaceDialog onClose={() => setCreating(false)} />}
           {lifecycleTarget && <LifecycleDialog target={lifecycleTarget} onClose={() => setLifecycleTarget(null)} />}
           {planTenant && <PlanDialog tenant={planTenant.id} currentPlan={planTenant.plan} onClose={() => setPlanTenant(null)} />}
+          {rulesTenant && <HostAlertRulesDialog tenant={rulesTenant} onClose={() => setRulesTenant("")} />}
         </LayoutContent>
       }
     />

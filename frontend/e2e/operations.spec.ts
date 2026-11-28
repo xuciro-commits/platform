@@ -212,3 +212,76 @@ test("host console: filters and sorts tenant health, usage, lane, error rate and
   expect(resumed.pubActions).toContain("host.lifecycle.resume");
   expect(resumed.accActions).toContain("host.backup.run");
 });
+
+test("alerts: data-driven rules surface in host console, operations alerts and notifications, and auto-close on recovery", async ({ page }) => {
+  await signInAs(page, "admin-1", "acceptance");
+
+  await page.evaluate(async () => {
+    const raw = sessionStorage.getItem("platform:session");
+    if (!raw) throw new Error("missing session");
+    const session = JSON.parse(raw) as { token: string };
+    const failRes = await fetch("/v1/host/tenants/acceptance/backup", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${session.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "failed", error: "simulated s3 timeout", reason: "e2e alert test" }),
+    });
+    if (!failRes.ok) throw new Error(`failed backup post failed: ${failRes.status}`);
+  });
+
+  await open(page, "Host", "Tenants");
+  await expect(page.getByRole("heading", { level: 3, name: "Active alerts", exact: true })).toBeVisible();
+  await expect(page.getByText("Tenant acceptance backup failed: simulated s3 timeout", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Alert rules acceptance", exact: true }).click();
+  const rulesDialog = page.getByRole("dialog");
+  await expect(rulesDialog).toBeVisible();
+  const diskInput = rulesDialog.getByRole("textbox", { name: "Threshold for disk-free", exact: true });
+  await diskInput.fill("99.9");
+  await Promise.all([
+    page.waitForResponse((res) => res.url().endsWith("/v1/host/tenants/acceptance/alert-rules") && res.ok()),
+    rulesDialog.getByRole("button", { name: "Save disk-free", exact: true }).click(),
+  ]);
+  await rulesDialog.getByRole("button", { name: "Close", exact: true }).first().click();
+  await expect(rulesDialog).toBeHidden();
+  await expect(page.getByText(/below 99\.9% threshold/).first()).toBeVisible();
+
+  await open(page, "Operations", "Alerts");
+  await expect(page.getByText("Workspace backup failed", { exact: true })).toBeVisible();
+  await expect(page.getByText("Host disk free space below threshold", { exact: true })).toBeVisible();
+
+  const unreadCount = await page.evaluate(async () => {
+    const raw = sessionStorage.getItem("platform:session");
+    if (!raw) throw new Error("missing session");
+    const session = JSON.parse(raw) as { token: string };
+    const res = await fetch("/v1/notifications", {
+      cache: "no-store",
+      headers: { Authorization: `Bearer ${session.token}`, "Platform-Tenant": "acceptance" },
+    });
+    const list = await res.json() as Api.Notification[];
+    return list.filter((n) => !n.read && (n.key ?? "").startsWith("alert:acceptance:")).length;
+  });
+  expect(unreadCount).toBeGreaterThanOrEqual(2);
+
+  await open(page, "Host", "Tenants");
+  await Promise.all([
+    page.waitForResponse((res) => res.url().endsWith("/v1/host/tenants/acceptance/backup") && res.ok()),
+    page.getByRole("button", { name: "Backup acceptance", exact: true }).click(),
+  ]);
+  await page.getByRole("button", { name: "Alert rules acceptance", exact: true }).click();
+  const rulesDialog2 = page.getByRole("dialog");
+  await expect(rulesDialog2).toBeVisible();
+  await rulesDialog2.getByRole("textbox", { name: "Threshold for disk-free", exact: true }).fill("1");
+  await Promise.all([
+    page.waitForResponse((res) => res.url().endsWith("/v1/host/tenants/acceptance/alert-rules") && res.ok()),
+    rulesDialog2.getByRole("button", { name: "Save disk-free", exact: true }).click(),
+  ]);
+  await rulesDialog2.getByRole("button", { name: "Close", exact: true }).first().click();
+  await expect(rulesDialog2).toBeHidden();
+
+  await expect(page.getByText("acceptance · Workspace backup failed", { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/below 99\.9% threshold/)).toHaveCount(0);
+
+  await open(page, "Operations", "Alerts");
+  await expect(page.getByText("Workspace backup failed", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Host disk free space below threshold", { exact: true })).toHaveCount(0);
+});

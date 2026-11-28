@@ -363,6 +363,29 @@ export type AggregateWindowResult = {
   last?: AggregateWindowEdge;
 };
 
+export type AlertRule = {
+  id: string;
+  revision: number;
+  created: Stamp;
+  changed: Stamp;
+  archived?: boolean;
+  versionPins?: RecordVersionPin[];
+  kind: string;
+  title: string;
+  threshold: number;
+  unit: string;
+  windowSeconds?: number;
+  enabled: boolean;
+};
+
+export type AlertRuleRequest = {
+  id: string;
+  threshold?: number;
+  windowSeconds?: number;
+  enabled?: boolean;
+  reason?: string;
+};
+
 export type AppConcept = {
   id: string;
   title: string;
@@ -2550,6 +2573,9 @@ export type HostComposition = {
 export type HostOverview = {
   now: string;
   tenants: HostTenantView[];
+  alerts?: OperationalAlert[];
+  diskFreeBytes: number;
+  diskFreePercent: number;
   admins: number;
 };
 
@@ -2570,6 +2596,7 @@ export type HostTenantView = {
   errors: number;
   errorRate: number;
   lastBackup?: BackupStatus;
+  alerts?: OperationalAlert[];
   apps: string[];
   members: number;
   audit: number;
@@ -3873,6 +3900,19 @@ export type OperationResult = {
   error?: string;
   generation: number;
   millis?: number;
+};
+
+export type OperationalAlert = {
+  id: string;
+  tenant: string;
+  kind: string;
+  severity: string;
+  title: string;
+  message: string;
+  value: number;
+  threshold: number;
+  unit: string;
+  openedAt: string;
 };
 
 export type OptionsRef = {

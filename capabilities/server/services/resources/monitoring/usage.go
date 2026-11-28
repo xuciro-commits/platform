@@ -497,7 +497,7 @@ func roundMoney6(v float64) float64 {
 }
 
 func isSystemBookkeepingType(typ string) bool {
-	return typ == QuotaType || typ == BackupType || typ == ViewType || typ == protocol.WorkQuestionType || typ == protocol.WorkTaskType || typ == protocol.WorkViewType || typ == "work.viewpreference"
+	return typ == QuotaType || typ == BackupType || typ == AlertRuleType || typ == AlertType || typ == ViewType || typ == protocol.WorkQuestionType || typ == protocol.WorkTaskType || typ == protocol.WorkViewType || typ == "work.viewpreference"
 }
 
 func isCustomerRecordType(typ string) bool {

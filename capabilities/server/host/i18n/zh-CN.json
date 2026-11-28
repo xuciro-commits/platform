@@ -3064,5 +3064,15 @@
   "Idempotency key already used with different workspace parameters": "该幂等键已用于不同的工作区参数",
   "This host does not create workspaces": "当前宿主未启用自助创建工作区",
   "Select a starter package to review": "请选择要审阅的起步应用包",
-  "Workspace URL must use 2 to 32 lowercase letters, digits and hyphens, starting with a letter": "工作区标识须为以字母开头的 2 至 32 位小写字母、数字与连字符"
+  "Workspace URL must use 2 to 32 lowercase letters, digits and hyphens, starting with a letter": "工作区标识须为以字母开头的 2 至 32 位小写字母、数字与连字符",
+  "Alert rule": "告警规则",
+  "Operational alert": "运营告警",
+  "Configure alert rule": "配置告警规则",
+  "Configure an operational alert threshold and window.": "配置运营告警阈值与统计窗口。",
+  "Synchronize operational alert": "同步运营告警",
+  "Open or resolve an operational alert when signals change.": "信号变化时触发或自动关闭运营告警。",
+  "Lane hold exceeded threshold": "车道持有超过阈值",
+  "Request error rate exceeded threshold": "请求错误率超过阈值",
+  "Workspace backup failed": "工作区备份失败",
+  "Host disk free space below threshold": "宿主磁盘余量低于阈值"
 }

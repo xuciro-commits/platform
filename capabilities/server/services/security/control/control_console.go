@@ -24,6 +24,7 @@ type HostTenantView struct {
 	Errors         int                          `json:"errors"`
 	ErrorRate      float64                      `json:"errorRate"`
 	LastBackup     *protocol.BackupStatus       `json:"lastBackup,omitempty"`
+	Alerts         []protocol.OperationalAlert  `json:"alerts,omitempty"`
 	Apps           []string                     `json:"apps"`
 	Members        int                          `json:"members"`
 	Audit          int                          `json:"audit"`
@@ -36,9 +37,12 @@ type HostTenantView struct {
 }
 
 type HostOverview struct {
-	Now     time.Time        `json:"now"`
-	Tenants []HostTenantView `json:"tenants"`
-	Admins  int              `json:"admins"`
+	Now             time.Time                   `json:"now"`
+	Tenants         []HostTenantView            `json:"tenants"`
+	Alerts          []protocol.OperationalAlert `json:"alerts,omitempty"`
+	DiskFreeBytes   int64                       `json:"diskFreeBytes"`
+	DiskFreePercent float64                     `json:"diskFreePercent"`
+	Admins          int                         `json:"admins"`
 }
 
 type LifecycleRequest struct {

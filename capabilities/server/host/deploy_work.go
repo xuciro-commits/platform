@@ -24,7 +24,7 @@ var workReady = runtimekernel.NewWake()
 func wakeWork() { workReady.Signal() }
 
 var activeTicks = []func(*Tenant, time.Time){(*Tenant).SweepDelegations, (*Tenant).PullSources, (*Tenant).CheckConnections, (*Tenant).RunPipelines,
-	(*Tenant).ProjectDatasets, (*Tenant).Embed, (*Tenant).PurgeTranscripts, (*Tenant).SweepUploads}
+	(*Tenant).ProjectDatasets, (*Tenant).Embed, (*Tenant).PurgeTranscripts, (*Tenant).SweepUploads, (*Tenant).SyncAlerts}
 
 func runWorkFrom(current func() []*Tenant) func(context.Context) error {
 	return runtimekernel.WorkLoop[*Tenant]{

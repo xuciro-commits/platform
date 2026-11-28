@@ -51,9 +51,14 @@ func (h *Host) hostConsoleRoutes(mux *http.ServeMux) {
 		}))
 	h.hostRoute(mux, transport.Route{Pattern: "GET /v1/host/overview", Summary: "Host and tenant overview: health, quarantine, lifecycle, isolation and resource use (host administrators)", Answer: controlowner.HostOverview{}},
 		transport.HostAnswer(func(string, *Tenant) any {
-			out := controlowner.HostOverview{Now: h.Now().UTC(), Tenants: []controlowner.HostTenantView{}}
+			now := h.Now()
+			freeBytes, _, freePct := monitoring.DiskUsage(".")
+			out := controlowner.HostOverview{Now: now.UTC(), Tenants: []controlowner.HostTenantView{}, Alerts: []protocol.OperationalAlert{}, DiskFreeBytes: freeBytes, DiskFreePercent: freePct}
 			for _, t := range h.currentTenants() {
-				out.Tenants = append(out.Tenants, h.tenantView(t))
+				t.SyncAlerts(now)
+				v := h.tenantView(t)
+				out.Tenants = append(out.Tenants, v)
+				out.Alerts = append(out.Alerts, v.Alerts...)
 			}
 			slices.SortFunc(out.Tenants, func(a, b controlowner.HostTenantView) int { return strings.Compare(a.ID, b.ID) })
 			out.Admins = len(h.HostAdmins)
@@ -72,10 +77,23 @@ func (h *Host) hostConsoleRoutes(mux *http.ServeMux) {
 		}))
 	h.hostRoute(mux, transport.Route{Pattern: "POST /v1/host/tenants/{tenant}/backup", Summary: "Run or record a tenant backup and store the result in control state and audit (host administrators)", Body: protocol.BackupRequest{}, Answer: controlowner.HostTenantView{}},
 		transport.CommandOr(1<<20, http.StatusConflict, func(_ *http.Request, subject string, t *Tenant, body protocol.BackupRequest) (controlowner.HostTenantView, error) {
-			if err := t.runHostBackup(body, subject, h.Now()); err != nil {
+			now := h.Now()
+			if err := t.runHostBackup(body, subject, now); err != nil {
 				return controlowner.HostTenantView{}, err
 			}
+			t.SyncAlerts(now)
 			return h.tenantView(t), nil
+		}))
+	h.hostRoute(mux, transport.Route{Pattern: "GET /v1/host/tenants/{tenant}/alert-rules", Summary: "Operational alert rules for a tenant (host administrators)", Answer: []protocol.AlertRule{}},
+		transport.HostAnswer(func(_ string, t *Tenant) any {
+			rules, _ := recordRead(t, context.Background(), func(view *Tenant) ([]protocol.AlertRule, *platform.Error) {
+				return monitoring.CurrentAlertRules(view.Projection), nil
+			})
+			return rules
+		}))
+	h.hostRoute(mux, transport.Route{Pattern: "POST /v1/host/tenants/{tenant}/alert-rules", Summary: "Update an operational alert rule for a tenant, recorded in its audit (host administrators)", Body: protocol.AlertRuleRequest{}, Answer: []protocol.AlertRule{}},
+		transport.CommandOr(1<<20, http.StatusConflict, func(_ *http.Request, subject string, t *Tenant, body protocol.AlertRuleRequest) ([]protocol.AlertRule, error) {
+			return t.setHostAlertRule(body, subject, h.Now())
 		}))
 	h.hostRoute(mux, transport.Route{Pattern: "POST /v1/host/tenants/{tenant}/lifecycle", Summary: "Open, suspend, resume or decommission a tenant, with a reason recorded in its audit (host administrators)", Body: controlowner.LifecycleRequest{}, Answer: controlowner.HostTenantView{}},
 		transport.CommandOr(1<<20, http.StatusConflict, func(r *http.Request, subject string, t *Tenant, body controlowner.LifecycleRequest) (controlowner.HostTenantView, error) {
@@ -123,7 +141,8 @@ func (h *Host) tenantView(t *Tenant) controlowner.HostTenantView {
 		if read, refusal := recordRead(t, context.Background(), func(state *Tenant) (controlowner.HostTenantView, *platform.Error) {
 			quota, backup := monitoring.CurrentQuota(state.Projection), monitoring.CurrentBackup(state.Projection)
 			usage := monitoring.UsageSummaryOf(state.tenantUsage(now))
-			return controlowner.HostTenantView{ID: t.ID, Lifecycle: t.console.State(), Plan: monitoring.PlanOf(quota), Quota: quota, Usage: usage, LastBackup: backup, ActiveRelease: state.releases.Active(), Candidates: state.releases.Count()}, nil
+			alerts := monitoring.CurrentOperationalAlerts(t.ID, state.Projection)
+			return controlowner.HostTenantView{ID: t.ID, Lifecycle: t.console.State(), Plan: monitoring.PlanOf(quota), Quota: quota, Usage: usage, LastBackup: backup, Alerts: alerts, ActiveRelease: state.releases.Active(), Candidates: state.releases.Count()}, nil
 		}); refusal == nil {
 			view = read
 		}

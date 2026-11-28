@@ -23,8 +23,9 @@ const (
 type SavedView = protocol.MonitoringView
 
 type Monitoring struct {
-	authority platform.Authority
-	projector *UsageProjector
+	authority   platform.Authority
+	projector   *UsageProjector
+	laneTracker *LaneHoldTracker
 }
 
 func New(tenant string, authorities platform.Authorities) *Monitoring {
@@ -46,8 +47,10 @@ func New(tenant string, authorities platform.Authorities) *Monitoring {
 		{Schema: SchemaViewRemove, Target: ViewType, Capability: "views", Title: "Remove monitoring view", Description: "Remove one of your saved monitoring filters.", Roles: roles, Payload: []platform.Field{}},
 		{Schema: SchemaQuotaSet, Target: QuotaType, Capability: "quota", Automation: true, Title: "Assign workspace quota", Description: "Assign a quota plan and soft or hard limits to this workspace.", Payload: []platform.Field{}},
 		{Schema: SchemaBackupRecord, Target: BackupType, Capability: "backup", Automation: true, Title: "Record workspace backup", Description: "Record the latest workspace backup status.", Payload: []platform.Field{}},
+		{Schema: SchemaAlertRuleSet, Target: AlertRuleType, Capability: "alerts", Automation: true, Roles: []string{"admin"}, Title: "Configure alert rule", Description: "Configure an operational alert threshold and window.", Payload: []platform.Field{}},
+		{Schema: SchemaAlertSync, Target: AlertType, Capability: "alerts", Automation: true, Title: "Synchronize operational alert", Description: "Open or resolve an operational alert when signals change.", Payload: []platform.Field{}},
 	}
-	return &Monitoring{authority: authorities(tenant, ID, platform.NewCatalog(actions...), ViewType, QuotaType, BackupType), projector: &UsageProjector{}}
+	return &Monitoring{authority: authorities(tenant, ID, platform.NewCatalog(actions...), ViewType, QuotaType, BackupType, AlertRuleType, AlertType), projector: &UsageProjector{}, laneTracker: &LaneHoldTracker{}}
 }
 
 func (m *Monitoring) Manifest() platform.Manifest {
@@ -59,6 +62,10 @@ func (m *Monitoring) Manifest() platform.Manifest {
 				Scope: platform.Scope{Default: platform.ScopeTenant}},
 			{Type: BackupType, Title: "Workspace backup", Model: protocol.WorkspaceBackup{}, Display: "status",
 				Scope: platform.Scope{Default: platform.ScopeTenant}},
+			{Type: AlertRuleType, Title: "Alert rule", Model: protocol.AlertRule{}, Display: "title",
+				Scope: platform.Scope{Default: platform.ScopeTenant}},
+			{Type: AlertType, Title: "Operational alert", Model: protocol.WorkspaceAlert{}, Display: "title",
+				Scope: platform.Scope{Default: platform.ScopeTenant}},
 		},
 		Reads: []string{ReadViews}, Everyone: []string{ReadViews}}
 }
@@ -66,7 +73,20 @@ func (m *Monitoring) Manifest() platform.Manifest {
 func (m *Monitoring) Authority() platform.Authority { return m.authority }
 
 func (m *Monitoring) Fork(authority platform.Authority) (platform.Service, error) {
-	return &Monitoring{authority: authority, projector: m.projector}, nil
+	return &Monitoring{authority: authority, projector: m.projector, laneTracker: m.laneTracker}, nil
+}
+
+func (m *Monitoring) RecordLaneHold(holder string, held time.Duration, at time.Time) {
+	if m != nil && m.laneTracker != nil {
+		m.laneTracker.Record(holder, held, at)
+	}
+}
+
+func (m *Monitoring) LaneTracker() *LaneHoldTracker {
+	if m == nil {
+		return nil
+	}
+	return m.laneTracker
 }
 
 func (m *Monitoring) DiscardUsage() {
@@ -87,6 +107,12 @@ func (m *Monitoring) Submit(c platform.Caller, s *pb.Submission, now time.Time) 
 		}
 		if name == SchemaBackupRecord {
 			return m.decideBackup(c, s)
+		}
+		if name == SchemaAlertRuleSet {
+			return m.decideAlertRule(c, s)
+		}
+		if name == SchemaAlertSync {
+			return m.decideAlertSync(c, s, now)
 		}
 		if name != SchemaViewSave && name != SchemaViewRemove {
 			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_UNKNOWN_SCHEMA}

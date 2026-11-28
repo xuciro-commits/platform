@@ -285,5 +285,21 @@
   "{records} records · {storage} · {writes} writes/d · {tokens} tok · {packages} pkg": "{records} 条记录 · {storage} · 今日 {writes} 次写入 · {tokens} Token · {packages} 个包",
   "{held} ms held · {waiters} waiting": "当前持有 {held} ms · {waiters} 等待",
   "{rate}% ({errors}/{requests})": "{rate}%（{errors}/{requests}）",
-  "Backup completed for {id}.": "{id} 的备份已完成。"
+  "Backup completed for {id}.": "{id} 的备份已完成。",
+  "Alert rule {id} updated.": "告警规则 {id} 已更新。",
+  "Threshold for {id}": "{id} 阈值",
+  "Save {id}": "保存 {id}",
+  "Enable {id}": "启用 {id}",
+  "Alert rules for {id}": "{id} 的告警规则",
+  "Alert rules are stored as workspace data. Triggered alerts surface in the console, Operations → Alerts and administrator notifications, and close automatically on recovery.": "告警规则作为工作区数据存储。触发后同时出现在宿主控制台、运行 → 告警与管理员通知中，恢复后自动关闭。",
+  "Alert rules could not be loaded": "无法加载告警规则",
+  "Disk free": "磁盘余量",
+  "{count} total records": "共 {count} 条记录",
+  "Active alerts": "活跃告警",
+  "{count} alerts": "{count} 条告警",
+  "Alert rules {id}": "告警规则 {id}",
+  "Lane hold exceeded threshold": "车道持有超过阈值",
+  "Request error rate exceeded threshold": "请求错误率超过阈值",
+  "Workspace backup failed": "工作区备份失败",
+  "Host disk free space below threshold": "宿主磁盘余量低于阈值"
 }

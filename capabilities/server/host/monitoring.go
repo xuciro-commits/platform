@@ -215,3 +215,62 @@ func (t *Tenant) runHostBackup(req protocol.BackupRequest, subject string, now t
 	t.AuditLog.Remember(audit)
 	return nil
 }
+
+func (t *Tenant) SyncAlerts(now time.Time) {
+	if t.readOrigin != nil || t.businessStopped() || t.quarantined() || t.Monitoring == nil {
+		return
+	}
+	if now.IsZero() {
+		now = Now()
+	}
+	t.FlushObservations()
+	lane := t.laneHealth(now, true)
+	freeBytes, _, freePct := monitoring.DiskUsage(".")
+	admins := (hostView{t: t}).Holding(controlowner.PlatformApp, controlowner.Admin)
+	var summarize func(from, to time.Time) (protocol.ObservationSummary, error)
+	if t.Log() != nil {
+		summarize = func(from, to time.Time) (protocol.ObservationSummary, error) {
+			return t.Log().SummarizeObservations(t.ID, "", from, to)
+		}
+	}
+	var caller platform.Member
+	subs, _ := recordRead(t, context.Background(), func(view *Tenant) ([]*pb.Submission, *platform.Error) {
+		sig := monitoring.AlertSignals{
+			Tenant: t.ID, Now: now, CurrentHeldMillis: lane.HeldSeconds * 1000, CurrentHolder: lane.Holder,
+			Tracker: t.Monitoring.LaneTracker(), Summarize: summarize, Backup: monitoring.CurrentBackup(view.Projection),
+			DiskFreePercent: freePct, DiskFreeBytes: freeBytes,
+		}
+		var out []*pb.Submission
+		caller, out = monitoring.ReconcileAlertSubmissions(t.ID, view.Projection, sig, admins)
+		return out, nil
+	})
+	for _, sub := range subs {
+		_, _ = t.submitBackground(caller, sub, now)
+	}
+}
+
+func (t *Tenant) setHostAlertRule(req protocol.AlertRuleRequest, subject string, now time.Time) ([]protocol.AlertRule, error) {
+	if now.IsZero() {
+		now = Now()
+	}
+	var caller platform.Member
+	var sub *pb.Submission
+	var audit protocol.AuditEntry
+	var prepErr error
+	_, _ = recordRead(t, context.Background(), func(view *Tenant) (struct{}, *platform.Error) {
+		caller, sub, audit, prepErr = monitoring.PrepareHostAlertRule(t.ID, subject, view.Projection, req, now)
+		return struct{}{}, nil
+	})
+	if prepErr != nil {
+		return nil, prepErr
+	}
+	if _, refusal := t.submitBackground(caller, sub, now); refusal != nil {
+		return nil, refusal
+	}
+	t.AuditLog.Remember(audit)
+	t.SyncAlerts(now)
+	rules, _ := recordRead(t, context.Background(), func(view *Tenant) ([]protocol.AlertRule, *platform.Error) {
+		return monitoring.CurrentAlertRules(view.Projection), nil
+	})
+	return rules, nil
+}

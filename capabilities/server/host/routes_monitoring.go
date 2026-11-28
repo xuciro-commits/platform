@@ -37,10 +37,26 @@ func (h *Host) routesMonitoring(rt *routes) {
 	rt.handle(transport.Route{Pattern: "GET /v1/monitoring/logs", Summary: "Operational logs visible to the caller, newest first, with retention coverage", Answer: protocol.ObservationPage{}, Query: []transport.Param{{Name: "from", Description: "Inclusive RFC 3339 start, default one hour before to"}, {Name: "to", Description: "Exclusive RFC 3339 end, default now"}, {Name: "level", Description: "debug, info, warn or error"}, {Name: "source", Description: "request, submit, run, worker, data or app"}, {Name: "app", Description: "app identity"}, {Name: "member", Description: "member identity; other members always read their own logs"}, {Name: "requestId", Description: "HTTP request identity"}, {Name: "traceId", Description: "W3C trace identity"}, {Name: "runId", Description: "owner run identity"}, {Name: "resource", Description: "resource identity"}, {Name: "q", Description: "search the redacted message and indexed attributes"}, {Name: "cursor", Description: "opaque cursor from the previous page"}, {Name: "limit", Description: "1-200, default 100"}}}, observed(h, monitoring.ObservationReads.Logs))
 	rt.handle(transport.Route{Pattern: "GET /v1/monitoring/traces", Summary: "Request traces visible to the caller, grouped by W3C trace identity", Answer: protocol.ObservationPage{}, Query: []transport.Param{{Name: "from", Description: "Inclusive RFC 3339 start"}, {Name: "to", Description: "Exclusive RFC 3339 end"}, {Name: "member", Description: "member identity"}, {Name: "app", Description: "application identity"}, {Name: "q", Description: "search the redacted message"}, {Name: "cursor", Description: "opaque cursor"}, {Name: "limit", Description: "1-200, default 100"}}}, observed(h, monitoring.ObservationReads.Traces))
 	rt.handle(transport.Route{Pattern: "GET /v1/monitoring/metrics", Summary: "Fixed operational rollups for the selected time window", Answer: protocol.ObservationSummary{}, Query: []transport.Param{{Name: "from", Description: "Inclusive RFC 3339 start"}, {Name: "to", Description: "Exclusive RFC 3339 end"}}}, observed(h, monitoring.ObservationReads.Metrics))
-	rt.recordRead(transport.Route{Pattern: "GET /v1/monitoring/alerts", Summary: "Active automations with a notification effect visible to the caller", Answer: []monitoring.MonitoringAlert{}}, transport.Answering(func(_ *http.Request, m platform.Member, t *Tenant) ([]monitoring.MonitoringAlert, *platform.Error) {
-		coverage := monitoring.MonitoringCoverage{Source: "alerts", Basis: "current"}
-		processes, refusal := monitoringRecords[protocol.Process](t, m, protocol.ProcessType, &coverage, h.Now())
-		return build.MonitoringAlerts(processes), refusal
+	rt.authorized(transport.Route{Pattern: "GET /v1/monitoring/alert-rules", Summary: "Data-driven operational alert rules for this workspace", Answer: []protocol.AlertRule{}}, controlowner.PlatformApp, []string{controlowner.Admin, protocol.Auditor}, transport.Answering(func(r *http.Request, _ platform.Member, t *Tenant) ([]protocol.AlertRule, *platform.Error) {
+		return recordRead(t, r.Context(), func(view *Tenant) ([]protocol.AlertRule, *platform.Error) {
+			return monitoring.CurrentAlertRules(view.Projection), nil
+		})
+	}))
+	rt.handle(transport.Route{Pattern: "GET /v1/monitoring/alerts", Summary: "Active operational and automation alerts visible to the caller", Answer: []monitoring.MonitoringAlert{}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) ([]monitoring.MonitoringAlert, *platform.Error) {
+		now := h.Now()
+		t.SyncAlerts(now)
+		return recordRead(t, r.Context(), func(view *Tenant) ([]monitoring.MonitoringAlert, *platform.Error) {
+			coverage := monitoring.MonitoringCoverage{Source: "alerts", Basis: "current"}
+			processes, refusal := monitoringRecords[protocol.Process](view, m, protocol.ProcessType, &coverage, now)
+			if refusal != nil {
+				return nil, refusal
+			}
+			out := build.MonitoringAlerts(processes)
+			if m.Holds(controlowner.PlatformApp, controlowner.Admin) || m.Holds(controlowner.PlatformApp, protocol.Auditor) {
+				out = append(monitoring.AsMonitoringAlerts(monitoring.CurrentOperationalAlerts(t.ID, view.Projection)), out...)
+			}
+			return out, nil
+		})
 	}))
 	rt.public(transport.Route{Pattern: "GET /readyz", Summary: "Whether this process can serve tenant reads from its journals and operational store"}, func(w http.ResponseWriter, r *http.Request) {
 		for _, t := range h.currentTenants() {

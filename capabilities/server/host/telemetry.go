@@ -35,8 +35,12 @@ func (t *Tenant) current() trace.SpanContext {
 }
 
 func (t *Tenant) observeLane() {
-	t.Lane.Observe(monitoring.LaneObserver(t.ID, func(holder string, held time.Duration) {
-		t.LastSlowHold.Store(&runtimekernel.LaneHold{Holder: holder, Seconds: held.Seconds(), At: time.Now().UTC()})
+	t.Lane.Observe(monitoring.LaneHoldObserver(t.ID, func(holder string, held time.Duration) {
+		if t.Monitoring != nil {
+			t.Monitoring.RecordLaneHold(holder, held, Now())
+		}
+	}, func(holder string, held time.Duration) {
+		t.LastSlowHold.Store(&runtimekernel.LaneHold{Holder: holder, Seconds: held.Seconds(), At: Now().UTC()})
 	}))
 }
 
