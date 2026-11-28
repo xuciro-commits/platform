@@ -3,7 +3,7 @@ package actions
 import (
 	"encoding/json"
 	"fmt"
-	"math"
+	"math/big"
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
 	ruleprotocol "platformserver/kernel/protocol"
 	"platformserver/kernel/records"
@@ -11,19 +11,18 @@ import (
 	"platformserver/services/ontology"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
 
 type propEdge struct {
 	parent, child string
-	ratio, loss   float64
+	ratio, loss   *big.Rat
 }
 
 type propDemand struct {
 	due        string
-	qty        float64
+	qty        *big.Rat
 	origin     string
 	sourceType string
 	sourceID   string
@@ -31,7 +30,7 @@ type propDemand struct {
 
 type propRequirement struct {
 	node       string
-	qty        float64
+	qty        *big.Rat
 	due        string
 	start      string
 	level      int
@@ -39,14 +38,6 @@ type propRequirement struct {
 	trace      string
 	sourceType string
 	sourceID   string
-}
-
-func roundProp(v float64) float64 {
-	return math.Round(v*10000) / 10000
-}
-
-func fmtProp(v float64) string {
-	return strconv.FormatFloat(roundProp(v), 'f', -1, 64)
 }
 
 func propString(item platform.ExprItem, name string) string {
@@ -67,24 +58,47 @@ func propString(item platform.ExprItem, name string) string {
 	return strings.Trim(string(v.Data), `"`)
 }
 
-func propFloat(item platform.ExprItem, name string) float64 {
+func propDecimal(item platform.ExprItem, name string) (*big.Rat, *platform.Error) {
 	if name == "" {
-		return 0
+		return new(big.Rat), nil
 	}
 	v, ok := item.Fields[name]
 	if !ok || v.Status != "value" {
-		return 0
+		return new(big.Rat), nil
 	}
-	var f float64
-	if json.Unmarshal(v.Data, &f) == nil {
-		return f
+	d, err := records.ParseLedgerDecimal(v.Data)
+	if err != nil {
+		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "{why}", err.Error())
 	}
-	var s string
-	if json.Unmarshal(v.Data, &s) == nil {
-		f, _ = strconv.ParseFloat(s, 64)
-		return f
+	return d, nil
+}
+
+func propOffsetDays(item platform.ExprItem, name string) (int, *platform.Error) {
+	d, err := propDecimal(item, name)
+	if err != nil {
+		return 0, err
 	}
-	return 0
+	two := big.NewInt(2)
+	num := new(big.Int).Mul(d.Num(), two)
+	den := new(big.Int).Mul(d.Denom(), two)
+	if num.Sign() >= 0 {
+		num.Add(num, d.Denom())
+	} else {
+		num.Sub(num, d.Denom())
+	}
+	q := new(big.Int).Quo(num, den)
+	if !q.IsInt64() || q.Int64() < -365000 || q.Int64() > 365000 {
+		return 0, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "offset days out of range")
+	}
+	return int(q.Int64()), nil
+}
+
+func propFormatDecimal(v *big.Rat) (string, *platform.Error) {
+	s, err := records.FormatLedgerDecimal(v)
+	if err != nil {
+		return "", platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "{why}", err.Error())
+	}
+	return s, nil
 }
 
 func propAddDays(day string, delta int) string {
@@ -145,7 +159,11 @@ func (b *Runtime) txnPropagate(c platform.Caller, receipt *pb.ChangeRecord, p pl
 		if item.ID != "" {
 			knownNodes[item.ID] = true
 			if p.Offset != "" {
-				offsets[item.ID] = int(math.Round(propFloat(item, p.Offset)))
+				off, offErr := propOffsetDays(item, p.Offset)
+				if offErr != nil {
+					return offErr
+				}
+				offsets[item.ID] = off
 			}
 		}
 	}
@@ -154,14 +172,23 @@ func (b *Runtime) txnPropagate(c platform.Caller, receipt *pb.ChangeRecord, p pl
 	for _, item := range ctx.Sets[p.Edges.Set].Items {
 		parent := propString(item, p.Edges.Parent)
 		child := propString(item, p.Edges.Child)
-		ratio := propFloat(item, p.Edges.Ratio)
-		loss := propFloat(item, p.Edges.Loss)
-		if parent == "" || child == "" || ratio <= 0 {
+		ratio, rErr := propDecimal(item, p.Edges.Ratio)
+		if rErr != nil {
+			return rErr
+		}
+		loss, lErr := propDecimal(item, p.Edges.Loss)
+		if lErr != nil {
+			return lErr
+		}
+		if parent == "" || child == "" || ratio.Sign() <= 0 {
 			continue
+		}
+		if loss.Sign() < 0 {
+			loss = new(big.Rat)
 		}
 		knownNodes[parent] = true
 		knownNodes[child] = true
-		adj[parent] = append(adj[parent], propEdge{parent: parent, child: child, ratio: ratio, loss: max(0, loss)})
+		adj[parent] = append(adj[parent], propEdge{parent: parent, child: child, ratio: ratio, loss: loss})
 	}
 	for k := range adj {
 		slices.SortFunc(adj[k], func(a, b propEdge) int { return strings.Compare(a.child, b.child) })
@@ -219,8 +246,11 @@ func (b *Runtime) txnPropagate(c platform.Caller, receipt *pb.ChangeRecord, p pl
 		}
 		for _, item := range ctx.Sets[d.Set].Items {
 			node := propString(item, d.Node)
-			qty := propFloat(item, d.Quantity)
-			if node == "" || qty <= 0 {
+			qty, qErr := propDecimal(item, d.Quantity)
+			if qErr != nil {
+				return qErr
+			}
+			if node == "" || qty.Sign() <= 0 {
 				continue
 			}
 			knownNodes[node] = true
@@ -244,11 +274,11 @@ func (b *Runtime) txnPropagate(c platform.Caller, receipt *pb.ChangeRecord, p pl
 
 	type propCredit struct {
 		due string
-		qty float64
+		qty *big.Rat
 	}
 	creditsByNode := map[string][]propCredit{}
-	creditTotal := map[string]float64{}
-	creditParts := map[string]map[string]float64{}
+	creditTotal := map[string]*big.Rat{}
+	creditParts := map[string]map[string]*big.Rat{}
 	var creditLabels []string
 	for _, cr := range p.Credits {
 		label := cr.Label
@@ -260,20 +290,30 @@ func (b *Runtime) txnPropagate(c platform.Caller, receipt *pb.ChangeRecord, p pl
 		}
 		for _, item := range ctx.Sets[cr.Set].Items {
 			node := propString(item, cr.Node)
-			qty := propFloat(item, cr.Quantity)
-			if node == "" || qty <= 0 {
+			qty, qErr := propDecimal(item, cr.Quantity)
+			if qErr != nil {
+				return qErr
+			}
+			if node == "" || qty.Sign() <= 0 {
 				continue
 			}
 			cdue := propString(item, cr.Due)
-			creditsByNode[node] = append(creditsByNode[node], propCredit{due: cdue, qty: qty})
-			creditTotal[node] = roundProp(creditTotal[node] + qty)
-			if creditParts[node] == nil {
-				creditParts[node] = map[string]float64{}
+			creditsByNode[node] = append(creditsByNode[node], propCredit{due: cdue, qty: new(big.Rat).Set(qty)})
+			if creditTotal[node] == nil {
+				creditTotal[node] = new(big.Rat)
 			}
-			creditParts[node][label] = roundProp(creditParts[node][label] + qty)
+			creditTotal[node].Add(creditTotal[node], qty)
+			if creditParts[node] == nil {
+				creditParts[node] = map[string]*big.Rat{}
+			}
+			if creditParts[node][label] == nil {
+				creditParts[node][label] = new(big.Rat)
+			}
+			creditParts[node][label].Add(creditParts[node][label], qty)
 		}
 	}
 
+	one := big.NewRat(1, 1)
 	var branchReqs, leafReqs []propRequirement
 	for lvl := 0; lvl <= maxLevel; lvl++ {
 		for _, node := range allNodes {
@@ -286,15 +326,16 @@ func (b *Runtime) txnPropagate(c platform.Caller, receipt *pb.ChangeRecord, p pl
 			}
 			byDue := map[string]*propDemand{}
 			var dues []string
-			var origins map[string][]string = map[string][]string{}
+			origins := map[string][]string{}
 			for _, r := range rows {
 				bkt := byDue[r.due]
 				if bkt == nil {
 					cp := r
+					cp.qty = new(big.Rat).Set(r.qty)
 					byDue[r.due] = &cp
 					dues = append(dues, r.due)
 				} else {
-					bkt.qty = roundProp(bkt.qty + r.qty)
+					bkt.qty.Add(bkt.qty, r.qty)
 					if bkt.sourceID == "" && r.sourceID != "" {
 						bkt.sourceType, bkt.sourceID = r.sourceType, r.sourceID
 					}
@@ -304,14 +345,21 @@ func (b *Runtime) txnPropagate(c platform.Caller, receipt *pb.ChangeRecord, p pl
 				}
 			}
 			slices.Sort(dues)
-			nodeCredits := slices.Clone(creditsByNode[node])
+			nodeCredits := make([]propCredit, len(creditsByNode[node]))
+			for i, cRow := range creditsByNode[node] {
+				nodeCredits[i] = propCredit{due: cRow.due, qty: new(big.Rat).Set(cRow.qty)}
+			}
 			slices.SortFunc(nodeCredits, func(a, b propCredit) int { return strings.Compare(a.due, b.due) })
 			creditNote := ""
-			if creditTotal[node] > 0 && len(creditParts[node]) > 0 {
+			if creditTotal[node] != nil && creditTotal[node].Sign() > 0 && len(creditParts[node]) > 0 {
 				var parts []string
 				for _, lb := range creditLabels {
-					if v := creditParts[node][lb]; v > 0 {
-						parts = append(parts, lb+":"+fmtProp(v))
+					if v := creditParts[node][lb]; v != nil && v.Sign() > 0 {
+						vStr, fErr := propFormatDecimal(v)
+						if fErr != nil {
+							return fErr
+						}
+						parts = append(parts, lb+":"+vStr)
 					}
 				}
 				if len(parts) > 0 {
@@ -320,27 +368,42 @@ func (b *Runtime) txnPropagate(c platform.Caller, receipt *pb.ChangeRecord, p pl
 			}
 			for _, due := range dues {
 				bkt := byDue[due]
-				need := bkt.qty
-				deducted := 0.0
+				need := new(big.Rat).Set(bkt.qty)
+				deducted := new(big.Rat)
 				for ci := range nodeCredits {
-					if need <= 1e-9 {
+					if need.Sign() <= 0 {
 						break
 					}
-					if nodeCredits[ci].qty <= 1e-9 || (nodeCredits[ci].due != "" && nodeCredits[ci].due > due) {
+					if nodeCredits[ci].qty.Sign() <= 0 || (nodeCredits[ci].due != "" && nodeCredits[ci].due > due) {
 						continue
 					}
-					use := min(nodeCredits[ci].qty, need)
-					nodeCredits[ci].qty = roundProp(nodeCredits[ci].qty - use)
-					need = roundProp(need - use)
-					deducted = roundProp(deducted + use)
+					use := new(big.Rat).Set(need)
+					if nodeCredits[ci].qty.Cmp(use) < 0 {
+						use.Set(nodeCredits[ci].qty)
+					}
+					nodeCredits[ci].qty.Sub(nodeCredits[ci].qty, use)
+					need.Sub(need, use)
+					deducted.Add(deducted, use)
 				}
-				net := roundProp(bkt.qty - deducted)
-				if net <= 1e-9 {
+				net := new(big.Rat).Sub(bkt.qty, deducted)
+				if net.Sign() <= 0 {
 					continue
+				}
+				grossStr, gErr := propFormatDecimal(bkt.qty)
+				if gErr != nil {
+					return gErr
+				}
+				deductedStr, dErr := propFormatDecimal(deducted)
+				if dErr != nil {
+					return dErr
+				}
+				netStr, nErr := propFormatDecimal(net)
+				if nErr != nil {
+					return nErr
 				}
 				start := propAddDays(due, -offsets[node])
 				originStr := strings.Join(origins[due], ", ")
-				traceStr := fmt.Sprintf("gross %s - supply %s%s = net %s", fmtProp(bkt.qty), fmtProp(deducted), creditNote, fmtProp(net))
+				traceStr := fmt.Sprintf("gross %s - supply %s%s = net %s", grossStr, deductedStr, creditNote, netStr)
 				req := propRequirement{
 					node: node, qty: net, due: due, start: start, level: lvl,
 					origin: originStr, trace: traceStr, sourceType: bkt.sourceType, sourceID: bkt.sourceID,
@@ -348,9 +411,14 @@ func (b *Runtime) txnPropagate(c platform.Caller, receipt *pb.ChangeRecord, p pl
 				if len(adj[node]) > 0 {
 					branchReqs = append(branchReqs, req)
 					for _, e := range adj[node] {
-						childQty := roundProp(net * e.ratio * (1 + e.loss))
-						if childQty <= 1e-9 {
+						factor := new(big.Rat).Add(one, e.loss)
+						childQty := new(big.Rat).Mul(net, e.ratio)
+						childQty.Mul(childQty, factor)
+						if childQty.Sign() <= 0 {
 							continue
+						}
+						if _, cErr := propFormatDecimal(childQty); cErr != nil {
+							return cErr
 						}
 						childOrigin := originStr
 						if childOrigin == "" {
@@ -449,9 +517,13 @@ func (b *Runtime) txnPropagate(c platform.Caller, receipt *pb.ChangeRecord, p pl
 			if *iterations > platform.TxnMaxIterations {
 				return platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "Transaction iteration exceeds its limit")
 			}
+			qtyStr, fErr := propFormatDecimal(req.qty)
+			if fErr != nil {
+				return fErr
+			}
 			patch := map[string]any{
 				tgt.Node:     req.node,
-				tgt.Quantity: json.Number(fmtProp(req.qty)),
+				tgt.Quantity: json.Number(qtyStr),
 				tgt.Due:      req.due,
 			}
 			for k, v := range extraPatch {

@@ -1,6 +1,7 @@
 package host
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"math"
@@ -575,6 +576,38 @@ func TestInvariantK59ContractReadsInFlightAndGraphPropagation(t *testing.T) {
 	confirmedLeaf := readRec("provider.leafplan", confirmedLeafID)
 	if confirmedLeaf["state"] != "confirmed" {
 		t.Fatalf("confirmed proposal must remain confirmed across re-runs: %+v", confirmedLeaf)
+	}
+
+	submitAs("provider.unitnode.create", "provider.unitnode", "N-PREC-P", map[string]any{"title": "Precision Parent", "offsetdays": 1})
+	submitAs("provider.unitnode.create", "provider.unitnode", "N-PREC-C", map[string]any{"title": "Precision Child", "offsetdays": 2})
+	submitAs("provider.graphlink.create", "provider.graphlink", "EPREC", map[string]any{"parent": "N-PREC-P", "child": "N-PREC-C", "ratio": json.Number("0.125"), "loss": json.Number("0.03")})
+	submitAs("provider.demandrow.create", "provider.demandrow", "DEM-PREC", map[string]any{"node": "N-PREC-P", "quantity": json.Number("1"), "due": "2026-06-10", "docid": "V1"})
+	submitAs("provider.creditrow.create", "provider.creditrow", "CRD-PREC-C", map[string]any{"node": "N-PREC-C", "quantity": json.Number("0.000005")})
+	submitAs("provider.planrun.execute", "provider.planrun", "RUN1", map[string]any{})
+
+	leafPage, refusal := target.Records(t.Context(), admin, "provider.leafplan", platform.Query{Sort: []string{"id"}, Limit: 100}, invariantClock)
+	if refusal != nil {
+		t.Fatalf("list leafplan after precision run: %v", refusal)
+	}
+	dec := json.NewDecoder(bytes.NewReader(platform.Raw(leafPage.Records)))
+	dec.UseNumber()
+	var exactLeaves []map[string]any
+	if err := dec.Decode(&exactLeaves); err != nil {
+		t.Fatal(err)
+	}
+	foundPrecLeaf := false
+	for _, row := range exactLeaves {
+		if row["node"] == "N-PREC-C" {
+			foundPrecLeaf = true
+			qtyNum, _ := row["quantity"].(json.Number)
+			traceText, _ := row["trace"].(string)
+			if string(qtyNum) != "0.128745" || traceText != "gross 0.12875 - supply 0.000005 (available:0.000005) = net 0.128745" {
+				t.Fatalf("expected exact ledger decimal 0.128745 without float64/1e-4 rounding, got qty=%q trace=%q", qtyNum, traceText)
+			}
+		}
+	}
+	if !foundPrecLeaf {
+		t.Fatalf("expected N-PREC-C leaf plan in %+v", exactLeaves)
 	}
 
 	submitAs("provider.graphlink.create", "provider.graphlink", "ECYCLE", map[string]any{"parent": "N-RAW", "child": "N-TOP", "ratio": 1, "loss": 0})

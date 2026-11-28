@@ -314,3 +314,39 @@ func negateLedgerAmount(kind string, raw json.RawMessage) (json.RawMessage, erro
 	}
 	return ledgerJSON(v.Num().Int64()), nil
 }
+
+func ParseLedgerDecimal(raw json.RawMessage) (*big.Rat, error) {
+	if len(raw) == 0 || string(raw) == "null" || string(raw) == `""` {
+		return new(big.Rat), nil
+	}
+	if raw[0] == '"' {
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return nil, fmt.Errorf("invalid numeric amount")
+		}
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return new(big.Rat), nil
+		}
+		raw = json.RawMessage(s)
+	}
+	v, currency, err := ledgerNumber(raw)
+	if err != nil {
+		return nil, err
+	}
+	if currency != "" {
+		return nil, fmt.Errorf("unexpected currency")
+	}
+	return v, nil
+}
+
+func FormatLedgerDecimal(v *big.Rat) (string, error) {
+	if v == nil {
+		return "0", nil
+	}
+	raw, err := finiteLedgerDecimal(v)
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
+}

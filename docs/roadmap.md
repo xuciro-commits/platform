@@ -53,15 +53,6 @@
 - 达不到第一档的先剖析再修；性能修复按内核的规矩单独提交，用不变量守住复杂度。
 
 
-## 硬化
-
-拥有：安全评审涉及的修复（跨路径，改到最小）、`make test-security-pg` 的用例、租户 `sim`、`frontend/e2e/erp-marketplace.spec.ts` 的演示、`services/actions/txn_propagate.go`。
-顺序：债。
-
-### 债
-
-- `propagate` 的数量从 `float64` 改成平台的十进制，与账本同一种数；在 [domain](domain.md) 写明它的语义（比例、损耗、提前期偏移、低层码），之后不再加行业参数。
-
 ## 性能
 
 基线（11-25，M3 Pro，隔离 PostgreSQL，`.build/load/gpt-kernel-throughput-20261125/`）：同租户写入 1 并发 77 次/秒、P50 7 ms，64 并发反降到 34 次/秒、
