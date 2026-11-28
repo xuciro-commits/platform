@@ -46,7 +46,10 @@ func CompileOrder(info platform.RecordTypeInfo, names []string) (SortOrder, erro
 }
 
 func (order SortOrder) Keys(value reflect.Value) []any {
-	keys := make([]any, 0, len(order.keys)+1)
+	return order.appendKeys(make([]any, 0, len(order.keys)+1), value)
+}
+
+func (order SortOrder) appendKeys(keys []any, value reflect.Value) []any {
 	for _, key := range order.keys {
 		of := key.Of(value)
 		if text, ok := of.(string); ok && order.collator != nil && key.stamp == "" && (key.field.Type == "text" || key.field.Type == "longtext") {
@@ -74,6 +77,7 @@ type SortedPage struct {
 	order                      SortOrder
 	offset, limit, keep, total int
 	rows                       []sortedRow
+	scratch                    []any
 }
 
 type sortedRow struct {
@@ -94,12 +98,13 @@ func (order SortOrder) Page(offset, limit int) *SortedPage {
 
 func (p *SortedPage) Add(value reflect.Value) {
 	p.total++
-	row := sortedRow{value: value, keys: p.order.Keys(value)}
 	if p.keep == 0 {
+		row := sortedRow{value: value, keys: p.order.Keys(value)}
 		p.rows = append(p.rows, row)
 		return
 	}
 	if len(p.rows) < p.keep {
+		row := sortedRow{value: value, keys: p.order.Keys(value)}
 		p.rows = append(p.rows, row)
 		for i := len(p.rows) - 1; i > 0; {
 			parent := (i - 1) / 2
@@ -111,10 +116,11 @@ func (p *SortedPage) Add(value reflect.Value) {
 		}
 		return
 	}
-	if p.order.Compare(row.keys, p.rows[0].keys) >= 0 {
+	p.scratch = p.order.appendKeys(p.scratch[:0], value)
+	if p.order.Compare(p.scratch, p.rows[0].keys) >= 0 {
 		return
 	}
-	p.rows[0] = row
+	p.rows[0], p.scratch = sortedRow{value: value, keys: p.scratch}, p.rows[0].keys
 	for i := 0; ; {
 		child := i*2 + 1
 		if child >= len(p.rows) {
@@ -142,7 +148,7 @@ func (p *SortedPage) Result() ([]reflect.Value, int) {
 	for _, row := range p.rows[start:end] {
 		out = append(out, row.value)
 	}
-	p.rows = nil
+	p.rows, p.scratch = nil, nil
 	return out, p.total
 }
 
@@ -265,6 +271,10 @@ func CompareValues(a, b any) int {
 	case time.Time:
 		y, _ := b.(time.Time)
 		return x.Compare(y)
+	case string:
+		if y, ok := b.(string); ok {
+			return strings.Compare(x, y)
+		}
 	}
 	return strings.Compare(fmt.Sprint(a), fmt.Sprint(b))
 }

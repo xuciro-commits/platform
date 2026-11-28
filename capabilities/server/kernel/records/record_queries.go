@@ -545,16 +545,21 @@ func (s *Store) Histogram(et *Type, q AggregateQuery, rows []reflect.Value) (Agg
 	for i := range result.Buckets {
 		result.Buckets[i] = HistogramBucket{Lower: histogramBound(edges[i]), Upper: histogramBound(edges[i+1]), UpperInclusive: i == h.Bins-1}
 	}
-	var ratio big.Rat
-	var bucket big.Int
+	var left, right big.Int
+	compare := func(a, b *big.Rat) int {
+		left.Mul(a.Num(), b.Denom())
+		right.Mul(b.Num(), a.Denom())
+		return left.Cmp(&right)
+	}
 	for _, value := range values {
-		ratio.Sub(value, minimum)
-		ratio.Quo(&ratio, step)
-		index := bucket.Quo(ratio.Num(), ratio.Denom()).Int64()
-		if index == int64(h.Bins) {
+		index, exact := slices.BinarySearchFunc(edges, value, compare)
+		if !exact {
 			index--
 		}
-		if index < 0 || index >= int64(h.Bins) {
+		if index == h.Bins {
+			index--
+		}
+		if index < 0 || index >= h.Bins {
 			return Aggregate{}, invalid
 		}
 		result.Buckets[index].Count++

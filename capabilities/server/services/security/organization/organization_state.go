@@ -59,45 +59,47 @@ func (e *Enterprise) AcceptedState() (json.RawMessage, error) {
 }
 
 func (*Enterprise) ValidateAcceptedState(raw json.RawMessage) error {
+	_, err := decodeAcceptedModel(raw)
+	return err
+}
+
+func decodeAcceptedModel(raw json.RawMessage) (Model, error) {
 	var model Model
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&model); err != nil {
-		return err
+		return Model{}, err
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
-		return fmt.Errorf("accepted enterprise state has trailing data")
+		return Model{}, fmt.Errorf("accepted enterprise state has trailing data")
 	}
 	ids := map[string]bool{}
 	for _, element := range model.Elements {
 		if element.ID == "" || ids[element.ID] {
-			return fmt.Errorf("accepted enterprise state has an invalid element")
+			return Model{}, fmt.Errorf("accepted enterprise state has an invalid element")
 		}
 		ids[element.ID] = true
 	}
 	ids = map[string]bool{}
 	for _, relationship := range model.Relationships {
 		if relationship.ID == "" || ids[relationship.ID] {
-			return fmt.Errorf("accepted enterprise state has an invalid relationship")
+			return Model{}, fmt.Errorf("accepted enterprise state has an invalid relationship")
 		}
 		ids[relationship.ID] = true
 	}
 	ids = map[string]bool{}
 	for _, view := range model.Views {
 		if view.ID == "" || ids[view.ID] {
-			return fmt.Errorf("accepted enterprise state has an invalid view")
+			return Model{}, fmt.Errorf("accepted enterprise state has an invalid view")
 		}
 		ids[view.ID] = true
 	}
-	return nil
+	return model, nil
 }
 
 func (e *Enterprise) ApplyAcceptedState(raw json.RawMessage) error {
-	if err := e.ValidateAcceptedState(raw); err != nil {
-		return err
-	}
-	var model Model
-	if err := json.Unmarshal(raw, &model); err != nil {
+	model, err := decodeAcceptedModel(raw)
+	if err != nil {
 		return err
 	}
 	e.mu.Lock()
