@@ -63,11 +63,7 @@
 ## 硬化
 
 拥有：安全评审涉及的修复（跨路径，改到最小）、`make test-security-pg` 的用例、租户 `sim`、`frontend/e2e/erp-marketplace.spec.ts` 的演示、`services/actions/txn_propagate.go`。
-顺序：4.x → 债。
-
-### 4.x 阶段 4 门槛演示（第 1–6 步）
-
-- 用发行版在空租户连续走第 1–6 步，录屏、日志与结论交负责人；做完删掉 plan 里的阶段 4 一节。
+顺序：债。
 
 ### 债
 
