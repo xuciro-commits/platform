@@ -184,7 +184,7 @@ func (h *Host) Handler() http.Handler {
 			h.web = transport.LoadWeb(h.Web)
 		}
 		web := h.web
-		mux.Handle("GET /", web)
+		mux.Handle("/", web)
 	}
 	if h.limiter == nil {
 		h.limiter = transport.LimiterFromEnv()

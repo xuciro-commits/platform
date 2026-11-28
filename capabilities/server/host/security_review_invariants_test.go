@@ -15,12 +15,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
 	runtimekernel "platformserver/kernel"
 	runtimeprotocol "platformserver/kernel/protocol"
+	"platformserver/kernel/transport"
 	"platformserver/platform"
 	"platformserver/services/actions"
 	agentowner "platformserver/services/ai/delegation"
@@ -638,5 +640,60 @@ func TestInvariantSecurityReviewLogRedaction(t *testing.T) {
 		if strings.Contains(redacted, forbidden) {
 			t.Fatalf("RedactLogText leaked %q: %s", forbidden, redacted)
 		}
+	}
+}
+
+func TestInvariantEmbeddedWebCoexistsWithPrefixRoutes(t *testing.T) {
+	transport.RegisterEmbeddedWeb(fstest.MapFS{
+		"index.html":             &fstest.MapFile{Data: []byte("<!doctype html><title>Embedded Platform</title>")},
+		"assets/app-12345678.js": &fstest.MapFile{Data: []byte("console.log('ok');")},
+	})
+	defer transport.RegisterEmbeddedWeb(nil)
+
+	live := newObservationTenant(t, "invariant-embed-web")
+	host := NewHost(Tokens(map[string]string{"admin-tok": "admin"}), live.Tenant)
+	host.Web = "embedded"
+	handler := host.Handler()
+
+	req := func(method, target string) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, "http://workspace.local"+target, nil)
+		r.Header.Set("Origin", "http://workspace.local")
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, r)
+		return rec
+	}
+
+	root := req(http.MethodGet, "/")
+	if root.Code != http.StatusOK || !strings.Contains(root.Body.String(), "Embedded Platform") {
+		t.Fatalf("GET / expected embedded index.html, got %d: %s", root.Code, root.Body)
+	}
+	spa := req(http.MethodGet, "/crm/leads")
+	if spa.Code != http.StatusOK || !strings.Contains(spa.Body.String(), "Embedded Platform") {
+		t.Fatalf("GET /crm/leads expected SPA fallback index.html, got %d: %s", spa.Code, spa.Body)
+	}
+	asset := req(http.MethodGet, "/assets/app-12345678.js")
+	if asset.Code != http.StatusOK || !strings.Contains(asset.Header().Get("Cache-Control"), "immutable") {
+		t.Fatalf("GET hashed asset expected 200 immutable, got %d (%q)", asset.Code, asset.Header().Get("Cache-Control"))
+	}
+	head := req(http.MethodHead, "/")
+	if head.Code != http.StatusOK || head.Body.Len() != 0 {
+		t.Fatalf("HEAD / expected 200 with empty body, got %d (%d bytes)", head.Code, head.Body.Len())
+	}
+	if post := req(http.MethodPost, "/"); post.Code != http.StatusMethodNotAllowed || post.Header().Get("Allow") != "GET, HEAD" {
+		t.Fatalf("POST / on static web fallback must return 405 Allow: GET, HEAD, got %d (%q)", post.Code, post.Header().Get("Allow"))
+	}
+	if apiMiss := req(http.MethodGet, "/v1/unknown/a/b/c/d"); apiMiss.Code != http.StatusNotFound || strings.Contains(apiMiss.Body.String(), "Embedded Platform") {
+		t.Fatalf("unmatched GET /v1/ route must return 404 without HTML fallback, got %d: %s", apiMiss.Code, apiMiss.Body)
+	}
+	if apiPostMiss := req(http.MethodPost, "/v1/unknown/a/b/c/d"); apiPostMiss.Code != http.StatusNotFound {
+		t.Fatalf("unmatched POST /v1/ route must return 404 instead of 405, got %d", apiPostMiss.Code)
+	}
+	if mcpGet := req(http.MethodGet, "/mcp"); mcpGet.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET /mcp must reach MCP method guard (405), got %d", mcpGet.Code)
+	}
+	if autoloop := req(http.MethodPost, "/autoloop/missing/v1/events"); autoloop.Code != http.StatusNotFound || strings.Contains(autoloop.Body.String(), "Embedded Platform") {
+		t.Fatalf("POST /autoloop/ must reach autoloop handler (404), got %d: %s", autoloop.Code, autoloop.Body)
 	}
 }

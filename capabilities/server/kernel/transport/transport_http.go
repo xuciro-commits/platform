@@ -625,6 +625,15 @@ func (f *WebFiles) add(key, name string, body []byte) {
 }
 
 func (f *WebFiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/v1" || strings.HasPrefix(r.URL.Path, "/v1/") || r.URL.Path == "/debug" || strings.HasPrefix(r.URL.Path, "/debug/") || strings.HasPrefix(r.URL.Path, "/mcp/") || r.URL.Path == "/autoloop" || strings.HasPrefix(r.URL.Path, "/autoloop/") {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
 	asset, ok := f.files[path.Clean("/"+r.URL.Path)]
 	if !ok || r.URL.Path == "/" {
 		asset = f.index
