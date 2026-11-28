@@ -8,9 +8,11 @@ import (
 )
 
 type IdentityEntrance struct {
-	Entry  func(string) (protocol.IdentityEntry, bool)
-	Accept func(*http.Request, string, string) (MeTenant, *platform.Error)
-	Create func(protocol.WorkspaceCreate, string) (MeTenant, int)
+	Entry       func(string) (protocol.IdentityEntry, bool)
+	Accept      func(*http.Request, string, string) (MeTenant, *platform.Error)
+	PreviewLink func(string) (protocol.InviteLinkPreview, bool)
+	AcceptLink  func(*http.Request, string, string) (MeTenant, *platform.Error)
+	Create      func(protocol.WorkspaceCreate, string) (MeTenant, int)
 }
 
 func (e IdentityEntrance) Routes(register func(Route, http.HandlerFunc)) {
@@ -25,6 +27,19 @@ func (e IdentityEntrance) Routes(register func(Route, http.HandlerFunc)) {
 			handler(w, r, identity)
 		})
 	}
+	register(Route{Pattern: "GET /v1/auth/invite-links/{token}", Summary: "Preview an active workspace invite link before or after signing in", Answer: protocol.InviteLinkPreview{}}, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if e.PreviewLink == nil {
+			WriteJSON(w, http.StatusNotFound, map[string]string{"error": "The invitation is not available."})
+			return
+		}
+		preview, ok := e.PreviewLink(r.PathValue("token"))
+		if !ok {
+			WriteJSON(w, http.StatusNotFound, map[string]string{"error": "The invitation is not available."})
+			return
+		}
+		WriteJSON(w, http.StatusOK, preview)
+	})
 	route(Route{Pattern: "GET /v1/auth/me", Summary: "Authenticated identity and available workspaces before choosing a tenant", Answer: protocol.IdentityEntry{}}, func(w http.ResponseWriter, r *http.Request, identity protocol.IdentityEntry) {
 		WriteJSON(w, 200, identity)
 	})
@@ -35,6 +50,14 @@ func (e IdentityEntrance) Routes(register func(Route, http.HandlerFunc)) {
 			return
 		}
 		answer, refusal := e.Accept(r, id, identity.Subject)
+		Answer(w, answer, refusal)
+	})
+	route(Route{Pattern: "POST /v1/auth/invite-links/{token}/accept", Summary: "Join a workspace through an active invite link as the authenticated email identity", Answer: MeTenant{}}, func(w http.ResponseWriter, r *http.Request, identity protocol.IdentityEntry) {
+		if e.AcceptLink == nil {
+			WriteJSON(w, http.StatusNotFound, map[string]string{"error": "The invitation is not available."})
+			return
+		}
+		answer, refusal := e.AcceptLink(r, r.PathValue("token"), identity.Subject)
 		Answer(w, answer, refusal)
 	})
 	route(Route{Pattern: "POST /v1/auth/workspaces", Summary: "Create a workspace with the authenticated identity as its first administrator", Body: protocol.WorkspaceCreate{}, Answer: MeTenant{}}, func(w http.ResponseWriter, r *http.Request, identity protocol.IdentityEntry) {

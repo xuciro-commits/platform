@@ -30,12 +30,7 @@
 ## 开通
 
 拥有：`services/security/control` 的租户、身份、邀请与接入申请，`services/security/idp`，宿主的建租户路径，前端的落地页、注册、开通向导与工作区设置，trunk `signup.spec.ts`、`workspace.spec.ts` 里成员与搬家的步骤。
-顺序：5.1c → 5.2a → 5.2b → 5.2c。
-
-### 5.1c 邀请
-
-- 按邮箱或链接邀请，带角色，可撤回，有到期；被邀请的陌生人走同一个注册页，接受即成员。
-- 验收：trunk `signup.spec.ts`，新宿主从落地页到两位同事看到 CRM，十分钟内走完，用时写进提交。
+顺序：5.2a → 5.2b → 5.2c。
 
 ### 5.2a 成员自管
 

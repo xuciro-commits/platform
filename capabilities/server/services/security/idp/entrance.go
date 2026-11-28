@@ -25,6 +25,24 @@ type Entrance struct {
 	Workspaces             func() []WorkspaceIdentity
 }
 
+func (h Entrance) MatchInviteLink(token string) (string, string, protocol.InviteLinkPreview, bool) {
+	now := h.Now()
+	for _, ws := range h.Workspaces() {
+		if ws.Stopped || ws.Owner == nil {
+			continue
+		}
+		if linkID, preview, ok := ws.Owner.MatchInviteLink(token, now); ok {
+			return ws.ID, linkID, preview, true
+		}
+	}
+	return "", "", protocol.InviteLinkPreview{}, false
+}
+
+func (h Entrance) PreviewInviteLink(token string) (protocol.InviteLinkPreview, bool) {
+	_, _, preview, ok := h.MatchInviteLink(token)
+	return preview, ok
+}
+
 func (h Entrance) Entry(authorization string) (protocol.IdentityEntry, bool) {
 	token, ok := strings.CutPrefix(authorization, "Bearer ")
 	if !ok || token == "" || strings.HasPrefix(token, "pat_") || strings.HasPrefix(token, "dmcp_") || h.Authenticate == nil {
@@ -105,4 +123,13 @@ func LoginIdentities(scopes []WorkspaceIdentity) []protocol.LoginIdentity {
 		}
 	}
 	return out
+}
+
+func AuthenticateUser(authorization string, auth Authenticate) (string, bool) {
+	tok, ok := strings.CutPrefix(strings.TrimSpace(authorization), "Bearer ")
+	if !ok || strings.TrimSpace(tok) == "" || auth == nil {
+		return "", false
+	}
+	subject, valid := auth(strings.TrimSpace(tok))
+	return subject, valid && strings.HasPrefix(subject, "user:")
 }

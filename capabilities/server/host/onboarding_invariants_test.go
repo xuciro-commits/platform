@@ -545,3 +545,236 @@ func TestInvariantOnboardingCreateWorkspaceIdempotentChain(t *testing.T) {
 		t.Fatalf("founder /v1/me missing language/timezone settings: %d %s", rec.Code, raw)
 	}
 }
+
+func TestInvariantOnboardingInviteByEmailAndLinkRevokeExpiry(t *testing.T) {
+	if persistence.FormatEpoch != 1 {
+		t.Fatalf("format epoch changed: got %d want 1", persistence.FormatEpoch)
+	}
+	now := invariantClock
+	workDir := t.TempDir()
+	mailbox, err := idp.StartLoopbackMailbox(workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = mailbox.Close() })
+	t.Setenv("PLATFORM_PUBLIC_URL", "http://127.0.0.1:19400")
+
+	key, err := idp.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := idp.NewLocal(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts := idp.NewAccounts(signer, idp.AccountOptions{
+		Path:     filepath.Join(workDir, "idp-accounts.json"),
+		TokenTTL: 12 * time.Hour,
+		Captured: mailbox,
+	})
+
+	adminSeat := runtimeprotocol.Seat{
+		Subjects: []string{"user:founder@chenxing.test"},
+		Member:   platform.Member{ID: "founder", Roles: map[string]string{"platform": "admin"}},
+	}
+	live := newInvariantTenant(t, "chenxing", adminSeat)
+	live.settings.Defaults(map[string]string{"name": "晨星科技"})
+
+	actions.SetDefaultIdentityMail(mailbox.Endpoint())
+	t.Cleanup(func() { actions.SetDefaultIdentityMail(runtimeprotocol.MailChannel{}) })
+
+	h := NewHost(nil, live.Tenant)
+	h.Now = func() time.Time { return now }
+	h.Development = true
+	h.MailEndpoint = mailbox.Endpoint()
+	h.EnableLocalOnboarding(accounts)
+	handler := h.Handler()
+
+	call := func(method, path, bearer, tenantHdr string, body any) (*httptest.ResponseRecorder, []byte) {
+		t.Helper()
+		var raw []byte
+		if body != nil {
+			raw, _ = json.Marshal(body)
+		}
+		req := httptest.NewRequest(method, path, bytes.NewReader(raw))
+		req.RemoteAddr = "127.0.0.1:54321"
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		if tenantHdr != "" {
+			req.Header.Set(TenantHeader, tenantHdr)
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec, rec.Body.Bytes()
+	}
+
+	signUp := func(email string) runtimeprotocol.AuthSession {
+		t.Helper()
+		rec, raw := call(http.MethodPost, "/v1/auth/email/code", "", "", runtimeprotocol.EmailCodeRequest{Email: email})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("code request for %s failed: %d %s", email, rec.Code, raw)
+		}
+		_, raw = call(http.MethodGet, "/v1/dev/mailbox?to="+email, "", "", nil)
+		var letters []runtimeprotocol.CapturedMail
+		_ = json.Unmarshal(raw, &letters)
+		if len(letters) == 0 {
+			t.Fatalf("no verification email for %s", email)
+		}
+		code := regexp.MustCompile(`\b(\d{6})\b`).FindStringSubmatch(letters[len(letters)-1].Text)[1]
+		rec, raw = call(http.MethodPost, "/v1/auth/email/verify", "", "", runtimeprotocol.EmailVerifyRequest{Email: email, Code: code})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("verify for %s failed: %d %s", email, rec.Code, raw)
+		}
+		var sess runtimeprotocol.AuthSession
+		if err := json.Unmarshal(raw, &sess); err != nil {
+			t.Fatal(err)
+		}
+		return sess
+	}
+
+	founderSess := signUp("founder@chenxing.test")
+	admin, _ := live.Member("founder")
+	submitAs := func(schema, typ, id string, payload any) {
+		t.Helper()
+		sub := live.submission(schema, typ, id, payload)
+		sub.Authority, sub.PrincipalId = "platform", "founder"
+		if _, refusal := live.Submit(admin, sub, now); refusal != nil {
+			t.Fatalf("%s(%s): %v", schema, id, refusal)
+		}
+	}
+
+	submitAs(controlowner.SchemaInvite, controlowner.MemberType, "colleague-email", map[string]any{"subject": "user:colleague1@chenxing.test"})
+	submitAs(controlowner.SchemaGrant, controlowner.MemberType, "colleague-email", map[string]any{"app": "build", "role": "builder"})
+	submitAs(controlowner.SchemaInviteSend, controlowner.MemberType, "colleague-email", map[string]any{"expiresInDays": 3})
+	live.Dispatch(now)
+
+	_, raw := call(http.MethodGet, "/v1/dev/mailbox?to=colleague1@chenxing.test", "", "", nil)
+	var inviteLetters []runtimeprotocol.CapturedMail
+	_ = json.Unmarshal(raw, &inviteLetters)
+	if len(inviteLetters) != 1 || !strings.Contains(inviteLetters[0].Text, "/signup") {
+		t.Fatalf("expected invitation email pointing to /signup, got %+v", inviteLetters)
+	}
+
+	submitAs(controlowner.SchemaInvite, controlowner.MemberType, "colleague-revoked", map[string]any{"subject": "user:revoked@chenxing.test"})
+	submitAs(controlowner.SchemaInviteSend, controlowner.MemberType, "colleague-revoked", map[string]any{"expiresInDays": 7})
+	submitAs(controlowner.SchemaInviteRevoke, controlowner.MemberType, "colleague-revoked", map[string]any{})
+	revokedSess := signUp("revoked@chenxing.test")
+	rec, _ := call(http.MethodPost, "/v1/auth/invitations/chenxing/accept", revokedSess.Token, "", map[string]any{})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("revoked email invitation must fail with 403, got %d", rec.Code)
+	}
+
+	submitAs(controlowner.SchemaInvite, controlowner.MemberType, "colleague-short", map[string]any{"subject": "user:short@chenxing.test"})
+	submitAs(controlowner.SchemaInviteSend, controlowner.MemberType, "colleague-short", map[string]any{"expiresInDays": 1})
+
+	colleague1Sess := signUp("colleague1@chenxing.test")
+	rec, raw = call(http.MethodPost, "/v1/auth/invitations/chenxing/accept", colleague1Sess.Token, "", map[string]any{})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("colleague1 accept failed: %d %s", rec.Code, raw)
+	}
+	if m1, ok := live.Member("colleague-email"); !ok || !m1.Active() || !m1.Holds("build", "builder") {
+		t.Fatalf("colleague1 should hold build:builder after accepting email invite, got %+v", m1)
+	}
+
+	rec, _ = call(http.MethodGet, "/v1/invite-links", colleague1Sess.Token, "chenxing", nil)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("non-admin must not read invite links, got %d", rec.Code)
+	}
+
+	submitAs(controlowner.SchemaInviteLinkCreate, controlowner.InviteLinkType, "link-active", map[string]any{
+		"label":         "Engineering link",
+		"grants":        []map[string]string{{"app": "build", "role": "builder"}},
+		"expiresInDays": 7,
+	})
+	submitAs(controlowner.SchemaInviteLinkCreate, controlowner.InviteLinkType, "link-revoked", map[string]any{
+		"label":         "Revoked link",
+		"grants":        []map[string]string{{"app": "build", "role": "user"}},
+		"expiresInDays": 7,
+	})
+	submitAs(controlowner.SchemaInviteLinkCreate, controlowner.InviteLinkType, "link-short", map[string]any{
+		"label":         "1-day link",
+		"grants":        []map[string]string{{"app": "build", "role": "user"}},
+		"expiresInDays": 1,
+	})
+
+	rec, raw = call(http.MethodGet, "/v1/invite-links", founderSess.Token, "chenxing", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("founder GET /v1/invite-links failed: %d %s", rec.Code, raw)
+	}
+	var links []runtimeprotocol.InviteLinkView
+	if err := json.Unmarshal(raw, &links); err != nil || len(links) != 3 {
+		t.Fatalf("expected 3 invite links, got %d (err=%v): %s", len(links), err, raw)
+	}
+	tokenByID := map[string]string{}
+	for _, item := range links {
+		if !strings.HasPrefix(item.Token, "inv_") {
+			t.Fatalf("expected inv_ token on active link %s, got %+v", item.ID, item)
+		}
+		tokenByID[item.ID] = item.Token
+	}
+
+	submitAs(controlowner.SchemaInviteLinkRevoke, controlowner.InviteLinkType, "link-revoked", map[string]any{})
+	rec, _ = call(http.MethodGet, "/v1/auth/invite-links/"+tokenByID["link-revoked"], "", "", nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("revoked invite link preview must return 404, got %d", rec.Code)
+	}
+
+	colleague2Sess := signUp("colleague2@chenxing.test")
+	rec, _ = call(http.MethodPost, "/v1/auth/invite-links/"+tokenByID["link-revoked"]+"/accept", colleague2Sess.Token, "", map[string]any{})
+	if rec.Code != http.StatusNotFound && rec.Code != http.StatusForbidden {
+		t.Fatalf("revoked invite link accept must fail, got %d", rec.Code)
+	}
+
+	now = now.Add(36 * time.Hour)
+	shortSess := signUp("short@chenxing.test")
+	rec, _ = call(http.MethodPost, "/v1/auth/invitations/chenxing/accept", shortSess.Token, "", map[string]any{})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expired 1-day email invite must fail with 403, got %d", rec.Code)
+	}
+	rec, _ = call(http.MethodGet, "/v1/auth/invite-links/"+tokenByID["link-short"], "", "", nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expired 1-day invite link preview must return 404, got %d", rec.Code)
+	}
+	rec, _ = call(http.MethodPost, "/v1/auth/invite-links/"+tokenByID["link-short"]+"/accept", shortSess.Token, "", map[string]any{})
+	if rec.Code != http.StatusNotFound && rec.Code != http.StatusForbidden {
+		t.Fatalf("expired 1-day invite link accept must fail, got %d", rec.Code)
+	}
+
+	rec, raw = call(http.MethodGet, "/v1/auth/invite-links/"+tokenByID["link-active"], "", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("active link preview failed: %d %s", rec.Code, raw)
+	}
+	var preview runtimeprotocol.InviteLinkPreview
+	if err := json.Unmarshal(raw, &preview); err != nil || preview.Workspace.ID != "chenxing" || preview.Workspace.Name != "晨星科技" || len(preview.Grants) != 1 {
+		t.Fatalf("unexpected link preview: %+v (err=%v)", preview, err)
+	}
+
+	colleague2Sess = signUp("colleague2@chenxing.test")
+	rec, raw = call(http.MethodPost, "/v1/auth/invite-links/"+tokenByID["link-active"]+"/accept", colleague2Sess.Token, "", map[string]any{})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("colleague2 accept invite link failed: %d %s", rec.Code, raw)
+	}
+	m2, ok := live.IdentityOwner.MemberBySubject("user:colleague2@chenxing.test")
+	if !ok || !m2.Active() || !m2.Holds("build", "builder") {
+		t.Fatalf("colleague2 should become active member holding build:builder, got %+v (ok=%v)", m2, ok)
+	}
+
+	for i, e := range live.entries {
+		if e.Epoch != persistence.FormatEpoch {
+			t.Fatalf("entry %d epoch = %d, want %d", i, e.Epoch, persistence.FormatEpoch)
+		}
+		if strings.Contains(string(e.Body), tokenByID["link-active"]) {
+			t.Fatalf("journal entry %d leaked raw invite link token", i)
+		}
+	}
+
+	restored := live.restore(t, live.entries, adminSeat)
+	rm2, rok := restored.IdentityOwner.MemberBySubject("user:colleague2@chenxing.test")
+	if !rok || !rm2.Active() || !rm2.Holds("build", "builder") {
+		t.Fatalf("replayed link-accepted member mismatch: %+v (ok=%v)", rm2, rok)
+	}
+}

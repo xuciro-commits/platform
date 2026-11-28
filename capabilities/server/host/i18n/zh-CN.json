@@ -3030,7 +3030,7 @@
   "Revoke invitation": "撤回邀请",
   "Send invitation": "发送邀请",
   "Send or renew an invitation after preparing its access.": "准备好权限后发送或续期邀请。",
-  "The invitation is not available.": "邀请不可用。",
+  "The invitation is not available.": "该邀请已失效或不可用。",
   "A workspace must retain an administrator.": "工作区必须保留至少一位管理员。",
   "Cross-site write requests are refused.": "跨站写入请求已被拒绝。",
   "Delegation tokens require a host token signing key": "委派令牌需要宿主配置令牌签名密钥",
@@ -3074,5 +3074,15 @@
   "Lane hold exceeded threshold": "车道持有超过阈值",
   "Request error rate exceeded threshold": "请求错误率超过阈值",
   "Workspace backup failed": "工作区备份失败",
-  "Host disk free space below threshold": "宿主磁盘余量低于阈值"
+  "Host disk free space below threshold": "宿主磁盘余量低于阈值",
+  "Days before expiration (1-30, default 7)": "有效天数（1 至 30 天，默认 7 天）",
+  "Create invite link": "创建邀请链接",
+  "Create a revocable, expiring link that lets invited strangers join this workspace with preselected roles.": "创建可撤回、带有效期的邀请链接，使受邀人员经统一注册流程加入工作区并获得预选角色。",
+  "Optional note describing who this link is for": "可选备注，说明链接适用对象",
+  "Application roles granted upon acceptance": "接受邀请后授予的应用角色",
+  "Revoke invite link": "撤回邀请链接",
+  "Cancel an invite link immediately so it can no longer be accepted.": "立即作废该邀请链接，使其不可再被接受。",
+  "Accept invite link": "接受邀请链接",
+  "Join this workspace through an active invite link as an authenticated email identity.": "以已验证邮箱身份通过有效邀请链接加入本工作区。",
+  "Invite links require a host token signing key": "邀请链接需要配置宿主令牌签名密钥"
 }

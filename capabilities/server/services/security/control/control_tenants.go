@@ -74,7 +74,7 @@ func lifecycleActions() []platform.Action {
 			Description: "Prepare an invitation for a verified email identity. It grants no access until sent and accepted.",
 			Payload: []platform.Field{{Name: "subject", Type: "string", Required: true, Description: "user:<email> or client:<id>"},
 				{Name: "agent", Type: "boolean", Description: "An AI agent"}}, Roles: admin},
-		{Schema: SchemaInviteSend, Target: MemberType, Capability: "members", Title: "Send invitation", Description: "Send or renew an invitation after preparing its access.", Payload: []platform.Field{}, Roles: admin},
+		{Schema: SchemaInviteSend, Target: MemberType, Capability: "members", Title: "Send invitation", Description: "Send or renew an invitation after preparing its access.", Payload: []platform.Field{{Name: "expiresInDays", Type: "integer", Description: "Days before expiration (1-30, default 7)"}}, Roles: admin},
 		{Schema: SchemaInviteAccept, Target: MemberType, Capability: "members", Title: "Accept invitation", Description: "Accept a pending invitation as its authenticated recipient.", Automation: true, Payload: []platform.Field{{Name: "subject", Type: "string", Required: true}}},
 		{Schema: SchemaInviteRevoke, Target: MemberType, Capability: "members", Title: "Revoke invitation", Description: "Cancel an invitation before it is accepted.", Payload: []platform.Field{}, Roles: admin},
 		{Schema: SchemaJoin, Target: MemberType, Capability: "members", Title: "Join by sign-in domain", Automation: true,
@@ -101,6 +101,7 @@ func (d *Console) decideLifecycle(c platform.Caller, s *pb.Submission, now time.
 	var p struct {
 		Subject, Reason, Successor string
 		Agent                      bool
+		ExpiresInDays              int
 	}
 	if json.Unmarshal(s.GetPayload(), &p) != nil {
 		return nil, invalid
@@ -135,23 +136,26 @@ func (d *Console) decideLifecycle(c platform.Caller, s *pb.Submission, now time.
 			d.subjects[p.Subject] = id
 		}, nil
 	case SchemaInviteSend:
-		if m == nil || m.Invitation == nil || m.Status != platform.MemberInvited || (m.Invitation.State != "draft" && m.Invitation.State != "pending") {
+		days := cmp.Or(p.ExpiresInDays, 7)
+		if m == nil || m.Invitation == nil || m.Status != platform.MemberInvited || (m.Invitation.State != "draft" && m.Invitation.State != "pending") || days < 1 || days > 30 {
 			return nil, invalid
 		}
 		return func(r *pb.ChangeRecord) {
 			invitation := *m.Invitation
 			invitation.State = "pending"
-			invitation.Expires = r.GetRecordedTime().AsTime().Add(7 * 24 * time.Hour)
+			invitation.Expires = r.GetRecordedTime().AsTime().Add(time.Duration(days) * 24 * time.Hour)
 			m.Invitation = &invitation
 			d.then = func() {
 				org := cmp.Or(d.tenantDefault(SettingName), d.tenant)
 				body := "Sign in with your invited email to accept the invitation to " + org + "."
-				if origin := strings.TrimRight(os.Getenv("PLATFORM_PUBLIC_URL"), "/"); strings.HasPrefix(origin, "https://") || strings.HasPrefix(origin, "http://localhost:") {
-					body += "\n\n" + origin + "/"
+				if origin := strings.TrimRight(os.Getenv("PLATFORM_PUBLIC_URL"), "/"); strings.HasPrefix(origin, "https://") || strings.HasPrefix(origin, "http://localhost:") || strings.HasPrefix(origin, "http://127.0.0.1:") {
+					body += "\n\n" + origin + "/signup"
 				}
 				c.Notify(platform.Notification{Category: protocol.NotificationSystem, Title: "You are invited to " + org, Key: "invite:" + r.GetChangeId(), Body: body}, r.GetRecordedTime().AsTime(), platform.Recipient{Member: id})
 			}
 		}, nil
+	case SchemaInviteLinkAccept:
+		return d.decideInviteLinkAccept(c, id, s.GetPayload(), now)
 	case SchemaInviteAccept:
 		if !c.Automation || m == nil || m.Status != platform.MemberInvited || m.Invitation == nil || m.Invitation.State != "pending" || d.subjects[p.Subject] != id || !now.Before(m.Invitation.Expires) {
 			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "The invitation is not available.")

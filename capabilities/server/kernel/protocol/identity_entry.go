@@ -25,3 +25,28 @@ type WorkspaceCreate struct {
 	Language string `json:"language,omitempty"`
 	Timezone string `json:"timezone,omitempty"`
 }
+
+type InviteLinkGrant struct {
+	App  string `json:"app"`
+	Role string `json:"role"`
+}
+
+type InviteLinkView struct {
+	ID            string            `json:"id"`
+	Label         string            `json:"label,omitempty"`
+	Token         string            `json:"token,omitempty"`
+	Grants        []InviteLinkGrant `json:"grants,omitempty"`
+	CreatedBy     string            `json:"createdBy"`
+	Created       time.Time         `json:"created"`
+	Expires       time.Time         `json:"expires"`
+	State         string            `json:"state"`
+	Expired       bool              `json:"expired"`
+	AcceptedCount int               `json:"acceptedCount"`
+}
+
+type InviteLinkPreview struct {
+	Workspace MeTenant          `json:"workspace"`
+	Label     string            `json:"label,omitempty"`
+	Grants    []InviteLinkGrant `json:"grants,omitempty"`
+	Expires   time.Time         `json:"expires"`
+}

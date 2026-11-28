@@ -25,15 +25,6 @@ import (
 	"platformserver/services/security/idp"
 )
 
-type hostMailCredentials struct{}
-
-func (hostMailCredentials) CredentialValue(name, _, _ string) ([]byte, bool) {
-	return controlowner.LookupSecret(nil, name)
-}
-func (hostMailCredentials) CredentialHeader(name, _, _ string) ([]byte, bool) {
-	return controlowner.LookupSecret(nil, name)
-}
-
 func (h *Host) EnableLocalOnboarding(accounts *idp.Accounts) {
 	h.Accounts = accounts
 	h.SelfService = true
@@ -48,30 +39,15 @@ func (h *Host) authWorkspaces(subject string) []runtimeprotocol.AuthWorkspace {
 }
 
 func (h *Host) sendOnboardingMail(to, subject, text, id string, now time.Time) error {
-	if h.MailEndpoint.URL == "" {
-		return nil
-	}
-	raw, _ := json.Marshal(actions.Letter{To: to, Subject: subject, Text: text})
-	ep := actions.Endpoint{ID: "idp-mail", Kind: "email", URL: h.MailEndpoint.URL, From: cmp.Or(h.MailEndpoint.From, "noreply@platform.local"), Secret: h.MailEndpoint.Secret, AllowPrivate: h.MailEndpoint.AllowPrivate, OperatorOwned: true}
-	out := (actions.Transport{Credentials: hostMailCredentials{}, Send: guarded}).Mail(ep, platform.Effect{ID: id, Body: string(raw), At: now}, now)
-	if out.Result != "delivered" {
-		return fmt.Errorf("%s", cmp.Or(out.Detail, out.Result))
-	}
-	return nil
+	return actions.SendOnboardingMail(h.MailEndpoint, guarded, to, subject, text, id, now)
 }
 
 func (h *Host) authenticateCaller(w http.ResponseWriter, r *http.Request) (string, bool) {
-	tok, ok := strings.CutPrefix(strings.TrimSpace(r.Header.Get("Authorization")), "Bearer ")
-	if !ok || strings.TrimSpace(tok) == "" || h.authenticate == nil {
+	subject, ok := idp.AuthenticateUser(r.Header.Get("Authorization"), h.authenticate)
+	if !ok {
 		WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "Sign in to continue"})
-		return "", false
 	}
-	subject, valid := h.authenticate(strings.TrimSpace(tok))
-	if !valid || !strings.HasPrefix(subject, "user:") {
-		WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "Sign in to continue"})
-		return "", false
-	}
-	return subject, true
+	return subject, ok
 }
 
 func submitOnboardingAction(t *Tenant, admin platform.Member, idemKey, schema, typ, id string, payload any, now time.Time) error {
@@ -123,30 +99,24 @@ func applyWorkspaceOnboardingChain(ctx context.Context, t *Tenant, spec runtimep
 				return runtimeprotocol.CreateWorkspaceAnswer{}, fmt.Errorf("The exact product version %s@%s is unavailable", step.ID, step.Version)
 			}
 			admin, _ = t.member(adminID)
-			revRes := readOnly(t, func(scope *Tenant) struct {
-				r packages.PackageReview
-				e error
-			} {
+			revErr := readOnly(t, func(scope *Tenant) error {
 				cat := scope.App(controlowner.PlatformApp).(interface {
 					LifecycleImpact(platform.Caller, string, []platform.ReleaseAsset) (platform.PackageLifecycleImpact, error)
 				})
 				caller := scope.caller(admin, scope.App(controlowner.PlatformApp), false)
-				r, e := packages.Review{
-					Resolver: PublicationResolver(), Blueprint: scope.builders[build.ID].CompleteBlueprintAssets,
-					Impact: func(id string, after []platform.ReleaseAsset) (platform.PackageLifecycleImpact, error) {
-						return cat.LifecycleImpact(caller, id, after)
-					},
-				}.Of(views, chosen, false)
-				return struct {
-					r packages.PackageReview
-					e error
-				}{r, e}
+				r, e := packages.Review{Resolver: PublicationResolver(), Blueprint: scope.builders[build.ID].CompleteBlueprintAssets, Impact: func(id string, after []platform.ReleaseAsset) (platform.PackageLifecycleImpact, error) {
+					return cat.LifecycleImpact(caller, id, after)
+				}}.Of(views, chosen, false)
+				if e != nil {
+					return e
+				}
+				if len(r.Problems) > 0 {
+					return fmt.Errorf("%s", strings.Join(r.Problems, "; "))
+				}
+				return nil
 			})
-			if revRes.e != nil {
-				return runtimeprotocol.CreateWorkspaceAnswer{}, revRes.e
-			}
-			if len(revRes.r.Problems) > 0 {
-				return runtimeprotocol.CreateWorkspaceAnswer{}, fmt.Errorf("%s", strings.Join(revRes.r.Problems, "; "))
+			if revErr != nil {
+				return runtimeprotocol.CreateWorkspaceAnswer{}, revErr
 			}
 			if err := submitOnboardingAction(t, admin, "ws:"+idemKey+":install:"+step.ID, packages.SchemaPackageInstall, runtimeprotocol.PackageType, step.ID, map[string]string{"id": step.ID, "version": step.Version}, now); err != nil {
 				return runtimeprotocol.CreateWorkspaceAnswer{}, err

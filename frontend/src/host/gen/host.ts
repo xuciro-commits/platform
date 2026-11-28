@@ -2784,6 +2784,31 @@ export type Invitation = {
   accepted?: string;
 };
 
+export type InviteLinkGrant = {
+  app: string;
+  role: string;
+};
+
+export type InviteLinkPreview = {
+  workspace: MeTenant;
+  label?: string;
+  grants?: InviteLinkGrant[];
+  expires: string;
+};
+
+export type InviteLinkView = {
+  id: string;
+  label?: string;
+  token?: string;
+  grants?: InviteLinkGrant[];
+  createdBy: string;
+  created: string;
+  expires: string;
+  state: string;
+  expired: boolean;
+  acceptedCount: number;
+};
+
 export type Issue = {
   code: string;
   at: string;

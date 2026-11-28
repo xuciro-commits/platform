@@ -3,6 +3,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { FormLayout } from "@astryxdesign/core/FormLayout";
 import { HStack, Layout, LayoutContent, LayoutFooter, StackItem, VStack } from "@astryxdesign/core/Layout";
+import { List, ListItem } from "@astryxdesign/core/List";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Text } from "@astryxdesign/core/Text";
@@ -25,16 +26,25 @@ function normalizeAccount(raw: string): { subject: string; email: string; slug: 
   return { subject, email, slug };
 }
 
+function inviteUrl(token: string) {
+  return `${location.origin}/signup?invite=${encodeURIComponent(token)}`;
+}
+
 export function InviteMemberDialog({ onClose }: { onClose: () => void }) {
   const toast = useToast();
   const members = useRead<Api.MemberView[]>("/v1/members");
   const apps = useRead<Api.AppInfo[]>("/v1/apps");
   const permissions = useRead<Api.AppPermissions[]>("/v1/permissions");
   const entities = useRead<Api.EntityInfo[]>("/v1/entities");
+  const applications = useRead<Api.ApplicationView[]>("/v1/applications");
   const catalog = useRead<Api.Action[]>("/v1/actions");
+  const inviteLinks = useRead<Api.InviteLinkView[]>("/v1/invite-links");
 
+  const [method, setMethod] = useState<"email" | "link">("email");
   const [account, setAccount] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [linkNote, setLinkNote] = useState("");
+  const [expiresDays, setExpiresDays] = useState("7");
   const [selectedApp, setSelectedApp] = useState<string | null>(null);
   const [selectedRole, setSelectedRole] = useState("");
   const [accessMode, setAccessMode] = useState<"edit" | "readonly">("edit");
@@ -61,9 +71,12 @@ export function InviteMemberDialog({ onClose }: { onClose: () => void }) {
   }, [apps, permissions]);
 
   const defaultApp = useMemo(() => {
-    const system = new Set(["platform", "build", "work", "files", "monitoring", "ai", "agent", "relations", "enterprise"]);
+    const installed = new Set(applications.status === "ready" ? applications.data.map((view) => view.app || view.name) : []);
+    const fromInstalled = grantableApps.find((entry) => installed.has(entry.id))?.id;
+    if (fromInstalled) return fromInstalled;
+    const system = new Set(["platform", "build", "work", "files", "monitoring", "ai", "agent", "relations", "enterprise", "flow", "data"]);
     return grantableApps.find((entry) => !system.has(entry.id))?.id ?? "";
-  }, [grantableApps]);
+  }, [applications, grantableApps]);
 
   const chosenApp = selectedApp === null ? defaultApp : (selectedApp === "" || grantableApps.some((entry) => entry.id === selectedApp) ? selectedApp : defaultApp);
   const availableRoles = useMemo(
@@ -78,9 +91,13 @@ export function InviteMemberDialog({ onClose }: { onClose: () => void }) {
   const profileAction = actions.find((action) => action.schema === "platform.profile.update");
   const grantAction = actions.find((action) => action.schema === "platform.member.grant");
   const policyAction = actions.find((action) => action.schema === "platform.policy.save");
+  const createLinkAction = actions.find((action) => action.schema === "platform.invite.link.create");
+  const revokeLinkAction = actions.find((action) => action.schema === "platform.invite.link.revoke");
 
   const parsed = normalizeAccount(account);
-  const canInvite = !busy && !created && Boolean(inviteAction && sendAction && parsed.email) && members.status === "ready" && !members.data.some((member) => member.status !== "left" && member.subjects.includes(parsed.subject));
+  const metadataReady = apps.status === "ready" && permissions.status === "ready" && applications.status === "ready" && entities.status === "ready";
+  const canInvite = !busy && !created && metadataReady && Boolean(inviteAction && sendAction && parsed.email) && members.status === "ready" && !members.data.some((member) => member.status !== "left" && member.subjects.includes(parsed.subject));
+  const canCreateLink = !busy && metadataReady && Boolean(createLinkAction);
 
   const uniqueMemberId = () => {
     const taken = new Set((members.status === "ready" ? members.data : []).map((member) => member.id));
@@ -156,7 +173,7 @@ export function InviteMemberDialog({ onClose }: { onClose: () => void }) {
         }
       }
       requireSession(session);
-      await send(sendAction, memberId, {});
+      await send(sendAction, memberId, { expiresInDays: Number(expiresDays) || 7 });
       reread();
       toast({ body: t("Colleague invited.") });
       onClose();
@@ -167,13 +184,78 @@ export function InviteMemberDialog({ onClose }: { onClose: () => void }) {
     }
   };
 
+  const createLink = async () => {
+    if (!canCreateLink || !createLinkAction) return;
+    setBusy(true);
+    setFailure("");
+    try {
+      const grants: Api.InviteLinkGrant[] = [];
+      if (chosenApp && chosenRole) {
+        grants.push({ app: chosenApp, role: chosenRole });
+        for (const dep of dependencyUserSpaces(chosenApp)) {
+          grants.push({ app: dep, role: "user" });
+        }
+      }
+      const id = `link-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      await send(createLinkAction, id, {
+        label: linkNote.trim(),
+        grants,
+        expiresInDays: Number(expiresDays) || 7,
+      });
+      setLinkNote("");
+      reread();
+      toast({ body: t("Invite link created.") });
+    } catch (problem) {
+      setFailure(reasonOf(problem));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const revokeLink = async (id: string) => {
+    if (!revokeLinkAction || busy) return;
+    setBusy(true);
+    setFailure("");
+    try {
+      await send(revokeLinkAction, id, {});
+      reread();
+      toast({ body: t("Invite link revoked.") });
+    } catch (problem) {
+      setFailure(reasonOf(problem));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copyLink = async (token: string) => {
+    try {
+      await navigator.clipboard?.writeText(inviteUrl(token));
+    } catch {
+      return;
+    }
+    toast({ body: t("Invite link copied.") });
+  };
+
+  const activeLinks = useMemo(
+    () => (inviteLinks.status === "ready" ? inviteLinks.data.filter((item) => item.state === "active" && !item.expired && Boolean(item.token)) : []),
+    [inviteLinks],
+  );
+  const latestLink = activeLinks[0];
+
   const appOptions = [
     { value: "", label: t("None") },
     ...grantableApps.map((entry) => ({ value: entry.id, label: t(entry.title) })),
   ];
 
+  const expiryOptions = [
+    { value: "1", label: t("1 day") },
+    { value: "7", label: t("7 days") },
+    { value: "14", label: t("14 days") },
+    { value: "30", label: t("30 days") },
+  ];
+
   return (
-    <Dialog isOpen onOpenChange={(open) => !open && onClose()} width={560} purpose="form">
+    <Dialog isOpen onOpenChange={(open) => !open && onClose()} width={580} purpose="form">
       <Layout
         height="fill"
         padding={4}
@@ -181,25 +263,48 @@ export function InviteMemberDialog({ onClose }: { onClose: () => void }) {
         content={
           <LayoutContent>
             <VStack gap={4}>
+              <SegmentedControl
+                label={t("Invitation method")}
+                value={method}
+                onChange={(next) => { setMethod(next as "email" | "link"); setFailure(""); }}
+              >
+                <SegmentedControlItem value="email" label={t("By email")} />
+                <SegmentedControlItem value="link" label={t("Invite link")} />
+              </SegmentedControl>
               <Text type="supporting" color="secondary">
-                {t("Enter the colleague's account email and choose their application role.")}
+                {method === "email"
+                  ? t("Enter the colleague's account email and choose their application role.")
+                  : t("Create a shareable sign-up link carrying preselected roles and an expiration window.")}
               </Text>
               {failure && <Banner status="error" title={t("Not saved")} description={failure} />}
-              {created && failure && <Banner status="warning" title={t("Member created; finish profile and access in Members.")} /> }
-              {members.status === "ready" && parsed.subject && members.data.some((member) => member.status !== "left" && member.subjects.includes(parsed.subject)) && !created && <Banner status="warning" title={t("This account is already a member of this workspace.")} /> }
+              {created && failure && <Banner status="warning" title={t("Member created; finish profile and access in Members.")} />}
+              {method === "email" && members.status === "ready" && parsed.subject && members.data.some((member) => member.status !== "left" && member.subjects.includes(parsed.subject)) && !created && (
+                <Banner status="warning" title={t("This account is already a member of this workspace.")} />
+              )}
               <FormLayout defaultOptionality="optional">
-                <TextInput
-                  label={t("Customer account")}
-                  placeholder={t("Email")}
-                  isRequired
-                  value={account}
-                  onChange={setAccount}
-                />
-                <TextInput
-                  label={t("Display name")}
-                  value={displayName}
-                  onChange={setDisplayName}
-                />
+                {method === "email" ? (
+                  <>
+                    <TextInput
+                      label={t("Customer account")}
+                      placeholder={t("Email")}
+                      isRequired
+                      value={account}
+                      onChange={setAccount}
+                    />
+                    <TextInput
+                      label={t("Display name")}
+                      value={displayName}
+                      onChange={setDisplayName}
+                    />
+                  </>
+                ) : (
+                  <TextInput
+                    label={t("Link note")}
+                    placeholder={t("Team or department")}
+                    value={linkNote}
+                    onChange={setLinkNote}
+                  />
+                )}
                 <Selector
                   label={t("Application")}
                   value={chosenApp}
@@ -214,7 +319,13 @@ export function InviteMemberDialog({ onClose }: { onClose: () => void }) {
                     onChange={setSelectedRole}
                   />
                 )}
-                {chosenApp !== "" && policyAction && (
+                <Selector
+                  label={t("Expires in")}
+                  value={expiresDays}
+                  options={expiryOptions}
+                  onChange={setExpiresDays}
+                />
+                {method === "email" && chosenApp !== "" && policyAction && (
                   <VStack gap={1.5}>
                     <Text type="body" weight="semibold" size="sm">{t("Access level")}</Text>
                     <SegmentedControl
@@ -228,6 +339,51 @@ export function InviteMemberDialog({ onClose }: { onClose: () => void }) {
                   </VStack>
                 )}
               </FormLayout>
+              {method === "link" && (
+                <VStack gap={3}>
+                  <HStack gap={2}>
+                    <Button label={t("Create invite link")} variant="primary" isDisabled={!canCreateLink} isLoading={busy} onClick={() => void createLink()} />
+                  </HStack>
+                  {latestLink?.token && (
+                    <HStack gap={2} vAlign="end">
+                      <StackItem size="fill">
+                        <TextInput
+                          label={t("Invite link URL")}
+                          isReadOnly
+                          value={inviteUrl(latestLink.token)}
+                          onChange={() => {}}
+                        />
+                      </StackItem>
+                      <Button label={t("Copy link")} variant="secondary" onClick={() => void copyLink(latestLink.token!)} />
+                    </HStack>
+                  )}
+                  {activeLinks.length > 0 && (
+                    <List header={t("Active invite links")} hasDividers>
+                      {activeLinks.map((item) => {
+                        const rolesSummary = (item.grants ?? []).map((g) => `${t(g.app)}: ${roleTitle(g.role)}`).join(", ") || t("No role");
+                        const expiryText = new Date(item.expires).toLocaleDateString();
+                        return (
+                          <ListItem
+                            key={item.id}
+                            label={item.label || rolesSummary}
+                            description={`${rolesSummary} · ${t("Until {date}").replace("{date}", expiryText)}`}
+                            endContent={
+                              <HStack gap={1.5} vAlign="center">
+                                {item.token && (
+                                  <Button label={t("Copy link")} variant="secondary" size="sm" onClick={() => void copyLink(item.token!)} />
+                                )}
+                                {revokeLinkAction && (
+                                  <Button label={t("Revoke link")} variant="secondary" size="sm" isDisabled={busy} onClick={() => void revokeLink(item.id)} />
+                                )}
+                              </HStack>
+                            }
+                          />
+                        );
+                      })}
+                    </List>
+                  )}
+                </VStack>
+              )}
             </VStack>
           </LayoutContent>
         }
@@ -235,8 +391,14 @@ export function InviteMemberDialog({ onClose }: { onClose: () => void }) {
           <LayoutFooter>
             <HStack gap={2} vAlign="center">
               <StackItem size="fill" />
-              <Button label={t("Cancel")} variant="secondary" onClick={onClose} />
-              <Button label={t("Invite")} variant="primary" isDisabled={!canInvite} isLoading={busy} onClick={() => void invite()} />
+              {method === "email" ? (
+                <>
+                  <Button label={t("Cancel")} variant="secondary" onClick={onClose} />
+                  <Button label={t("Invite")} variant="primary" isDisabled={!canInvite} isLoading={busy} onClick={() => void invite()} />
+                </>
+              ) : (
+                <Button label={t("Close")} variant="secondary" onClick={onClose} />
+              )}
             </HStack>
           </LayoutFooter>
         }

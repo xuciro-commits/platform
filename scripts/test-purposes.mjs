@@ -190,6 +190,7 @@ SecurityReviewLogRedaction|安全评审：运营与访问日志脱敏凭据令�
 K63QuotaDataSoftAskAndHardAdmission|套餐配额作为数据下发、软上限每日每类至多向管理员发一次收件箱提问、硬上限仅在唯一入口拒绝新写入而保留读导出删除与登录
 OnboardingCreateWorkspaceIdempotentChain|工作区开通向导预选首个发布应用包并以幂等控制面动作链原子完成建租户装包与管理员授权
 K64OperationalAlertsFireNotifyAndAutoClose|运营告警规则作为数据覆盖车道慢持有错误率备份失败与磁盘余量、同步呈现于控制台告警页与通知并在恢复后自动关闭
+OnboardingInviteByEmailAndLinkRevokeExpiry|按邮箱与按链接带角色邀请可撤回有到期且陌生人经同一注册流接受即成员并重放一致
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };

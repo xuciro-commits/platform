@@ -101,6 +101,8 @@ function installedApps(views: Api.ApplicationView[], entities: Api.EntityInfo[])
 export function Shell() {
   const session = useSession();
   const path = usePath();
+  const search = useSearch();
+  const hasInvite = Boolean(new URLSearchParams(search).get("invite"));
   const hash = useHash();
   const recordHref = useRecordHome();
   const legacy = useMemo(() => legacyTarget(hash, recordHref), [hash, recordHref]);
@@ -182,7 +184,7 @@ export function Shell() {
     }
     return <SignIn />;
   }
-  if (!session.tenant || path === "/onboarding") return <WorkspaceEntry />;
+  if (!session.tenant || path === "/onboarding" || hasInvite) return <WorkspaceEntry />;
   if (legacy) return null;
   const Entry = entries[`${app.id}/${item.id}`];
   const retiredLink = projected.status === "ready" && segments[3] && !directObject && !available.some((application) => application.id === segments[1]);

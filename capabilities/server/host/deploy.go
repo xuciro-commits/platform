@@ -12,6 +12,7 @@ import (
 	persistence "platformserver/kernel/store"
 	"platformserver/kernel/transport"
 	"platformserver/platform"
+	"platformserver/services/actions"
 	agentowner "platformserver/services/ai/delegation"
 	fileowner "platformserver/services/data/blobs"
 	"platformserver/services/devops/packages"
@@ -273,6 +274,8 @@ func (d *Deployment) Serve(tenants ...*Tenant) (serveErr error) {
 			_ = resources.Track("onboarding mailbox", closeMail)
 		}
 		host.MailEndpoint = mailCh
+		actions.SetDefaultIdentityMail(mailCh)
+		_ = resources.Track("default identity mail", func(context.Context) error { actions.SetDefaultIdentityMail(runtimeprotocol.MailChannel{}); return nil })
 		host.EnableLocalOnboarding(accounts)
 	} else if signer != nil {
 		host.SignWith(signer, d.TokenTTL)

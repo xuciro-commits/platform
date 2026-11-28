@@ -202,6 +202,8 @@ type IdentitySessions interface {
 	EndAllSessions(string, string, time.Time) int
 	Sessions(string, string, time.Time) []Session
 	Tokens(string, time.Time) []TokenView
+	InviteLinks(platform.Member, time.Time) ([]InviteLinkView, *platform.Error)
+	MatchInviteLink(string, time.Time) (string, InviteLinkPreview, bool)
 }
 
 type IdentityProfile interface {

@@ -13,9 +13,11 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { CubeIcon, EnvelopeIcon } from "@heroicons/react/24/outline";
 import { useState } from "react";
 import {
+  type Api,
   enterVerifiedSession,
   reasonOf,
   requestEmailCode,
+  useRead,
   verifyEmailCode,
 } from "../host";
 import { t } from "../i18n";
@@ -29,7 +31,11 @@ type Step = "email" | "verify";
 
 export function SignUpPage({ mode: fixedMode }: { mode?: "signup" | "signin" }) {
   const search = useSearch();
-  const mode = fixedMode ?? (new URLSearchParams(search).get("mode") === "signin" ? "signin" : "signup");
+  const params = new URLSearchParams(search);
+  const mode = fixedMode ?? (params.get("mode") === "signin" ? "signin" : "signup");
+  const inviteToken = params.get("invite") ?? "";
+  const libraryParam = params.get("library") ?? "";
+  const invitePreview = useRead<Api.InviteLinkPreview>(inviteToken ? `/v1/auth/invite-links/${encodeURIComponent(inviteToken)}` : null);
   const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -59,8 +65,11 @@ export function SignUpPage({ mode: fixedMode }: { mode?: "signup" | "signin" }) 
     try {
       const answer = await verifyEmailCode(email.trim(), clean);
       enterVerifiedSession(answer);
-      const nextSearch = new URLSearchParams(search).get("library");
-      void navigate(nextSearch ? `/?library=${encodeURIComponent(nextSearch)}` : "/", null, true);
+      const next = new URLSearchParams();
+      if (libraryParam) next.set("library", libraryParam);
+      if (inviteToken) next.set("invite", inviteToken);
+      const qs = next.toString();
+      void navigate(qs ? `/?${qs}` : "/", null, true);
     } catch (problem) {
       setFailure(reasonOf(problem));
     } finally {
@@ -74,6 +83,15 @@ export function SignUpPage({ mode: fixedMode }: { mode?: "signup" | "signin" }) 
     setFailure("");
   };
 
+  const toggleHref = (() => {
+    const next = new URLSearchParams();
+    if (mode !== "signin") next.set("mode", "signin");
+    if (inviteToken) next.set("invite", inviteToken);
+    if (libraryParam) next.set("library", libraryParam);
+    const qs = next.toString();
+    return qs ? `/signup?${qs}` : "/signup";
+  })();
+
   return (
     <Center axis="both" padding={6} minHeight="100dvh">
       <Card padding={8} width="100%" maxWidth={420}>
@@ -82,6 +100,15 @@ export function SignUpPage({ mode: fixedMode }: { mode?: "signup" | "signin" }) 
             <Icon icon={CubeIcon} />
             <Link href="/welcome" isStandalone color="primary" weight="bold">{t("Platform")}</Link>
           </HStack>
+          {inviteToken && invitePreview.status === "ready" && (
+            <Banner
+              status="info"
+              title={t("You are invited to {workspace}").replace("{workspace}", invitePreview.data.workspace.name || invitePreview.data.workspace.id)}
+            />
+          )}
+          {inviteToken && (invitePreview.status === "error" || invitePreview.status === "refused") && (
+            <Banner status="error" title={t("The invitation is not available.")} />
+          )}
           {step === "email" ? (
             <VStack gap={4} hAlign="stretch">
               <VStack gap={1}>
@@ -114,7 +141,7 @@ export function SignUpPage({ mode: fixedMode }: { mode?: "signup" | "signin" }) 
               <VStack hAlign="center">
                 <Text type="supporting" color="secondary">
                   {mode === "signin" ? t("New to Platform?") : t("Already have an account?")}{" "}
-                  <Link href={mode === "signin" ? "/signup" : "/sign-in"} type="supporting">
+                  <Link href={toggleHref} type="supporting">
                     {mode === "signin" ? t("Create account") : t("Sign in")}
                   </Link>
                 </Text>

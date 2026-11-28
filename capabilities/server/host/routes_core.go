@@ -98,6 +98,9 @@ func (h *Host) routesCore(rt *routes) {
 	rt.handle(transport.Route{Pattern: "GET /v1/tokens", Summary: "The caller's personal tokens, never their secrets", Answer: []protocol.TokenView{}}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
 		WriteJSON(w, http.StatusOK, consoleOf(t).Tokens(m.ID, h.Now()))
 	})
+	rt.handle(transport.Route{Pattern: "GET /v1/invite-links", Summary: "The workspace's shareable invite links and their expiration status", Answer: []protocol.InviteLinkView{}}, transport.Answering(func(_ *http.Request, m platform.Member, t *Tenant) ([]protocol.InviteLinkView, *platform.Error) {
+		return consoleOf(t).InviteLinks(m, h.Now())
+	}))
 	rt.handle(transport.Route{Pattern: "GET /v1/tokens/{id}/secret", Summary: "The secret of a token the caller just issued, once", Answer: map[string]string{}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) (map[string]string, *platform.Error) {
 		secret, ok := consoleOf(t).Minted(r.PathValue("id"), m.ID, h.Now())
 		if !ok {

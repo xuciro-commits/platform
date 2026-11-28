@@ -64,6 +64,7 @@ type Console struct {
 	then            func()
 	profiles        map[string]*runtimeprotocol.Profile
 	tokens          map[string]*Token
+	inviteLinks     map[string]*InviteLink
 	minted          map[string]bool
 	accessRequests  map[string]*AccessRequest
 	lastSeen        map[string]time.Time
@@ -103,6 +104,7 @@ func ConsoleActions(ownerActions []platform.Action) *platform.Catalog {
 	}
 	actions = append(actions, profileActions()...)
 	actions = append(actions, lifecycleActions()...)
+	actions = append(actions, inviteLinkActions()...)
 	actions = append(actions, operationsActions()...)
 	actions = append(actions, wordsActions()...)
 	actions = append(actions, effectActions()...)
@@ -117,7 +119,7 @@ func newBlankConsole(tenant string, authorities platform.Authorities, newOwners 
 	owners := newOwners(tenant)
 	return &Console{tenant: tenant, newOwners: newOwners, members: map[string]*platform.Member{}, subjects: map[string]string{}, profiles: map[string]*runtimeprotocol.Profile{},
 		ConsolePolicies: owners.Policies,
-		tokens:          map[string]*Token{}, minted: map[string]bool{}, accessRequests: map[string]*AccessRequest{}, lastSeen: map[string]time.Time{}, sessions: sessionTable{seen: map[string]map[string]*runtimeprotocol.Session{}, revoked: map[string]bool{}},
+		tokens:          map[string]*Token{}, inviteLinks: map[string]*InviteLink{}, minted: map[string]bool{}, accessRequests: map[string]*AccessRequest{}, lastSeen: map[string]time.Time{}, sessions: sessionTable{seen: map[string]map[string]*runtimeprotocol.Session{}, revoked: map[string]bool{}},
 		ConsolePackages: owners.Packages,
 		Credentials:     NewCredentials(tenant),
 		authorities:     authorities}, owners
@@ -125,7 +127,7 @@ func newBlankConsole(tenant string, authorities platform.Authorities, newOwners 
 
 func NewConsole(tenant string, authorities platform.Authorities, newOwners func(string) Owners, seats ...runtimeprotocol.Seat) *Console {
 	d, owners := newBlankConsole(tenant, authorities, newOwners)
-	d.authority = authorities(tenant, PlatformApp, ConsoleActions(owners.Actions), MemberType, ProfileType, platform.MarkingType, runtimeprotocol.RoleType, runtimeprotocol.PolicyType, runtimeprotocol.TeamType, TokenType, runtimeprotocol.ProjectType, AccessRequestType, runtimeprotocol.PackageType, CredentialType, ConnectorType, SettingType, WorkType, NotificationType, ProtocolType, EndpointType, EffectType, OperationType, TranslationType)
+	d.authority = authorities(tenant, PlatformApp, ConsoleActions(owners.Actions), MemberType, ProfileType, platform.MarkingType, runtimeprotocol.RoleType, runtimeprotocol.PolicyType, runtimeprotocol.TeamType, TokenType, InviteLinkType, runtimeprotocol.ProjectType, AccessRequestType, runtimeprotocol.PackageType, CredentialType, ConnectorType, SettingType, WorkType, NotificationType, ProtocolType, EndpointType, EffectType, OperationType, TranslationType)
 	for _, s := range seats {
 		m := s.Member
 		m.Tenant, m.Roles = tenant, maps.Clone(m.Roles)
@@ -168,12 +170,13 @@ type consoleState struct {
 	Policies         map[string]*platform.PolicyRecord            `json:"policies,omitempty"`
 	Teams            map[string]*platform.Team                    `json:"teams,omitempty"`
 	Tokens           map[string]*Token                            `json:"tokens,omitempty"`
+	InviteLinks      map[string]*InviteLink                       `json:"inviteLinks,omitempty"`
 	AccessRequests   map[string]*AccessRequest                    `json:"accessRequests,omitempty"`
 }
 
 func (d *Console) state() consoleState {
 	policies, packages := d.ConsolePolicies.SnapshotState(), d.ConsolePackages.SnapshotState()
-	return consoleState{Credentials: d.Credentials.SnapshotState(), Members: d.members, Subjects: d.subjects, Profiles: d.profiles, Projects: policies.Projects, Packages: packages.Packages, PackageSources: packages.Sources, PackageLibraries: packages.Libraries, FlowClosures: packages.FlowClosures, Markings: policies.Markings, Roles: policies.Roles, Policies: policies.Policies, Teams: policies.Teams, Tokens: d.tokens, AccessRequests: d.accessRequests}
+	return consoleState{Credentials: d.Credentials.SnapshotState(), Members: d.members, Subjects: d.subjects, Profiles: d.profiles, Projects: policies.Projects, Packages: packages.Packages, PackageSources: packages.Sources, PackageLibraries: packages.Libraries, FlowClosures: packages.FlowClosures, Markings: policies.Markings, Roles: policies.Roles, Policies: policies.Policies, Teams: policies.Teams, Tokens: d.tokens, InviteLinks: d.inviteLinks, AccessRequests: d.accessRequests}
 }
 
 func (d *Console) HasRetainedFlowClosure(ref platform.AssetRef, version int, dependencies string) bool {
@@ -222,9 +225,12 @@ func (d *Console) restoreAccess(s consoleState) {
 	d.ConsolePackages.Restore(runtimeprotocol.PackageState{Packages: s.Packages, Sources: s.PackageSources, Libraries: s.PackageLibraries, FlowClosures: s.FlowClosures})
 	d.Credentials.Restore(s.Credentials)
 	d.ConsolePolicies.Restore(platform.AuthorizationState{Markings: s.Markings, Projects: s.Projects, Roles: s.Roles, Policies: s.Policies, Teams: s.Teams})
-	d.tokens = s.Tokens
+	d.tokens, d.inviteLinks = s.Tokens, s.InviteLinks
 	if d.tokens == nil {
 		d.tokens = map[string]*Token{}
+	}
+	if d.inviteLinks == nil {
+		d.inviteLinks = map[string]*InviteLink{}
 	}
 	d.accessRequests = s.AccessRequests
 	if d.accessRequests == nil {
@@ -314,6 +320,9 @@ func (d *Console) Fork(authority platform.Authority) (platform.Service, error) {
 	if state.Tokens != nil {
 		fork.tokens = state.Tokens
 	}
+	if state.InviteLinks != nil {
+		fork.inviteLinks = state.InviteLinks
+	}
 	fork.accessRequests = maps.Clone(state.AccessRequests)
 	if fork.accessRequests == nil {
 		fork.accessRequests = map[string]*AccessRequest{}
@@ -401,6 +410,11 @@ func (d *Console) validateAcceptedState(state consoleState) error {
 			return fmt.Errorf("accepted directory has invalid subject %q", subject)
 		}
 	}
+	for id, link := range state.InviteLinks {
+		if id == "" || link == nil || link.ID != id || link.Change == "" || link.State == "" {
+			return fmt.Errorf("accepted invite link %q is incomplete", id)
+		}
+	}
 	for id, request := range state.AccessRequests {
 		if id == "" || request == nil || request.ID != id || request.Requester == "" || request.State == "" {
 			return fmt.Errorf("accepted access request %q is incomplete", id)
@@ -449,7 +463,7 @@ func (d *Console) detachDirectory() {
 	}
 	d.acceptedState, d.acceptedDigest, d.acceptedValid = nil, "", false
 	d.members, d.subjects = maps.Clone(d.members), maps.Clone(d.subjects)
-	d.profiles, d.tokens = maps.Clone(d.profiles), maps.Clone(d.tokens)
+	d.profiles, d.tokens, d.inviteLinks = maps.Clone(d.profiles), maps.Clone(d.tokens), maps.Clone(d.inviteLinks)
 	d.directoryShared = false
 }
 
@@ -467,9 +481,9 @@ func (d *Console) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*p
 		if declared.Target == OperationType {
 			return d.decideOperation(c, s, now)
 		}
-		if declared.Target == MemberType || declared.Target == ProfileType || declared.Target == platform.MarkingType || declared.Target == runtimeprotocol.RoleType || declared.Target == runtimeprotocol.PolicyType || declared.Target == runtimeprotocol.TeamType || declared.Target == TokenType {
+		if declared.Target == MemberType || declared.Target == ProfileType || declared.Target == platform.MarkingType || declared.Target == runtimeprotocol.RoleType || declared.Target == runtimeprotocol.PolicyType || declared.Target == runtimeprotocol.TeamType || declared.Target == TokenType || declared.Target == InviteLinkType {
 			d.mu.Lock()
-			if declared.Target == MemberType || declared.Target == ProfileType || declared.Target == TokenType {
+			if declared.Target == MemberType || declared.Target == ProfileType || declared.Target == TokenType || declared.Target == InviteLinkType {
 				d.detachDirectory()
 			}
 			id := s.GetTarget().GetId()
@@ -495,13 +509,15 @@ func (d *Console) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*p
 				apply, err = d.decideProfile(c, s)
 			case declared.Target == TokenType:
 				apply, err = d.decideToken(c, s)
+			case declared.Target == InviteLinkType:
+				apply, err = d.decideInviteLink(c, s)
 			case declared.Target != MemberType:
 				apply, err = d.ConsolePolicies.PrepareAccess(c, s, slices.Collect(maps.Keys(d.members)))
 			case s.GetSchema().GetName() == runtimeprotocol.SchemaDelegate:
 				apply, err = d.decideDelegate(c, s)
 			case s.GetSchema().GetName() == runtimeprotocol.SchemaUndelegate:
 				apply, err = d.decideUndelegate(c, s)
-			case slices.Contains([]string{SchemaInvite, SchemaInviteSend, SchemaInviteAccept, SchemaInviteRevoke, SchemaJoin, SchemaMemberSuspend, SchemaMemberResume, SchemaOffboard}, s.GetSchema().GetName()):
+			case slices.Contains([]string{SchemaInvite, SchemaInviteSend, SchemaInviteAccept, SchemaInviteRevoke, SchemaInviteLinkAccept, SchemaJoin, SchemaMemberSuspend, SchemaMemberResume, SchemaOffboard}, s.GetSchema().GetName()):
 				apply, err = d.decideLifecycle(c, s, now)
 			default:
 				apply, err = d.decideMember(c, s)
