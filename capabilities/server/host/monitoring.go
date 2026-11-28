@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	runtimekernel "platformserver/kernel"
 	"platformserver/kernel/protocol"
+	"platformserver/kernel/records"
 	persistence "platformserver/kernel/store"
 	automation "platformserver/services/automate/runtime"
 	dataowner "platformserver/services/data"
@@ -103,31 +104,48 @@ func (t *Tenant) monitoringRunsFromOwners(m platform.Member, filter monitoring.M
 	}.Page()
 }
 
-func (t *Tenant) tenantUsage(now time.Time) protocol.TenantUsage {
+func (t *Tenant) usagePosition() int64 {
 	origin := cmp.Or(t.readOrigin, t)
-	pos := cmp.Or(t.Projection.Current().Applied(), t.SnapshotPosition)
-	if pos <= 0 && origin.RuntimePosition != nil {
-		pos = origin.RuntimePosition()
+	if applied := t.Projection.Current().Applied(); applied > 0 {
+		return applied
 	}
+	if origin.RuntimePosition != nil {
+		if pos := origin.RuntimePosition(); pos > 0 {
+			return pos
+		}
+	}
+	return t.SnapshotPosition
+}
+
+func (t *Tenant) usageInput(now time.Time) (*monitoring.Monitoring, monitoring.UsageInput) {
+	origin := cmp.Or(t.readOrigin, t)
 	var entries func(int64) ([]monitoring.JournalSlice, error)
 	if origin.JournalEntries != nil {
 		entries = func(after int64) ([]monitoring.JournalSlice, error) {
 			raw, err := origin.JournalEntries(t.readContext(), after)
-			out := make([]monitoring.JournalSlice, len(raw))
-			for i, item := range raw {
-				out[i] = monitoring.JournalSlice{At: item.At, App: item.App, Body: item.Body}
-			}
-			return out, err
+			return monitoring.SliceJournalEntries(raw, func(e persistence.Entry) monitoring.JournalSlice {
+				return monitoring.JournalSlice{At: e.At, App: e.App, Body: e.Body}
+			}), err
 		}
 	}
-	in := monitoring.UsageInput{Tenant: t.ID, Now: now, Records: t.Projection, Position: pos, Entries: entries}
+	in := monitoring.UsageInput{Tenant: t.ID, Now: now, Records: t.Projection, Position: t.usagePosition(), Entries: entries}
 	if t.Models != nil {
 		in.AIUsage = t.Models.Usage()
 	}
 	if t.PackageOwner != nil {
 		in.Packages = t.PackageOwner.InstalledPackages()
 	}
-	return monitoring.ProjectUsage(origin.Monitoring, in)
+	return origin.Monitoring, in
+}
+
+func (t *Tenant) tenantUsage(now time.Time) protocol.TenantUsage {
+	mon, in := t.usageInput(now)
+	return monitoring.ProjectUsage(mon, in)
+}
+
+func (t *Tenant) quotaUsage(now time.Time, delta monitoring.StagedQuotaDelta) protocol.TenantUsage {
+	mon, in := t.usageInput(now)
+	return monitoring.ProjectQuotaUsage(mon, in, delta)
 }
 
 func (t *Tenant) checkInputHardQuota(a platform.AcceptedInputApp, name string, body []byte, now time.Time) *platform.Error {
@@ -135,44 +153,42 @@ func (t *Tenant) checkInputHardQuota(a platform.AcceptedInputApp, name string, b
 	if a != nil {
 		auth = a.Manifest().ID
 	}
-	return t.checkHardQuota(monitoring.InputQuotaSubmission(auth, name, body), now)
+	return t.checkHardQuota(monitoring.InputQuotaSubmission(auth, name, body), now, monitoring.StagedQuotaDelta{})
 }
 
-func (t *Tenant) checkHardQuota(s *pb.Submission, now time.Time) *platform.Error {
-	if monitoring.QuotaExemptSubmission(s) {
+func (t *Tenant) checkHardQuota(s *pb.Submission, now time.Time, delta monitoring.StagedQuotaDelta) *platform.Error {
+	origin := cmp.Or(t.readOrigin, t)
+	return monitoring.CheckSubmissionHardQuota(origin.Monitoring, t.usagePosition(), t.Projection, s, func() map[string]*protocol.InstalledPackage {
+		if t.PackageOwner != nil {
+			return t.PackageOwner.InstalledPackages()
+		}
 		return nil
-	}
-	quota := monitoring.CurrentQuota(t.Projection)
-	if quota == nil {
-		return nil
-	}
-	var pkgs map[string]*protocol.InstalledPackage
-	if t.PackageOwner != nil {
-		pkgs = t.PackageOwner.InstalledPackages()
-	}
-	return monitoring.CheckHardQuota(t.tenantUsage(now), quota, s, pkgs)
+	}, func() protocol.TenantUsage { return t.quotaUsage(now, delta) })
 }
 
 func (t *Tenant) notifySoftQuota(now time.Time) {
 	if t.readOrigin != nil || t.App(protocol.WorkApp) == nil {
 		return
 	}
-	admins := (hostView{t: t}).Holding(controlowner.PlatformApp, controlowner.Admin)
-	var caller platform.Member
-	subs, _ := recordRead(t, context.Background(), func(view *Tenant) ([]*pb.Submission, *platform.Error) {
-		var out []*pb.Submission
-		caller, out = monitoring.SoftQuotaSubmissions(t.ID, view.tenantUsage(now), view.Projection, admins, now)
-		return out, nil
+	monitoring.NotifySoftQuota(t.Monitoring, monitoring.SoftQuotaDispatch{
+		Tenant: t.ID, Now: now,
+		FastIn: func() monitoring.UsageInput { _, in := t.usageInput(now); return in },
+		InView: func(fn func(*records.Store, int64, protocol.TenantUsage)) {
+			_, _ = recordRead(t, context.Background(), func(v *Tenant) (struct{}, *platform.Error) {
+				fn(v.Projection, v.usagePosition(), v.quotaUsage(now, monitoring.StagedQuotaDelta{}))
+				return struct{}{}, nil
+			})
+		},
+		Admins: func() []string { return (hostView{t: t}).Holding(controlowner.PlatformApp, controlowner.Admin) },
+		Submit: func(c platform.Member, s *pb.Submission) bool {
+			r, e := t.submitBackground(c, s, now)
+			return e == nil && r != nil
+		},
 	})
-	for _, sub := range subs {
-		_, _ = t.submitBackground(caller, sub, now)
-	}
 }
 
 func (t *Tenant) setHostQuota(req protocol.QuotaRequest, subject string, now time.Time) error {
-	if now.IsZero() {
-		now = Now()
-	}
+	now = cmp.Or(now, Now())
 	caller, sub, audit, err := monitoring.PrepareHostQuota(t.ID, subject, req, now)
 	if err != nil {
 		return err
@@ -185,29 +201,19 @@ func (t *Tenant) setHostQuota(req protocol.QuotaRequest, subject string, now tim
 }
 
 func (t *Tenant) runHostBackup(req protocol.BackupRequest, subject string, now time.Time) error {
-	if now.IsZero() {
-		now = Now()
-	}
-	status := protocol.BackupStatus{At: now.UTC(), Status: cmp.Or(req.Status, "ok"), Entries: req.Entries, Bytes: req.Bytes, Error: req.Error}
-	if req.Status == "" {
+	now = cmp.Or(now, Now())
+	status := monitoring.ResolveBackupRequest(req, now, func() (int64, int64, error) {
 		var entries []persistence.Entry
 		if t.JournalEntries != nil {
 			raw, err := t.JournalEntries(context.Background(), 0)
 			if err != nil {
-				status.Status, status.Error = "failed", err.Error()
-			} else {
-				entries = raw
+				return 0, 0, err
 			}
+			entries = raw
 		}
-		if status.Status == "ok" {
-			archive, err := persistence.EncodeTenantBackup(t.ID, acceptedIdentity, entries, nil)
-			if err != nil {
-				status.Status, status.Error = "failed", err.Error()
-			} else {
-				status.Entries, status.Bytes = int64(len(entries)), int64(len(archive))
-			}
-		}
-	}
+		archive, err := persistence.EncodeTenantBackup(t.ID, acceptedIdentity, entries, nil)
+		return int64(len(entries)), int64(len(archive)), err
+	})
 	caller, sub, audit := monitoring.PrepareHostBackup(t.ID, subject, status, req.Reason, now)
 	if _, refusal := t.submitBackground(caller, sub, now); refusal != nil {
 		return refusal
@@ -220,14 +226,12 @@ func (t *Tenant) SyncAlerts(now time.Time) {
 	if t.readOrigin != nil || t.businessStopped() || t.quarantined() || t.Monitoring == nil {
 		return
 	}
-	if now.IsZero() {
-		now = Now()
-	}
+	now = cmp.Or(now, Now())
 	t.FlushObservations()
 	lane := t.laneHealth(now, true)
 	freeBytes, _, freePct := monitoring.DiskUsage(".")
 	admins := (hostView{t: t}).Holding(controlowner.PlatformApp, controlowner.Admin)
-	var summarize func(from, to time.Time) (protocol.ObservationSummary, error)
+	var summarize func(time.Time, time.Time) (protocol.ObservationSummary, error)
 	if t.Log() != nil {
 		summarize = func(from, to time.Time) (protocol.ObservationSummary, error) {
 			return t.Log().SummarizeObservations(t.ID, "", from, to)
@@ -250,27 +254,25 @@ func (t *Tenant) SyncAlerts(now time.Time) {
 }
 
 func (t *Tenant) setHostAlertRule(req protocol.AlertRuleRequest, subject string, now time.Time) ([]protocol.AlertRule, error) {
-	if now.IsZero() {
-		now = Now()
-	}
+	now = cmp.Or(now, Now())
 	var caller platform.Member
 	var sub *pb.Submission
 	var audit protocol.AuditEntry
-	var prepErr error
-	_, _ = recordRead(t, context.Background(), func(view *Tenant) (struct{}, *platform.Error) {
-		caller, sub, audit, prepErr = monitoring.PrepareHostAlertRule(t.ID, subject, view.Projection, req, now)
+	var err error
+	_, _ = recordRead(t, context.Background(), func(v *Tenant) (struct{}, *platform.Error) {
+		caller, sub, audit, err = monitoring.PrepareHostAlertRule(t.ID, subject, v.Projection, req, now)
 		return struct{}{}, nil
 	})
-	if prepErr != nil {
-		return nil, prepErr
+	if err != nil {
+		return nil, err
 	}
 	if _, refusal := t.submitBackground(caller, sub, now); refusal != nil {
 		return nil, refusal
 	}
 	t.AuditLog.Remember(audit)
 	t.SyncAlerts(now)
-	rules, _ := recordRead(t, context.Background(), func(view *Tenant) ([]protocol.AlertRule, *platform.Error) {
-		return monitoring.CurrentAlertRules(view.Projection), nil
+	rules, _ := recordRead(t, context.Background(), func(v *Tenant) ([]protocol.AlertRule, *platform.Error) {
+		return monitoring.CurrentAlertRules(v.Projection), nil
 	})
 	return rules, nil
 }

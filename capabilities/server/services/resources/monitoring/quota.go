@@ -8,6 +8,7 @@ import (
 	"platformserver/kernel/protocol"
 	"platformserver/kernel/records"
 	"platformserver/platform"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -158,18 +159,78 @@ func TenantQuotaFrom(w protocol.WorkspaceQuota) protocol.TenantQuota {
 	}
 }
 
+func rowByID[T any](store *records.Store, typ, id string) (T, bool) {
+	var zero T
+	if store == nil {
+		return zero, false
+	}
+	et := store.Type(typ)
+	if et == nil {
+		return zero, false
+	}
+	row := et.Rows().Get(id)
+	if row == nil || !row.Value.IsValid() {
+		return zero, false
+	}
+	val := row.Value
+	if val.Kind() == reflect.Pointer {
+		if val.IsNil() {
+			return zero, false
+		}
+		val = val.Elem()
+	}
+	target := reflect.ValueOf(&zero).Elem()
+	if !val.IsValid() || !val.Type().AssignableTo(target.Type()) {
+		return zero, false
+	}
+	target.Set(val)
+	return zero, true
+}
+
 func CurrentQuota(store *records.Store) *protocol.TenantQuota {
+	w, ok := rowByID[protocol.WorkspaceQuota](store, QuotaType, QuotaRecordID)
+	if !ok || w.Archived {
+		return nil
+	}
+	q := TenantQuotaFrom(w)
+	return &q
+}
+
+func CachedQuota(m *Monitoring, pos int64, store *records.Store) *protocol.TenantQuota {
 	if store == nil {
 		return nil
 	}
-	rows := records.RowsOf[protocol.WorkspaceQuota](store, QuotaType)
-	for _, row := range rows {
-		if row.ID == QuotaRecordID && !row.Archived {
-			q := TenantQuotaFrom(row)
-			return &q
-		}
+	if m == nil || m.projector == nil {
+		return CurrentQuota(store)
 	}
-	return nil
+	return m.projector.cachedQuota(pos, store)
+}
+
+func KnownNoQuota(m *Monitoring) bool {
+	if m == nil || m.projector == nil {
+		return false
+	}
+	return m.projector.knownNoQuota()
+}
+
+func CanCheckSoftFast(m *Monitoring) (*protocol.TenantQuota, bool) {
+	if m == nil || m.projector == nil {
+		return nil, false
+	}
+	return m.projector.canCheckSoftFast()
+}
+
+func IsSoftPromptKnown(m *Monitoring, id string) bool {
+	if m == nil || m.projector == nil {
+		return false
+	}
+	return m.projector.isSoftPromptKnown(id)
+}
+
+func RememberSoftPrompt(m *Monitoring, id string) {
+	if m != nil && m.projector != nil {
+		m.projector.rememberSoftPrompt(id)
+	}
 }
 
 func (m *Monitoring) decideQuota(c platform.Caller, s *pb.Submission) (func(*pb.ChangeRecord), *platform.Error) {
@@ -192,7 +253,12 @@ func (m *Monitoring) decideQuota(c platform.Caller, s *pb.Submission) (func(*pb.
 	if err := c.Check(next); err != nil {
 		return nil, err
 	}
-	return func(r *pb.ChangeRecord) { c.Put(r, next) }, nil
+	return func(r *pb.ChangeRecord) {
+		c.Put(r, next)
+		if m.projector != nil {
+			m.projector.invalidateQuota()
+		}
+	}, nil
 }
 
 func QuotaExemptSubmission(s *pb.Submission) bool {
@@ -370,15 +436,70 @@ func PrepareHostQuota(tenant, subject string, req protocol.QuotaRequest, now tim
 }
 
 func CurrentBackup(store *records.Store) *protocol.BackupStatus {
-	if store == nil {
+	w, ok := rowByID[protocol.WorkspaceBackup](store, BackupType, BackupRecordID)
+	if !ok || w.Archived {
 		return nil
 	}
-	for _, row := range records.RowsOf[protocol.WorkspaceBackup](store, BackupType) {
-		if row.ID == BackupRecordID && !row.Archived {
-			return &protocol.BackupStatus{At: row.At, Status: row.Status, Entries: row.Entries, Bytes: row.Bytes, Error: row.Error, By: row.By}
+	return &protocol.BackupStatus{At: w.At, Status: w.Status, Entries: w.Entries, Bytes: w.Bytes, Error: w.Error, By: w.By}
+}
+
+type SoftQuotaDispatch struct {
+	Tenant string
+	Now    time.Time
+	FastIn func() UsageInput
+	InView func(fn func(store *records.Store, pos int64, usage protocol.TenantUsage))
+	Admins func() []string
+	Submit func(caller platform.Member, sub *pb.Submission) bool
+}
+
+func NotifySoftQuota(m *Monitoring, d SoftQuotaDispatch) {
+	if KnownNoQuota(m) {
+		return
+	}
+	if quota, ok := CanCheckSoftFast(m); ok {
+		if quota == nil {
+			return
+		}
+		in := d.FastIn()
+		in.Records = nil
+		if fastUsage, valid := ProjectQuotaUsageFast(m, in); valid {
+			due := DueSoftQuotaQuestions(fastUsage, quota, func(id string) bool { return IsSoftPromptKnown(m, id) }, d.Now)
+			if len(due) == 0 {
+				return
+			}
 		}
 	}
-	return nil
+	var caller platform.Member
+	var subs []*pb.Submission
+	d.InView(func(store *records.Store, pos int64, usage protocol.TenantUsage) {
+		quota := CachedQuota(m, pos, store)
+		if quota == nil {
+			return
+		}
+		due := DueSoftQuotaQuestions(usage, quota, func(id string) bool {
+			if IsSoftPromptKnown(m, id) {
+				return true
+			}
+			if et := store.Type(protocol.WorkQuestionType); et != nil && et.Rows().Get(id) != nil {
+				RememberSoftPrompt(m, id)
+				return true
+			}
+			return false
+		}, d.Now)
+		if len(due) == 0 {
+			return
+		}
+		admins := d.Admins()
+		if len(admins) == 0 {
+			return
+		}
+		caller, subs = SoftQuotaSubmissions(d.Tenant, usage, store, admins, d.Now)
+	})
+	for _, sub := range subs {
+		if d.Submit(caller, sub) {
+			RememberSoftPrompt(m, sub.GetTarget().GetId())
+		}
+	}
 }
 
 func (m *Monitoring) decideBackup(c platform.Caller, s *pb.Submission) (func(*pb.ChangeRecord), *platform.Error) {
@@ -441,4 +562,39 @@ func PrepareHostBackup(tenant, subject string, status protocol.BackupStatus, rea
 	}
 	audit := protocol.AuditEntry{At: status.At, Member: actor, App: "platform", Action: act, Target: target}
 	return caller, sub, audit
+}
+
+func CheckSubmissionHardQuota(m *Monitoring, pos int64, store *records.Store, s *pb.Submission, packages func() map[string]*protocol.InstalledPackage, usage func() protocol.TenantUsage) *platform.Error {
+	if QuotaExemptSubmission(s) {
+		return nil
+	}
+	quota := CachedQuota(m, pos, store)
+	if quota == nil {
+		return nil
+	}
+	var pkgs map[string]*protocol.InstalledPackage
+	if packages != nil {
+		pkgs = packages()
+	}
+	return CheckHardQuota(usage(), quota, s, pkgs)
+}
+
+func SliceJournalEntries[T any](raw []T, extract func(T) JournalSlice) []JournalSlice {
+	out := make([]JournalSlice, len(raw))
+	for i := range raw {
+		out[i] = extract(raw[i])
+	}
+	return out
+}
+
+func ResolveBackupRequest(req protocol.BackupRequest, now time.Time, run func() (int64, int64, error)) protocol.BackupStatus {
+	st := protocol.BackupStatus{At: now.UTC(), Status: cmp.Or(req.Status, "ok"), Entries: req.Entries, Bytes: req.Bytes, Error: req.Error}
+	if req.Status == "" && run != nil {
+		if entries, bytes, err := run(); err != nil {
+			st.Status, st.Error = "failed", err.Error()
+		} else {
+			st.Entries, st.Bytes = entries, bytes
+		}
+	}
+	return st
 }

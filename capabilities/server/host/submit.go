@@ -29,10 +29,12 @@ type submitOptions struct {
 	source         *dataowner.SourceApplication
 	versioned      bool
 	contentVersion string
+	stagedDelta    monitoring.StagedQuotaDelta
 }
 
 type acceptOptions struct {
 	automation    bool
+	stagedDelta   monitoring.StagedQuotaDelta
 	binding       *platform.SchemaVersion
 	schemaRefusal *platform.Error
 	observation   *platform.ObservationDecisionEvidence
@@ -98,7 +100,7 @@ func (t *Tenant) prepareSubmission(m platform.Member, s *pb.Submission, now time
 	if err = t.delegatedBound(m, s); err != nil {
 		return out, err
 	}
-	decision := acceptOptions{}
+	decision := acceptOptions{stagedDelta: opts.stagedDelta}
 	if opts.versioned {
 		decision.binding, decision.schemaRefusal = t.SchemaBinding(a, s, opts.contentVersion, t.actionSchemaVersion)
 		if decision.schemaRefusal != nil && decision.schemaRefusal.Code == pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT {
@@ -148,7 +150,7 @@ func (t *Tenant) acceptWithPrior(a platform.Service, m platform.Member, s *pb.Su
 	if refusal := controlowner.CheckCredentialSave(t.ID, s); refusal != nil {
 		return nil, refusal
 	}
-	if refusal := t.checkHardQuota(s, now); refusal != nil {
+	if refusal := t.checkHardQuota(s, now, opts.stagedDelta); refusal != nil {
 		return nil, refusal
 	}
 

@@ -10,6 +10,7 @@ import (
 	releaseowner "platformserver/services/devops/releases"
 	"platformserver/services/objects"
 	build "platformserver/services/resources/authoring"
+	"platformserver/services/resources/monitoring"
 	"time"
 
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
@@ -38,6 +39,9 @@ func (t *Tenant) importBatches(m platform.Member, info platform.RecordTypeInfo, 
 			return nil, refusal
 		}
 		rows = append(rows, result.rows...)
+	}
+	if len(rows) > 0 {
+		t.notifySoftQuota(now)
 	}
 	return rows, nil
 }
@@ -68,19 +72,24 @@ func (scope *Tenant) prepareImport(m platform.Member, info platform.RecordTypeIn
 		Quarantine: func(err error) { fault = err }, Applied: func() {},
 		Enqueue: scope.enqueue, ChangedOwner: func(string) {}, OperationsChanged: func(...string) {},
 	}
+	var stagedDelta monitoring.StagedQuotaDelta
+	hasQuota := monitoring.CachedQuota(scope.readOrigin.Monitoring, scope.usagePosition(), scope.Projection) != nil
 	out.rows = scope.importRows(m, info, file, now, func(sub *pb.Submission) (*pb.ChangeRecord, *platform.Error, []platform.FieldIssue) {
 		if fault != nil {
 			return nil, kernel.CommitRefusal(fault), nil
 		}
 		var decision preparedAccepted
 		scope.preparedResult = &decision
-		answer, rejected := scope.prepareSubmission(m, sub, now, submitOptions{})
+		answer, rejected := scope.prepareSubmission(m, sub, now, submitOptions{stagedDelta: stagedDelta})
 		scope.preparedResult = outer
 		if len(decision.entry.Body) == 0 {
 			return answer.record, rejected, answer.issues
 		}
 		outer.uploads = append(outer.uploads, decision.uploads...)
 		item := persistence.AcceptedAppend{Entry: decision.entry, Key: decision.key, Hash: decision.hash}
+		if hasQuota {
+			stagedDelta.ObserveEntry(item.Entry.App, item.Entry.Body, item.Entry.At, now, scope.Projection)
+		}
 		result, rejected := scope.finishImportResult(m, item, item.Entry.Body, stage)
 		if fault == nil {
 			out.batch = append(out.batch, item)

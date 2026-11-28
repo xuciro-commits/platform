@@ -97,7 +97,12 @@ func (m *Monitoring) DiscardUsage() {
 func (m *Monitoring) Declarations() []*pb.AuthorityDeclaration { return m.authority.Declarations() }
 func (m *Monitoring) SnapshotFormat() string                   { return "platform.ledger.v1" }
 func (m *Monitoring) Snapshot() (json.RawMessage, error)       { return m.authority.Snapshot() }
-func (m *Monitoring) Restore(raw json.RawMessage) error        { return m.authority.Restore(raw) }
+func (m *Monitoring) Restore(raw json.RawMessage) error {
+	if m.projector != nil {
+		m.projector.Reset()
+	}
+	return m.authority.Restore(raw)
+}
 
 func (m *Monitoring) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*pb.ChangeRecord, *platform.Error) {
 	return m.authority.Receive(c, s, now, nil, func() (func(*pb.ChangeRecord), *platform.Error) {

@@ -140,7 +140,7 @@ func (h *Host) tenantView(t *Tenant) controlowner.HostTenantView {
 	if !t.quarantined() {
 		if read, refusal := recordRead(t, context.Background(), func(state *Tenant) (controlowner.HostTenantView, *platform.Error) {
 			quota, backup := monitoring.CurrentQuota(state.Projection), monitoring.CurrentBackup(state.Projection)
-			usage := monitoring.UsageSummaryOf(state.tenantUsage(now))
+			usage := monitoring.UsageSummaryOf(state.quotaUsage(now, monitoring.StagedQuotaDelta{}))
 			alerts := monitoring.CurrentOperationalAlerts(t.ID, state.Projection)
 			return controlowner.HostTenantView{ID: t.ID, Lifecycle: t.console.State(), Plan: monitoring.PlanOf(quota), Quota: quota, Usage: usage, LastBackup: backup, Alerts: alerts, ActiveRelease: state.releases.Active(), Candidates: state.releases.Count()}, nil
 		}); refusal == nil {

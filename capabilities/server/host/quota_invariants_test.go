@@ -247,3 +247,88 @@ func TestInvariantK63QuotaDataSoftAskAndHardAdmission(t *testing.T) {
 		t.Fatalf("new write after freeing quota must succeed, got HTTP %d: %s", afterArchive.Code, afterArchive.Body.String())
 	}
 }
+
+func TestInvariantK63QuotaAdmissionComplexityStaysConstantWithScale(t *testing.T) {
+	seats := []protocol.Seat{
+		{Subjects: []string{"admin-1"}, Member: platform.Member{ID: "admin-1", Roles: map[string]string{controlowner.PlatformApp: controlowner.Admin, ai.ID: ai.Admin}}},
+	}
+	for i := 0; i < 3000; i++ {
+		id := "member-" + strconvItoa(i)
+		seats = append(seats, protocol.Seat{Subjects: []string{id}, Member: platform.Member{ID: id, Roles: map[string]string{build.ID: "user"}}})
+	}
+	apps := []platform.Service{
+		work.New("quota-scale", actions.NewAuthority),
+		ai.New("quota-scale", actions.NewAuthority),
+		filesowner.New("quota-scale", actions.NewAuthority),
+		monitoring.New("quota-scale", actions.NewAuthority),
+	}
+	live := newInvariantTenantWithApps(t, "quota-scale", apps, seats...)
+	live.settings.Set(controlowner.PlatformApp+"/"+controlowner.SettingLogRequests, "0")
+	now := invariantClock
+
+	obj := invariantObject("item", "Item")
+	obj["access"] = []map[string]any{{"role": "user", "read": "all", "create": true, "edit": true, "archive": true}}
+	live.accept(t, "build.object.create", build.ObjectType, "OBJ_SCALE", obj)
+	live.accept(t, "build.object.publish", build.ObjectType, "OBJ_SCALE", map[string]any{})
+
+	if err := live.setHostQuota(protocol.QuotaRequest{Plan: "enterprise", Reason: "scale check"}, "host-op", now); err != nil {
+		t.Fatalf("setHostQuota enterprise: %v", err)
+	}
+
+	builder := live.member(t)
+	submitEdit := func(id, note string) {
+		sub := live.submission("invariantproject.item.edit", "invariantproject.item", id, map[string]any{"note": note})
+		if _, refusal := live.Submit(builder, sub, now); refusal != nil {
+			t.Fatalf("edit %s: %v", id, refusal)
+		}
+	}
+
+	for i := 0; i < 100; i++ {
+		live.accept(t, "invariantproject.item.create", "invariantproject.item", "S-"+strconvItoa(i), map[string]any{"note": "seed-" + strconvItoa(i)})
+	}
+	submitEdit("S-0", "warm")
+
+	stepSmall := 0
+	smallAllocs := testing.AllocsPerRun(20, func() {
+		stepSmall++
+		submitEdit("S-"+strconvItoa(stepSmall%100), "small-"+strconvItoa(stepSmall))
+	})
+
+	for i := 100; i < 2000; i++ {
+		live.accept(t, "invariantproject.item.create", "invariantproject.item", "S-"+strconvItoa(i), map[string]any{"note": "seed-" + strconvItoa(i)})
+	}
+	live.accept(t, "invariantproject.item.archive", "invariantproject.item", "S-10", map[string]any{})
+
+	stepLarge := 0
+	largeAllocs := testing.AllocsPerRun(20, func() {
+		stepLarge++
+		submitEdit("S-"+strconvItoa(100+(stepLarge%100)), "large-"+strconvItoa(stepLarge))
+	})
+
+	full := live.tenantUsage(now)
+	fast := live.quotaUsage(now, monitoring.StagedQuotaDelta{})
+	if fast.Records != full.Records || fast.StorageBytes != full.StorageBytes || fast.WritesToday != full.WritesToday {
+		t.Fatalf("fast quota usage drifted from full projection: fast=%+v full=(records=%d storage=%d writes=%d)",
+			fast, full.Records, full.StorageBytes, full.WritesToday)
+	}
+
+	allocRatio := largeAllocs / max(smallAllocs, 1)
+	if allocRatio > 1.5 {
+		t.Fatalf("quota write allocations scaled with record count (100 -> 2000 rows): small=%.1f allocs/op, large=%.1f allocs/op (ratio=%.2fx > 1.5x)",
+			smallAllocs, largeAllocs, allocRatio)
+	}
+}
+
+func strconvItoa(v int) string {
+	if v == 0 {
+		return "0"
+	}
+	var buf [20]byte
+	i := len(buf)
+	for v > 0 {
+		i--
+		buf[i] = byte('0' + v%10)
+		v /= 10
+	}
+	return string(buf[i:])
+}

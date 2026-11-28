@@ -2,192 +2,16 @@ package monitoring
 
 import (
 	"cmp"
-	"encoding/json"
 	"maps"
 	"math"
-	"platformserver/kernel/acceptedformat"
 	"platformserver/kernel/protocol"
 	"platformserver/kernel/records"
 	"platformserver/platform"
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 )
-
-type JournalSlice struct {
-	At   time.Time
-	App  string
-	Body []byte
-}
-
-type UsageInput struct {
-	Tenant   string
-	Now      time.Time
-	Records  *records.Store
-	AIUsage  []platform.AIUsage
-	Packages map[string]*protocol.InstalledPackage
-	Position int64
-	Entries  func(after int64) ([]JournalSlice, error)
-}
-
-type writeOrigin struct {
-	Key    string
-	App    string
-	Record bool
-}
-
-type writeEvent struct {
-	Seq    int64
-	Day    string
-	Origin writeOrigin
-}
-
-type UsageProjector struct {
-	mu          sync.Mutex
-	seq         int64
-	byDay       map[string]int64
-	byDayOrigin map[string]map[string]int64
-	origins     map[string]writeOrigin
-	tail        []writeEvent
-}
-
-const usageTailLimit = 512
-
-func (p *UsageProjector) Reset() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.seq = 0
-	p.byDay = nil
-	p.byDayOrigin = nil
-	p.origins = nil
-	p.tail = nil
-}
-
-func (p *UsageProjector) snapshot(position int64, entries func(after int64) ([]JournalSlice, error)) (map[string]int64, map[string]map[string]int64, map[string]writeOrigin) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if position < p.seq && len(p.tail) == 0 {
-		p.seq = 0
-		p.byDay = nil
-		p.byDayOrigin = nil
-		p.origins = nil
-	}
-	if p.byDay == nil {
-		p.byDay = map[string]int64{}
-		p.byDayOrigin = map[string]map[string]int64{}
-		p.origins = map[string]writeOrigin{}
-	}
-	if entries != nil && position > p.seq {
-		if list, err := entries(p.seq); err == nil {
-			limit := int(position - p.seq)
-			if limit > len(list) {
-				limit = len(list)
-			}
-			for i := 0; i < limit; i++ {
-				seq := p.seq + int64(i) + 1
-				item := list[i]
-				origin, ok := classifyAcceptedWrite(item.App, item.Body)
-				if !ok {
-					continue
-				}
-				day := item.At.UTC().Format(time.DateOnly)
-				p.byDay[day]++
-				if p.byDayOrigin[day] == nil {
-					p.byDayOrigin[day] = map[string]int64{}
-				}
-				p.byDayOrigin[day][origin.Key]++
-				p.origins[origin.Key] = origin
-				p.tail = append(p.tail, writeEvent{Seq: seq, Day: day, Origin: origin})
-				if len(p.tail) > usageTailLimit {
-					p.tail = p.tail[len(p.tail)-usageTailLimit:]
-				}
-			}
-			p.seq += int64(limit)
-		}
-	}
-	byDay := maps.Clone(p.byDay)
-	byOrigin := make(map[string]map[string]int64, len(p.byDayOrigin))
-	for day, bucket := range p.byDayOrigin {
-		byOrigin[day] = maps.Clone(bucket)
-	}
-	origins := maps.Clone(p.origins)
-	if position > 0 && position < p.seq {
-		for i := len(p.tail) - 1; i >= 0 && p.tail[i].Seq > position; i-- {
-			ev := p.tail[i]
-			byDay[ev.Day]--
-			if byDay[ev.Day] <= 0 {
-				delete(byDay, ev.Day)
-			}
-			if bucket := byOrigin[ev.Day]; bucket != nil {
-				bucket[ev.Origin.Key]--
-				if bucket[ev.Origin.Key] <= 0 {
-					delete(bucket, ev.Origin.Key)
-				}
-			}
-		}
-	}
-	return byDay, byOrigin, origins
-}
-
-func classifyAcceptedWrite(entryApp string, raw []byte) (writeOrigin, bool) {
-	if len(raw) == 0 {
-		return writeOrigin{}, false
-	}
-	var envelope struct {
-		Kind string `json:"kind"`
-		App  string `json:"app"`
-	}
-	if json.Unmarshal(raw, &envelope) != nil {
-		return writeOrigin{}, false
-	}
-	app := cmp.Or(envelope.App, entryApp, "platform")
-	switch envelope.Kind {
-	case "refusal", "usage-result", "work-result", "effect-result", "operation-claim", "host-result":
-		return writeOrigin{}, false
-	case "record-batch":
-		res, receipt, err := acceptedformat.DecodeBatch(raw)
-		if err != nil {
-			return writeOrigin{}, false
-		}
-		app = cmp.Or(res.App, app)
-		if sub, err := acceptedformat.BatchSubmission(res, receipt); err == nil {
-			if typ := sub.GetTarget().GetType(); typ != "" {
-				if isSystemBookkeepingType(typ) {
-					return writeOrigin{}, false
-				}
-				return writeOrigin{Key: typ, App: app, Record: true}, true
-			}
-		}
-		if len(res.Rows) > 0 && res.Rows[0].Image.Type != "" {
-			return writeOrigin{Key: res.Rows[0].Image.Type, App: app, Record: true}, true
-		}
-		return writeOrigin{Key: "app:" + app, App: app}, true
-	case "input-result":
-		res, err := acceptedformat.DecodeInput(raw)
-		if err != nil || res.Refusal != nil {
-			return writeOrigin{}, false
-		}
-		app = cmp.Or(res.App, app)
-		return writeOrigin{Key: "app:" + app, App: app}, true
-	case "release-result", "composite-result", "agent-result":
-		return writeOrigin{Key: "app:" + app, App: app}, true
-	default:
-		res, _, err := acceptedformat.DecodeRecord(raw)
-		if err != nil {
-			return writeOrigin{}, false
-		}
-		app = cmp.Or(res.App, app)
-		if res.Row.Type != "" {
-			if isSystemBookkeepingType(res.Row.Type) {
-				return writeOrigin{}, false
-			}
-			return writeOrigin{Key: res.Row.Type, App: app, Record: true}, true
-		}
-		return writeOrigin{Key: "app:" + app, App: app}, true
-	}
-}
 
 func ProjectUsage(m *Monitoring, in UsageInput) protocol.TenantUsage {
 	now := in.Now.UTC()
@@ -227,7 +51,7 @@ func ProjectUsage(m *Monitoring, in UsageInput) protocol.TenantUsage {
 				continue
 			}
 			countsAsRecord := isCustomerRecordType(info.Type)
-			countsAsStorage := countsAsRecord || info.Type == platform.MediaSetType || info.Type == platform.MediaSetVersionType || info.Type == "build.datasetversion"
+			countsAsStorage := countsAsStorageType(info.Type)
 			if !countsAsRecord && !countsAsStorage {
 				continue
 			}
@@ -408,7 +232,7 @@ func ProjectUsage(m *Monitoring, in UsageInput) protocol.TenantUsage {
 	}
 	sortUsageSources(pkgSources)
 
-	quota := CurrentQuota(in.Records)
+	quota := CachedQuota(m, in.Position, in.Records)
 	var recLimit, storeLimit, writeLimit, aiTokLimit, pkgLimit protocol.QuotaThresholds
 	var aiCostLimit protocol.AICostThresholds
 	var planName string
@@ -507,6 +331,14 @@ func isCustomerRecordType(typ string) bool {
 		}
 	}
 	return typ != ""
+}
+
+func isMediaBlobType(typ string) bool {
+	return typ == platform.FileType || typ == platform.MediaSetType || typ == platform.MediaSetVersionType
+}
+
+func countsAsStorageType(typ string) bool {
+	return isCustomerRecordType(typ) || typ == platform.MediaSetType || typ == platform.MediaSetVersionType || typ == "build.datasetversion"
 }
 
 func UsageSummaryOf(u protocol.TenantUsage) *protocol.TenantUsageSummary {
