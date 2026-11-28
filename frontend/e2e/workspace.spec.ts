@@ -197,7 +197,7 @@ test("tenants: a host administrator creates a workspace from the switcher", asyn
   await dialog.getByLabel("First administrator").fill("dana@example.com");
   await dialog.getByRole("button", { name: "Create", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole("row").filter({ hasText: id })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 3, name: id, exact: true })).toBeVisible();
 });
 
 
@@ -708,4 +708,92 @@ test("navigation: two-level collapsible groups, note page, deep link, and role p
   await expect(page.getByRole("heading", { level: 1, name: "Start here" })).toBeVisible();
   await expect(nav.getByRole("button", { name: "Guides", exact: true })).toBeVisible();
   await expect(nav.getByRole("button", { name: "Admin only", exact: true })).toHaveCount(0);
+});
+
+
+test("workspace settings: manage members, roles and invitations, and protect the last administrator", async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  try {
+    const tag = Date.now().toString(36);
+    const adminEmail = `selfadmin-${tag}@example.test`;
+    const wsId = `self-${tag}`;
+
+    await page.goto("/signup");
+    await page.getByRole("textbox", { name: "Work email", exact: true }).fill(adminEmail);
+    await page.getByRole("button", { name: "Send verification code", exact: true }).click();
+    await expect(page.getByRole("textbox", { name: "Verification code", exact: true })).toBeVisible();
+    const mailRes = await page.request.get(`/v1/dev/mailbox?to=${encodeURIComponent(adminEmail)}`);
+    expect(mailRes.ok()).toBe(true);
+    const letters = (await mailRes.json()) as { text: string }[];
+    const code = letters.at(-1)!.text.match(/\b(\d{6})\b/)![1];
+    await page.getByRole("textbox", { name: "Verification code", exact: true }).fill(code);
+    await page.getByRole("button", { name: "Verify and continue", exact: true }).click();
+
+    await expect(page.getByRole("heading", { level: 1, name: "Create workspace", exact: true })).toBeVisible();
+    await page.getByRole("textbox", { name: /^Workspace name/ }).fill("自管工作区");
+    await page.getByRole("textbox", { name: "Workspace URL", exact: true }).fill(wsId);
+    await page.getByRole("combobox", { name: "Default language", exact: true }).click();
+    await page.getByRole("option", { name: "English", exact: true }).click();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("radio", { name: /^Blank workspace/ }).click();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("button", { name: "Create workspace", exact: true }).click();
+
+    await expect(page.getByRole("link", { name: "Admin", exact: true })).toBeVisible({ timeout: 30_000 });
+    await open(page, "Admin", "Settings");
+    await page.getByRole("main").getByRole("button", { name: "Members & invitations", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 2, name: "Members & invitations", exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: "Invite colleague", exact: true }).click();
+    const inviteDialog = page.getByRole("dialog", { name: "Invite colleague" });
+    const colleagueEmail = `colleague-${tag}@example.test`;
+    await inviteDialog.getByRole("textbox", { name: /^Customer account/ }).fill(colleagueEmail);
+    await inviteDialog.getByRole("combobox", { name: "Application", exact: true }).click();
+    await page.getByRole("option", { name: "None", exact: true }).click();
+    await inviteDialog.getByRole("button", { name: "Invite", exact: true }).click();
+    await expect(inviteDialog).toBeHidden({ timeout: 30_000 });
+
+    await expect(page.getByText(colleagueEmail)).toBeVisible();
+    await page.getByRole("button", { name: "Revoke invitation", exact: true }).click();
+    await expect(page.getByText(colleagueEmail)).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Invite colleague", exact: true }).click();
+    await expect(inviteDialog).toBeVisible();
+    await inviteDialog.getByRole("radio", { name: "Invite link", exact: true }).click();
+    await inviteDialog.getByRole("textbox", { name: /^Link note/ }).fill("Settings link");
+    await inviteDialog.getByRole("button", { name: "Create invite link", exact: true }).click();
+    await expect(inviteDialog.getByRole("textbox", { name: "Invite link URL", exact: true })).toHaveValue(/\/signup\?invite=inv_/);
+    await inviteDialog.getByRole("button", { name: "Close", exact: true }).first().click();
+
+    await expect(page.getByText("Settings link", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Revoke link", exact: true }).click();
+    await expect(page.getByText("Settings link", { exact: true })).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Manage roles", exact: true }).first().click();
+    await page.getByRole("button", { name: "Revoke", exact: true }).first().click();
+    await expect(page.getByText("A workspace must retain an administrator.").first()).toBeVisible();
+
+    await page.getByRole("button", { name: "Remove member", exact: true }).first().click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Remove member", exact: true }).click();
+    await expect(page.getByText("A workspace must retain an administrator.").first()).toBeVisible();
+
+    const session = await page.evaluate(() => JSON.parse(sessionStorage.getItem("platform:session")!) as { token: string; tenant: string });
+    await submit(page, "platform.member.add", "platform.member", `helper-${tag}`, { subject: `user:helper-${tag}@example.test` });
+    await page.reload();
+    await page.getByRole("main").getByRole("button", { name: "Members & invitations", exact: true }).click();
+    const helperRow = page.getByRole("listitem").filter({ hasText: `helper-${tag}` });
+    await expect(helperRow).toBeVisible();
+    await helperRow.getByRole("button", { name: "Manage roles", exact: true }).click();
+    await page.getByRole("combobox", { name: "Application", exact: true }).click();
+    await page.getByRole("option", { name: "Build", exact: true }).click();
+    await page.getByRole("button", { name: "Grant role", exact: true }).click();
+    await expect(page.getByText(/Build ·/)).toBeVisible();
+    await helperRow.getByRole("button", { name: "Remove member", exact: true }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Remove member", exact: true }).click();
+    await expect(helperRow).toHaveCount(0);
+    expect(session.tenant).toBe(wsId);
+  } finally {
+    await ctx.close();
+  }
 });

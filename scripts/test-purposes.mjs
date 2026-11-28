@@ -192,6 +192,7 @@ OnboardingCreateWorkspaceIdempotentChain|工作区开通向导预选首个发布
 K64OperationalAlertsFireNotifyAndAutoClose|运营告警规则作为数据覆盖车道慢持有错误率备份失败与磁盘余量、同步呈现于控制台告警页与通知并在恢复后自动关闭
 OnboardingInviteByEmailAndLinkRevokeExpiry|按邮箱与按链接带角色邀请可撤回有到期且陌生人经同一注册流接受即成员并重放一致
 EmbeddedWebCoexistsWithPrefixRoutes|内嵌或静态前端与无方法前缀路由共存且未知接口与写请求不误落回首页
+WorkspaceSelfManageMembersAndLastAdmin|工作区成员角色与邀请自管及最后管理员禁止自我移除停用降级或经团队失权
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };

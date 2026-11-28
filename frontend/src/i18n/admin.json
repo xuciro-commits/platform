@@ -319,5 +319,18 @@
   "Invite link revoked.": "已撤回邀请链接。",
   "Invite link copied.": "已复制邀请链接。",
   "You are invited to {workspace}": "你受邀加入 {workspace}",
-  "The invitation is not available.": "该邀请已失效或不可用。"
+  "The invitation is not available.": "该邀请已失效或不可用。",
+  "Members & invitations": "成员与邀请",
+  "Manage workspace members, assign roles, and send or revoke invitations.": "管理工作区成员、分配应用角色，并发送或撤回邀请。",
+  "Hide roles": "收起角色",
+  "Suspend member": "停用成员",
+  "Resume member": "恢复成员",
+  "Remove member": "移除成员",
+  "Pending invitations": "待接受邀请",
+  "Invitation revoked.": "已撤回邀请。",
+  "Member suspended.": "已停用成员。",
+  "Member resumed.": "已恢复成员。",
+  "Member removed.": "已移除成员。",
+  "Removing a member ends their access and sessions while keeping workspace history.": "移除成员会结束其访问权限与会话，但保留工作区历史记录。",
+  "A workspace must retain an administrator.": "工作区必须保留至少一位管理员。"
 }

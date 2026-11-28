@@ -778,3 +778,75 @@ func TestInvariantOnboardingInviteByEmailAndLinkRevokeExpiry(t *testing.T) {
 		t.Fatalf("replayed link-accepted member mismatch: %+v (ok=%v)", rm2, rok)
 	}
 }
+
+func TestInvariantWorkspaceSelfManageMembersAndLastAdmin(t *testing.T) {
+	now := invariantClock
+	adminSeat := runtimeprotocol.Seat{
+		Subjects: []string{"user:founder@selfmanage.test"},
+		Member:   platform.Member{ID: "founder", Roles: map[string]string{"platform": "admin"}},
+	}
+	live := newInvariantTenant(t, "selfmanage", adminSeat)
+	founder, _ := live.Member("founder")
+
+	submit := func(as platform.Member, schema, typ, id string, payload any) *platform.Error {
+		t.Helper()
+		sub := live.submission(schema, typ, id, payload)
+		sub.Authority, sub.PrincipalId = "platform", as.ID
+		_, refusal := live.Submit(as, sub, now)
+		return refusal
+	}
+
+	mustRefuseLastAdmin := func(label string, refusal *platform.Error) {
+		t.Helper()
+		if refusal == nil || !strings.Contains(refusal.Message, "retain an administrator") {
+			t.Fatalf("%s: expected retain-administrator refusal, got %v", label, refusal)
+		}
+	}
+
+	mustRefuseLastAdmin("self revoke admin", submit(founder, controlowner.SchemaRevoke, controlowner.MemberType, "founder", map[string]any{"app": "platform", "role": "admin"}))
+	mustRefuseLastAdmin("self revoke all platform roles", submit(founder, controlowner.SchemaRevoke, controlowner.MemberType, "founder", map[string]any{"app": "platform"}))
+	mustRefuseLastAdmin("self downgrade via future grant", submit(founder, controlowner.SchemaGrant, controlowner.MemberType, "founder", map[string]any{"app": "platform", "role": "admin", "from": "2099-01-01"}))
+	mustRefuseLastAdmin("self downgrade via expired grant", submit(founder, controlowner.SchemaGrant, controlowner.MemberType, "founder", map[string]any{"app": "platform", "role": "admin", "until": "2020-01-01"}))
+	mustRefuseLastAdmin("self downgrade to expiring admin", submit(founder, controlowner.SchemaGrant, controlowner.MemberType, "founder", map[string]any{"app": "platform", "role": "admin", "until": "2026-12-01"}))
+	mustRefuseLastAdmin("self suspend", submit(founder, controlowner.SchemaMemberSuspend, controlowner.MemberType, "founder", map[string]any{"reason": "break"}))
+	mustRefuseLastAdmin("self offboard", submit(founder, controlowner.SchemaOffboard, controlowner.MemberType, "founder", map[string]any{"reason": "leave"}))
+
+	if refusal := submit(founder, controlowner.SchemaAdd, controlowner.MemberType, "coadmin", map[string]any{"subject": "user:coadmin@selfmanage.test"}); refusal != nil {
+		t.Fatalf("add coadmin: %v", refusal)
+	}
+	if refusal := submit(founder, runtimeprotocol.SchemaTeamSave, runtimeprotocol.TeamType, "admins-team", map[string]any{
+		"name":    "Admins",
+		"members": []string{"coadmin"},
+		"grants":  []map[string]any{{"app": "platform", "role": "admin"}},
+	}); refusal != nil {
+		t.Fatalf("create admins-team: %v", refusal)
+	}
+
+	coadmin, ok := live.Member("coadmin")
+	if !ok || !coadmin.Holds("platform", "admin") {
+		t.Fatalf("expected coadmin to hold platform:admin via team, got %+v", coadmin)
+	}
+
+	if refusal := submit(coadmin, controlowner.SchemaRevoke, controlowner.MemberType, "founder", map[string]any{"app": "platform", "role": "admin"}); refusal != nil {
+		t.Fatalf("revoking founder direct admin while coadmin holds team admin should succeed: %v", refusal)
+	}
+
+	coadmin, _ = live.Member("coadmin")
+	mustRefuseLastAdmin("remove sole team-backed admin team", submit(coadmin, runtimeprotocol.SchemaTeamRemove, runtimeprotocol.TeamType, "admins-team", map[string]any{}))
+	mustRefuseLastAdmin("empty sole team-backed admin team", submit(coadmin, runtimeprotocol.SchemaTeamSave, runtimeprotocol.TeamType, "admins-team", map[string]any{
+		"name":    "Admins",
+		"members": []string{},
+		"grants":  []map[string]any{{"app": "platform", "role": "admin"}},
+	}))
+	mustRefuseLastAdmin("self offboard sole team-backed admin", submit(coadmin, controlowner.SchemaOffboard, controlowner.MemberType, "coadmin", map[string]any{}))
+
+	if refusal := submit(coadmin, controlowner.SchemaGrant, controlowner.MemberType, "founder", map[string]any{"app": "platform", "role": "admin"}); refusal != nil {
+		t.Fatalf("re-grant founder admin: %v", refusal)
+	}
+	coadmin, _ = live.Member("coadmin")
+	if refusal := submit(coadmin, controlowner.SchemaOffboard, controlowner.MemberType, "coadmin", map[string]any{"reason": "handover", "successor": "founder"}); refusal != nil {
+		t.Fatalf("non-last admin self-offboard should succeed: %v", refusal)
+	}
+	founder, _ = live.Member("founder")
+	mustRefuseLastAdmin("founder is last admin again", submit(founder, controlowner.SchemaOffboard, controlowner.MemberType, "founder", map[string]any{}))
+}

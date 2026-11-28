@@ -30,11 +30,7 @@
 ## 开通
 
 拥有：`services/security/control` 的租户、身份、邀请与接入申请，`services/security/idp`，宿主的建租户路径，前端的落地页、注册、开通向导与工作区设置，trunk `signup.spec.ts`、`workspace.spec.ts` 里成员与搬家的步骤。
-顺序：5.2a → 5.2b → 5.2c。
-
-### 5.2a 成员自管
-
-- 工作区设置里管成员、角色与邀请；最后一个管理员不能移除自己或降级。
+顺序：5.2b → 5.2c。
 
 ### 5.2b 导出与导入
 

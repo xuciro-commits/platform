@@ -183,7 +183,7 @@ func (d *Console) decideLifecycle(c platform.Caller, s *pb.Submission, now time.
 	if m == nil {
 		return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}
 	}
-	if m.Status == platform.MemberLeft || id == c.ID && !c.Replaying {
+	if m.Status == platform.MemberLeft {
 		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "{member} may not change their own standing, and one who left has none", c.ID)
 	}
 	switch s.GetSchema().GetName() {
@@ -191,21 +191,30 @@ func (d *Console) decideLifecycle(c platform.Caller, s *pb.Submission, now time.
 		if m.PendingInvitation() {
 			return nil, invalid
 		}
-		if d.lastAdministrator(m) {
+		if d.lastAdministratorAt(m, now) {
 			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "A workspace must retain an administrator.")
+		}
+		if id == c.ID && !c.Replaying {
+			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "{member} may not change their own standing, and one who left has none", c.ID)
 		}
 		return func(r *pb.ChangeRecord) {
 			m.Status = platform.MemberSuspended
 			d.endSessions(id, "", r.GetRecordedTime().AsTime())
 		}, nil
 	case SchemaMemberResume:
+		if id == c.ID && !c.Replaying {
+			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "{member} may not change their own standing, and one who left has none", c.ID)
+		}
 		if m.Status != platform.MemberSuspended || m.PendingInvitation() {
 			return nil, invalid
 		}
 		return func(*pb.ChangeRecord) { m.Status = "" }, nil
 	case SchemaOffboard:
-		if d.lastAdministrator(m) {
+		if d.lastAdministratorAt(m, now) {
 			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "A workspace must retain an administrator.")
+		}
+		if id == c.ID && !c.Holds(PlatformApp, Admin) && !c.Replaying {
+			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "{member} may not change their own standing, and one who left has none", c.ID)
 		}
 		successor := d.members[p.Successor]
 		if p.Successor != "" && (successor == nil || p.Successor == id || !d.currentMember(successor).Active()) {

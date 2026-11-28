@@ -61,8 +61,15 @@ func SignInOf(issuer, client string, development bool, identities func() []proto
 	} else if development {
 		out.Identities = append([]protocol.LoginIdentity{}, identities()...)
 		if mint != nil {
+			minted := map[string]string{}
 			for i := range out.Identities {
-				out.Identities[i].Token = mint(out.Identities[i].Token)
+				subject := out.Identities[i].Token
+				tok, ok := minted[subject]
+				if !ok {
+					tok = mint(subject)
+					minted[subject] = tok
+				}
+				out.Identities[i].Token = tok
 			}
 		}
 	}

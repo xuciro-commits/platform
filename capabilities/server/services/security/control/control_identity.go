@@ -14,6 +14,10 @@ import (
 )
 
 func (d *Console) currentMember(m *platform.Member) platform.Member {
+	return d.currentMemberAt(m, time.Now())
+}
+
+func (d *Console) currentMemberAt(m *platform.Member, now time.Time) platform.Member {
 	out := clone(m)
 	if p := d.profiles[m.ID]; p != nil {
 		out.Language, out.Timezone = p.Language, p.Timezone
@@ -21,7 +25,7 @@ func (d *Console) currentMember(m *platform.Member) platform.Member {
 	if out.Timezone == "" {
 		out.Timezone = d.tenantDefault(SettingTimezone)
 	}
-	today := out.Today(time.Now())
+	today := out.Today(now)
 	if out.Status == platform.MemberInvited && out.Invitation == nil && !d.lastSeen[out.ID].IsZero() {
 		out.Status = ""
 	}
@@ -632,4 +636,75 @@ func InvitationSubmission(d runtimeprotocol.IdentitySessions, tenant, subject st
 	}
 	payload, _ := json.Marshal(map[string]string{"subject": subject})
 	return &pb.Submission{TenantId: tenant, PrincipalId: principal(), Authority: PlatformApp, IdempotencyKey: "invite-accept:" + member.ID, Target: &pb.EntityRef{Type: MemberType, Id: member.ID}, Schema: &pb.SchemaRef{Name: SchemaInviteAccept, Version: 1}, Payload: payload}, nil
+}
+
+func (d *Console) hasActiveAdministrator(now time.Time) bool {
+	for _, m := range d.members {
+		if d.currentMemberAt(m, now).Holds(PlatformApp, Admin) {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *Console) lastAdministratorAt(member *platform.Member, now time.Time) bool {
+	if member == nil || !d.currentMemberAt(member, now).Holds(PlatformApp, Admin) {
+		return false
+	}
+	for id, other := range d.members {
+		if id != member.ID && d.currentMemberAt(other, now).Holds(PlatformApp, Admin) {
+			return false
+		}
+	}
+	return true
+}
+
+func (d *Console) checkTeamAdminRetention(s *pb.Submission, now time.Time) *platform.Error {
+	if !d.hasActiveAdministrator(now) {
+		return nil
+	}
+	state := d.ConsolePolicies.SnapshotState()
+	teams := maps.Clone(state.Teams)
+	if teams == nil {
+		teams = map[string]*platform.Team{}
+	}
+	id := s.GetTarget().GetId()
+	switch s.GetSchema().GetName() {
+	case runtimeprotocol.SchemaTeamRemove:
+		delete(teams, id)
+	case runtimeprotocol.SchemaTeamSave:
+		var team platform.Team
+		if json.Unmarshal(s.GetPayload(), &team) != nil {
+			return nil
+		}
+		team.ID = id
+		teams[id] = &team
+	default:
+		return nil
+	}
+	for _, m := range d.members {
+		if m == nil || !m.Active() {
+			continue
+		}
+		cp := clone(m)
+		if prof := d.profiles[cp.ID]; prof != nil {
+			cp.Timezone = prof.Timezone
+		}
+		if cp.Timezone == "" {
+			cp.Timezone = d.tenantDefault(SettingTimezone)
+		}
+		today := cp.Today(now)
+		d.migrateGrants(&cp)
+		for _, tid := range slices.Sorted(maps.Keys(teams)) {
+			if tm := teams[tid]; tm != nil && slices.Contains(tm.Members, cp.ID) {
+				cp.Grants = append(cp.Grants, tm.Grants...)
+			}
+		}
+		cp.Grants = append(cp.Grants, d.ConsolePolicies.ProjectGrants(cp.ID, cp.Agent)...)
+		d.deriveRoles(&cp, today)
+		if cp.Holds(PlatformApp, Admin) {
+			return nil
+		}
+	}
+	return platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "A workspace must retain an administrator.")
 }

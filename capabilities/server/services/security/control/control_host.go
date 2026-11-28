@@ -513,6 +513,11 @@ func (d *Console) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*p
 				apply, err = d.decideInviteLink(c, s)
 			case declared.Target != MemberType:
 				apply, err = d.ConsolePolicies.PrepareAccess(c, s, slices.Collect(maps.Keys(d.members)))
+				if apply != nil && !c.Replaying && declared.Target == runtimeprotocol.TeamType {
+					if retainErr := d.checkTeamAdminRetention(s, now); retainErr != nil {
+						apply, err = nil, retainErr
+					}
+				}
 			case s.GetSchema().GetName() == runtimeprotocol.SchemaDelegate:
 				apply, err = d.decideDelegate(c, s)
 			case s.GetSchema().GetName() == runtimeprotocol.SchemaUndelegate:
@@ -520,7 +525,7 @@ func (d *Console) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*p
 			case slices.Contains([]string{SchemaInvite, SchemaInviteSend, SchemaInviteAccept, SchemaInviteRevoke, SchemaInviteLinkAccept, SchemaJoin, SchemaMemberSuspend, SchemaMemberResume, SchemaOffboard}, s.GetSchema().GetName()):
 				apply, err = d.decideLifecycle(c, s, now)
 			default:
-				apply, err = d.decideMember(c, s)
+				apply, err = d.decideMember(c, s, now)
 			}
 			d.mu.Unlock()
 			if apply == nil {
@@ -605,7 +610,7 @@ func (d *Console) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*p
 	})
 }
 
-func (d *Console) decideMember(c platform.Caller, s *pb.Submission) (func(*pb.ChangeRecord), *platform.Error) {
+func (d *Console) decideMember(c platform.Caller, s *pb.Submission, now time.Time) (func(*pb.ChangeRecord), *platform.Error) {
 	invalid := &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
 	var p struct {
 		Subject, App, Role, Unit, Structure, From, Until, Reason, By string
@@ -614,7 +619,7 @@ func (d *Console) decideMember(c platform.Caller, s *pb.Submission) (func(*pb.Ch
 	if json.Unmarshal(s.GetPayload(), &p) != nil {
 		return nil, invalid
 	}
-	today := func(m *platform.Member) string { return d.currentMember(m).Today(time.Now()) }
+	today := func(m *platform.Member) string { return d.currentMemberAt(m, now).Today(now) }
 	id := s.GetTarget().GetId()
 	m := d.members[id]
 	if s.GetSchema().GetName() == SchemaAdd {
@@ -637,14 +642,14 @@ func (d *Console) decideMember(c platform.Caller, s *pb.Submission) (func(*pb.Ch
 		if p.App == "" {
 			return nil, invalid
 		}
-		if p.App == PlatformApp && d.lastAdministrator(m) {
+		if p.App == PlatformApp && d.lastAdministratorAt(m, now) {
 			proposed := clone(m)
 			d.migrateGrants(&proposed)
 			proposed.Grants = slices.DeleteFunc(proposed.Grants, func(g platform.Grant) bool {
 				return g.App == p.App && (p.Role == "" || g.Role == p.Role) && (p.Unit == "" || g.Unit == p.Unit) && (p.By == "" || g.By == p.By)
 			})
 			d.deriveRoles(&proposed, today(&proposed))
-			if !d.currentMember(&proposed).Holds(PlatformApp, Admin) {
+			if !d.currentMemberAt(&proposed, now).Holds(PlatformApp, Admin) {
 				return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "A workspace must retain an administrator.")
 			}
 		}
@@ -670,6 +675,20 @@ func (d *Console) decideMember(c platform.Caller, s *pb.Submission) (func(*pb.Ch
 	for _, day := range []string{p.From, p.Until} {
 		if _, err := time.Parse(time.DateOnly, day); day != "" && err != nil {
 			return nil, invalid
+		}
+	}
+	if p.App == PlatformApp && p.Role == Admin && d.lastAdministratorAt(m, now) && !c.Replaying {
+		proposed := clone(m)
+		d.migrateGrants(&proposed)
+		proposed.Grants = slices.DeleteFunc(proposed.Grants, func(g platform.Grant) bool { return g.App == p.App && g.Role == p.Role && g.Unit == p.Unit })
+		proposed.Grants = append(proposed.Grants, platform.Grant{App: p.App, Role: p.Role, Unit: p.Unit, Structure: p.Structure, From: p.From, Until: p.Until, By: c.ID, Reason: p.Reason})
+		d.deriveRoles(&proposed, today(&proposed))
+		cur := d.currentMemberAt(&proposed, now)
+		hasPerm := slices.ContainsFunc(cur.Grants, func(g platform.Grant) bool {
+			return g.App == PlatformApp && g.Role == Admin && g.Unit == "" && g.Until == ""
+		})
+		if !cur.Holds(PlatformApp, Admin) || (p.Until != "" && !hasPerm) {
+			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "A workspace must retain an administrator.")
 		}
 	}
 	return func(r *pb.ChangeRecord) {

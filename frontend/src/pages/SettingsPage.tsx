@@ -11,15 +11,17 @@ import { Switch } from "@astryxdesign/core/Switch";
 import { Heading } from "@astryxdesign/core/Text";
 import { useToast } from "@astryxdesign/core/Toast";
 import { Toolbar } from "@astryxdesign/core/Toolbar";
-import { ArrowLeftIcon, ChartBarIcon, ChevronRightIcon, Cog6ToothIcon, HashtagIcon, ListBulletIcon, PencilSquareIcon, PowerIcon } from "@heroicons/react/24/outline";
+import { ArrowLeftIcon, ChartBarIcon, ChevronRightIcon, Cog6ToothIcon, HashtagIcon, ListBulletIcon, PencilSquareIcon, PowerIcon, UsersIcon } from "@heroicons/react/24/outline";
 import { useState } from "react";
 import { type Api, reread, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
 import { PageTitle, useGutter } from "./frame";
 import { controlWidth, type IconComponent, row, SettingsCard, SettingsRow, TextSetting } from "./SettingsRows";
+import { WorkspaceMembersSettings } from "./WorkspaceMembersSettings";
 import { WorkspaceUsage } from "./WorkspaceUsage";
 
 const USAGE_GROUP = "__usage__";
+const MEMBERS_GROUP = "__members__";
 
 export type SettingItem = { name: string; title: string; description?: string; type: string; value: string; choices?: string[] };
 export type SettingsGroup = { id: string; label: string; settings: SettingItem[] };
@@ -28,6 +30,7 @@ export type SettingsDefinition<Answer> = {
   about: string;
   read: string;
   usageRead?: string;
+  membersManage?: boolean;
   groups: (answer: Answer) => SettingsGroup[];
   action: string;
   target: (group: string, setting: string) => string;
@@ -50,11 +53,13 @@ export function settingsPage<Answer>(definition: SettingsDefinition<Answer>) {
     const toast = useToast();
     const narrow = useMediaQuery("(max-width: 768px)");
     const gutter = useGutter();
-    const [chosen, setChosen] = useState(definition.usageRead ? USAGE_GROUP : "");
+    const [chosen, setChosen] = useState(definition.usageRead ? USAGE_GROUP : definition.membersManage ? MEMBERS_GROUP : "");
     const [detail, setDetail] = useState(false);
     const groups = read.status === "ready" ? definition.groups(read.data) : [];
-    const showingUsage = Boolean(definition.usageRead) && (chosen === USAGE_GROUP || (!chosen && groups.length === 0));
-    const group = showingUsage ? undefined : (groups.find((candidate) => candidate.id === chosen) ?? groups[0]);
+    const showingUsage = Boolean(definition.usageRead) && (chosen === USAGE_GROUP || (!chosen && !definition.membersManage && groups.length === 0));
+    const showingMembers = Boolean(definition.membersManage) && chosen === MEMBERS_GROUP;
+    const showingBuiltin = showingUsage || showingMembers;
+    const group = showingBuiltin ? undefined : (groups.find((candidate) => candidate.id === chosen) ?? groups[0]);
     const action = catalog.status === "ready" ? catalog.data.find((candidate) => candidate.schema === definition.action) : undefined;
     const commit = (setting: string) => async (value: string) => {
       if (!action || !group) return;
@@ -84,13 +89,23 @@ export function settingsPage<Answer>(definition: SettingsDefinition<Answer>) {
               onClick={() => choose(USAGE_GROUP)}
             />
           )}
+          {definition.membersManage && (
+            <ListItem
+              key={MEMBERS_GROUP}
+              label={t("Members & invitations")}
+              startContent={<Icon icon={UsersIcon} />}
+              endContent={narrow ? <Icon icon={ChevronRightIcon} size="sm" color="secondary" /> : undefined}
+              isSelected={!narrow && showingMembers}
+              onClick={() => choose(MEMBERS_GROUP)}
+            />
+          )}
           {groups.map((candidate) => (
             <ListItem
               key={candidate.id}
               label={t(candidate.label)}
               startContent={<Icon icon={Cog6ToothIcon} />}
               endContent={narrow ? <Icon icon={ChevronRightIcon} size="sm" color="secondary" /> : undefined}
-              isSelected={!narrow && !showingUsage && candidate.id === group?.id}
+              isSelected={!narrow && !showingBuiltin && candidate.id === group?.id}
               onClick={() => choose(candidate.id)}
             />
           ))}
@@ -98,8 +113,8 @@ export function settingsPage<Answer>(definition: SettingsDefinition<Answer>) {
       </VStack>
     );
 
-    const activeHeading = showingUsage ? t("Usage & quotas") : group ? t(group.label) : "";
-    const body = (showingUsage || group) && (
+    const activeHeading = showingUsage ? t("Usage & quotas") : showingMembers ? t("Members & invitations") : group ? t(group.label) : "";
+    const body = (showingBuiltin || group) && (
       <VStack gap={4} xstyle={row.panel}>
         {narrow ? (
           <Toolbar
@@ -119,6 +134,8 @@ export function settingsPage<Answer>(definition: SettingsDefinition<Answer>) {
         )}
         {showingUsage && definition.usageRead ? (
           <WorkspaceUsage readPath={definition.usageRead} />
+        ) : showingMembers ? (
+          <WorkspaceMembersSettings />
         ) : group ? (
           <SettingsCard>
             {group.settings.map((setting) => (
@@ -135,7 +152,7 @@ export function settingsPage<Answer>(definition: SettingsDefinition<Answer>) {
       </VStack>
     );
 
-    if (read.status !== "ready" && !showingUsage) {
+    if (read.status !== "ready" && !showingBuiltin) {
       return (
         <Layout height="fill" content={
           <LayoutContent role="main" padding={gutter} label={t(definition.title)}>
@@ -149,7 +166,7 @@ export function settingsPage<Answer>(definition: SettingsDefinition<Answer>) {
         } />
       );
     }
-    if (!group && !showingUsage) {
+    if (!group && !showingBuiltin) {
       return (
         <Layout height="fill" content={
           <LayoutContent role="main" padding={gutter} label={t(definition.title)}>

@@ -252,7 +252,7 @@ func (d *Console) decideAccessRequest(c platform.Caller, s *pb.Submission, now t
 			}
 			return apply, d.accessRequestClosed(c, next, now, []string{request.Requester}), nil
 		}
-		grant, refusal := d.prepareAccessGrant(c, &next)
+		grant, refusal := d.prepareAccessGrant(c, &next, now)
 		if refusal != nil {
 			return nil, nil, refusal
 		}
@@ -271,7 +271,7 @@ func (d *Console) decideAccessRequest(c platform.Caller, s *pb.Submission, now t
 	return nil, nil, invalid
 }
 
-func (d *Console) prepareAccessGrant(c platform.Caller, request *AccessRequest) (func(*pb.ChangeRecord), *platform.Error) {
+func (d *Console) prepareAccessGrant(c platform.Caller, request *AccessRequest, now time.Time) (func(*pb.ChangeRecord), *platform.Error) {
 	switch request.Scope {
 	case "project":
 		project, found := d.project(request.Project)
@@ -322,7 +322,7 @@ func (d *Console) prepareAccessGrant(c platform.Caller, request *AccessRequest) 
 		s := &pb.Submission{TenantId: c.Tenant, PrincipalId: c.ID, Authority: PlatformApp, IdempotencyKey: "access-grant:" + request.ID,
 			Target: &pb.EntityRef{Type: MemberType, Id: request.Requester}, Schema: &pb.SchemaRef{Name: SchemaGrant, Version: 1}, Payload: payload}
 		d.detachMember(request.Requester)
-		return d.decideMember(c, s)
+		return d.decideMember(c, s, now)
 	}
 	return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
 }
