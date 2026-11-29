@@ -7,6 +7,31 @@ import (
 	"platformserver/platform"
 )
 
+type ImageVersion struct {
+	Epoch, Definitions, Records, Work uint64
+	Position                          int64
+}
+
+func (s *Sequence) ImageVersionLocked() ImageVersion {
+	return ImageVersion{Epoch: s.StateEpoch.Load(), Definitions: s.DefinitionEpoch.Load(), Records: s.Projection.Generation(), Work: s.WorkEpoch.Load(), Position: s.Projection.Current().Applied()}
+}
+
+func (v ImageVersion) Conflict(now ImageVersion, work bool) string {
+	switch {
+	case v.Definitions != now.Definitions:
+		return "definitions"
+	case v.Records != now.Records:
+		return "records"
+	case v.Epoch != now.Epoch:
+		return "state"
+	case v.Position != now.Position:
+		return "position"
+	case work && v.Work != now.Work:
+		return "work"
+	}
+	return ""
+}
+
 type ImageDecision[T, C any] struct {
 	Attempts    int
 	Stopped     func() bool
@@ -15,17 +40,18 @@ type ImageDecision[T, C any] struct {
 	Unlock      func()
 	Contended   func() bool
 	Unavailable func() bool
-	Load        func() (read func() (T, C, *platform.Error, error), matches func(C) bool)
+	Load        func() (read func() (T, C, *platform.Error, error), conflictReason func(C) string)
 	Direct      func() (T, C, *platform.Error, error)
 	Finish      func(C, T, *platform.Error) (T, *platform.Error)
-	Count       func(outcome string)
+	Count       func(outcome, reason string)
 }
 
 func (r ImageDecision[T, C]) Run(ctx context.Context) (value T, refusal *platform.Error) {
 	var zero T
 	conflict := func() *platform.Error { return &platform.Error{Code: pb.ErrorCode_ERROR_CODE_CONFLICT} }
+	reason := "unpublished"
 	direct := func() (T, *platform.Error) {
-		r.Count("fallback")
+		r.Count("fallback", reason)
 		value, decision, refusal, err := r.Direct()
 		if err != nil {
 			return value, refusal
@@ -43,12 +69,13 @@ func (r ImageDecision[T, C]) Run(ctx context.Context) (value T, refusal *platfor
 		if ctx.Err() != nil || r.Stopped() {
 			return zero, conflict()
 		}
-		read, matches := r.Load()
+		read, conflictReason := r.Load()
 		if read == nil {
 			break
 		}
 		value, decision, refusal, err := read()
 		if err != nil {
+			reason = "read_scope"
 			if ctx.Err() != nil || r.Quarantined() {
 				return value, refusal
 			}
@@ -61,7 +88,8 @@ func (r ImageDecision[T, C]) Run(ctx context.Context) (value T, refusal *platfor
 			r.Unlock()
 			return zero, conflict()
 		}
-		if matches(decision) {
+		reason = conflictReason(decision)
+		if reason == "" {
 			func() {
 				defer r.Unlock()
 				value, refusal = r.Finish(decision, value, refusal)
@@ -74,7 +102,7 @@ func (r ImageDecision[T, C]) Run(ctx context.Context) (value T, refusal *platfor
 		}
 		r.Unlock()
 		if attempt+1 < attempts {
-			r.Count("retried")
+			r.Count("retried", reason)
 		}
 	}
 	if err := r.Hold(); err != nil {

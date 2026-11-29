@@ -31,18 +31,18 @@ func TestImageDecisionExpensiveAttemptFallsBackUnderSameLock(t *testing.T) {
 					unlocks++
 				},
 				Contended: func() bool { return false }, Unavailable: func() bool { return false },
-				Load: func() (func() (int, int, *platform.Error, error), func(int) bool) {
+				Load: func() (func() (int, int, *platform.Error, error), func(int) string) {
 					return func() (int, int, *platform.Error, error) {
 							if held {
 								t.Fatal("optimistic read held lane")
 							}
 							reads++
 							return 1, 1, nil, nil
-						}, func(int) bool {
+						}, func(int) string {
 							if !held {
 								t.Fatal("match outside lane")
 							}
-							return false
+							return "records"
 						}
 				},
 				Direct: func() (int, int, *platform.Error, error) {
@@ -59,7 +59,11 @@ func TestImageDecisionExpensiveAttemptFallsBackUnderSameLock(t *testing.T) {
 					finishes++
 					return value, refusal
 				},
-				Count: func(string) {},
+				Count: func(outcome, reason string) {
+					if reason != "records" {
+						t.Fatalf("%s reason = %s", outcome, reason)
+					}
+				},
 			}
 			value, refusal := r.Run(context.Background())
 			wantReads, wantHolds := 3, 4

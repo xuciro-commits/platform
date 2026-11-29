@@ -17,15 +17,11 @@ import (
 )
 
 type tenantReadImage struct {
-	state       *Tenant
-	epoch       uint64
-	work        uint64
-	definitions uint64
-	records     uint64
-	resources   uint64
-	operations  int64
-	position    int64
-	next        chan struct{}
+	state      *Tenant
+	version    runtimekernel.ImageVersion
+	resources  uint64
+	operations int64
+	next       chan struct{}
 }
 
 func (t *Tenant) viewCache() *transport.ViewCache {
@@ -51,12 +47,11 @@ func (t *Tenant) endLane() {
 		return
 	}
 	operations := t.change.Operations()
-	epoch, work, definitions, position := t.StateEpoch.Load(), t.WorkEpoch.Load(), t.DefinitionEpoch.Load(), t.Projection.Current().Applied()
 	t.Projection.Lock()
-	generation := t.Projection.Generation()
+	version := t.ImageVersionLocked()
 	resources := t.Projection.LiveVersion(build.ResourceType)
 	t.Projection.Unlock()
-	if previous := t.readImage.Load(); previous != nil && previous.epoch == epoch && previous.work == work && previous.definitions == definitions && previous.records == generation && previous.operations == operations && previous.position == position {
+	if previous := t.readImage.Load(); previous != nil && previous.version == version && previous.operations == operations {
 		return
 	}
 	span := trace.SpanFromContext(t.readContext())
@@ -67,14 +62,14 @@ func (t *Tenant) endLane() {
 		log.Printf("tenant %s: publish read image: %v", t.ID, err)
 		return
 	}
-	if previous := t.readImage.Load(); previous != nil && previous.records == generation && previous.definitions == definitions {
+	if previous := t.readImage.Load(); previous != nil && previous.version.Records == version.Records && previous.version.Definitions == version.Definitions {
 		state.markings.Image = previous.state.markings.Image
 	}
-	state.readScope.definitions = releaseowner.NewDefinitionPlanCache(definitions, resources)
-	if previous := t.readImage.Load(); previous != nil && previous.definitions == definitions && previous.resources == resources && maps.Equal(previous.state.disabledOwners, state.disabledOwners) {
+	state.readScope.definitions = releaseowner.NewDefinitionPlanCache(version.Definitions, resources)
+	if previous := t.readImage.Load(); previous != nil && previous.version.Definitions == version.Definitions && previous.resources == resources && maps.Equal(previous.state.disabledOwners, state.disabledOwners) {
 		state.readScope.definitions = previous.state.readScope.definitions
 	}
-	image := &tenantReadImage{state: state, epoch: epoch, work: work, definitions: definitions, records: generation, resources: resources, operations: operations, position: position, next: make(chan struct{})}
+	image := &tenantReadImage{state: state, version: version, resources: resources, operations: operations, next: make(chan struct{})}
 	if previous := t.readImage.Swap(image); previous != nil {
 		close(previous.next)
 	}

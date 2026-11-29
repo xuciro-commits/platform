@@ -1,6 +1,7 @@
 package host
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"platformserver/kernel/protocol"
@@ -434,5 +435,60 @@ func TestInvariantK13ConcurrentNamingCreatesAreUniqueAndContinuous(t *testing.T)
 	restored := live.restore(t, live.entries)
 	if differing := differingTypes(live.recordImage(t), restored.recordImage(t)); len(differing) != 0 {
 		t.Fatalf("naming creates replay differently: %v", differing)
+	}
+}
+
+func TestInvariantK13DisjointEditsHaveSerialAcceptedBytes(t *testing.T) {
+	live := newInvariantTenant(t, "disjoint-edits")
+	const typ = "invariantproject.item"
+	live.accept(t, "build.object.create", build.ObjectType, "ITEM", invariantObject("item", "Item"))
+	live.accept(t, "build.object.publish", build.ObjectType, "ITEM", nil)
+	requests := map[string]*pb.Submission{}
+	for _, id := range []string{"A", "B"} {
+		live.accept(t, typ+".create", typ, id, map[string]any{"note": "before"})
+		sub := live.submission(typ+".edit", typ, id, map[string]any{"note": id})
+		requests[sub.IdempotencyKey] = sub
+	}
+	serial := live.restore(t, live.entries)
+	initial := len(live.entries)
+	member := live.member(t)
+	finished := make(chan *platform.Error, len(requests))
+	live.Lane.Lock()
+	for _, sub := range requests {
+		go func() {
+			_, refusal := live.Submit(member, sub, invariantClock)
+			finished <- refusal
+		}()
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for live.Lane.State().Waiters < int64(len(requests)) && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	waiters := live.Lane.State().Waiters
+	live.Lane.Unlock()
+	for range requests {
+		if refusal := <-finished; refusal != nil {
+			t.Fatal(refusal)
+		}
+	}
+	if waiters != int64(len(requests)) || len(live.entries)-initial != len(requests) {
+		t.Fatal("both edits must prepare from the same published image and commit once")
+	}
+	for _, entry := range live.entries[initial:] {
+		identity, err := acceptedIdentity(entry.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sub := requests[identity.Key]
+		if sub == nil {
+			t.Fatalf("unexpected or duplicate accepted key %s", identity.Key)
+		}
+		delete(requests, identity.Key)
+		if _, refusal := serial.Submit(member, sub, invariantClock); refusal != nil {
+			t.Fatal(refusal)
+		}
+		if !bytes.Equal(entry.Body, serial.entries[len(serial.entries)-1].Body) {
+			t.Fatalf("concurrent accepted bytes diverged from serial execution at %s", identity.Key)
+		}
 	}
 }

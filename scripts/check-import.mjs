@@ -62,7 +62,7 @@ async function tableReads() {
     + "'tables', (select coalesce(json_object_agg(relname, json_build_array(seq_scan, seq_tup_read, coalesce(idx_scan,0), coalesce(idx_tup_fetch,0), n_live_tup, analyze_count + autoanalyze_count)), '{}') from pg_stat_user_tables), "
     + "'indexes', (select coalesce(json_object_agg(relname || '.' || indexrelname, json_build_array(0, 0, idx_scan, idx_tup_read, 0, 0)), '{}') from pg_stat_user_indexes))";
   try {
-    const raw = execFileSync("docker", ["exec", "platform-postgres-1", "sh", "-ec", 'psql -U "$POSTGRES_USER" -d "$1" -tAc "$2"', "_", database, query], { encoding: "utf8" });
+    const raw = execFileSync("docker", ["exec", process.env.PLATFORM_LOAD_PG_CONTAINER || "platform-postgres-1", "sh", "-ec", 'psql -U "$POSTGRES_USER" -d "$1" -tAc "$2"', "_", database, query], { encoding: "utf8" });
     const { tables, indexes } = JSON.parse(raw.trim() || "{}");
     return { ...tables, ...indexes };
   } catch (err) {

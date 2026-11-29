@@ -17,6 +17,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -661,6 +662,8 @@ func ProfileRoutes(mux *http.ServeMux) {
 	if os.Getenv("PLATFORM_PPROF") != "1" {
 		return
 	}
+	runtime.SetMutexProfileFraction(10)
+	runtime.SetBlockProfileRate(1_000_000)
 	loopback := func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			if host := RemoteOf(r); host != "127.0.0.1" && host != "::1" {
@@ -724,7 +727,7 @@ func ScrapeAllowed(r *http.Request, authenticate func(string) (string, bool), ad
 	return ok && admins[subject]
 }
 
-func MetricsHandler(stats *Stats, allowed func(*http.Request) bool) http.HandlerFunc {
+func MetricsHandler(stats *Stats, submissions func(io.Writer), allowed func(*http.Request) bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !allowed(r) {
 			w.Header().Set("Content-Type", "application/json")
@@ -735,5 +738,6 @@ func MetricsHandler(stats *Stats, allowed func(*http.Request) bool) http.Handler
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		stats.WritePrometheus(w)
+		submissions(w)
 	}
 }

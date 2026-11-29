@@ -332,3 +332,17 @@ func strconvItoa(v int) string {
 	}
 	return string(buf[i:])
 }
+
+func TestInvariantK63UnassignedQuotaDoesNotReadUsageOnSubmit(t *testing.T) {
+	live := newQuotaTenant(t, "quota-unassigned")
+	reads := 0
+	entries := live.JournalEntries
+	live.JournalEntries = func(ctx context.Context, after int64) ([]persistence.Entry, error) {
+		reads++
+		return entries(ctx, after)
+	}
+	live.accept(t, "build.object.create", build.ObjectType, "ITEM", invariantObject("item", "Item"))
+	if reads != 0 {
+		t.Fatalf("submission with no quota read the usage journal %d times", reads)
+	}
+}

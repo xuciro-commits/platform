@@ -252,14 +252,73 @@ async function runStage(count, fixture) {
   return result;
 }
 
+async function submissionCounters() {
+  const response = await fetch(new URL("/metrics", base));
+  if (!response.ok) throw Error(`Metrics returned HTTP ${response.status}`);
+  const text = await response.text();
+  const count = kind => {
+    const match = text.match(new RegExp(`^platform_submission_${kind}_total ([0-9]+)$`, "m"));
+    if (!match) throw Error(`Missing submission counter: ${kind}`);
+    return Number(match[1]);
+  };
+  return { retries: count("retries"), fallbacks: count("fallbacks") };
+}
+
+async function saturatedWrites(fixture, concurrency) {
+  const workers = await Promise.all(Array.from({ length: concurrency }, async (_, worker) => {
+    const id = `sat-${concurrency}-${worker}`;
+    const { record } = await submit(fixture.object, id, "create", { note: "Load" }, 0);
+    return { id, revision: record.revision };
+  }));
+  console.log(`Starting saturated writes c=${concurrency}`);
+  const latencies = [], errors = {};
+  let failures = 0;
+  const before = await submissionCounters();
+  const startedAt = new Date().toISOString();
+  const started = performance.now(), deadline = started + 30_000;
+  await Promise.all(workers.map(async worker => {
+    while (performance.now() < deadline && !failures) {
+      const begin = performance.now();
+      try {
+        const { record } = await submit(fixture.object, worker.id, "edit", { note: `Edit ${worker.revision}` }, worker.revision);
+        if (record.revision !== worker.revision + 1) throw Error("Unexpected write revision");
+        worker.revision = record.revision;
+        latencies.push(performance.now() - begin);
+      } catch (error) {
+        failures++;
+        errors[error.message] = (errors[error.message] ?? 0) + 1;
+      }
+    }
+  }));
+  const seconds = (performance.now() - started) / 1000;
+  const after = await submissionCounters(), attempts = latencies.length + failures;
+  const retries = after.retries - before.retries, fallbacks = after.fallbacks - before.fallbacks;
+  return { concurrency, startedAt, seconds, retries, fallbacks, retriesPerWrite: retries / attempts, fallbackRatio: fallbacks / attempts, errorRate: failures / attempts, writesPerSecond: latencies.length / seconds, ...distribution(latencies), failures, errors };
+}
+
+async function restoredFixture() {
+  const fixture = JSON.parse(await readFile(fixturePath, "utf8"));
+  administrator = await request("/v1/me");
+  schemas = new Map((await request("/v1/actions")).map(action => [action.schema, action.schemaVersion]));
+  const restored = await request(`/v1/records/${fixture.object}?limit=25`, userSubject(0));
+  if (restored.total !== fixture.rows) throw Error(`restart total ${restored.total}, expected ${fixture.rows}`);
+  return fixture;
+}
+
 try {
   if (process.argv.includes("--seed")) await seed();
-  else if (process.argv.includes("--run")) {
-    const fixture = JSON.parse(await readFile(fixturePath, "utf8"));
-    administrator = await request("/v1/me");
-    schemas = new Map((await request("/v1/actions")).map(action => [action.schema, action.schemaVersion]));
-    const restored = await request(`/v1/records/${fixture.object}?limit=25`, userSubject(0));
-    if (restored.total !== fixture.rows) throw Error(`restart total ${restored.total}, expected ${fixture.rows}`);
+  else if (process.argv.includes("--run") && process.env.PLATFORM_LOAD_MODE === "writes") {
+    const fixture = await restoredFixture();
+    const stages = [];
+    for (const concurrency of [1, 4, 16, 64]) {
+      const stage = await saturatedWrites(fixture, concurrency);
+      stages.push(stage);
+      await writeFile(join(directory, "results.json"), JSON.stringify({ tenant, object: fixture.object, stages }, null, 2));
+      console.log(JSON.stringify(stage));
+      if (stage.failures) throw Error("Saturated write failed");
+    }
+  } else if (process.argv.includes("--run")) {
+    const fixture = await restoredFixture();
     const result = {
       at: new Date().toISOString(), base: base.origin, fixture,
       hardware: { platform: os.platform(), release: os.release(), arch: os.arch(), cpus: os.cpus().length, cpu: os.cpus()[0]?.model, totalMemoryBytes: os.totalmem(), node: process.version },

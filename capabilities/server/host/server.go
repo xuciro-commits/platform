@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	agentowner "platformserver/services/ai/delegation"
+	"platformserver/services/resources/monitoring"
 	"platformserver/services/security"
 	controlowner "platformserver/services/security/control"
 	"platformserver/services/security/idp"
@@ -192,7 +193,7 @@ func (h *Host) Handler() http.Handler {
 	if h.stats == nil {
 		h.stats = transport.NewStats()
 	}
-	mux.HandleFunc("GET /metrics", transport.MetricsHandler(h.stats, func(r *http.Request) bool {
+	mux.HandleFunc("GET /metrics", transport.MetricsHandler(h.stats, monitoring.WriteSubmissionCounters, func(r *http.Request) bool {
 		return transport.ScrapeAllowed(r, h.authenticate, h.HostAdmins)
 	}))
 	return transport.Edge(mux, h.stats, h.limiter, TenantHeader, SchemaVersionHeader)

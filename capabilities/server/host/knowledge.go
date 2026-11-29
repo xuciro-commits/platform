@@ -42,7 +42,7 @@ func (t *Tenant) knowledgeRuntime() knowledgeindex.Runtime {
 		},
 		Current: func() bool {
 			image := source.readImage.Load()
-			return image != nil && image.records == source.Projection.Generation()
+			return image != nil && image.version.Records == source.Projection.Generation()
 		},
 		Host:     t.host,
 		Readable: func(m platform.Member, scope string, at time.Time) bool { return t.readable(m, scope, at) },

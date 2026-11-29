@@ -6,6 +6,7 @@ set -a
 source deploy/local/.env
 set +a
 
+pg_container="${PLATFORM_LOAD_PG_CONTAINER:-platform-postgres-1}"
 port="${PLATFORM_LOAD_PORT:-20296}"
 db="platform_load_$(date +%s)_$$"
 tenant="load$(date +%s)$$"
@@ -33,7 +34,7 @@ cleanup() {
     wait "$pid" 2>/dev/null || true
   fi
   if [[ -f "$work/server.log" ]]; then cp "$work/server.log" "$output/server.log"; fi
-  docker exec platform-postgres-1 sh -ec 'dropdb --if-exists -U "$POSTGRES_USER" "$1"' _ "$db" >/dev/null 2>&1 || true
+  docker exec "$pg_container" sh -ec 'dropdb --if-exists -U "$POSTGRES_USER" "$1"' _ "$db" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -44,7 +45,7 @@ if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
   echo "SQL load port $port is occupied" >&2
   exit 1
 fi
-docker exec platform-postgres-1 sh -ec 'createdb -U "$POSTGRES_USER" "$1"' _ "$db" >/dev/null
+docker exec "$pg_container" sh -ec 'createdb -U "$POSTGRES_USER" "$1"' _ "$db" >/dev/null
 export PLATFORM_LOAD_BASE="http://127.0.0.1:${port}"
 export PLATFORM_LOAD_TENANT="$tenant"
 export PLATFORM_LOAD_OUTPUT="$output"
@@ -104,7 +105,7 @@ stop
 start "$output/run-rss.txt"
 result=0
 perl -e 'alarm shift; exec @ARGV' "$run_alarm" "${runner[@]}" || result=$?
-docker exec platform-postgres-1 sh -ec 'psql -U "$POSTGRES_USER" -d "$1" -tAc "select json_build_object('\''position'\'',(select seq from runtime_tenants where tenant='\''$2'\''),'\''records'\'',(select count(*) from runtime_records where tenant='\''$2'\'' and type='\''loadproject.loaditem'\''))"' _ "$db" "$tenant" >"$output/sql-state.json"
+docker exec "$pg_container" sh -ec 'psql -U "$POSTGRES_USER" -d "$1" -tAc "select json_build_object('\''position'\'',(select seq from runtime_tenants where tenant='\''$2'\''),'\''records'\'',(select count(*) from runtime_records where tenant='\''$2'\'' and type='\''loadproject.loaditem'\''))"' _ "$db" "$tenant" >"$output/sql-state.json"
 stop
 echo "SQL load verification finished: $output/results.json"
 exit "$result"

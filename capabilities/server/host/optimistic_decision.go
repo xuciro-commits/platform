@@ -49,24 +49,28 @@ func decideOnImage[T any](t *Tenant, ctx context.Context, holder string, prepare
 		Unlock:      t.Lane.Unlock,
 		Contended:   func() bool { return t.Lane.State().Waiters > 0 },
 		Unavailable: func() bool { return t.recordReadRefusal() != nil || t.businessStopped() },
-		Load: func() (func() (T, preparedAccepted, *platform.Error, error), func(preparedAccepted) bool) {
+		Load: func() (func() (T, preparedAccepted, *platform.Error, error), func(preparedAccepted) string) {
 			image := t.readImage.Load()
 			if image == nil {
 				return nil, nil
 			}
 			return func() (T, preparedAccepted, *platform.Error, error) { return attempt(image.state) },
-				func(decision preparedAccepted) bool {
+				func(decision preparedAccepted) string {
 					t.Projection.Lock()
-					generation := t.Projection.Generation()
+					current := t.ImageVersionLocked()
 					t.Projection.Unlock()
-					return image.epoch == t.StateEpoch.Load() && image.definitions == t.DefinitionEpoch.Load() && image.records == generation && image.position == t.Projection.Current().Applied() && !slices.ContainsFunc(decision.uploads, t.uploads.Unavailable) && (holder != "work" || image.work == t.WorkEpoch.Load())
+					reason := image.version.Conflict(current, holder == "work")
+					if reason == "" && slices.ContainsFunc(decision.uploads, t.uploads.Unavailable) {
+						reason = "upload"
+					}
+					return reason
 				}
 		},
 		Direct: func() (T, preparedAccepted, *platform.Error, error) { return attempt(t) },
 		Finish: func(decision preparedAccepted, value T, refusal *platform.Error) (T, *platform.Error) {
 			return finish(t, decision, value, refusal)
 		},
-		Count: func(outcome string) { monitoring.DecisionConflict(ctx, t.ID, outcome) },
+		Count: func(outcome, reason string) { monitoring.DecisionConflict(ctx, t.ID, holder, outcome, reason) },
 	}.Run(ctx)
 }
 

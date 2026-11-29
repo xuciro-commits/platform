@@ -2,7 +2,9 @@ package monitoring
 
 import (
 	"context"
+	"fmt"
 	"go.opentelemetry.io/otel/propagation"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -48,10 +50,27 @@ func StartSubmission(ctx context.Context, holder, tenant, member string, sub *pb
 	return ctx, span
 }
 
-func DecisionConflict(ctx context.Context, tenant, outcome string) {
-	trace.SpanFromContext(ctx).AddEvent(outcome)
+var submissionRetries, submissionFallbacks atomic.Uint64
+
+func WriteSubmissionCounters(w io.Writer) {
+	fmt.Fprintf(w, "platform_submission_retries_total %d\nplatform_submission_fallbacks_total %d\n", submissionRetries.Load(), submissionFallbacks.Load())
+}
+
+func DecisionConflict(ctx context.Context, tenant, holder, outcome, reason string) {
+	kind, _, _ := strings.Cut(holder, " ")
+	if kind == "submit" {
+		switch outcome {
+		case "retried":
+			submissionRetries.Add(1)
+		case "fallback":
+			submissionFallbacks.Add(1)
+		}
+	}
+	if span := trace.SpanFromContext(ctx); span.IsRecording() {
+		span.AddEvent(outcome, trace.WithAttributes(attribute.String("platform.reason", reason)))
+	}
 	if Meters.Decisions.Enabled(ctx) {
-		Meters.Decisions.Add(ctx, 1, metric.WithAttributes(attribute.String("platform.tenant", tenant), attribute.String("platform.outcome", outcome)))
+		Meters.Decisions.Add(ctx, 1, metric.WithAttributes(attribute.String("platform.tenant", tenant), attribute.String("platform.lane.holder", kind), attribute.String("platform.outcome", outcome), attribute.String("platform.reason", reason)))
 	}
 }
 

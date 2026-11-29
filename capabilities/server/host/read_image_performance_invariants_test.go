@@ -227,7 +227,7 @@ func TestInvariantK13LaneFallbackReadsOnlyCachedDefinitionPlans(t *testing.T) {
 	defer close(unlock)
 	go func() {
 		defer close(finished)
-		_, _ = image.state.readScope.definitions.Lookup(image.definitions, image.resources, releaseowner.DefinitionPlanKey{}, func() (*platform.DecisionDefinition, error) {
+		_, _ = image.state.readScope.definitions.Lookup(image.version.Definitions, image.resources, releaseowner.DefinitionPlanKey{}, func() (*platform.DecisionDefinition, error) {
 			close(locked)
 			<-unlock
 			return nil, nil
