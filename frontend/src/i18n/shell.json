@@ -505,5 +505,8 @@
   "records": "条记录",
   "records with data": "条有数据的记录",
   "unread": "条未读",
-  "{capability} not connected": "{capability}未接入"
+  "{capability} not connected": "{capability}未接入",
+  "Import workspace": "导入工作区",
+  "Upload a workspace exported from another host. Its history is replayed and checked against the export; connections must be authorized again.": "上传从另一台宿主导出的工作区包。系统将重放历史并核对摘要；导入后需重新授权连接。",
+  "Workspace export": "工作区导出包"
 }

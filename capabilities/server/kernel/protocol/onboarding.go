@@ -112,3 +112,42 @@ type CreateWorkspaceAnswer struct {
 	InstalledApps []string `json:"installedApps"`
 	InstalledPkgs []string `json:"installedPackages"`
 }
+
+type WorkspaceArtifactRef struct {
+	Key    string `json:"key"`
+	SHA256 string `json:"sha256"`
+	Size   int    `json:"size"`
+}
+
+type WorkspaceArchiveManifest struct {
+	Format              string                 `json:"format"`
+	Epoch               int                    `json:"epoch"`
+	Tenant              string                 `json:"tenant"`
+	Name                string                 `json:"name"`
+	Spec                TenantSpec             `json:"spec"`
+	ExportedAt          time.Time              `json:"exportedAt"`
+	EntryCount          int                    `json:"entryCount"`
+	EntriesSHA256       string                 `json:"entriesSha256"`
+	Artifacts           []WorkspaceArtifactRef `json:"artifacts"`
+	RecordsDigest       string                 `json:"recordsDigest"`
+	HistoryDigest       string                 `json:"historyDigest"`
+	BalancesDigest      string                 `json:"balancesDigest"`
+	CredentialsExcluded bool                   `json:"credentialsExcluded"`
+}
+
+type ImportWorkspaceAnswer struct {
+	ID                  string `json:"id"`
+	Name                string `json:"name"`
+	Entries             int    `json:"entries"`
+	Artifacts           int    `json:"artifacts"`
+	RecordsDigest       string `json:"recordsDigest"`
+	HistoryDigest       string `json:"historyDigest"`
+	BalancesDigest      string `json:"balancesDigest"`
+	CredentialsExcluded bool   `json:"credentialsExcluded"`
+}
+
+type AppRoleGrant struct {
+	App   string
+	Roles []string
+	Sizes []int
+}

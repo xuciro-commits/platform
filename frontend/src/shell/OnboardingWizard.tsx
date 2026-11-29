@@ -25,6 +25,7 @@ import {
 } from "../host";
 import { currentLanguage, setLanguage, setTimeZone, t } from "../i18n";
 import { navigate, useSearch } from "../router";
+import { ImportWorkspaceDialog } from "./ImportWorkspaceDialog";
 
 const SLUG_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
 
@@ -103,6 +104,7 @@ export function OnboardingWizard({ email, onCancel }: { email?: string; onCancel
   const slugRef = useRef<HTMLInputElement>(null);
 
   const [step, setStep] = useState(0);
+  const [importing, setImporting] = useState(false);
   const [attempted, setAttempted] = useState<ReadonlySet<number>>(new Set());
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
@@ -278,6 +280,7 @@ export function OnboardingWizard({ email, onCancel }: { email?: string; onCancel
   const languageLabel = wsLanguage === "zh-CN" ? t("Simplified Chinese") : t("English");
 
   return (
+    <>
     <Layout
       height="fill"
       contentWidth={720}
@@ -290,6 +293,7 @@ export function OnboardingWizard({ email, onCancel }: { email?: string; onCancel
               <StackItem size="fill">
                 <Heading level={1}>{t("Create workspace")}</Heading>
               </StackItem>
+              <Button label={t("Import workspace")} variant="secondary" isDisabled={busy} onClick={() => setImporting(true)} />
               {onCancel ? (
                 <Button label={t("Cancel")} variant="ghost" isDisabled={busy} onClick={onCancel} />
               ) : (
@@ -527,5 +531,7 @@ export function OnboardingWizard({ email, onCancel }: { email?: string; onCancel
         </LayoutFooter>
       }
     />
+    {importing && <ImportWorkspaceDialog onClose={() => setImporting(false)} />}
+    </>
   );
 }

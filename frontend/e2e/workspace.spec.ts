@@ -1,6 +1,15 @@
-import { readFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer, request as httpRequest } from "node:http";
+import { createServer as createTcpServer, type AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { type Locator, expect, test } from "@playwright/test";
 import type { Api } from "../src/host";
+import { createHash } from "node:crypto";
+import { input } from "./package-inputs";
 import { signIn, open, submit } from "./support";
 
 test.describe.serial("workspace and admin", () => {
@@ -795,5 +804,252 @@ test("workspace settings: manage members, roles and invitations, and protect the
     expect(session.tenant).toBe(wsId);
   } finally {
     await ctx.close();
+  }
+});
+
+test("workspace portability: export workspace archive and import onto a second host with identical records, history and ledger balances", async ({ browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const ctxA = await browser.newContext({ acceptDownloads: true });
+  const pageA = await ctxA.newPage();
+  const workB = mkdtempSync(join(tmpdir(), "platform-trunk-hostb-"));
+  let hostBProc: ReturnType<typeof spawn> | null = null;
+  let proxyB: ReturnType<typeof createServer> | null = null;
+  let mailSrvB: ReturnType<typeof createTcpServer> | null = null;
+  try {
+    const tag = Date.now().toString(36);
+    const adminEmail = `portable-${tag}@example.test`;
+    const wsId = `move-${tag}`;
+
+    const crm = input("crm");
+    const party = input("party");
+    const geo = input("geo");
+    const sha = (bytes: Buffer) => "sha256:" + createHash("sha256").update(bytes).digest("hex");
+    const catalogSrv = createServer((req, res) => {
+      if (req.url === "/catalog.json") {
+        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+          version: 1,
+          title: "Portable test catalog",
+          packages: [
+            { id: "crm", version: crm.version, title: "CRM", kind: "application", url: "./crm.json", sha256: sha(crm.bytes), listing: { stage: "preview", industries: ["general"], capabilities: ["sales"] } },
+            { id: "geo", version: geo.version, title: "Places", kind: "master-data", url: "./geo.json", sha256: sha(geo.bytes), listing: { stage: "preview", industries: ["general"], capabilities: ["operations"] } },
+            { id: "party", version: party.version, title: "Business partners", kind: "master-data", url: "./party.json", sha256: sha(party.bytes), listing: { stage: "preview", industries: ["general"], capabilities: ["sales"] } },
+          ],
+        }));
+      } else if (req.url === "/crm.json") res.writeHead(200, { "content-type": "application/json" }).end(crm.bytes);
+      else if (req.url === "/party.json") res.writeHead(200, { "content-type": "application/json" }).end(party.bytes);
+      else if (req.url === "/geo.json") res.writeHead(200, { "content-type": "application/json" }).end(geo.bytes);
+      else res.writeHead(404).end();
+    });
+    await new Promise<void>((resolve) => catalogSrv.listen(0, "127.0.0.1", resolve));
+    const catalogUrl = `http://127.0.0.1:${(catalogSrv.address() as AddressInfo).port}/catalog.json`;
+
+    await pageA.goto(`/signup?library=${encodeURIComponent(catalogUrl)}`);
+    await pageA.getByRole("textbox", { name: "Work email", exact: true }).fill(adminEmail);
+    await pageA.getByRole("button", { name: "Send verification code", exact: true }).click();
+    await expect(pageA.getByRole("textbox", { name: "Verification code", exact: true })).toBeVisible();
+    const mailA = await pageA.request.get(`/v1/dev/mailbox?to=${encodeURIComponent(adminEmail)}`);
+    expect(mailA.ok()).toBe(true);
+    const codeA = ((await mailA.json()) as { text: string }[]).at(-1)!.text.match(/\b(\d{6})\b/)![1];
+    await pageA.getByRole("textbox", { name: "Verification code", exact: true }).fill(codeA);
+    await pageA.getByRole("button", { name: "Verify and continue", exact: true }).click();
+
+    await expect(pageA.getByRole("heading", { level: 1, name: "Create workspace", exact: true })).toBeVisible();
+    await pageA.getByRole("textbox", { name: /^Workspace name/ }).fill("Moved Workspace");
+    await pageA.getByRole("textbox", { name: "Workspace URL", exact: true }).fill(wsId);
+    await pageA.getByRole("combobox", { name: "Default language", exact: true }).click();
+    await pageA.getByRole("option", { name: "English", exact: true }).click();
+    await pageA.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(pageA.getByRole("radio", { name: new RegExp(`^CRM · ${crm.version}`) })).toBeChecked();
+    await pageA.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(pageA.getByText(sha(crm.bytes), { exact: true })).toBeVisible({ timeout: 30_000 });
+    await pageA.getByRole("button", { name: "Create workspace", exact: true }).click();
+    await expect(pageA.getByRole("link", { name: "CRM", exact: true }).first()).toBeVisible({ timeout: 60_000 });
+    catalogSrv.close();
+
+    const meA = await pageA.evaluate(async () => {
+      const session = JSON.parse(sessionStorage.getItem("platform:session")!);
+      const res = await fetch("/v1/me", { headers: { Authorization: `Bearer ${session.token}`, "Platform-Tenant": session.tenant } });
+      return res.json() as Promise<{ principalId: string }>;
+    });
+    await submit(pageA, "platform.member.grant", "platform.member", meA.principalId, { app: "build", role: "builder" });
+    await submit(pageA, "build.app.create", "build.app", "books", { name: "books", title: "Books" });
+    await submit(pageA, "build.object.create", "build.object", "NOTEOBJ", {
+      project: "books", name: "note", title: "Note",
+      fields: [{ name: "title", title: "Title", type: "text", required: true }],
+    });
+    await submit(pageA, "build.object.publish", "build.object", "NOTEOBJ", {});
+    await submit(pageA, "books.note.create", "books.note", "N-1", { title: "Draft v1" });
+    await submit(pageA, "books.note.edit", "books.note", "N-1", { title: "Portable v2" }, 1);
+
+    await submit(pageA, "build.object.create", "build.object", "LEDGEROBJ", {
+      project: "books", name: "entry", title: "Entry", ledger: true,
+      fields: [
+        { name: "bucket", title: "Bucket", type: "text", required: true },
+        { name: "qty", title: "Quantity", type: "integer", required: true },
+      ],
+      balances: [{ name: "balance", title: "Balance", keys: ["bucket"], measures: ["qty"] }],
+    });
+    await submit(pageA, "build.object.publish", "build.object", "LEDGEROBJ", {});
+    await submit(pageA, "books.entry.create", "books.entry", "E-1", { bucket: "MAIN", qty: 40 });
+    await submit(pageA, "books.entry.create", "books.entry", "E-2", { bucket: "MAIN", qty: -12 });
+
+    await open(pageA, "Admin", "Settings");
+    await pageA.getByRole("main").getByRole("button", { name: "Portability & lifecycle", exact: true }).click();
+    await expect(pageA.getByRole("heading", { level: 2, name: "Portability & lifecycle", exact: true })).toBeVisible();
+    const downloadPromise = pageA.waitForEvent("download");
+    await pageA.getByRole("button", { name: "Export workspace", exact: true }).click();
+    const download = await downloadPromise;
+    const archivePath = await download.path();
+    expect(archivePath).toBeTruthy();
+    const archiveBytes = readFileSync(archivePath!);
+
+    const probePort = await new Promise<number>((resolve) => {
+      const s = createServer();
+      s.listen(0, "127.0.0.1", () => {
+        const p = (s.address() as AddressInfo).port;
+        s.close(() => resolve(p));
+      });
+    });
+    const bin = process.env.PLATFORM_TRUNK_BIN ?? join(process.env.PLATFORM_TRUNK_WORK!, "platform-server");
+    const sentMailB: string[] = [];
+    mailSrvB = createTcpServer((sock) => {
+      let buf = "";
+      let inData = false;
+      let dataBuf = "";
+      sock.write("220 localhost ESMTP\r\n");
+      sock.on("data", (chunk) => {
+        buf += chunk.toString("utf8");
+        while (true) {
+          if (inData) {
+            const endIdx = buf.indexOf("\r\n.\r\n");
+            if (endIdx < 0) return;
+            dataBuf += buf.slice(0, endIdx);
+            buf = buf.slice(endIdx + 5);
+            sentMailB.push(dataBuf);
+            dataBuf = "";
+            inData = false;
+            sock.write("250 OK\r\n");
+            continue;
+          }
+          const nl = buf.indexOf("\r\n");
+          if (nl < 0) return;
+          const line = buf.slice(0, nl);
+          buf = buf.slice(nl + 2);
+          const upper = line.toUpperCase();
+          if (upper.startsWith("EHLO") || upper.startsWith("HELO")) sock.write("250 localhost\r\n");
+          else if (upper.startsWith("MAIL FROM:") || upper.startsWith("RCPT TO:") || upper.startsWith("RSET")) sock.write("250 OK\r\n");
+          else if (upper === "DATA") { inData = true; sock.write("354 Start mail input\r\n"); }
+          else if (upper === "QUIT") { sock.write("221 Bye\r\n"); sock.end(); return; }
+          else sock.write("250 OK\r\n");
+        }
+      });
+    });
+    const mailPortB = await new Promise<number>((resolve) => {
+      mailSrvB!.listen(0, "127.0.0.1", () => resolve((mailSrvB!.address() as AddressInfo).port));
+    });
+    const hostBEnv = {
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      TMPDIR: process.env.TMPDIR,
+      PLATFORM_CREDENTIAL_KEY: "33".repeat(32),
+      PLATFORM_PERSONAL_TOKEN_KEY: "44".repeat(32),
+      PLATFORM_SMTP_URL: `smtp://127.0.0.1:${mailPortB}`,
+      PLATFORM_SMTP_ALLOW_PRIVATE: "1",
+    };
+    execFileSync(bin, ["-profile", "lightweight", "-data", workB, "-idp-new-key"], { env: hostBEnv, stdio: "pipe" });
+    let hostBLog = "";
+    hostBProc = spawn(bin, ["-addr", `127.0.0.1:${probePort}`, "-profile", "lightweight", "-data", workB, "-allow-loopback-packages", "-allow-private-outbound"], {
+      stdio: ["ignore", "pipe", "pipe"],
+      env: hostBEnv,
+    });
+    hostBProc.stdout?.on("data", (d) => { hostBLog += String(d); });
+    hostBProc.stderr?.on("data", (d) => { hostBLog += String(d); });
+    let hostBReady = false;
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline) {
+      if (hostBProc.exitCode !== null) break;
+      const ok = await fetch(`http://127.0.0.1:${probePort}/healthz`).then((r) => r.ok, () => false);
+      if (ok) { hostBReady = true; break; }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    if (!hostBReady) throw new Error(`Host B failed to start (exit=${hostBProc.exitCode}): ${hostBLog}`);
+
+    const viteOrigin = new URL(baseURL!);
+    proxyB = createServer((req, res) => {
+      const url = req.url ?? "/";
+      const isApi = /^\/(auth|v1|healthz|mcp|autoloop)(\/|$|\?)/.test(url);
+      const targetHost = isApi ? "127.0.0.1" : viteOrigin.hostname;
+      const targetPort = isApi ? probePort : Number(viteOrigin.port);
+      const upstream = httpRequest(
+        { hostname: targetHost, port: targetPort, path: url, method: req.method, headers: isApi ? req.headers : { ...req.headers, host: viteOrigin.host } },
+        (upRes) => {
+          res.writeHead(upRes.statusCode ?? 502, upRes.headers);
+          upRes.pipe(res);
+        },
+      );
+      upstream.on("error", () => { if (!res.headersSent) res.writeHead(502); res.end(); });
+      req.pipe(upstream);
+    });
+    const proxyPort = await new Promise<number>((resolve) => {
+      proxyB!.listen(0, "127.0.0.1", () => resolve((proxyB!.address() as AddressInfo).port));
+    });
+
+    const ctxB = await browser.newContext({ baseURL: `http://localhost:${proxyPort}` });
+    const pageB = await ctxB.newPage();
+    try {
+      await pageB.goto("/signup");
+      await pageB.getByRole("textbox", { name: "Work email", exact: true }).fill(adminEmail);
+      await pageB.getByRole("button", { name: "Send verification code", exact: true }).click();
+      await expect(pageB.getByRole("textbox", { name: "Verification code", exact: true })).toBeVisible();
+      await expect.poll(() => sentMailB.length).toBeGreaterThan(0);
+      const codeB = sentMailB.at(-1)!.match(/\b(\d{6})\b/)![1];
+      await pageB.getByRole("textbox", { name: "Verification code", exact: true }).fill(codeB);
+      await pageB.getByRole("button", { name: "Verify and continue", exact: true }).click();
+
+      await expect(pageB.getByRole("button", { name: "Import workspace", exact: true })).toBeVisible();
+      await pageB.getByRole("button", { name: "Import workspace", exact: true }).click();
+      const importDialog = pageB.getByRole("dialog", { name: "Import workspace" });
+      await expect(importDialog).toBeVisible();
+
+      const unpacked = JSON.parse(gunzipSync(archiveBytes).toString("utf8")) as { manifestSha256: string; manifest: unknown };
+      const tamperedBytes = gzipSync(Buffer.from(JSON.stringify({ ...unpacked, manifestSha256: "0".repeat(64) }), "utf8"));
+      await importDialog.locator('input[type="file"]').setInputFiles({ name: `${wsId}-tampered.workspace.gz`, mimeType: "application/gzip", buffer: tamperedBytes });
+      await importDialog.getByRole("button", { name: "Import workspace", exact: true }).click();
+      await expect(importDialog.getByText(/manifest|sha256|checksum/i)).toBeVisible();
+
+      await importDialog.locator('input[type="file"]').setInputFiles({ name: `${wsId}.workspace.gz`, mimeType: "application/gzip", buffer: archiveBytes });
+      await importDialog.getByRole("button", { name: "Import workspace", exact: true }).click();
+      await expect(pageB.getByRole("link", { name: "CRM", exact: true }).first()).toBeVisible({ timeout: 30_000 });
+
+      const sessionB = await pageB.evaluate(() => JSON.parse(sessionStorage.getItem("platform:session")!) as { token: string; tenant: string });
+      expect(sessionB.tenant).toBe(wsId);
+
+      const noteRes = await pageB.request.get(`http://127.0.0.1:${probePort}/v1/records/books.note/N-1`, {
+        headers: { Authorization: `Bearer ${sessionB.token}`, "Platform-Tenant": wsId },
+      });
+      expect(noteRes.ok()).toBe(true);
+      const noteJson = (await noteRes.json()) as { record: { title: string; revision: number }; history?: unknown[] };
+      expect(noteJson.record.title).toBe("Portable v2");
+      expect(noteJson.record.revision).toBe(2);
+
+      const balRes = await pageB.request.get(`http://127.0.0.1:${probePort}/v1/records/books.entry.balance`, {
+        headers: { Authorization: `Bearer ${sessionB.token}`, "Platform-Tenant": wsId },
+      });
+      expect(balRes.ok()).toBe(true);
+      const balJson = (await balRes.json()) as { records: { bucket: string; qty: number }[] };
+      expect(balJson.records).toEqual([expect.objectContaining({ bucket: "MAIN", qty: 28 })]);
+    } finally {
+      await ctxB.close();
+    }
+  } finally {
+    await ctxA.close();
+    if (proxyB) proxyB.close();
+    if (mailSrvB) mailSrvB.close();
+    if (hostBProc && hostBProc.exitCode === null) {
+      const exited = once(hostBProc, "exit");
+      hostBProc.kill("SIGTERM");
+      await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))]);
+    }
+    rmSync(workB, { recursive: true, force: true });
   }
 });

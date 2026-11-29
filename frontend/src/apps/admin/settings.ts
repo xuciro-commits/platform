@@ -7,6 +7,7 @@ export default settingsPage<Api.AppSettings[]>({
   read: "/v1/settings",
   usageRead: "/v1/monitoring/usage",
   membersManage: true,
+  lifecycleManage: true,
   groups: (answer) => answer.map((app) => ({ id: app.app, label: app.title || app.app, settings: app.settings })),
   action: "platform.setting.set",
   target: (app, setting) => `${app}/${setting}`,

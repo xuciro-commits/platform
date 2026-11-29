@@ -276,6 +276,12 @@ func newOnboardingTestHost(t testing.TB, d *Deployment, accounts *idp.Accounts, 
 			return raw, nil
 		}
 		return nil
+	}, func(_ context.Context, tenant string, entries []Entry) error {
+		if len(entriesByTenant[tenant]) > 0 {
+			return fmt.Errorf("tenant %s already exists", tenant)
+		}
+		entriesByTenant[tenant] = slices.Clone(entries)
+		return nil
 	}, func(*Tenant) error { return nil }, nil)
 	return h, nil
 }

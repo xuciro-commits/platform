@@ -2667,6 +2667,17 @@ export type ImportSheet = {
   rows: string[][];
 };
 
+export type ImportWorkspaceAnswer = {
+  id: string;
+  name: string;
+  entries: number;
+  artifacts: number;
+  recordsDigest: string;
+  historyDigest: string;
+  balancesDigest: string;
+  credentialsExcluded: boolean;
+};
+
 export type InboxTask = {
   id: string;
   revision: number;

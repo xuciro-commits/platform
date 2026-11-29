@@ -11,17 +11,19 @@ import { Switch } from "@astryxdesign/core/Switch";
 import { Heading } from "@astryxdesign/core/Text";
 import { useToast } from "@astryxdesign/core/Toast";
 import { Toolbar } from "@astryxdesign/core/Toolbar";
-import { ArrowLeftIcon, ChartBarIcon, ChevronRightIcon, Cog6ToothIcon, HashtagIcon, ListBulletIcon, PencilSquareIcon, PowerIcon, UsersIcon } from "@heroicons/react/24/outline";
+import { ArchiveBoxIcon, ArrowLeftIcon, ChartBarIcon, ChevronRightIcon, Cog6ToothIcon, HashtagIcon, ListBulletIcon, PencilSquareIcon, PowerIcon, UsersIcon } from "@heroicons/react/24/outline";
 import { useState } from "react";
 import { type Api, reread, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
 import { PageTitle, useGutter } from "./frame";
 import { controlWidth, type IconComponent, row, SettingsCard, SettingsRow, TextSetting } from "./SettingsRows";
+import { WorkspaceLifecycleSettings } from "./WorkspaceLifecycleSettings";
 import { WorkspaceMembersSettings } from "./WorkspaceMembersSettings";
 import { WorkspaceUsage } from "./WorkspaceUsage";
 
 const USAGE_GROUP = "__usage__";
 const MEMBERS_GROUP = "__members__";
+const LIFECYCLE_GROUP = "__lifecycle__";
 
 export type SettingItem = { name: string; title: string; description?: string; type: string; value: string; choices?: string[] };
 export type SettingsGroup = { id: string; label: string; settings: SettingItem[] };
@@ -31,6 +33,7 @@ export type SettingsDefinition<Answer> = {
   read: string;
   usageRead?: string;
   membersManage?: boolean;
+  lifecycleManage?: boolean;
   groups: (answer: Answer) => SettingsGroup[];
   action: string;
   target: (group: string, setting: string) => string;
@@ -53,12 +56,13 @@ export function settingsPage<Answer>(definition: SettingsDefinition<Answer>) {
     const toast = useToast();
     const narrow = useMediaQuery("(max-width: 768px)");
     const gutter = useGutter();
-    const [chosen, setChosen] = useState(definition.usageRead ? USAGE_GROUP : definition.membersManage ? MEMBERS_GROUP : "");
+    const [chosen, setChosen] = useState(definition.usageRead ? USAGE_GROUP : definition.membersManage ? MEMBERS_GROUP : definition.lifecycleManage ? LIFECYCLE_GROUP : "");
     const [detail, setDetail] = useState(false);
     const groups = read.status === "ready" ? definition.groups(read.data) : [];
     const showingUsage = Boolean(definition.usageRead) && (chosen === USAGE_GROUP || (!chosen && !definition.membersManage && groups.length === 0));
     const showingMembers = Boolean(definition.membersManage) && chosen === MEMBERS_GROUP;
-    const showingBuiltin = showingUsage || showingMembers;
+    const showingLifecycle = Boolean(definition.lifecycleManage) && chosen === LIFECYCLE_GROUP;
+    const showingBuiltin = showingUsage || showingMembers || showingLifecycle;
     const group = showingBuiltin ? undefined : (groups.find((candidate) => candidate.id === chosen) ?? groups[0]);
     const action = catalog.status === "ready" ? catalog.data.find((candidate) => candidate.schema === definition.action) : undefined;
     const commit = (setting: string) => async (value: string) => {
@@ -99,6 +103,16 @@ export function settingsPage<Answer>(definition: SettingsDefinition<Answer>) {
               onClick={() => choose(MEMBERS_GROUP)}
             />
           )}
+          {definition.lifecycleManage && (
+            <ListItem
+              key={LIFECYCLE_GROUP}
+              label={t("Portability & lifecycle")}
+              startContent={<Icon icon={ArchiveBoxIcon} />}
+              endContent={narrow ? <Icon icon={ChevronRightIcon} size="sm" color="secondary" /> : undefined}
+              isSelected={!narrow && showingLifecycle}
+              onClick={() => choose(LIFECYCLE_GROUP)}
+            />
+          )}
           {groups.map((candidate) => (
             <ListItem
               key={candidate.id}
@@ -113,7 +127,7 @@ export function settingsPage<Answer>(definition: SettingsDefinition<Answer>) {
       </VStack>
     );
 
-    const activeHeading = showingUsage ? t("Usage & quotas") : showingMembers ? t("Members & invitations") : group ? t(group.label) : "";
+    const activeHeading = showingUsage ? t("Usage & quotas") : showingMembers ? t("Members & invitations") : showingLifecycle ? t("Portability & lifecycle") : group ? t(group.label) : "";
     const body = (showingBuiltin || group) && (
       <VStack gap={4} xstyle={row.panel}>
         {narrow ? (
@@ -136,6 +150,8 @@ export function settingsPage<Answer>(definition: SettingsDefinition<Answer>) {
           <WorkspaceUsage readPath={definition.usageRead} />
         ) : showingMembers ? (
           <WorkspaceMembersSettings />
+        ) : showingLifecycle ? (
+          <WorkspaceLifecycleSettings />
         ) : group ? (
           <SettingsCard>
             {group.settings.map((setting) => (

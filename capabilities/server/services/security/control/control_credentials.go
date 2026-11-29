@@ -178,7 +178,13 @@ func (d *Credentials) Catalog() protocol.CredentialCatalog {
 	_, err := credentialCipher()
 	out := protocol.CredentialCatalog{Credentials: []protocol.CredentialInfo{}, ManagedAvailable: err == nil}
 	for _, value := range d.values {
-		out.Credentials = append(out.Credentials, value.CredentialInfo)
+		info := value.CredentialInfo
+		if info.State == "active" && info.Source == "managed" {
+			if _, openErr := openCredential(d.tenant, protocol.CredentialWrite{CredentialDefinition: value.CredentialDefinition, ExpectedVersion: value.SealedVersion, Sealed: value.Sealed}); openErr != nil {
+				info.State = "reauthorize"
+			}
+		}
+		out.Credentials = append(out.Credentials, info)
 	}
 	slices.SortFunc(out.Credentials, func(a, b protocol.CredentialInfo) int { return strings.Compare(a.ID, b.ID) })
 	return out

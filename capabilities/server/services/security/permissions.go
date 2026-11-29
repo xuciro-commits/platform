@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
+	"platformserver/kernel/protocol"
 	"platformserver/kernel/records"
 	"platformserver/platform"
 	controlowner "platformserver/services/security/control"
@@ -317,4 +318,16 @@ func (p PermissionsReport) spaceTitle(space string) string {
 		return ""
 	}
 	return strings.ToUpper(space[:1]) + space[1:]
+}
+
+func AppRoleGrants(perms []AppPermissions) []protocol.AppRoleGrant {
+	out := make([]protocol.AppRoleGrant, 0, len(perms))
+	for _, p := range perms {
+		grant := protocol.AppRoleGrant{App: p.App, Roles: make([]string, len(p.Roles)), Sizes: make([]int, len(p.Roles))}
+		for i, r := range p.Roles {
+			grant.Roles[i], grant.Sizes[i] = r.Role, len(r.Actions)
+		}
+		out = append(out, grant)
+	}
+	return out
 }

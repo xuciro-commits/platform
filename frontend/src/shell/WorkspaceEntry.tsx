@@ -8,6 +8,7 @@ import { useState } from "react";
 import { type Api, endSession, reasonOf, request, startSession, useRead, useSession } from "../host";
 import { t } from "../i18n";
 import { navigate, usePath, useSearch } from "../router";
+import { ImportWorkspaceDialog } from "./ImportWorkspaceDialog";
 import { OnboardingWizard } from "./OnboardingWizard";
 
 export function WorkspaceEntry() {
@@ -18,6 +19,7 @@ export function WorkspaceEntry() {
   const identity = useRead<Api.IdentityEntry>("/v1/auth/me");
   const linkPreview = useRead<Api.InviteLinkPreview>(inviteToken ? `/v1/auth/invite-links/${encodeURIComponent(inviteToken)}` : null);
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -93,7 +95,10 @@ export function WorkspaceEntry() {
               ))}
               {!identity.data.workspaces.length && !inviteToken && <Text type="body">{t("You do not belong to a workspace yet.")}</Text>}
               {identity.data.canCreate && (
-                <Button label={t("Create workspace")} variant="primary" isDisabled={busy} onClick={() => setCreating(true)} />
+                <>
+                  <Button label={t("Create workspace")} variant="primary" isDisabled={busy} onClick={() => setCreating(true)} />
+                  <Button label={t("Import workspace")} variant="secondary" isDisabled={busy} onClick={() => setImporting(true)} />
+                </>
               )}
               {!identity.data.canCreate && !identity.data.workspaces.length && !inviteToken && (
                 <Text type="supporting">{t("Ask your workspace administrator for an invitation.")}</Text>
@@ -104,6 +109,7 @@ export function WorkspaceEntry() {
           <HStack hAlign="end"><Button label={t("Sign out")} variant="secondary" isDisabled={busy} onClick={endSession} /></HStack>
         </VStack>
       </Card>
+      {importing && <ImportWorkspaceDialog onClose={() => setImporting(false)} />}
     </Center>
   );
 }

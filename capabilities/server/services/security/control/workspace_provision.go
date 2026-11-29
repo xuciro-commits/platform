@@ -2,6 +2,7 @@ package control
 
 import (
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -209,8 +210,13 @@ type AppRoleCandidate struct {
 	Actions int
 }
 
-func BestAppRole(candidates []AppRoleCandidate) string {
-	filtered := slices.DeleteFunc(slices.Clone(candidates), func(c AppRoleCandidate) bool {
+func BestAppRole(roles []string, sizes []int) string {
+	n := min(len(roles), len(sizes))
+	candidates := make([]AppRoleCandidate, n)
+	for i := range n {
+		candidates[i] = AppRoleCandidate{Role: roles[i], Actions: sizes[i]}
+	}
+	filtered := slices.DeleteFunc(candidates, func(c AppRoleCandidate) bool {
 		return c.Role == "" || c.Role == platform.AnyMember || c.Role == "builder"
 	})
 	if len(filtered) == 0 {
@@ -225,7 +231,7 @@ func BestAppRole(candidates []AppRoleCandidate) string {
 	return filtered[0].Role
 }
 
-func ServeCreateWorkspace(w http.ResponseWriter, r *http.Request, subject string, create func(protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceAnswer, bool, error)) {
+func ServeCreateWorkspace(w http.ResponseWriter, r *http.Request, subject string, create func(context.Context, protocol.CreateWorkspaceRequest, string) (protocol.CreateWorkspaceAnswer, bool, error)) {
 	w.Header().Set("Content-Type", "application/json")
 	if create == nil {
 		w.WriteHeader(http.StatusNotImplemented)
@@ -238,7 +244,7 @@ func ServeCreateWorkspace(w http.ResponseWriter, r *http.Request, subject string
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 		return
 	}
-	ans, replayed, err := create(req)
+	ans, replayed, err := create(r.Context(), req, subject)
 	if err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, ErrIdempotencyConflict) || strings.Contains(err.Error(), "already exists") {
@@ -253,5 +259,76 @@ func ServeCreateWorkspace(w http.ResponseWriter, r *http.Request, subject string
 	} else {
 		w.WriteHeader(http.StatusCreated)
 	}
+	_ = json.NewEncoder(w).Encode(ans)
+}
+
+func WorkspaceManifest(d IdentityOwner, specs *Specs, id string, now time.Time) protocol.WorkspaceArchiveManifest {
+	var spec protocol.TenantSpec
+	if specs != nil {
+		spec, _ = specs.Get(id)
+	}
+	if spec.ID == "" {
+		spec = protocol.TenantSpec{ID: id, Name: d.TenantRecord().Name, Seats: d.InitialSeats()}
+	}
+	return protocol.WorkspaceArchiveManifest{Name: cmp.Or(d.TenantRecord().Name, spec.Name, id), Spec: spec, ExportedAt: now}
+}
+
+func MayImportWorkspace(hostAdmin, selfService bool, owner IdentityOwner, subject string) bool {
+	m, ok := owner.MemberBySubject(subject)
+	return hostAdmin || (selfService && ok && m.Active() && m.Holds(PlatformApp, Admin))
+}
+
+var ErrWorkspaceForbidden = errors.New("You must be an active administrator of the workspace to import it")
+
+func ServeWorkspaceExport[T any](w http.ResponseWriter, r *http.Request, tenant string, live T, export func(context.Context, T) ([]byte, error)) {
+	if export == nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotImplemented)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "This host does not export workspaces"})
+		return
+	}
+	raw, err := export(r.Context(), live)
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	w.Header().Set("Content-Type", "application/gzip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", tenant+".workspace.gz"))
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(raw)
+}
+
+func ServeWorkspaceImport(w http.ResponseWriter, r *http.Request, subject string, importFn func(context.Context, []byte, string) (protocol.ImportWorkspaceAnswer, error)) {
+	w.Header().Set("Content-Type", "application/json")
+	if importFn == nil {
+		w.WriteHeader(http.StatusNotImplemented)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "This host does not import workspaces"})
+		return
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, (128<<20)+1))
+	if err != nil || len(raw) == 0 || len(raw) > 128<<20 {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Provide a workspace archive under 128 MiB"})
+		return
+	}
+	ans, err := importFn(r.Context(), raw, subject)
+	if err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, ErrWorkspaceForbidden) {
+			status = http.StatusForbidden
+		} else if strings.Contains(err.Error(), "already exists") || strings.Contains(err.Error(), "empty tenant") {
+			status = http.StatusConflict
+		}
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(ans)
 }

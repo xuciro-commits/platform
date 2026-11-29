@@ -332,5 +332,8 @@
   "Member resumed.": "已恢复成员。",
   "Member removed.": "已移除成员。",
   "Removing a member ends their access and sessions while keeping workspace history.": "移除成员会结束其访问权限与会话，但保留工作区历史记录。",
-  "A workspace must retain an administrator.": "工作区必须保留至少一位管理员。"
+  "A workspace must retain an administrator.": "工作区必须保留至少一位管理员。",
+  "Portability & lifecycle": "迁移与生命周期",
+  "Export workspace": "导出工作区",
+  "Download the accepted history, the packages it uses and a SHA-256 manifest. Credentials are left out; connections must be authorized again after import.": "下载已接受日志、所用包制品与 SHA-256 清单。导出不含凭据，导入后需重新授权连接。"
 }

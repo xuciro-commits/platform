@@ -49,6 +49,10 @@ export function createWorkspace(body: Api.CreateWorkspaceRequest) {
   return request<Api.CreateWorkspaceAnswer>("/v1/onboarding/workspaces", { body });
 }
 
+export function importWorkspace(archive: Blob) {
+  return request<Api.ImportWorkspaceAnswer>("/v1/onboarding/workspaces/import", { body: archive });
+}
+
 export function enterVerifiedSession(answer: Api.AuthSession) {
   const token = answer.token ?? "";
   const tenant = "";

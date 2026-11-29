@@ -16,6 +16,7 @@ export {
 export { type BatchRow, send, sendBatch } from "./write";
 export {
   createWorkspace,
+  importWorkspace,
   enterVerifiedSession,
   finishSingleSignOn,
   requestEmailCode,

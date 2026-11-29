@@ -247,8 +247,14 @@ func (d *Deployment) Serve(tenants ...*Tenant) (serveErr error) {
 			memoryJournal(t)
 			return nil
 		}
-		return d.restoreTenants(ctx, journal, code, []*Tenant{t}, restored, fresh)
-	}, seed, watch)
+		if err := d.restoreTenants(ctx, journal, code, []*Tenant{t}, restored, fresh); err != nil || t.quarantined() {
+			return err
+		}
+		if p, err := d.project(ctx, journal, t); err == nil && p != nil {
+			d.runProjection(registry, t, p)
+		}
+		return nil
+	}, persistence.WorkspaceImporter(journal, acceptedIdentity), seed, watch)
 	if journal != nil && d.Rebuild != nil {
 		var recoveryMu sync.Mutex
 		host.Recover = func(ctx context.Context, id string) error {

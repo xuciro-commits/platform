@@ -43,6 +43,10 @@ type Owners struct {
 }
 
 type IdentityOwner interface {
+	InitialSeats() []runtimeprotocol.Seat
+	PackageState() runtimeprotocol.PackageState
+	PackageViews() []runtimeprotocol.PackageView
+	LifecycleImpact(platform.Caller, string, []platform.ReleaseAsset) (platform.PackageLifecycleImpact, error)
 	platform.IdentityDirectory
 	runtimeprotocol.IdentityProfile
 	runtimeprotocol.IdentitySessions
@@ -58,6 +62,7 @@ type Console struct {
 	mu        sync.Mutex
 	*Credentials
 	tenant          string
+	initialSeats    []runtimeprotocol.Seat
 	members         map[string]*platform.Member
 	subjects        map[string]string
 	directoryShared bool
@@ -125,8 +130,31 @@ func newBlankConsole(tenant string, authorities platform.Authorities, newOwners 
 		authorities:     authorities}, owners
 }
 
+func cloneSeats(seats []runtimeprotocol.Seat) []runtimeprotocol.Seat {
+	out := make([]runtimeprotocol.Seat, len(seats))
+	for i, s := range seats {
+		m := s.Member
+		m.Roles = maps.Clone(m.Roles)
+		m.Grants = slices.Clone(m.Grants)
+		m.Scopes = slices.Clone(m.Scopes)
+		out[i] = runtimeprotocol.Seat{Subjects: slices.Clone(s.Subjects), Member: m}
+	}
+	return out
+}
+
+func (d *Console) PackageState() runtimeprotocol.PackageState {
+	return d.ConsolePackages.SnapshotState()
+}
+
+func (d *Console) InitialSeats() []runtimeprotocol.Seat {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return cloneSeats(d.initialSeats)
+}
+
 func NewConsole(tenant string, authorities platform.Authorities, newOwners func(string) Owners, seats ...runtimeprotocol.Seat) *Console {
 	d, owners := newBlankConsole(tenant, authorities, newOwners)
+	d.initialSeats = cloneSeats(seats)
 	d.authority = authorities(tenant, PlatformApp, ConsoleActions(owners.Actions), MemberType, ProfileType, platform.MarkingType, runtimeprotocol.RoleType, runtimeprotocol.PolicyType, runtimeprotocol.TeamType, TokenType, InviteLinkType, runtimeprotocol.ProjectType, AccessRequestType, runtimeprotocol.PackageType, CredentialType, ConnectorType, SettingType, WorkType, NotificationType, ProtocolType, EndpointType, EffectType, OperationType, TranslationType)
 	for _, s := range seats {
 		m := s.Member
@@ -304,6 +332,7 @@ func (d *Console) Fork(authority platform.Authority) (platform.Service, error) {
 
 	state := d.state()
 	fork, _ := newBlankConsole(d.tenant, d.authorities, d.newOwners)
+	fork.initialSeats = cloneSeats(d.initialSeats)
 	fork.authority, fork.host = authority, d.host
 	fork.ConsolePackages.Attach(d.host)
 	fork.ConsolePackages.BindPackageIndex(d.ConsolePackages.BoundIndex())
