@@ -231,7 +231,7 @@
 
 作者态源统一在独立 `platform-packages/packages/<id>/`，YAML，一个资源一个文件；依赖、能力与模式历史由 `cmd/pkg` 用宿主的同一实现算出，不进源。
 声明式跨包请求用 request.deferred（key、optional、reply）；契约 readSchemas 供集合聚合可选跨包读取（未绑定为空集）；提供方 inFlight 投影待投递与暂停（paused）请求；文本字段 refType 建立多态溯源。
-正式包从不可变 Release 下载并核对 SHA-256；未发布候选及验收包从仓库根 `package-fixtures.lock.json` 固定的外部包库提交现场构建。正式宿主不默认加载验收包；验收进程结束即清理临时源码与制品，嵌套验收共用同一次输入，发布制品不可原地重建。
+正式包从不可变 Release 下载并核对 SHA-256；未发布候选及验收包从仓库根 `package-fixtures.lock.json` 固定的外部包库提交现场构建。正式宿主不默认加载验收包；Release 制品按 SHA-256、锁定源码按提交缓存在 `.build/package-cache`，现场构建的制品每次重建、进程结束即清理；嵌套验收共用同一次输入，发布制品不可原地重建。
 
 读外部定义（Frappe 应用）的工具在官方包库的 `scripts/frappe-read.mjs`，是作者的构建工具，不是租户里的能力：
 

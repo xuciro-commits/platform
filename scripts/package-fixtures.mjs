@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -11,6 +11,7 @@ const platform = fileURLToPath(new URL("../", import.meta.url));
 const lockRaw = readFileSync(new URL("../package-fixtures.lock.json", import.meta.url), "utf8");
 const lock = JSON.parse(lockRaw);
 const sha = (data) => "sha256:" + createHash("sha256").update(data).digest("hex");
+const cache = join(platform, ".build/package-cache");
 
 function sanitizedEnv(extra = {}) {
   const env = {};
@@ -106,20 +107,17 @@ function materializeOne(root, name) {
     if (existsSync(file)) return validate(file);
     const pending = file + ".pending";
     try {
+      const restored = spec.url && restoreRelease(spec, pending);
       if (spec.url) {
-        measure("按需下载包 " + name, () => downloadSyncWithRetry(spec.url, pending));
+        if (!restored) measure("按需下载包 " + name, () => downloadSyncWithRetry(spec.url, pending));
       } else {
-        const source = existsSync(join(root, "source", ".fixture-ready"))
-          ? join(root, "source") : measure("拉取锁定包源码", () => {
-              const dir = checkout(root);
-              writeFileSync(join(dir, ".fixture-ready"), lock.revision);
-              return dir;
-            });
+        const source = lockedSource();
         const pkg = join(root, "pkg");
         if (!existsSync(pkg)) measure("编译包工具", () => command(process.env.GO || "go", ["build", "-o", pkg, "./cmd/pkg"], join(platform, "capabilities/server")));
         measure("按需构建包 " + name, () => command(pkg, ["build", "-o", pending, join(source, "packages", spec.source)]));
       }
       const entry = validate(pending);
+      if (spec.url && !restored) keepRelease(spec, pending);
       renameSync(pending, file);
       return entry;
     } finally { rmSync(pending, { force: true }); }
@@ -191,7 +189,35 @@ async function runPool(items, limit, worker) {
   return results;
 }
 
-export function checkout(root) {
+function restoreRelease(spec, file) {
+  const cached = join(cache, (spec.sha256 || "").slice(7) + ".json");
+  if (!spec.sha256 || !existsSync(cached) || sha(readFileSync(cached)) !== spec.sha256) return false;
+  copyFileSync(cached, file);
+  return true;
+}
+
+function keepRelease(spec, file) {
+  if (!spec.sha256) return;
+  mkdirSync(cache, { recursive: true });
+  const cached = join(cache, spec.sha256.slice(7) + ".json"), pending = cached + "." + process.pid;
+  copyFileSync(file, pending);
+  renameSync(pending, cached);
+}
+
+export function lockedSource() {
+  const dir = join(cache, "source-" + lock.revision);
+  if (existsSync(join(dir, ".fixture-ready"))) return dir;
+  mkdirSync(cache, { recursive: true });
+  const scratch = mkdtempSync(join(cache, "source-pending-"));
+  try {
+    const source = measure("拉取锁定包源码", () => checkout(scratch));
+    writeFileSync(join(source, ".fixture-ready"), lock.revision);
+    try { renameSync(source, dir); } catch (error) { if (!existsSync(join(dir, ".fixture-ready"))) throw error; }
+  } finally { rmSync(scratch, { recursive: true, force: true }); }
+  return dir;
+}
+
+function checkout(root) {
   const dir = join(root, "source");
   mkdirSync(dir, { recursive: true });
   command("git", ["init", "-q"], dir);
@@ -212,19 +238,21 @@ export function checkout(root) {
 }
 
 async function prepare(root) {
-  const source = measure("拉取锁定包源码", () => checkout(root));
+  const source = lockedSource();
   const pkg = join(root, "pkg");
   measure("编译包工具", () => command(process.env.GO || "go", ["build", "-o", pkg, "./cmd/pkg"], join(platform, "capabilities/server")));
   const entries = Object.entries(lock.packages);
   const results = await runPool(entries, 2, async ([name, entry]) => {
     const file = join(root, name + ".json");
+    const restored = entry.url && restoreRelease(entry, file);
     if (entry.url) {
-      await measure("下载包 " + name, () => downloadWithRetry(entry.url, file));
+      if (!restored) await measure("下载包 " + name, () => downloadWithRetry(entry.url, file));
     } else {
       measure("构建包 " + name, () => command(pkg, ["build", "-o", file, join(source, "packages", entry.source)]));
     }
     const raw = readFileSync(file), checksum = sha(raw), descriptor = JSON.parse(raw);
     if (descriptor.id !== entry.id || descriptor.version !== entry.version || (entry.sha256 && entry.sha256 !== checksum)) throw Error("Package identity or digest mismatch: " + name);
+    if (entry.url && !restored) keepRelease(entry, file);
     console.error("package input:", name, entry.version, entry.url ? "release" : "remote source " + lock.revision.slice(0, 8));
     return [name, { ...entry, sha256: checksum }];
   });
@@ -271,7 +299,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const root = mkdtempSync(join(tmpdir(), "platform-package-check-"));
     try {
       await prepareInputs(root);
-      const source = join(root, "source");
+      const source = lockedSource();
       const pkg = join(root, "pkg");
       const fixtures = ["application.production-provider", "connectortrial-contract", "connectortrial"].map((name) => join(source, "packages", name));
       console.log(measure("验收包契约校验", () => command(pkg, ["check", "-install=" + (args[1] === "--install"), ...fixtures])));

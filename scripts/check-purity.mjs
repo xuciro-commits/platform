@@ -1,15 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, mkdirSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { checkout } from "./package-fixtures.mjs";
+import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { lockedSource } from "./package-fixtures.mjs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const lock = JSON.parse(readFileSync(join(root, "package-fixtures.lock.json"), "utf8"));
-const scratch = mkdtempSync(join(tmpdir(), "platform-purity-"));
-try {
-  const source = checkout(scratch);
+{
+  const source = lockedSource();
   const git = args => execFileSync("git", ["-C", source, ...args], { encoding: "utf8" });
   const manifests = git(["ls-tree", "-r", "--name-only", lock.revision, "packages"]).trim().split("\n").filter(x => x.endsWith("/package.yaml"));
   const ids = new Set(), namespaces = new Set();
@@ -64,4 +62,4 @@ try {
   for (const hit of remaining) console.log(hit.path+":"+hit.line+" "+hit.words.join(", "));
   console.log("purity report: "+report);
   if(remaining.length)process.exitCode=1;
-} finally { rmSync(scratch,{recursive:true,force:true}); }
+}
