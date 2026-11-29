@@ -1053,3 +1053,66 @@ test("workspace portability: export workspace archive and import onto a second h
     rmSync(workB, { recursive: true, force: true });
   }
 });
+
+test("workspace deletion and restore: delete into 30-day grace period blocking sign-in and writes, then restore with data intact", async ({ page }) => {
+  const tag = Date.now().toString(36).slice(-5);
+  const adminEmail = `grace-${tag}@example.test`;
+  const wsId = `grace-${tag}`;
+  const wsName = "Grace Demo Workspace";
+
+  const codeRes = await page.request.post("/v1/auth/email/code", {
+    headers: { "content-type": "application/json" },
+    data: { email: adminEmail },
+  });
+  expect(codeRes.ok()).toBe(true);
+  const mailRes = await page.request.get(`/v1/dev/mailbox?to=${encodeURIComponent(adminEmail)}`);
+  expect(mailRes.ok()).toBe(true);
+  const code = ((await mailRes.json()) as { text: string }[]).at(-1)!.text.match(/\b(\d{6})\b/)![1];
+  const verifyRes = await page.request.post("/v1/auth/email/verify", {
+    headers: { "content-type": "application/json" },
+    data: { email: adminEmail, code },
+  });
+  expect(verifyRes.ok()).toBe(true);
+  const verified = (await verifyRes.json()) as { token: string };
+
+  const createRes = await page.request.post("/v1/auth/workspaces", {
+    headers: { authorization: `Bearer ${verified.token}`, "content-type": "application/json" },
+    data: { id: wsId, name: wsName },
+  });
+  expect(createRes.status()).toBe(201);
+
+  const authHeaders = { authorization: `Bearer ${verified.token}`, "platform-tenant": wsId, "content-type": "application/json" };
+  const meRes = await page.request.get("/v1/me", { headers: authHeaders });
+  expect(meRes.ok()).toBe(true);
+  const me = (await meRes.json()) as { principalId: string };
+
+  await page.goto("/");
+  await page.evaluate(({ token, tenant }) => {
+    sessionStorage.setItem("platform:session", JSON.stringify({ token, tenant }));
+  }, { token: verified.token, tenant: wsId });
+  await page.goto("/home/overview");
+  await submit(page, "platform.member.grant", "platform.member", me.principalId, { app: "build", role: "builder" });
+  await submit(page, "build.app.create", "build.app", "G-1", { name: "graceapp", title: "Grace Keep" });
+  await open(page, "Admin", "Settings");
+  await page.getByRole("main").getByRole("button", { name: "Portability & lifecycle", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Portability & lifecycle", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Delete workspace", exact: true }).click();
+  const dlg = page.getByRole("dialog");
+  await expect(dlg).toBeVisible();
+  await dlg.getByRole("button", { name: "Delete workspace", exact: true }).click();
+
+  await expect(page.getByRole("heading", { name: "Your workspaces" })).toBeVisible();
+  await expect(page.getByText("Deleted workspaces")).toBeVisible();
+  await expect(page.getByText(wsName)).toBeVisible();
+
+  const blockedRes = await page.request.get("/v1/records/build.app/G-1", { headers: authHeaders });
+  expect(blockedRes.status()).toBe(503);
+  expect(await blockedRes.text()).toContain("TENANT_DELETED");
+
+  await page.getByRole("button", { name: "Restore workspace", exact: true }).first().click();
+  await expect(page.getByRole("navigation", { name: "Primary navigation" })).toBeVisible();
+
+  const restoredRes = await page.request.get("/v1/records/build.app/G-1", { headers: authHeaders });
+  expect(restoredRes.ok()).toBe(true);
+  expect(await restoredRes.text()).toContain("Grace Keep");
+});

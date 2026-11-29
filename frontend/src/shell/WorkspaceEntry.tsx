@@ -57,9 +57,23 @@ export function WorkspaceEntry() {
     }
   };
 
+  const restore = async (tenant: string) => {
+    if (busy) return;
+    setBusy(true);
+    setFailure("");
+    try {
+      const workspace = await request<Api.MeTenant>(`/v1/auth/workspaces/${encodeURIComponent(tenant)}/restore`, { body: {} });
+      enter(workspace.id);
+    } catch (problem) {
+      setFailure(reasonOf(problem));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (identity.status === "ready") {
     const email = identity.data.subject.replace(/^user:/, "");
-    const hasChoices = identity.data.workspaces.length > 0 || identity.data.invitations.length > 0 || Boolean(inviteToken);
+    const hasChoices = identity.data.workspaces.length > 0 || identity.data.invitations.length > 0 || (identity.data.recoverable?.length ?? 0) > 0 || Boolean(inviteToken);
     if (path === "/onboarding" || creating || (!hasChoices && identity.data.canCreate)) {
       return <OnboardingWizard email={email} onCancel={hasChoices ? () => { setCreating(false); if (path === "/onboarding") navigate("/"); } : undefined} />;
     }
@@ -93,6 +107,22 @@ export function WorkspaceEntry() {
               {identity.data.workspaces.map((workspace) => (
                 <Button key={workspace.id} label={workspace.name || workspace.id} variant="secondary" isDisabled={busy} onClick={() => enter(workspace.id)} />
               ))}
+              {(identity.data.recoverable?.length ?? 0) > 0 && (
+                <VStack gap={2} hAlign="stretch">
+                  <Text type="supporting" weight="semibold">{t("Deleted workspaces")}</Text>
+                  {identity.data.recoverable?.map((workspace) => (
+                    <HStack key={workspace.id} gap={2} vAlign="center" hAlign="between">
+                      <VStack gap={0}>
+                        <Text type="body">{workspace.name || workspace.id}</Text>
+                        <Text type="supporting" color="secondary">
+                          {t("Grace period ends {date}").replace("{date}", workspace.graceUntil.slice(0, 10))}
+                        </Text>
+                      </VStack>
+                      <Button label={t("Restore workspace")} variant="secondary" size="sm" isDisabled={busy} onClick={() => void restore(workspace.id)} />
+                    </HStack>
+                  ))}
+                </VStack>
+              )}
               {!identity.data.workspaces.length && !inviteToken && <Text type="body">{t("You do not belong to a workspace yet.")}</Text>}
               {identity.data.canCreate && (
                 <>

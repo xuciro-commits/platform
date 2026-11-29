@@ -148,8 +148,7 @@ func (h *Host) tenantView(t *Tenant) controlowner.HostTenantView {
 		}
 	}
 	health, lane := t.Health(now), t.laneHealth(now, true)
-	var slowSec float64
-	var slowHolder string
+	slowSec, slowHolder := 0.0, ""
 	if lane.LastSlow != nil {
 		slowSec, slowHolder = lane.LastSlow.Seconds, lane.LastSlow.Holder
 	}
@@ -158,20 +157,19 @@ func (h *Host) tenantView(t *Tenant) controlowner.HostTenantView {
 		obs, _ = t.Log().SummarizeObservations(t.ID, "", now.Add(-time.Hour), now)
 	}
 	controlowner.ApplyTenantTelemetry(&view, health.Status, lane.Waiters, lane.HeldSeconds, slowSec, slowHolder, obs)
-	view.Started, view.FailedWork, view.Connectors = health.Started, health.Failed, health.Connectors
-	view.Apps = []string{}
+	apps := make([]string, 0, len(t.Apps()))
 	for _, a := range t.Apps() {
-		view.Apps = append(view.Apps, a.ID)
+		apps = append(apps, a.ID)
 	}
-	slices.Sort(view.Apps)
+	members, quarantine := 0, ""
 	if t.IdentityOwner != nil {
-		view.Members = t.IdentityOwner.MemberCount()
+		members = t.IdentityOwner.MemberCount()
 	}
-	view.Audit = len(t.Audit())
 	if fault := t.Fault.Load(); fault != nil {
-		view.Quarantined, view.Fault = true, fault.Reason
+		quarantine = fault.Reason
 	}
-	view.Support = controlowner.ActiveSupport(t.console.SupportGrants(), now)
+	deletedAt, graceUntil := t.console.GraceWindow()
+	controlowner.FinishTenantView(&view, controlowner.TenantViewSummary{Started: health.Started, Failed: health.Failed, Connectors: health.Connectors, Apps: apps, Members: members, Audit: len(t.Audit()), Quarantine: quarantine, DeletedAt: deletedAt, GraceUntil: graceUntil, Grants: t.console.SupportGrants(), Now: now})
 	return view
 }
 
@@ -216,6 +214,10 @@ func (h *Host) tenantByID(id string) *Tenant {
 	return nil
 }
 
+func (t *Tenant) applyLifecycle(req controlowner.LifecycleRequest, actor string, now time.Time) error {
+	return t.setHostLifecycle(req, actor, now)
+}
+
 func (t *Tenant) setHostLifecycle(request controlowner.LifecycleRequest, subject string, now time.Time, evidence ...acceptedformat.AuthorizationEvidence) error {
 	if now.IsZero() {
 		now = Now()
@@ -227,7 +229,7 @@ func (t *Tenant) setHostLifecycle(request controlowner.LifecycleRequest, subject
 		return err
 	}
 	_, err = t.acceptHostAction(action, "host:"+subject, now, func(image *protocol.HostControlImage) (protocol.SupportGrant, error) {
-		return protocol.SupportGrant{}, controlowner.ApplyLifecycle(image, request.Action, t.quarantined(), func() bool {
+		return protocol.SupportGrant{}, controlowner.ApplyLifecycle(image, request.Action, t.quarantined(), now, func() bool {
 			return missingRuntime(t.desiredRuntime()) || !maps.Equal(t.desiredRuntime(), t.services.Selection()) || !slices.Equal(t.currentDisabledOwners(), t.desiredDisabledOwners()) || slices.Contains(t.desiredDisabledOwners(), controlowner.PlatformApp)
 		})
 	}, evidence...)

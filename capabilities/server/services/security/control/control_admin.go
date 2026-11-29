@@ -56,9 +56,34 @@ func (e SupportError) Error() string { return string(e) }
 
 var ErrUnknownGrant = SupportError("unknown support grant")
 
-func ApplyLifecycle(image *protocol.HostControlImage, action string, quarantined bool, resumeBlocked func() bool) error {
-	if quarantined && action != "open" && action != "resume" {
+func ApplyLifecycle(image *protocol.HostControlImage, action string, quarantined bool, now time.Time, resumeBlocked func() bool) error {
+	if quarantined && action != "open" && action != "resume" && action != "restore" {
 		return SupportError("a quarantined tenant is already stopped; repair it through recovery")
+	}
+	if action == "delete" {
+		if image.Lifecycle == "deleted" {
+			return SupportError("Workspace is already in the deletion grace period")
+		}
+		deletedAt := now.UTC()
+		graceUntil := deletedAt.Add(WorkspaceGracePeriod)
+		image.Lifecycle, image.DeletedAt, image.GraceUntil = "deleted", &deletedAt, &graceUntil
+		return nil
+	}
+	if action == "restore" || ((action == "resume" || action == "open") && image.Lifecycle == "deleted") {
+		if image.Lifecycle != "deleted" {
+			return SupportError("Workspace is not in the deletion grace period")
+		}
+		if image.GraceUntil != nil && !now.UTC().Before(*image.GraceUntil) {
+			return SupportError("The 30-day grace period has ended.")
+		}
+		if resumeBlocked() {
+			return SupportError("Activate the saved compatible implementation before resuming business access")
+		}
+		image.Lifecycle, image.DeletedAt, image.GraceUntil = "", nil, nil
+		return nil
+	}
+	if image.Lifecycle == "deleted" {
+		return SupportError("Workspace is in the deletion grace period")
 	}
 	image.Lifecycle = ""
 	if (action == "resume" || action == "open") && resumeBlocked() {
@@ -71,8 +96,8 @@ func ApplyLifecycle(image *protocol.HostControlImage, action string, quarantined
 }
 
 func ValidLifecycleAction(action string) error {
-	if !slices.Contains([]string{"suspend", "decommission", "resume", "open"}, action) {
-		return SupportError("lifecycle action must be suspend, resume, decommission or open")
+	if !slices.Contains([]string{"suspend", "decommission", "resume", "open", "delete", "restore"}, action) {
+		return SupportError("lifecycle action must be suspend, resume, decommission, open, delete or restore")
 	}
 	return nil
 }

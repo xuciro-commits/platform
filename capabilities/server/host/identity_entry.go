@@ -31,18 +31,13 @@ func (h *Host) identityRoutes(rt *routes) {
 		}
 		return transport.MeTenant{ID: tenantID, Name: preview.Workspace.Name}, nil
 	}, Create: func(body protocol.WorkspaceCreate, subject string) (transport.MeTenant, int) {
-		spec, ok := idp.WorkspaceSpec(body, subject)
-		if !ok || h.tenantByID(body.ID) != nil {
-			if !ok {
-				return transport.MeTenant{}, 400
-			}
-			return transport.MeTenant{}, 409
+		return idp.CreateWorkspaceEntry(body, subject, func(id string) bool { return h.tenantByID(id) != nil }, h.CreateTenant, func(t *Tenant) (string, string) { return t.ID, t.IdentityOwner.TenantRecord().Name })
+	}, Restore: func(r *http.Request, id, subject string) (transport.MeTenant, int, string) {
+		t := h.tenantByID(id)
+		if t == nil {
+			return transport.MeTenant{}, http.StatusNotFound, "Workspace not found"
 		}
-		t, err := h.CreateTenant(spec, subject)
-		if err != nil {
-			return transport.MeTenant{}, 409
-		}
-		return transport.MeTenant{ID: t.ID, Name: t.IdentityOwner.TenantRecord().Name}, 201
+		return control.RestoreWorkspace(t.ID, t.console.Deleted(), h.HostAdmins[subject], h.SecondFactor != nil && h.SecondFactor(bearer(r)), t.IdentityOwner, subject, h.Now(), t.applyLifecycle)
 	}}.Routes(func(spec transport.Route, handler http.HandlerFunc) {
 		h.routes = append(h.routes, spec)
 		rt.mux.HandleFunc(spec.Pattern, handler)
@@ -51,6 +46,7 @@ func (h *Host) identityRoutes(rt *routes) {
 
 func (h *Host) workspaceIdentities() []idp.WorkspaceIdentity {
 	return idp.WorkspaceIdentities(h.currentTenants(), func(t *Tenant) idp.WorkspaceIdentity {
-		return idp.WorkspaceIdentity{ID: t.ID, Owner: t.IdentityOwner, Stopped: t.businessStopped()}
+		deletedAt, graceUntil := t.console.GraceWindow()
+		return idp.WorkspaceIdentity{ID: t.ID, Owner: t.IdentityOwner, Stopped: t.businessStopped(), Deleted: t.console.Deleted(), DeletedAt: deletedAt, GraceUntil: graceUntil}
 	})
 }

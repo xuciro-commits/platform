@@ -118,12 +118,21 @@ func hostTransition(current protocol.HostControlImage, r acceptedformat.HostCont
 		if err := acceptedformat.DecodeControl(r.Request, &body); err != nil {
 			return err
 		}
-		if !slices.Contains([]string{"suspend", "decommission", "resume", "open"}, body.Action) || !strings.HasPrefix(r.Member, "host:") {
+		if !slices.Contains([]string{"suspend", "decommission", "resume", "open", "delete", "restore"}, body.Action) || !strings.HasPrefix(r.Member, "host:") {
 			return fmt.Errorf("host lifecycle request differs")
 		}
-		expected.Lifecycle = ""
-		if body.Action == "suspend" || body.Action == "decommission" {
-			expected.Lifecycle = body.Action
+		switch body.Action {
+		case "delete":
+			deletedAt := r.At.UTC()
+			graceUntil := deletedAt.Add(30 * 24 * time.Hour)
+			expected.Lifecycle, expected.DeletedAt, expected.GraceUntil = "deleted", &deletedAt, &graceUntil
+		case "restore":
+			expected.Lifecycle, expected.DeletedAt, expected.GraceUntil = "", nil, nil
+		default:
+			expected.Lifecycle, expected.DeletedAt, expected.GraceUntil = "", nil, nil
+			if body.Action == "suspend" || body.Action == "decommission" {
+				expected.Lifecycle = body.Action
+			}
 		}
 		audit.Action, audit.Target = "host.lifecycle."+body.Action, r.Tenant+":"+body.Reason
 	case "support.open":

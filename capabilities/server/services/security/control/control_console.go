@@ -3,6 +3,7 @@ package control
 import (
 	"platformserver/kernel/protocol"
 	"platformserver/platform"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -13,6 +14,8 @@ type HostTenantView struct {
 	Quarantined    bool                         `json:"quarantined,omitempty"`
 	Fault          string                       `json:"fault,omitempty"`
 	Lifecycle      string                       `json:"lifecycle,omitempty"`
+	DeletedAt      *time.Time                   `json:"deletedAt,omitempty"`
+	GraceUntil     *time.Time                   `json:"graceUntil,omitempty"`
 	Plan           string                       `json:"plan,omitempty"`
 	Quota          *protocol.TenantQuota        `json:"quota,omitempty"`
 	Usage          *protocol.TenantUsageSummary `json:"usage,omitempty"`
@@ -144,4 +147,33 @@ func ApplyTenantTelemetry(view *HostTenantView, status string, waiters int64, he
 	if summary.Requests > 0 {
 		view.ErrorRate = float64(summary.Errors) / float64(summary.Requests)
 	}
+}
+
+type TenantViewSummary struct {
+	Started    time.Time
+	Failed     int
+	Connectors int
+	Apps       []string
+	Members    int
+	Audit      int
+	Quarantine string
+	DeletedAt  *time.Time
+	GraceUntil *time.Time
+	Grants     []protocol.SupportGrant
+	Now        time.Time
+}
+
+func FinishTenantView(view *HostTenantView, sum TenantViewSummary) {
+	view.Started, view.FailedWork, view.Connectors = sum.Started, sum.Failed, sum.Connectors
+	view.Apps = slices.Clone(sum.Apps)
+	if view.Apps == nil {
+		view.Apps = []string{}
+	}
+	slices.Sort(view.Apps)
+	view.Members, view.Audit = sum.Members, sum.Audit
+	if sum.Quarantine != "" {
+		view.Quarantined, view.Fault = true, sum.Quarantine
+	}
+	view.DeletedAt, view.GraceUntil = sum.DeletedAt, sum.GraceUntil
+	view.Support = ActiveSupport(sum.Grants, sum.Now)
 }

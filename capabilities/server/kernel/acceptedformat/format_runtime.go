@@ -390,8 +390,11 @@ func ValidateHostImage(tenant string, image protocol.HostControlImage) error {
 			}
 		}
 	}
-	if !slices.Contains([]string{"", "open", "suspend", "decommission", "suspended", "decommissioned"}, image.Lifecycle) {
+	if !slices.Contains([]string{"", "open", "suspend", "decommission", "suspended", "decommissioned", "deleted"}, image.Lifecycle) {
 		return fmt.Errorf("invalid host lifecycle")
+	}
+	if image.Lifecycle == "deleted" && (image.DeletedAt == nil || image.GraceUntil == nil || !image.GraceUntil.After(*image.DeletedAt)) {
+		return fmt.Errorf("invalid host deletion grace window")
 	}
 	ids := map[string]bool{}
 	for _, grant := range image.Support {

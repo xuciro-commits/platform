@@ -242,6 +242,9 @@ func (h *Host) routesOnboarding(rt *routes) {
 	rt.authorized(transport.Route{Pattern: "GET /v1/workspace/export", Summary: "Export this workspace's accepted journal, referenced package artifacts and SHA-256 manifest without credentials"}, controlowner.PlatformApp, []string{controlowner.Admin}, func(w http.ResponseWriter, r *http.Request, _ platform.Member, t *Tenant) {
 		controlowner.ServeWorkspaceExport(w, r, t.ID, t, h.ExportWorkspace)
 	})
+	rt.authorized(transport.Route{Pattern: "POST /v1/workspace/delete", Summary: "Delete this workspace into a 30-day grace period; sign-in and writes stop while data is kept", Body: runtimeprotocol.WorkspaceDeleteRequest{}, Answer: runtimeprotocol.WorkspaceLifecycleAnswer{}}, controlowner.PlatformApp, []string{controlowner.Admin}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
+		controlowner.ServeWorkspaceDelete(w, r, t.ID, m.ID, h.Now(), t.applyLifecycle, t.console.GraceWindow)
+	})
 	var devMail http.HandlerFunc
 	if h.Development && h.Accounts != nil && h.Accounts.Captured() != nil {
 		devMail = h.Accounts.ServeDevMailbox

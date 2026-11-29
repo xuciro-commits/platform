@@ -13,6 +13,7 @@ type IdentityEntrance struct {
 	PreviewLink func(string) (protocol.InviteLinkPreview, bool)
 	AcceptLink  func(*http.Request, string, string) (MeTenant, *platform.Error)
 	Create      func(protocol.WorkspaceCreate, string) (MeTenant, int)
+	Restore     func(*http.Request, string, string) (MeTenant, int, string)
 }
 
 func (e IdentityEntrance) Routes(register func(Route, http.HandlerFunc)) {
@@ -73,6 +74,18 @@ func (e IdentityEntrance) Routes(register func(Route, http.HandlerFunc)) {
 		answer, status := e.Create(body, identity.Subject)
 		if status != 201 {
 			WriteJSON(w, status, map[string]string{"error": "Workspace could not be created"})
+			return
+		}
+		WriteJSON(w, status, answer)
+	})
+	route(Route{Pattern: "POST /v1/auth/workspaces/{tenant}/restore", Summary: "Restore a deleted workspace during its 30-day grace period as a workspace administrator or host operator", Answer: MeTenant{}}, func(w http.ResponseWriter, r *http.Request, identity protocol.IdentityEntry) {
+		if e.Restore == nil {
+			WriteJSON(w, http.StatusNotImplemented, map[string]string{"error": "This host does not restore workspaces"})
+			return
+		}
+		answer, status, problem := e.Restore(r, r.PathValue("tenant"), identity.Subject)
+		if status != http.StatusOK {
+			WriteJSON(w, status, map[string]string{"error": problem})
 			return
 		}
 		WriteJSON(w, status, answer)

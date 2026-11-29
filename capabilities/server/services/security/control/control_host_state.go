@@ -11,9 +11,21 @@ import (
 	"time"
 )
 
+const WorkspaceGracePeriod = 30 * 24 * time.Hour
+
+func cloneTimePtr(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	v := t.UTC()
+	return &v
+}
+
 type HostState struct {
 	lifecycle        atomic.Pointer[string]
 	mu               sync.Mutex
+	deletedAt        *time.Time
+	graceUntil       *time.Time
 	support          []protocol.SupportGrant
 	migrations       []protocol.MigrationManifest
 	requests         map[string]protocol.HostControlReceipt
@@ -31,6 +43,16 @@ func (h *HostState) State() string {
 func (h *HostState) Suspended() bool {
 	l := h.State()
 	return l != "" && l != "open"
+}
+
+func (h *HostState) Deleted() bool {
+	return h.State() == "deleted"
+}
+
+func (h *HostState) GraceWindow() (*time.Time, *time.Time) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return cloneTimePtr(h.deletedAt), cloneTimePtr(h.graceUntil)
 }
 
 func (h *HostState) SupportGrants() []protocol.SupportGrant {
@@ -63,13 +85,14 @@ func (h *HostState) Migrations() []protocol.MigrationManifest {
 func (h *HostState) SnapshotState() protocol.HostControlImage {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return protocol.HostControlImage{Lifecycle: h.State(), Support: slices.Clone(h.support), Migrations: slices.Clone(h.migrations), Requests: maps.Clone(h.requests), RuntimeSelection: maps.Clone(h.runtimeSelection), DisabledOwners: slices.Clone(h.disabledOwners)}
+	return protocol.HostControlImage{Lifecycle: h.State(), DeletedAt: cloneTimePtr(h.deletedAt), GraceUntil: cloneTimePtr(h.graceUntil), Support: slices.Clone(h.support), Migrations: slices.Clone(h.migrations), Requests: maps.Clone(h.requests), RuntimeSelection: maps.Clone(h.runtimeSelection), DisabledOwners: slices.Clone(h.disabledOwners)}
 }
 
 func (h *HostState) Restore(image protocol.HostControlImage) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.lifecycle.Store(&image.Lifecycle)
+	h.deletedAt, h.graceUntil = cloneTimePtr(image.DeletedAt), cloneTimePtr(image.GraceUntil)
 	h.support, h.migrations = slices.Clone(image.Support), slices.Clone(image.Migrations)
 	h.requests = maps.Clone(image.Requests)
 	h.runtimeSelection = maps.Clone(image.RuntimeSelection)
@@ -91,7 +114,7 @@ func (h *HostState) DisabledOwners() []string {
 func (h *HostState) Image() (protocol.HostControlImage, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	raw, err := json.Marshal(protocol.HostControlImage{Lifecycle: h.State(), Support: h.support, Migrations: h.migrations, Requests: h.requests, RuntimeSelection: h.runtimeSelection, DisabledOwners: h.disabledOwners})
+	raw, err := json.Marshal(protocol.HostControlImage{Lifecycle: h.State(), DeletedAt: cloneTimePtr(h.deletedAt), GraceUntil: cloneTimePtr(h.graceUntil), Support: h.support, Migrations: h.migrations, Requests: h.requests, RuntimeSelection: h.runtimeSelection, DisabledOwners: h.disabledOwners})
 	var image protocol.HostControlImage
 	if err == nil {
 		err = json.Unmarshal(raw, &image)

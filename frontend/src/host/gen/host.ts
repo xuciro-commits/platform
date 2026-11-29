@@ -2585,6 +2585,8 @@ export type HostTenantView = {
   quarantined?: boolean;
   fault?: string;
   lifecycle?: string;
+  deletedAt?: string;
+  graceUntil?: string;
   plan?: string;
   quota?: TenantQuota;
   usage?: TenantUsageSummary;
@@ -2619,6 +2621,7 @@ export type IdentityEntry = {
   subject: string;
   workspaces: MeTenant[];
   invitations: PendingWorkspace[];
+  recoverable?: RecoverableWorkspace[];
   canCreate: boolean;
 };
 
@@ -5190,6 +5193,13 @@ export type RecordsAggregate = {
   rows: Record<string, unknown>[];
 };
 
+export type RecoverableWorkspace = {
+  id: string;
+  name?: string;
+  deletedAt: string;
+  graceUntil: string;
+};
+
 export type Refusal = {
   when: Expr;
   level: string;
@@ -6554,6 +6564,17 @@ export type WorkspaceCreate = {
   name: string;
   language?: string;
   timezone?: string;
+};
+
+export type WorkspaceDeleteRequest = {
+  reason?: string;
+};
+
+export type WorkspaceLifecycleAnswer = {
+  tenant: string;
+  lifecycle: string;
+  deletedAt?: string;
+  graceUntil?: string;
 };
 
 export const imageRegionLimits = {"maxIDBytes":128,"maxLabelBytes":256,"maxRegions":64} as const;

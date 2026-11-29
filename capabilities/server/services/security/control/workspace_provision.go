@@ -332,3 +332,50 @@ func ServeWorkspaceImport(w http.ResponseWriter, r *http.Request, subject string
 	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(ans)
 }
+
+func MayRestoreWorkspace(hostAdmin bool, owner IdentityOwner, subject string) bool {
+	if hostAdmin {
+		return true
+	}
+	if owner == nil {
+		return false
+	}
+	m, ok := owner.MemberBySubject(subject)
+	return ok && m.Active() && m.Holds(PlatformApp, Admin)
+}
+
+func ServeWorkspaceDelete(w http.ResponseWriter, r *http.Request, tenant, memberID string, now time.Time, apply func(LifecycleRequest, string, time.Time) error, window func() (*time.Time, *time.Time)) {
+	w.Header().Set("Content-Type", "application/json")
+	var body protocol.WorkspaceDeleteRequest
+	if r.Body != nil {
+		_ = json.NewDecoder(io.LimitReader(r.Body, 16384)).Decode(&body)
+	}
+	reason := strings.TrimSpace(body.Reason)
+	if reason == "" {
+		reason = "Workspace deleted by administrator"
+	}
+	if err := apply(LifecycleRequest{Action: "delete", Reason: reason}, "member:"+memberID, now); err != nil {
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	deletedAt, graceUntil := window()
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(protocol.WorkspaceLifecycleAnswer{Tenant: tenant, Lifecycle: "deleted", DeletedAt: deletedAt, GraceUntil: graceUntil})
+}
+
+func RestoreWorkspace(id string, deleted, hostAdmin, secondFactor bool, owner IdentityOwner, subject string, now time.Time, apply func(LifecycleRequest, string, time.Time) error) (protocol.MeTenant, int, string) {
+	if !deleted || owner == nil {
+		return protocol.MeTenant{}, http.StatusNotFound, "Workspace not found"
+	}
+	if owner.SecondFactorRequired() && !secondFactor {
+		return protocol.MeTenant{}, http.StatusForbidden, "Second-factor authentication is required to restore this workspace"
+	}
+	if !MayRestoreWorkspace(hostAdmin, owner, subject) {
+		return protocol.MeTenant{}, http.StatusForbidden, "Only a workspace administrator or host operator can restore a deleted workspace"
+	}
+	if err := apply(LifecycleRequest{Action: "restore", Reason: "Workspace restored during grace period"}, subject, now); err != nil {
+		return protocol.MeTenant{}, http.StatusConflict, err.Error()
+	}
+	return protocol.MeTenant{ID: id, Name: owner.TenantRecord().Name}, http.StatusOK, ""
+}

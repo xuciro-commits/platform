@@ -207,6 +207,7 @@ POST /v1/submissions
 - 此后格式变化只经版本化迁移：`FormatEpoch` 每加一，`kernel/store` 带一个 `migration_<n>_<n+1>.go` 与它的用例；重放与备份导入按步升级到当前纪元。`make check` 缺一项就指名拒。
 - 工作区导出包由租户的已接受日志、引用的包制品与带 SHA-256 的清单组成，导出快照在同一读车道内原子采集，且不含凭据（导入后原连接转为 `reauthorize` 等待重新授权）。
 - 跨宿主导入到新租户时，先验清单与条目摘要，再逐条应用已接受映像（不重算业务、不改格式纪元），最后核对记录、历史与余额摘要一致才提交。
+- 工作区删除（`POST /v1/workspace/delete`）记入接受日志并进入 30 天宽限期（`lifecycle: deleted`）：立即禁止登录与写入（返回 `TENANT_DELETED`）但保留数据；期内工作区管理员或宿主运营可恢复，超期一律拒绝恢复。
 - 错误带错误码与英文原因，原因字符串就是翻译键。
 - 修订不符用 HTTP 409，保留 `ERROR_CODE_CONFLICT`，并给可读记录附 `reasonCode: stale_revision` 与 `currentRevision`，消息按成员语言返回。
 

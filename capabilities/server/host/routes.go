@@ -49,7 +49,7 @@ func (rt *routes) handle(route transport.Route, f func(w http.ResponseWriter, r 
 		defer func() {
 			h.observeRequest(t, m, correlation, route.Pattern, tracked.StatusCode(), time.Since(started))
 		}()
-		if transport.Unavailable(w, r, t.quarantined(), t.console.Suspended()) {
+		if transport.Unavailable(w, r, t.quarantined(), t.console.State()) {
 			return
 		}
 		f(w, r, m, t)

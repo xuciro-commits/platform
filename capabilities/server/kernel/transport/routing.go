@@ -99,14 +99,18 @@ func Checked[M, T, B, R any](limit int, message string, valid func(B) bool, fail
 	}
 }
 
-func Unavailable(w http.ResponseWriter, r *http.Request, quarantined, suspended bool) bool {
+func Unavailable(w http.ResponseWriter, r *http.Request, quarantined bool, lifecycle string) bool {
 	if quarantined && (r.Method != http.MethodGet || r.URL.Path != "/v1/health" && r.Pattern != "GET /v1/applications/{app}/{name}/runtime") &&
 		(r.Method != http.MethodPost || r.URL.Path != "/v1/recovery/retry") {
 		WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"error": map[string]string{"code": "TENANT_QUARANTINED"}})
 		return true
 	}
-	if suspended && (r.Method != http.MethodGet || r.URL.Path != "/v1/health") {
-		WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"error": map[string]string{"code": "TENANT_SUSPENDED"}})
+	if lifecycle != "" && lifecycle != "open" && (r.Method != http.MethodGet || r.URL.Path != "/v1/health") {
+		code := "TENANT_SUSPENDED"
+		if lifecycle == "deleted" {
+			code = "TENANT_DELETED"
+		}
+		WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"error": map[string]string{"code": code}})
 		return true
 	}
 	return false

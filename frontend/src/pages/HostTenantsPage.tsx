@@ -24,7 +24,7 @@ import { NewWorkspaceDialog } from "./NewWorkspaceDialog";
 
 type SortKey = "tenant" | "health" | "records" | "storage" | "lane" | "errorRate" | "backup";
 type StatusFilter = "all" | "active" | "suspended" | "attention";
-type LifecycleTarget = { tenant: string; action: "suspend" | "resume" };
+type LifecycleTarget = { tenant: string; action: "suspend" | "resume" | "restore" };
 
 const planLabels: Record<string, string> = {
   starter: "Starter",
@@ -45,6 +45,7 @@ function isSuspended(tenant: Api.HostTenantView): boolean {
 
 function healthInfo(tenant: Api.HostTenantView): { rank: number; label: string; variant: "success" | "warning" | "error" | "neutral" } {
   if (tenant.quarantined) return { rank: 3, label: "Quarantined", variant: "error" };
+  if (tenant.lifecycle === "deleted") return { rank: 2, label: "Deleted", variant: "warning" };
   if (isSuspended(tenant)) return { rank: 2, label: "Suspended", variant: "warning" };
   if (tenant.fault || tenant.healthStatus === "degraded" || tenant.failedWork > 0) {
     return { rank: 1, label: "Degraded", variant: "warning" };
@@ -64,9 +65,12 @@ function LifecycleDialog({ target, onClose }: { target: LifecycleTarget; onClose
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const suspending = target.action === "suspend";
+  const restoring = target.action === "restore";
   const heading = suspending
     ? t("Suspend {id}").replace("{id}", target.tenant)
-    : t("Resume {id}").replace("{id}", target.tenant);
+    : restoring
+      ? t("Restore {id}").replace("{id}", target.tenant)
+      : t("Resume {id}").replace("{id}", target.tenant);
 
   const confirm = async () => {
     if (busy) return;
@@ -80,7 +84,9 @@ function LifecycleDialog({ target, onClose }: { target: LifecycleTarget; onClose
       toast({
         body: suspending
           ? t("Workspace {id} suspended.").replace("{id}", target.tenant)
-          : t("Workspace {id} resumed.").replace("{id}", target.tenant),
+          : restoring
+            ? t("Workspace {id} restored.").replace("{id}", target.tenant)
+            : t("Workspace {id} resumed.").replace("{id}", target.tenant),
       });
       onClose();
     } catch (problem) {
@@ -116,7 +122,7 @@ function LifecycleDialog({ target, onClose }: { target: LifecycleTarget; onClose
               <StackItem size="fill" />
               <Button label={t("Cancel")} variant="secondary" onClick={onClose} />
               <Button
-                label={suspending ? t("Suspend workspace") : t("Resume workspace")}
+                label={suspending ? t("Suspend workspace") : restoring ? t("Restore workspace") : t("Resume workspace")}
                 variant={suspending ? "destructive" : "primary"}
                 isLoading={busy}
                 onClick={() => void confirm()}
@@ -440,7 +446,14 @@ export function HostTenantsPage() {
                                   isLoading={backingUp === tenant.id}
                                   onClick={() => void runBackup(tenant.id)}
                                 />
-                                {suspended ? (
+                                {tenant.lifecycle === "deleted" ? (
+                                  <Button
+                                    label={t("Restore {id}").replace("{id}", tenant.id)}
+                                    variant="primary"
+                                    size="sm"
+                                    onClick={() => setLifecycleTarget({ tenant: tenant.id, action: "restore" })}
+                                  />
+                                ) : suspended ? (
                                   <Button
                                     label={t("Resume {id}").replace("{id}", tenant.id)}
                                     variant="primary"

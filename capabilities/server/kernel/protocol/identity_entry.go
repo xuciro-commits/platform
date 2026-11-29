@@ -8,15 +8,33 @@ type MeTenant struct {
 }
 
 type IdentityEntry struct {
-	Subject     string             `json:"subject"`
-	Workspaces  []MeTenant         `json:"workspaces"`
-	Invitations []PendingWorkspace `json:"invitations"`
-	CanCreate   bool               `json:"canCreate"`
+	Subject     string                 `json:"subject"`
+	Workspaces  []MeTenant             `json:"workspaces"`
+	Invitations []PendingWorkspace     `json:"invitations"`
+	Recoverable []RecoverableWorkspace `json:"recoverable,omitempty"`
+	CanCreate   bool                   `json:"canCreate"`
 }
 
 type PendingWorkspace struct {
 	MeTenant
 	Expires time.Time `json:"expires"`
+}
+
+type RecoverableWorkspace struct {
+	MeTenant
+	DeletedAt  time.Time `json:"deletedAt"`
+	GraceUntil time.Time `json:"graceUntil"`
+}
+
+type WorkspaceDeleteRequest struct {
+	Reason string `json:"reason,omitempty"`
+}
+
+type WorkspaceLifecycleAnswer struct {
+	Tenant     string     `json:"tenant"`
+	Lifecycle  string     `json:"lifecycle"`
+	DeletedAt  *time.Time `json:"deletedAt,omitempty"`
+	GraceUntil *time.Time `json:"graceUntil,omitempty"`
 }
 
 type WorkspaceCreate struct {

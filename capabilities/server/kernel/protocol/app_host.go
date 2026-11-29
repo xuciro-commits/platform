@@ -63,6 +63,8 @@ type ErrorBody struct {
 
 type HostControlImage struct {
 	Lifecycle        string                        `json:"lifecycle"`
+	DeletedAt        *time.Time                    `json:"deletedAt,omitempty"`
+	GraceUntil       *time.Time                    `json:"graceUntil,omitempty"`
 	Support          []SupportGrant                `json:"support"`
 	Migrations       []MigrationManifest           `json:"migrations"`
 	Requests         map[string]HostControlReceipt `json:"requests"`

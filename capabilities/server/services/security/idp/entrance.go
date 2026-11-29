@@ -10,9 +10,12 @@ import (
 )
 
 type WorkspaceIdentity struct {
-	ID      string
-	Owner   control.IdentityOwner
-	Stopped bool
+	ID         string
+	Owner      control.IdentityOwner
+	Stopped    bool
+	Deleted    bool
+	DeletedAt  *time.Time
+	GraceUntil *time.Time
 }
 
 type Entrance struct {
@@ -55,6 +58,13 @@ func (h Entrance) Entry(authorization string) (protocol.IdentityEntry, bool) {
 	result := protocol.IdentityEntry{Subject: subject, Workspaces: []protocol.MeTenant{}, Invitations: []protocol.PendingWorkspace{}, CanCreate: h.CanCreate && (h.HostAdmins[subject] || h.SelfService && strings.HasPrefix(subject, "user:"))}
 	for _, tenant := range h.Workspaces() {
 		if tenant.Stopped {
+			if tenant.Deleted && tenant.Owner != nil && tenant.GraceUntil != nil && h.Now().Before(*tenant.GraceUntil) && (!tenant.Owner.SecondFactorRequired() || h.SecondFactor != nil && h.SecondFactor(token)) && control.MayRestoreWorkspace(h.HostAdmins[subject], tenant.Owner, subject) {
+				deletedAt := tenant.GraceUntil.Add(-control.WorkspaceGracePeriod)
+				if tenant.DeletedAt != nil {
+					deletedAt = *tenant.DeletedAt
+				}
+				result.Recoverable = append(result.Recoverable, protocol.RecoverableWorkspace{MeTenant: protocol.MeTenant{ID: tenant.ID, Name: tenant.Owner.TenantRecord().Name}, DeletedAt: deletedAt, GraceUntil: *tenant.GraceUntil})
+			}
 			continue
 		}
 		d := tenant.Owner
@@ -75,6 +85,7 @@ func (h Entrance) Entry(authorization string) (protocol.IdentityEntry, bool) {
 	}
 	slices.SortFunc(result.Workspaces, func(a, b protocol.MeTenant) int { return strings.Compare(a.ID, b.ID) })
 	slices.SortFunc(result.Invitations, func(a, b protocol.PendingWorkspace) int { return strings.Compare(a.ID, b.ID) })
+	slices.SortFunc(result.Recoverable, func(a, b protocol.RecoverableWorkspace) int { return strings.Compare(a.ID, b.ID) })
 	return result, true
 }
 
@@ -118,7 +129,7 @@ func MemberWorkspaces(scopes []WorkspaceIdentity, subject string) []protocol.MeT
 func LoginIdentities(scopes []WorkspaceIdentity) []protocol.LoginIdentity {
 	var out []protocol.LoginIdentity
 	for _, s := range scopes {
-		if s.Owner != nil {
+		if s.Owner != nil && !s.Deleted {
 			out = append(out, s.Owner.Identities()...)
 		}
 	}
@@ -132,4 +143,20 @@ func AuthenticateUser(authorization string, auth Authenticate) (string, bool) {
 	}
 	subject, valid := auth(strings.TrimSpace(tok))
 	return subject, valid && strings.HasPrefix(subject, "user:")
+}
+
+func CreateWorkspaceEntry[T any](body protocol.WorkspaceCreate, subject string, exists func(string) bool, create func(protocol.CreateTenantRequest, string) (T, error), created func(T) (string, string)) (protocol.MeTenant, int) {
+	spec, ok := WorkspaceSpec(body, subject)
+	if !ok {
+		return protocol.MeTenant{}, 400
+	}
+	if exists(body.ID) {
+		return protocol.MeTenant{}, 409
+	}
+	t, err := create(spec, subject)
+	if err != nil {
+		return protocol.MeTenant{}, 409
+	}
+	id, name := created(t)
+	return protocol.MeTenant{ID: id, Name: name}, 201
 }

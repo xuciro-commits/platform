@@ -197,6 +197,7 @@ OnboardingInviteByEmailAndLinkRevokeExpiry|按邮箱与按链接带角色邀请�
 EmbeddedWebCoexistsWithPrefixRoutes|内嵌或静态前端与无方法前缀路由共存且未知接口与写请求不误落回首页
 WorkspaceSelfManageMembersAndLastAdmin|工作区成员角色与邀请自管及最后管理员禁止自我移除停用降级或经团队失权
 WorkspacePortableExportImportAndManifestTamper|工作区导出已接受日志与引用包制品及SHA256清单且不含凭据、跨宿主导入逐字节比对记录历史与余额摘要一致并拒绝篡改清单
+WorkspaceDeleteGracePeriodAndRestore|工作区删除进入30天宽限期禁止登录与写入且保留数据、期内管理员或宿主运营可恢复、超期拒绝恢复
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };
