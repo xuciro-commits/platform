@@ -492,6 +492,43 @@ func (r *currentRows) decode(id string, current persistence.StateCurrent) *Row {
 	return row
 }
 
+func (r *currentRows) count(overlay Index[*Row]) (int, bool) {
+	counter, ok := r.view().(interface {
+		StateCount(context.Context, string, string) (int, error)
+	})
+	if !ok {
+		return 0, false
+	}
+	ctx, tenant := r.store.Context(), r.store.tenant
+	n, err := counter.StateCount(ctx, tenant, r.typ)
+	if err != nil {
+		panic(fmt.Errorf("record count %s: %w", r.typ, err))
+	}
+	if overlay.Len() == 0 {
+		return n, true
+	}
+	ids := make([]string, 0, overlay.Len())
+	for id := range overlay.All() {
+		ids = append(ids, id)
+	}
+	for batch := range slices.Chunk(ids, 256) {
+		found, err := r.view().StateCurrents(ctx, tenant, r.typ, batch)
+		if err != nil {
+			panic(fmt.Errorf("record count overlay %s: %w", r.typ, err))
+		}
+		for _, id := range batch {
+			existed := len(found[id].Image) != 0
+			exists := overlay.Get(id) != nil
+			if exists && !existed {
+				n++
+			} else if !exists && existed {
+				n--
+			}
+		}
+	}
+	return n, true
+}
+
 func (r *currentRows) IDs(after string, limit int) []string {
 	ids, err := r.view().StateCandidates(r.store.Context(), r.store.tenant, r.typ, nil, after, limit, r.store.applied)
 	if err != nil {

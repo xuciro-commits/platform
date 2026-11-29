@@ -392,6 +392,11 @@ func (r Rows) Len() int {
 	if r.source == nil {
 		return r.index.Len()
 	}
+	if source, ok := r.source.(*currentRows); ok {
+		if n, counted := source.count(r.index); counted {
+			return n
+		}
+	}
 	n := 0
 	after := ""
 	for {

@@ -199,6 +199,10 @@ func (v *postgresSnapshotRead) StateCurrents(ctx context.Context, tenant, typ st
 		return stateCurrents(ctx, db, tenant, typ, ids, &v.snapshot)
 	})
 }
+func (v *postgresSnapshotRead) StateCount(ctx context.Context, tenant, typ string) (int, error) {
+	result, err := v.StateWindow(ctx, tenant, typ, StateWindow{Archived: true})
+	return result.Total, err
+}
 func (v *postgresSnapshotRead) StateWindow(ctx context.Context, tenant, typ string, window StateWindow) (StateWindowResult, error) {
 	return readState(v.postgresStateRead, ctx, tenant, func(db stateQueries) (StateWindowResult, error) {
 		return stateWindow(ctx, db, tenant, typ, window, &v.snapshot)

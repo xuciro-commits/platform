@@ -515,6 +515,9 @@ func stateWindow(ctx context.Context, db stateQueries, tenant, typ string, windo
 	if err := db.QueryRow(ctx, `select count(*) from `+table+` where `+where, args...).Scan(&out.Total); err != nil {
 		return out, err
 	}
+	if window.Limit == 0 {
+		return out, nil
+	}
 	order := "asc"
 	if window.Descending {
 		order = "desc"
