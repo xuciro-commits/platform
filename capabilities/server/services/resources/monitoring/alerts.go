@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -105,13 +104,10 @@ func DiskUsage(path string) (freeBytes int64, totalBytes int64, freePercent floa
 	if strings.TrimSpace(path) == "" {
 		path = "."
 	}
-	var stat syscall.Statfs_t
-	if syscall.Statfs(path, &stat) != nil || stat.Blocks == 0 {
+	avail, total, ok := diskBytes(path)
+	if !ok || total == 0 {
 		return 0, 0, 100
 	}
-	bsize := uint64(stat.Bsize)
-	total := stat.Blocks * bsize
-	avail := stat.Bavail * bsize
 	pct := math.Round((float64(avail)/float64(total))*1000) / 10
 	return int64(avail), int64(total), pct
 }
