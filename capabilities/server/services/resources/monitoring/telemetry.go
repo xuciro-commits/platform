@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"os"
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -51,9 +53,39 @@ func StartSubmission(ctx context.Context, holder, tenant, member string, sub *pb
 }
 
 var submissionRetries, submissionFallbacks atomic.Uint64
+var submissionReasonsMu sync.Mutex
+var submissionReasons = map[[2]string]uint64{}
+
+func SubmissionCounters() (retries, fallbacks uint64) {
+	return submissionRetries.Load(), submissionFallbacks.Load()
+}
+
+func SubmissionConflictReasons() map[[2]string]uint64 {
+	submissionReasonsMu.Lock()
+	defer submissionReasonsMu.Unlock()
+	out := make(map[[2]string]uint64, len(submissionReasons))
+	for k, v := range submissionReasons {
+		out[k] = v
+	}
+	return out
+}
 
 func WriteSubmissionCounters(w io.Writer) {
 	fmt.Fprintf(w, "platform_submission_retries_total %d\nplatform_submission_fallbacks_total %d\n", submissionRetries.Load(), submissionFallbacks.Load())
+	reasons := SubmissionConflictReasons()
+	keys := make([][2]string, 0, len(reasons))
+	for k := range reasons {
+		keys = append(keys, k)
+	}
+	slices.SortFunc(keys, func(a, b [2]string) int {
+		if c := strings.Compare(a[0], b[0]); c != 0 {
+			return c
+		}
+		return strings.Compare(a[1], b[1])
+	})
+	for _, k := range keys {
+		fmt.Fprintf(w, "platform_submission_conflicts_total{outcome=%q,reason=%q} %d\n", k[0], k[1], reasons[k])
+	}
 }
 
 func DecisionConflict(ctx context.Context, tenant, holder, outcome, reason string) {
@@ -65,6 +97,9 @@ func DecisionConflict(ctx context.Context, tenant, holder, outcome, reason strin
 		case "fallback":
 			submissionFallbacks.Add(1)
 		}
+		submissionReasonsMu.Lock()
+		submissionReasons[[2]string{outcome, reason}]++
+		submissionReasonsMu.Unlock()
 	}
 	if span := trace.SpanFromContext(ctx); span.IsRecording() {
 		span.AddEvent(outcome, trace.WithAttributes(attribute.String("platform.reason", reason)))

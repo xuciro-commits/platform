@@ -45,7 +45,7 @@ func (s *Sequence) MigrateRuntimeState(ctx context.Context, j persistence.Journa
 		if active {
 			s.Projection.Lock()
 			s.Projection.Current().Configure(store, s.ID, position, func() int64 { return j.Position(s.ID) })
-			s.Projection.UseCurrentRows()
+			s.Projection.UseCurrentRows(nil)
 			s.Projection.Unlock()
 			switch views := store.(type) {
 			case persistence.StateReadViews:
@@ -89,7 +89,7 @@ func (s *Sequence) InstallRuntimeHistory(store AcceptedStateReader, position fun
 		ctx = s.Projection.Current().Context()
 	}
 	for _, a := range apps {
-		a.Authority().UseChangeArchive(NewChangeArchive(ctx, store, s.ID, a.Manifest().ID))
+		a.Authority().UseChangeArchive(NewChangeArchive(ctx, store, s.ID, a.Manifest().ID, s.isFreshChangeKey))
 	}
 	s.Committed.UseStorage(ctx, store, s.ID, position)
 }
@@ -99,7 +99,7 @@ func (s *Sequence) InstallRuntimeRecords(store persistence.RuntimeState, positio
 	defer s.Projection.Unlock()
 	s.Projection.Current().Configure(store, s.ID, position(), position)
 	s.StateReader = store
-	s.Projection.UseCurrentRows()
+	s.Projection.UseCurrentRows(nil)
 }
 
 func (s *Sequence) RuntimeStateDelta(o RuntimeOwners) (persistence.StateDelta, error) {

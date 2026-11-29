@@ -53,9 +53,16 @@ func DecodeVector(b []byte) []float32 {
 	return out
 }
 
+// AcceptedWrite is what a committed append returns. A journal with SQL state
+// returns, for an active tenant, the rows the write replaced as read inside the
+// commit, so the sequence applies the result without opening a read view.
 type AcceptedWrite struct {
-	Body  []byte
-	Delta *StateDelta
+	Body         []byte
+	Delta        *StateDelta
+	Fresh        bool
+	AuditSaved   bool
+	Scope        string
+	PriorRecords map[[2]string]StateCurrent
 }
 
 type Journals interface {

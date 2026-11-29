@@ -332,7 +332,7 @@ func (d *Console) Fork(authority platform.Authority) (platform.Service, error) {
 
 	state := d.state()
 	fork, _ := newBlankConsole(d.tenant, d.authorities, d.newOwners)
-	fork.initialSeats = cloneSeats(d.initialSeats)
+	fork.initialSeats = d.initialSeats
 	fork.authority, fork.host = authority, d.host
 	fork.ConsolePackages.Attach(d.host)
 	fork.ConsolePackages.BindPackageIndex(d.ConsolePackages.BoundIndex())

@@ -41,6 +41,14 @@ func keepLast[T any](xs []T, n int) []T {
 }
 
 func (l *AuditLog) Remember(e protocol.AuditEntry) {
+	l.remember(e, true)
+}
+
+func (l *AuditLog) RememberMemory(e protocol.AuditEntry) {
+	l.remember(e, false)
+}
+
+func (l *AuditLog) remember(e protocol.AuditEntry, persist bool) {
 	if e.ID == "" {
 		e.ID = auditIdentity(e.At, e.Member, e.App, e.Action, e.Target)
 	}
@@ -49,7 +57,7 @@ func (l *AuditLog) Remember(e protocol.AuditEntry) {
 	l.entries = keepLast(append(l.entries, e), auditKept)
 	sink := l.sink
 	l.mu.Unlock()
-	if sink != nil {
+	if persist && sink != nil {
 		sink(e)
 	}
 }

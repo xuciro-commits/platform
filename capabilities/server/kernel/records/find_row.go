@@ -31,6 +31,7 @@ func FindRow[T any](store *Store, typ string, filters []StateMatch, match func(T
 	if rows == nil {
 		return none, false
 	}
+	store.RecordScan(typ)
 	if view := store.Current().View(); view != nil {
 		state := make([]persistence.StateFilter, len(filters))
 		for i, filter := range filters {

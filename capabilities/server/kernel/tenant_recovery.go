@@ -25,10 +25,14 @@ type ChangeArchive struct {
 	ctx         context.Context
 	store       AcceptedStateReader
 	tenant, app string
+	fresh       func(app, key string) bool
 }
 
 func (a ChangeArchive) read(tenant, key, id string, through int) []*pb.ChangeRecord {
-	if tenant != a.tenant {
+	if tenant != a.tenant || through <= 0 {
+		return nil
+	}
+	if key != "" && id == "" && a.fresh != nil && a.fresh(a.app, key) {
 		return nil
 	}
 	rows, err := a.store.StateChanges(a.ctx, tenant, a.app, key, id, through)
@@ -62,8 +66,8 @@ func (a ChangeArchive) Contains(tenant, id string, through int) bool {
 	return len(a.read(tenant, "", id, through)) > 0
 }
 
-func NewChangeArchive(ctx context.Context, store AcceptedStateReader, tenant, app string) ChangeArchive {
-	return ChangeArchive{ctx: ctx, store: store, tenant: tenant, app: app}
+func NewChangeArchive(ctx context.Context, store AcceptedStateReader, tenant, app string, fresh func(string, string) bool) ChangeArchive {
+	return ChangeArchive{ctx: ctx, store: store, tenant: tenant, app: app, fresh: fresh}
 }
 
 type SQLCheckpoint struct {

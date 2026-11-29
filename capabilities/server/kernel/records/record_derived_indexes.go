@@ -129,6 +129,7 @@ type IndexImage struct {
 	Rows               Rows
 	Indexes            *DerivedIndexes
 	RetainedProjection bool
+	Reads              *ReadSet
 	Current            func() *CurrentScope
 }
 
@@ -147,6 +148,7 @@ func (i DerivedIndexes) Counts() (references, unique int) { return len(i.referen
 func (i DerivedIndexes) CachedUnique(name string) UniqueIndex { return i.unique[name] }
 
 func (i *DerivedIndexes) References(image IndexImage, field platform.FieldInfo) References {
+	image.Reads.ScanType(image.Info.Type)
 	if index, exists := i.references[field.Name]; exists {
 		return index
 	}
@@ -171,6 +173,7 @@ func (i *DerivedIndexes) References(image IndexImage, field platform.FieldInfo) 
 }
 
 func (i *DerivedIndexes) ReferenceBucket(image IndexImage, field platform.FieldInfo, target string) Bucket {
+	image.Reads.ScanType(image.Info.Type)
 	if !image.Rows.Sourced() || image.RetainedProjection {
 		return i.References(image, field).Get(target)
 	}
@@ -271,10 +274,18 @@ func (i *DerivedIndexes) Unique(image IndexImage, lookup ImageLookup, rule platf
 	if index, ok := i.unique[rule.Name]; ok {
 		return index
 	}
+	untracked := func(typ string) (IndexImage, bool) {
+		img, ok := lookup(typ)
+		if ok {
+			img.Reads = nil
+			img.Rows = img.Rows.WithReads(img.Info.Type, nil)
+		}
+		return img, ok
+	}
 	index := UniqueIndex{Rule: rule}
-	prepareUniqueScopeReferences(lookup, image.Info, rule)
-	for id, r := range image.Rows.All() {
-		key, err := UniqueKey(lookup, image.Info, rule, r.Value)
+	prepareUniqueScopeReferences(untracked, image.Info, rule)
+	for id, r := range image.Rows.WithReads(image.Info.Type, nil).All() {
+		key, err := UniqueKey(untracked, image.Info, rule, r.Value)
 		if err == nil {
 			index.Replace(id, key)
 		}

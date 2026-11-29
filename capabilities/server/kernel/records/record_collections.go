@@ -289,11 +289,19 @@ type RowSource interface {
 type Rows struct {
 	index  Index[*Row]
 	source RowSource
+	typ    string
+	reads  *ReadSet
 }
 
 func MemoryRows(index Index[*Row]) Rows { return Rows{index: index} }
 
 func SourceRows(source RowSource) Rows { return Rows{source: source} }
+
+func (r Rows) WithReads(typ string, reads *ReadSet) Rows {
+	r.typ = typ
+	r.reads = reads
+	return r
+}
 
 func (r Rows) Stored() int { return r.index.Len() }
 
@@ -302,6 +310,7 @@ func (r Rows) Sourced() bool { return r.source != nil }
 func (r Rows) Rebind(source RowSource) Rows { r.source = source; return r }
 
 func (r Rows) Get(id string) *Row {
+	r.reads.ReadRow(r.typ, id)
 	if row := r.index.Get(id); row != nil || r.index.Has(id) {
 		return row
 	}
@@ -312,6 +321,7 @@ func (r Rows) Get(id string) *Row {
 }
 
 func (r Rows) GetBatch(ids []string) map[string]*Row {
+	r.reads.ReadRows(r.typ, ids)
 	out := make(map[string]*Row, len(ids))
 	var missing []string
 	for _, id := range ids {
@@ -342,6 +352,7 @@ func (r *Rows) Remove(id string) {
 func (r Rows) Has(id string) bool { return r.Get(id) != nil }
 
 func (r Rows) All() iter.Seq2[string, *Row] {
+	r.reads.ScanType(r.typ)
 	if r.source == nil {
 		return r.index.All()
 	}
@@ -390,6 +401,7 @@ func (r Rows) All() iter.Seq2[string, *Row] {
 }
 
 func (r Rows) Len() int {
+	r.reads.ScanType(r.typ)
 	if r.source == nil {
 		return r.index.Len()
 	}
@@ -424,6 +436,7 @@ func (r Rows) IDs(after string, limit int) []string {
 	if limit <= 0 {
 		return nil
 	}
+	r.reads.ScanType(r.typ)
 	if r.source == nil {
 		var ids []string
 		for id, row := range r.index.After(after) {

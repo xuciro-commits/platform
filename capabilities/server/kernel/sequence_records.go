@@ -67,6 +67,14 @@ func (s *Sequence) ApplyRecordResult(l platform.Authority, result acceptedformat
 			s.Committed.SaveDecisionDefinition(result.App, receipt.GetChangeId(), result.Definition)
 			s.Committed.SaveSchemaVersion(result.App, receipt.GetSubmission().GetIdempotencyKey(), result.SchemaVersion)
 			err = claims()
+			if err == nil {
+				barrier := ""
+				if result.Kind == "publication" || result.Row.Type == h.DefinitionType {
+					barrier = "definitions"
+				}
+				s.Commits.Stage(CommitDelta{Barrier: barrier, Writes: []string{result.Row.Type + "/" + rec.ID}, Types: []string{result.Row.Type},
+					Keys: []string{result.App + "/" + receipt.GetSubmission().GetIdempotencyKey()}})
+			}
 		}
 		return changed, err
 	}
@@ -81,6 +89,10 @@ func (s *Sequence) ApplyRecordResult(l platform.Authority, result acceptedformat
 	changed, err := l.ApplyAcceptedChange(receipt)
 	if err != nil {
 		return false, err
+	}
+	delta := CommitDelta{Barrier: "definitions"}
+	if result.Kind != "publication" && result.Row.Type != h.DefinitionType {
+		delta = collectDraftCommitDelta(draft, s.Projection, result.Unique, []string{result.App + "/" + receipt.GetSubmission().GetIdempotencyKey()})
 	}
 	if err := s.Projection.PromoteRecords(draft); err != nil {
 		return false, err
@@ -98,5 +110,6 @@ func (s *Sequence) ApplyRecordResult(l platform.Authority, result acceptedformat
 			return false, err
 		}
 	}
+	s.Commits.Stage(delta)
 	return changed, nil
 }

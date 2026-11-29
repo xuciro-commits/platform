@@ -245,6 +245,7 @@ func indexedSource(image IndexImage, lookup ImageLookup, field string, values []
 		if index.Rule.Name == "" {
 			return candidateSource{}, false
 		}
+		source.Reads.ScanType(source.Info.Type)
 		for _, value := range values {
 			key, err := json.Marshal([]any{value})
 			if err != nil {

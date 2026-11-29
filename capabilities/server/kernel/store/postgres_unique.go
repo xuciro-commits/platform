@@ -37,6 +37,13 @@ func (j *Postgres) writeUnique(ctx context.Context, tx pgx.Tx, tenant string, po
 		}
 		return nil
 	}
+	if err := j.queueUnique(queue, tenant, position, replacements); err != nil {
+		return err
+	}
+	return flush()
+}
+
+func (j *Postgres) queueUnique(queue func(string, ...any) error, tenant string, position int64, replacements []StateUnique) error {
 	for _, row := range replacements {
 		if err := queue(`delete from runtime_unique where tenant=$1 and type=$2 and id=$3`, tenant, row.Type, row.ID); err != nil {
 			return err
@@ -49,7 +56,7 @@ func (j *Postgres) writeUnique(ctx context.Context, tx pgx.Tx, tenant string, po
 			}
 		}
 	}
-	return flush()
+	return nil
 }
 
 func (j *Postgres) StateUnique(ctx context.Context, tenant, typ, rule, key string, applied int64) ([]string, error) {

@@ -65,6 +65,10 @@ type StateReadViews interface {
 	BeginStateRead(context.Context, string, int64) (StateReadView, error)
 }
 
+type DecisionStateReadViews interface {
+	BeginStateReadAtLeast(context.Context, string, int64) (StateReadView, error)
+}
+
 type StateDigest struct {
 	Records int64  `json:"records"`
 	Digest  string `json:"digest"`
@@ -84,6 +88,8 @@ type StateReadView interface {
 	StateValue(context.Context, string, string, string, int64) (json.RawMessage, error)
 	StateValues(context.Context, string, string, int64) (map[string]json.RawMessage, error)
 	StateUnique(context.Context, string, string, string, string, int64) ([]string, error)
+	StateCount(context.Context, string, string) (int, error)
+	ExportSnapshot(context.Context) (string, error)
 }
 
 type StateWindow struct {

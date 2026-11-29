@@ -22,11 +22,6 @@ type StateSnapshotVerifier interface {
 	VerifyStateSnapshot(context.Context, string, int64, int64, []StateDelta) error
 }
 
-// SnapshotExporter is a SQL read view that can hand its PostgreSQL snapshot to another transaction.
-type SnapshotExporter interface {
-	ExportSnapshot(context.Context) (string, error)
-}
-
 type exportedSnapshotKey struct{}
 
 var exportedSnapshotID = regexp.MustCompile(`^[0-9A-Fa-f]+-[0-9A-Fa-f]+(-[0-9]+)?$`)

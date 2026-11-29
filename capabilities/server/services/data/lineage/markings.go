@@ -93,41 +93,27 @@ func (x MarkingIndex) Compartments(typ string, value reflect.Value) []string {
 	return x.typeCompartments[typ]
 }
 
-type ImageMarkings struct {
-	mu    sync.Mutex
-	index MarkingIndex
-}
-
 type MarkingCache[K comparable] struct {
 	mu    sync.Mutex
 	key   K
 	index MarkingIndex
-	Image *ImageMarkings
 }
 
-// Get returns the index cached under key, or builds one. An index built for a
-// store that is not cacheable is never kept for other callers.
-func (c *MarkingCache[K]) Get(key K, cacheable, image bool, build func() MarkingIndex) MarkingIndex {
-	var shared *ImageMarkings
-	if image && c.Image != nil {
-		shared = c.Image
-		shared.mu.Lock()
-		defer shared.mu.Unlock()
-		if shared.index.built() {
-			return shared.index
-		}
-	}
+// Get returns the index cached under key, or builds one outside the lock. An
+// index built for a store that is not cacheable is never kept for other callers.
+func (c *MarkingCache[K]) Get(key K, cacheable bool, build func() MarkingIndex) MarkingIndex {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if cacheable && c.key == key && c.index.built() {
-		return c.index
+		index := c.index
+		c.mu.Unlock()
+		return index
 	}
+	c.mu.Unlock()
 	index := build()
 	if cacheable {
+		c.mu.Lock()
 		c.key, c.index = key, index
-	}
-	if shared != nil {
-		shared.index = index
+		c.mu.Unlock()
 	}
 	return index
 }

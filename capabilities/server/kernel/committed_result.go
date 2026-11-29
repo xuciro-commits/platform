@@ -37,7 +37,9 @@ func (s *Sequence) FinishCommitted(ctx context.Context, a platform.Service, m pl
 			h.Quarantine(fmt.Errorf("committed refusal differs from the accepted request: %v", err))
 			return nil, conflict
 		}
-		s.Committed.SaveRefusal(saved.App+"/"+sub.GetIdempotencyKey(), saved)
+		refusalKey := saved.App + "/" + sub.GetIdempotencyKey()
+		s.Committed.SaveRefusal(refusalKey, saved)
+		s.Commits.Stage(CommitDelta{Keys: []string{refusalKey}})
 		h.Applied()
 		h.ChangedOwner(saved.App)
 		answer := saved.Error
@@ -59,7 +61,11 @@ func (s *Sequence) FinishCommitted(ctx context.Context, a platform.Service, m pl
 		h.Applied()
 		if applied {
 			span.AddEvent("audit.persist")
-			s.AuditLog.Remember(Submitted(m.ID, a, sub, saved.At))
+			if s.takeAuditSaved() {
+				s.AuditLog.RememberMemory(Submitted(m.ID, a, sub, saved.At))
+			} else {
+				s.AuditLog.Remember(Submitted(m.ID, a, sub, saved.At))
+			}
 			span.AddEvent("events.publish")
 			PublishBatch(saved, h.Publish)
 			h.ChangedOwner(saved.App)
@@ -90,7 +96,11 @@ func (s *Sequence) FinishCommitted(ctx context.Context, a platform.Service, m pl
 	}
 	if applied {
 		span.AddEvent("audit.persist")
-		s.AuditLog.Remember(Submitted(m.ID, a, receipt.GetSubmission(), saved.At))
+		if s.takeAuditSaved() {
+			s.AuditLog.RememberMemory(Submitted(m.ID, a, receipt.GetSubmission(), saved.At))
+		} else {
+			s.AuditLog.Remember(Submitted(m.ID, a, receipt.GetSubmission(), saved.At))
+		}
 		span.AddEvent("events.publish")
 		h.Publish(platform.Event{App: a.Manifest().ID, Record: receipt, Changed: saved.Event.Changed}, saved.Event)
 		h.ChangedOwner(saved.App)
@@ -176,7 +186,17 @@ func (s *Sequence) CheckSubmission(m platform.Member, sub *pb.Submission) *platf
 	if sub.GetIdempotencyKey() == "" || sub.GetTarget() == nil || sub.GetSchema() == nil {
 		return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "The submission has an invalid identity")
 	}
+	s.Projection.RecordRowRead(sub.GetTarget().GetType(), sub.GetTarget().GetId())
 	return nil
+}
+
+// SubmittedAudit is the audit entry an accepted submission commits with its result.
+func SubmittedAudit(member string, a platform.Service, record *pb.ChangeRecord, refusal *platform.Error, at time.Time) *protocol.AuditEntry {
+	if refusal != nil || record == nil || a == nil {
+		return nil
+	}
+	audit := Submitted(member, a, record.GetSubmission(), at.UTC())
+	return &audit
 }
 
 func Submitted(member string, a platform.Service, s *pb.Submission, at time.Time) protocol.AuditEntry {

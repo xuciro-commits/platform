@@ -368,6 +368,16 @@ func (c *Committed) HoldPending(d persistence.StateDelta) {
 		c.pending[v.Owner+"/"+v.Key] = true
 	}
 }
+func (c *Committed) HoldFreshSubmission(app, key string) {
+	if c.storage == nil || app == "" || key == "" {
+		return
+	}
+	if c.pending == nil {
+		c.pending = map[string]bool{}
+	}
+	c.pending["answer/"+app+"/"+key] = true
+	c.pending["refusal/"+app+"/"+key] = true
+}
 
 type Sequences struct {
 	mu   sync.Mutex

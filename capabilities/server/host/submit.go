@@ -194,10 +194,27 @@ func (t *Tenant) acceptWithPrior(a platform.Service, m platform.Member, s *pb.Su
 	}
 	entry := runtimekernel.AcceptedEntry(a.Manifest().ID, m, raw, now, nil)
 	if t.preparedResult != nil {
-		*t.preparedResult = preparedAccepted{entry: entry, key: s.GetIdempotencyKey(), hash: hash, issues: draft.InputIssues[refusal], uploads: t.preparedResult.uploads}
+		*t.preparedResult = preparedAccepted{entry: entry, key: s.GetIdempotencyKey(), hash: hash, issues: draft.InputIssues[refusal],
+			uploads: t.preparedResult.uploads, optimistic: t.preparedResult.optimistic}
+		if live := t.readOrigin; refusal == nil && record != nil && opts.source == nil && opts.schemaRefusal == nil && t.preparedResult.optimistic != nil {
+			t.preparedResult.optimistic.Rebase = func() (Entry, *pb.ChangeRecord, string) {
+				liveApp := live.App(a.Manifest().ID)
+				if liveApp == nil || !monitoring.KnownNoQuota(live.Monitoring) && live.checkHardQuota(s, now, opts.stagedDelta) != nil {
+					return Entry{}, nil, "state"
+				}
+				draft.tenant = live
+				return draft.Rebase(runtimekernel.RebaseInput{Sequence: &live.Sequence, LiveStore: live.Projection, LiveAuthority: liveApp.Authority(), Sources: draft.sources(),
+					App: a.Manifest().ID, Member: m, Submission: s, OldReceipt: record, Binding: binding, SubmittedAt: now})
+			}
+		}
 		return record, refusal
 	}
-	committed, err := t.acceptResult(entry, s.GetIdempotencyKey(), hash)
+	return t.commitSubmission(a, m, entry, s.GetIdempotencyKey(), hash, record, refusal)
+}
+
+func (t *Tenant) commitSubmission(a platform.Service, m platform.Member, entry Entry, key, hash string, record *pb.ChangeRecord, refusal *platform.Error) (*pb.ChangeRecord, *platform.Error) {
+	entry.Audit = runtimekernel.SubmittedAudit(m.ID, a, record, refusal, entry.At)
+	committed, err := t.acceptResult(entry, key, hash)
 	if err != nil {
 		return nil, runtimekernel.CommitRefusal(err)
 	}
@@ -248,17 +265,11 @@ func decideAcceptedAs(a platform.Service, draft *stagedDecision, m platform.Memb
 }
 
 func (t *Tenant) finishPreparedSubmission(m platform.Member, decision preparedAccepted, record *pb.ChangeRecord, refusal *platform.Error) (*pb.ChangeRecord, *platform.Error) {
+	decision.entry, record = decision.optimistic.Committed(decision.entry, record)
 	if len(decision.entry.Body) == 0 {
 		return record, refusal
 	}
-	span := trace.SpanFromContext(t.readContext())
-	span.AddEvent("storage.append")
-	committed, err := t.acceptResult(decision.entry, decision.key, decision.hash)
-	if err != nil {
-		return nil, runtimekernel.CommitRefusal(err)
-	}
-	span.AddEvent("projection.apply")
-	return t.finishCommittedResult(t.App(decision.entry.App), m, decision.hash, committed)
+	return t.commitSubmission(t.App(decision.entry.App), m, decision.entry, decision.key, decision.hash, record, refusal)
 }
 
 func (t *Tenant) submitBackground(m platform.Member, s *pb.Submission, now time.Time) (*pb.ChangeRecord, *platform.Error) {
@@ -338,7 +349,7 @@ func (t *Tenant) acceptedResultApplied() {
 	t.ResultApplied(t.currentReadScopes)
 	if t.currentReadScopes {
 		t.closeRecordRead()
-		t.openRecordRead(context.Background())
+		t.openRecordRead(context.Background(), false)
 	}
 }
 
@@ -394,7 +405,7 @@ func (t *Tenant) stage(decision preparedAccepted) bool {
 	if t.preparedResult == nil {
 		return false
 	}
-	decision.uploads = t.preparedResult.uploads
+	decision.uploads, decision.optimistic = t.preparedResult.uploads, t.preparedResult.optimistic
 	*t.preparedResult = decision
 	return true
 }

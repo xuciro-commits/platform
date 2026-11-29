@@ -1,10 +1,6 @@
 package host
 
-import (
-	"fmt"
-
-	runtimekernel "platformserver/kernel"
-)
+import "fmt"
 
 func (t *Tenant) quarantine(err error) {
 	if err == nil {
@@ -14,7 +10,7 @@ func (t *Tenant) quarantine(err error) {
 		source.quarantine(err)
 		return
 	}
-	if t.Fault.CompareAndSwap(nil, &runtimekernel.Fault{Reason: fmt.Sprintf("%v", err)}) {
+	if t.Raise(err) {
 		t.changed()
 	}
 }

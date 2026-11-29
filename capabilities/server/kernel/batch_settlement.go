@@ -32,6 +32,7 @@ func (s *Sequence) SettleAcceptedBatch(batch []persistence.AcceptedAppend, at ti
 			return fmt.Errorf("apply import result")
 		}
 	}
+	s.Commits.Stage(CommitDelta{Barrier: "import"})
 	settlement.Applied()
 	if quarantined() {
 		return fmt.Errorf("apply import position")

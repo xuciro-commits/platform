@@ -39,7 +39,7 @@ func (t *Tenant) readError() error {
 func (t *Tenant) beginRecordRead(ctx context.Context) {
 	trace.SpanFromContext(ctx).AddEvent("lane.acquired")
 	t.readScope = &recordReadScope{ctx: ctx}
-	t.openRecordRead(ctx)
+	t.openRecordRead(ctx, false)
 }
 
 func (t *Tenant) enableCurrentReadScopes() {
@@ -47,11 +47,11 @@ func (t *Tenant) enableCurrentReadScopes() {
 	t.invalidateReadImage()
 	t.Lane.BindReadScope(t.beginRecordRead, t.endLane)
 }
-func (t *Tenant) openRecordRead(ctx context.Context) {
+func (t *Tenant) openRecordRead(ctx context.Context, decision bool) {
 	if !t.currentReadScopes || t.quarantined() {
 		return
 	}
-	if err := t.OpenReadScope(ctx, t.apps, t.readOrigin != nil, t.quarantine); err != nil {
+	if err := t.OpenReadScope(ctx, t.apps, t.readOrigin != nil, decision, t.quarantine); err != nil {
 		t.readScope.err = err
 	}
 }
@@ -85,7 +85,7 @@ func coordinatedRecordRead[T any](t *Tenant, ctx context.Context, read func(*Ten
 
 func readFromLane[T any](t *Tenant, ctx context.Context, read func(*Tenant) (T, *platform.Error)) (value T, refusal *platform.Error) {
 	return lockedRecordRead(t, ctx, func(t *Tenant) (value T, refusal *platform.Error) {
-		value, refusal, _ = readInView(t, ctx, read)
+		value, refusal, _ = readInView(t, ctx, read, false)
 		return value, refusal
 	})
 }

@@ -227,13 +227,20 @@ func (h TenantSnapshots[Job, Endpoint]) SnapshotRuntimePinned(q *Sequence, ctx c
 	var view persistence.StateReadView
 	var viewErr error
 	var ownsRead bool
-	s, seq, err := h.capture(q, func() int64 {
+	var forkedApps []platform.Service
+	s, seq, err := h.captureWithApps(q, func() int64 {
 		position := j.Position(q.ID)
 		if q.Projection.Current().View() != nil {
+			if openErr := q.Projection.Current().EnsureOpen(); openErr != nil {
+				viewErr = openErr
+				return position
+			}
 			view = q.Projection.Current().View()
 			if view.Position() != position {
 				viewErr = fmt.Errorf("tenant %s: SQL snapshot view position differs", q.ID)
+				return position
 			}
+			forkedApps, viewErr = ForkApps(h.Apps)
 			if h.Scopes() {
 				ownsRead = true
 				h.Detach()
@@ -241,10 +248,21 @@ func (h TenantSnapshots[Job, Endpoint]) SnapshotRuntimePinned(q *Sequence, ctx c
 		} else {
 			view, viewErr = views.BeginStateRead(ctx, q.ID, position)
 			ownsRead = true
+			if viewErr == nil {
+				forkedApps, viewErr = ForkApps(h.Apps)
+				if viewErr == nil {
+					for _, fa := range forkedApps {
+						fa.Authority().UseChangeArchive(NewChangeArchive(ctx, view, q.ID, fa.Manifest().ID, nil))
+					}
+				}
+			}
 		}
 		return position
-	}, false, nil)
+	}, false, false, nil)
 	if err != nil {
+		if view != nil && ownsRead {
+			_ = view.Close()
+		}
 		return nil, 0, "", none, err
 	}
 	if viewErr != nil {
@@ -260,6 +278,14 @@ func (h TenantSnapshots[Job, Endpoint]) SnapshotRuntimePinned(q *Sequence, ctx c
 	if ownsRead {
 		release = func() { _ = view.Close() }
 	}
+	for _, a := range forkedApps {
+		appRaw, snapErr := a.Snapshot()
+		if snapErr != nil {
+			release()
+			return nil, 0, "", none, fmt.Errorf("tenant %s: app %s: %v", q.ID, a.Manifest().ID, snapErr)
+		}
+		s.Apps[a.Manifest().ID] = appRaw
+	}
 	digest, err := view.Checkpoint(ctx, q.ID)
 	if err != nil {
 		release()
@@ -267,10 +293,7 @@ func (h TenantSnapshots[Job, Endpoint]) SnapshotRuntimePinned(q *Sequence, ctx c
 	}
 	pinned := ""
 	if ownsRead {
-		switch exporter := view.(type) {
-		case persistence.SnapshotExporter:
-			pinned, _ = exporter.ExportSnapshot(ctx)
-		}
+		pinned, _ = view.ExportSnapshot(ctx)
 	}
 	s.Runtime = &SQLCheckpoint{Format: SQLCheckpointFormat, Position: seq, Records: digest}
 	compatibility.Host = TenantSQLSnapshotFormat
@@ -304,6 +327,10 @@ func (h TenantSnapshots[Job, Endpoint]) Checkpoint(q *Sequence, ctx context.Cont
 }
 
 func (h TenantSnapshots[Job, Endpoint]) capture(q *Sequence, position func() int64, includeRows bool, prepare func() (func(), error)) (TenantImage[Job, Endpoint], int64, error) {
+	return h.captureWithApps(q, position, includeRows, true, prepare)
+}
+
+func (h TenantSnapshots[Job, Endpoint]) captureWithApps(q *Sequence, position func() int64, includeRows, snapshotApps bool, prepare func() (func(), error)) (TenantImage[Job, Endpoint], int64, error) {
 	q.Lane.Lock()
 	defer q.Lane.Unlock()
 	var none TenantImage[Job, Endpoint]
@@ -323,12 +350,14 @@ func (h TenantSnapshots[Job, Endpoint]) capture(q *Sequence, position func() int
 		}
 	}
 	s := TenantImage[Job, Endpoint]{Apps: map[string]json.RawMessage{}, Records: map[string][]records.StoredState{}, Bindings: map[string]string{}, Queues: map[string][]string{}}
-	for _, a := range h.Apps {
-		raw, err := a.Snapshot()
-		if err != nil {
-			return none, 0, fmt.Errorf("tenant %s: app %s: %v", q.ID, a.Manifest().ID, err)
+	if snapshotApps {
+		for _, a := range h.Apps {
+			raw, err := a.Snapshot()
+			if err != nil {
+				return none, 0, fmt.Errorf("tenant %s: app %s: %v", q.ID, a.Manifest().ID, err)
+			}
+			s.Apps[a.Manifest().ID] = raw
 		}
-		s.Apps[a.Manifest().ID] = raw
 	}
 	if includeRows {
 		rows := map[string][]*records.Row{}

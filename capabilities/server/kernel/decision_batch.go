@@ -75,6 +75,7 @@ func (d *Decision) BatchResult(src ResultSources, app string, request *pb.Submis
 		return nil, fmt.Errorf("batch request hash: %w", err)
 	}
 	seen := map[string]bool{}
+	plans := make([]protocol.AcceptedEventPlan, 0, len(d.Events))
 	for _, event := range d.Events {
 		owner := src.App(event.App)
 		if owner == nil || d.Logs[owner.Authority()] == nil {
@@ -104,6 +105,7 @@ func (d *Decision) BatchResult(src ResultSources, app string, request *pb.Submis
 		if refusal != nil {
 			return nil, fmt.Errorf("batch event plan %s: %w", event.App, refusal)
 		}
+		plans = append(plans, plan)
 		plan.Observed = d.Observed
 		plan.Hops = d.Hops
 		if plan.Hops > acceptedformat.MaxHops {
@@ -125,6 +127,7 @@ func (d *Decision) BatchResult(src ResultSources, app string, request *pb.Submis
 			seen[ref] = true
 		}
 	}
+	d.EventPlans = plans
 	if len(seen) != d.Records.WriteCount() {
 		result.DirectRows, err = d.SavedCallbackRows(seen)
 		if err != nil {
@@ -250,6 +253,7 @@ func (d *Decision) recordResult(src ResultSources, app string, receipt *pb.Chang
 	if refusal != nil {
 		return nil, refusal
 	}
+	d.EventPlans = []protocol.AcceptedEventPlan{plan}
 	return EncodeAcceptedRecord(RecordResult{Store: d.Records, App: app, Kind: kind, Receipt: receipt, At: submittedAt,
 		SchemaVersion: d.SchemaVersion, Definition: d.Definitions[app+"/"+receipt.GetChangeId()], Event: plan,
 		Authorizations: d.Authorizations, Unique: d.SavedUniqueChanges()})

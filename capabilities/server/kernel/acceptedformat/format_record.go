@@ -44,6 +44,10 @@ func DecodeRecord(raw []byte) (Record, *pb.ChangeRecord, error) {
 	if len(raw) == 0 || len(raw) > platform.AcceptedResultMaxBytes {
 		return result, nil, fmt.Errorf("accepted result is empty or exceeds %d bytes", platform.AcceptedResultMaxBytes)
 	}
+	sum, cachedRecord, cachedReceipt, hit := lookupVerifiedRecord(raw)
+	if hit {
+		return cachedRecord, cachedReceipt, nil
+	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&result); err != nil {
@@ -125,6 +129,7 @@ func DecodeRecord(raw []byte) (Record, *pb.ChangeRecord, error) {
 		last.By != sub.GetPrincipalId() || !last.At.Equal(receipt.GetRecordedTime().AsTime()) {
 		return result, nil, fmt.Errorf("record history does not end at accepted receipt")
 	}
+	rememberVerifiedRecord(sum, len(raw), result, receipt)
 	return result, receipt, nil
 }
 

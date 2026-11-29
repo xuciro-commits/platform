@@ -89,6 +89,11 @@ func (v sqlShapedView) StateWindow(_ context.Context, _, _ string, window persis
 	v.reads.windows = append(v.reads.windows, window)
 	return v.reads.window, nil
 }
+func (v sqlShapedView) StateCount(ctx context.Context, tenant, typ string) (int, error) {
+	result, err := v.StateWindow(ctx, tenant, typ, persistence.StateWindow{Archived: true})
+	return result.Total, err
+}
+func (sqlShapedView) ExportSnapshot(context.Context) (string, error) { return "", nil }
 func (sqlShapedView) StateRecord(context.Context, string, string, string) (json.RawMessage, error) {
 	return nil, nil
 }
@@ -135,7 +140,7 @@ func withSQLShapedReads(tb testing.TB, live *invariantTenant, reads *sqlShapedRe
 	tb.Helper()
 	live.Projection.Current().Configure(sqlShapedState{reads: reads}, live.ID, 0, func() int64 { return 0 })
 	live.enableCurrentReadScopes()
-	live.Projection.UseCurrentRows()
+	live.Projection.UseCurrentRows(nil)
 }
 
 func TestInvariantBuilderWorkingDraftsAuthorizeInsideTheReadScope(t *testing.T) {

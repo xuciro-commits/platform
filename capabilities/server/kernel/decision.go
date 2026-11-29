@@ -13,6 +13,7 @@ import (
 )
 
 type Decision struct {
+	outcomeHooks      OutcomeHooks
 	Logs              map[platform.Authority]platform.ChangeLog
 	Receiving         map[platform.Authority]bool
 	InputIssues       map[*platform.Error][]platform.FieldIssue
@@ -31,6 +32,7 @@ type Decision struct {
 	CallbackOrigin    *platform.Effect
 	Records           *records.Store
 	Events            []platform.Event
+	EventPlans        []protocol.AcceptedEventPlan
 	Sequences         map[string]int
 	Allocated         map[string]int
 	SequenceBases     map[string]int

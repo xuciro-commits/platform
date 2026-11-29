@@ -713,8 +713,36 @@ func (k ConstraintCheck) setDepends(info platform.RecordTypeInfo, root *records.
 }
 
 func (k ConstraintCheck) versionPins() *platform.Error {
+	if len(k.Writes) == 0 {
+		return nil
+	}
 	types := k.Records.SortedTypes()
-	if !slices.ContainsFunc(types, func(et *records.Type) bool { return et.Info().Versioning != nil }) {
+	writtenTypes := map[string]bool{}
+	for ref := range k.Writes {
+		typ, _, _ := strings.Cut(ref, "/")
+		writtenTypes[typ] = true
+	}
+	relevant := false
+	for _, et := range types {
+		info := et.Info()
+		if info.Versioning == nil {
+			continue
+		}
+		if writtenTypes[info.Type] {
+			relevant = true
+			break
+		}
+		for _, set := range info.Sets {
+			if writtenTypes[set.Object] || (set.Binding != nil && set.Binding.Ref.Kind == platform.AssetLinkType && writtenTypes[ruleprotocol.OwnedRelationType(info.App)]) {
+				relevant = true
+				break
+			}
+		}
+		if relevant {
+			break
+		}
+	}
+	if !relevant {
 		return nil
 	}
 	pinned := map[string]bool{}
@@ -767,9 +795,20 @@ func (k ConstraintCheck) versionPins() *platform.Error {
 }
 
 func (k ConstraintCheck) ownedRelations() *platform.Error {
+	if len(k.Writes) == 0 {
+		return nil
+	}
+	writtenTypes := map[string]bool{}
+	for ref := range k.Writes {
+		typ, _, _ := strings.Cut(ref, "/")
+		writtenTypes[typ] = true
+	}
 	for _, definition := range k.Definitions {
 		link := definition.LinkType
 		if link == nil || link.Storage != "edge" {
+			continue
+		}
+		if !writtenTypes[ruleprotocol.OwnedRelationType(link.Child.App)] && !writtenTypes[link.Parent.Name] && !writtenTypes[link.Child.Name] {
 			continue
 		}
 		violations, err := records.RelationViolations(k.Records, *link)

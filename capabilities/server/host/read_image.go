@@ -8,7 +8,6 @@ import (
 	runtimekernel "platformserver/kernel"
 	"platformserver/kernel/transport"
 	"platformserver/platform"
-	"platformserver/services/data/lineage"
 	releaseowner "platformserver/services/devops/releases"
 	compute "platformserver/services/functions/runtime"
 	build "platformserver/services/resources/authoring"
@@ -62,9 +61,6 @@ func (t *Tenant) endLane() {
 		log.Printf("tenant %s: publish read image: %v", t.ID, err)
 		return
 	}
-	if previous := t.readImage.Load(); previous != nil && previous.version.Records == version.Records && previous.version.Definitions == version.Definitions {
-		state.markings.Image = previous.state.markings.Image
-	}
 	state.readScope.definitions = releaseowner.NewDefinitionPlanCache(version.Definitions, resources)
 	if previous := t.readImage.Load(); previous != nil && previous.version.Definitions == version.Definitions && previous.resources == resources && maps.Equal(previous.state.disabledOwners, state.disabledOwners) {
 		state.readScope.definitions = previous.state.readScope.definitions
@@ -78,13 +74,13 @@ func (t *Tenant) endLane() {
 	}
 }
 
-func readImageState[T any](t *Tenant, state *Tenant, ctx context.Context, read func(*Tenant) (T, *platform.Error)) (value T, refusal *platform.Error, failure error) {
+func readImageState[T any](t *Tenant, state *Tenant, ctx context.Context, read func(*Tenant) (T, *platform.Error), decision bool) (value T, refusal *platform.Error, failure error) {
 	defer runtimekernel.RecoverImageRead(t.quarantine, &value, &refusal, &failure)
-	return readInView(state, ctx, read)
+	return readInView(state, ctx, read, decision)
 }
 
-func readInView[T any](state *Tenant, ctx context.Context, read func(*Tenant) (T, *platform.Error)) (T, *platform.Error, error) {
-	view := runtimekernel.ReadView[*Tenant]{Fork: (*Tenant).forkReadState, Open: (*Tenant).openRecordRead, Close: (*Tenant).closeRecordRead,
+func readInView[T any](state *Tenant, ctx context.Context, read func(*Tenant) (T, *platform.Error), decision bool) (T, *platform.Error, error) {
+	view := runtimekernel.ReadView[*Tenant]{Fork: (*Tenant).forkReadState, Open: func(t *Tenant, ctx context.Context) { t.openRecordRead(ctx, decision) }, Close: (*Tenant).closeRecordRead,
 		Failure: (*Tenant).readError, Refusal: (*Tenant).recordReadRefusal}
 	return runtimekernel.ReadInView(view, state, ctx, read)
 }
@@ -97,7 +93,7 @@ func readFromImage[T any](t *Tenant, ctx context.Context, read func(*Tenant) (T,
 			if image == nil {
 				return nil, nil
 			}
-			return func() (T, *platform.Error, error) { return readImageState(t, image.state, ctx, read) }, image.next
+			return func() (T, *platform.Error, error) { return readImageState(t, image.state, ctx, read, false) }, image.next
 		},
 		Count:    func(outcome string) { monitoring.CountReadImage(ctx, t.ID, outcome) },
 		Fallback: func() (T, *platform.Error) { return readFromLane(t, ctx, read) },
@@ -118,10 +114,8 @@ func (t *Tenant) forkReadState(ctx context.Context) (*Tenant, error) {
 		view.readScope.definitions = t.readScope.definitions
 		view.readOrigin = t.readOrigin
 		view.readViews = t.viewCache()
-		view.markings.Image = t.markings.Image
 	} else {
 		view.readViews = &view.views
-		view.markings.Image = &lineage.ImageMarkings{}
 	}
 	view.currentReadScopes = t.currentReadScopes
 	view.Projection = t.Projection.ForkRecords()

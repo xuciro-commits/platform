@@ -38,6 +38,7 @@ type Store struct {
 	touched        func(typ, id string)
 	dirty          Index[bool]
 	recentChanges  RecentChanges
+	reads          *ReadSet
 }
 
 type Type struct {
@@ -70,10 +71,10 @@ func (s *Store) ForkRecordsLocked() *Store {
 	s.PrepareUniqueIndexes()
 	draft := &Store{rules: s.rules, liveVersions: maps.Clone(s.liveVersions), contents: maps.Clone(s.contents), uniqueLinks: maps.Clone(s.uniqueLinks), archiveLinks: maps.Clone(s.archiveLinks), parent: s, generation: s.generation, baseGeneration: s.generation, mutation: s.mutation, types: make(map[string]*Type, len(s.types)),
 		byGo: make(map[reflect.Type]*Type, len(s.byGo)), writes: map[string]bool{},
-		dirty: s.dirty, recentChanges: s.recentChanges.Fork()}
+		dirty: s.dirty, recentChanges: s.recentChanges.Fork(), reads: s.reads}
 	draft.current = s.current.Fork(func(typ string) platform.RecordTypeInfo { return draft.types[typ].info })
 	for typ, et := range s.types {
-		copied := &Type{store: draft, ledgerPlan: et.ledgerPlan, ledgerImage: et.ledgerImage, ledgerReady: et.ledgerReady, indexes: et.indexes.Fork(), info: et.info, knowledge: et.knowledge, rows: et.rows, fullImage: s.parent != nil && et.fullImage, retainedProjection: et.retainedProjection, formats: et.formats}
+		copied := &Type{store: draft, ledgerPlan: et.ledgerPlan, ledgerImage: et.ledgerImage, ledgerReady: et.ledgerReady, indexes: et.indexes.Fork(), info: et.info, knowledge: et.knowledge, rows: et.rows.WithReads(typ, s.reads), fullImage: s.parent != nil && et.fullImage, retainedProjection: et.retainedProjection, formats: et.formats}
 		if copied.rows.Sourced() {
 			copied.rows = copied.rows.Rebind(draft.current.Source(typ, nil))
 		}
@@ -102,6 +103,7 @@ func (s *Store) PromoteRecords(draft *Store) error {
 	s.types, s.byGo = draft.types, draft.byGo
 	for _, et := range s.types {
 		et.store = s
+		et.rows = et.rows.WithReads(et.info.Type, s.reads)
 		if et.rows.Sourced() {
 			et.rows = et.rows.Rebind(s.current.Source(et.info.Type, nil))
 		}
@@ -216,12 +218,13 @@ func (s *Store) Fingerprint(types ...string) (*Store, string, bool) {
 	key.WriteString(s.current.Release())
 	for _, typ := range types {
 		fmt.Fprintf(&key, "/%d", s.contents[typ])
+		s.reads.ScanType(typ)
 	}
 	return cursor, key.String(), true
 }
 
 func (et *Type) SetRows(rows Index[*Row]) {
-	et.rows, et.fullImage = MemoryRows(rows), true
+	et.rows, et.fullImage = MemoryRows(rows).WithReads(et.info.Type, storeReads(et.store)), true
 	et.ledgerReady = false
 	et.indexes.Reset()
 	if et.store != nil {
@@ -274,7 +277,7 @@ func (et *Type) SetRow(id string, value *Row) error {
 }
 
 func (et *Type) IndexImage() IndexImage {
-	return IndexImage{Info: et.info, Rows: et.rows, Indexes: &et.indexes, RetainedProjection: et.retainedProjection, Current: func() *CurrentScope { return et.store.current }}
+	return IndexImage{Info: et.info, Rows: et.rows.WithReads(et.info.Type, storeReads(et.store)), Indexes: &et.indexes, RetainedProjection: et.retainedProjection, Reads: storeReads(et.store), Current: func() *CurrentScope { return et.store.current }}
 }
 
 func (s *Store) IndexImage(typ string) (IndexImage, bool) {
@@ -370,15 +373,19 @@ func (s *Store) PrepareUniqueIndexes() {
 	}
 }
 
-func (s *Store) UseCurrentRows() {
+// UseCurrentRows rebinds every type to the current SQL rows. Only the types touched
+// counts as changed contents; nil touches every type.
+func (s *Store) UseCurrentRows(touched func(string) bool) {
 	for typ, et := range s.types {
 		if et.info.ReadOnlyProjection() {
 			continue
 		}
-		et.rows = SourceRows(s.current.Source(typ, nil))
+		et.rows = SourceRows(s.current.Source(typ, nil)).WithReads(typ, s.reads)
 		et.indexes.Reset()
 		et.fullImage = false
-		s.changed(typ)
+		if touched == nil || touched(typ) {
+			s.changed(typ)
+		}
 	}
 }
 
@@ -429,7 +436,7 @@ func (s *Store) Install(info platform.RecordTypeInfo) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", info.Type, err)
 	}
-	et := &Type{store: s, info: info, rows: Rows{}, knowledge: KnowledgeBearing(info), formats: formats}
+	et := &Type{store: s, info: info, rows: Rows{}.WithReads(info.Type, s.reads), knowledge: KnowledgeBearing(info), formats: formats}
 	if before := s.types[info.Type]; before != nil {
 		if (before.info.Ledger != nil) != (info.Ledger != nil) && before.rows.Len() > 0 {
 			return fmt.Errorf("cannot change ledger identity after facts exist")
@@ -477,7 +484,7 @@ func (s *Store) Install(info platform.RecordTypeInfo) error {
 		et.SetRows(index)
 		delete(s.byGo, before.info.Go)
 	} else if !info.ReadOnlyProjection() && s.current.Backend() != nil && s.current.View() != nil {
-		et.rows = SourceRows(s.current.Source(info.Type, nil))
+		et.rows = SourceRows(s.current.Source(info.Type, nil)).WithReads(info.Type, s.reads)
 	}
 	s.types[info.Type], s.byGo[info.Go] = et, et
 	if info.BalanceOf != "" {
@@ -525,7 +532,7 @@ func (s *Store) InheritDecision(base *Store) {
 }
 func (s *Store) Restored()                     { s.generation++; s.mutation++ }
 func (et *Type) Info() platform.RecordTypeInfo { return et.info }
-func (et *Type) Rows() Rows                    { return et.rows }
+func (et *Type) Rows() Rows                    { return et.rows.WithReads(et.info.Type, storeReads(et.store)) }
 func (et *Type) Knowledge() bool               { return et.knowledge }
 func (et *Type) RetainedProjection() bool      { return et.retainedProjection }
 func NewTypeView(info platform.RecordTypeInfo, rows Rows, retained bool) *Type {
@@ -539,7 +546,7 @@ func (s *Store) ReplaceReadType(info platform.RecordTypeInfo, rows Rows, retaine
 		delete(s.byGo, old.info.Go)
 	}
 	formats, _ := CompileFormats(info, s.rules)
-	et := &Type{store: s, info: info, rows: rows, knowledge: knowledge, retainedProjection: retained, formats: formats}
+	et := &Type{store: s, info: info, rows: rows.WithReads(info.Type, s.reads), knowledge: knowledge, retainedProjection: retained, formats: formats}
 	s.types[info.Type], s.byGo[info.Go] = et, et
 	s.mutation++
 	return et
@@ -629,7 +636,7 @@ func (s *Store) SetProjectionRows(typ string, entries []Entry[*Row]) error {
 	if err != nil {
 		return err
 	}
-	et.rows = MemoryRows(index)
+	et.rows = MemoryRows(index).WithReads(typ, s.reads)
 	et.indexes.Reset()
 	s.LiveTouched(typ)
 	s.changed(typ)

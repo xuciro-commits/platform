@@ -174,6 +174,20 @@ func (s *Sequence) PromoteBatch(prepared *PreparedBatch, h BatchApply) (bool, er
 			return false, fmt.Errorf("record batch ledger application: %v (new=%t)", err, changed)
 		}
 	}
+	barrier := batchCommitBarrier(result, h.DefinitionType)
+	delta := CommitDelta{Barrier: barrier}
+	if barrier == "" {
+		keys := []string{key}
+		for _, decision := range result.Decisions {
+			if r := prepared.changes[decision.Event.App+"/"+acceptedformat.ReceiptID(decision.Receipt)]; r != nil {
+				k := decision.Event.App + "/" + r.GetSubmission().GetIdempotencyKey()
+				if !slices.Contains(keys, k) {
+					keys = append(keys, k)
+				}
+			}
+		}
+		delta = collectDraftCommitDelta(prepared.Records, s.Projection, result.Unique, keys)
+	}
 	if err := s.Projection.PromoteRecords(prepared.Records); err != nil {
 		return false, err
 	}
@@ -211,5 +225,6 @@ func (s *Sequence) PromoteBatch(prepared *PreparedBatch, h BatchApply) (bool, er
 	if prepared.saveAnswer {
 		s.Committed.SaveAnswer(key, prepared.raw)
 	}
+	s.Commits.Stage(delta)
 	return true, nil
 }

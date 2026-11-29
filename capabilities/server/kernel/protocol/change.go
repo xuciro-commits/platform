@@ -13,7 +13,7 @@ import (
 	"platformserver/platform"
 )
 
-const changeLogMaxDepth = 16
+const changeLogMaxDepth = 24
 
 type changeLogBase struct {
 	parent    *changeLogBase
@@ -274,13 +274,47 @@ func (l *ChangeLog) hasLocalChanges() bool {
 	return l.compacted || len(l.logs) > 0 || len(l.revs) > 0 || len(l.archived) > 0 || len(l.last) > 0 || len(l.tail) > 0
 }
 
+func baseWeight(revs map[[3]string]uint32, logs map[string][]*pb.ChangeRecord) int {
+	w := len(revs)
+	for _, recs := range logs {
+		w += len(recs)
+	}
+	if w < 1 {
+		return 1
+	}
+	return w
+}
+
 func (l *ChangeLog) flattenToBase() *changeLogBase {
 	var all []*changeLogBase
 	for b := l.base; b != nil; b = b.parent {
 		all = append(all, b)
 	}
+	cut := len(all) - 1
+	if len(all) > 1 {
+		acc := baseWeight(l.revs, l.logs) + baseWeight(all[0].revs, all[0].logs)
+		cand := 0
+		for cand+1 < len(all) {
+			next := all[cand+1]
+			nextWeight := baseWeight(next.revs, next.logs)
+			if next.depth+1 < changeLogMaxDepth && acc*4 < nextWeight {
+				break
+			}
+			cand++
+			acc += nextWeight
+		}
+		cut = cand
+	}
+	var anchor *changeLogBase
+	depth := 1
+	if cut+1 < len(all) {
+		anchor = all[cut+1]
+		depth = anchor.depth + 1
+	}
+	all = all[:cut+1]
 	out := &changeLogBase{
-		depth:    1,
+		parent:   anchor,
+		depth:    depth,
 		logs:     map[string][]*pb.ChangeRecord{},
 		byKey:    map[string]map[string]*pb.ChangeRecord{},
 		byID:     map[string]map[string]bool{},

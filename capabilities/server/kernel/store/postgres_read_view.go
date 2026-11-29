@@ -30,17 +30,29 @@ type postgresStateRead struct {
 	stop            func() bool
 	closed          bool
 	records         map[[2]string]StateCurrent
+	values          map[[2]string]json.RawMessage
+	changes         map[[4]string][][]byte
 	firstCandidates map[string][]string
 }
 
 func (j *Postgres) BeginStateRead(ctx context.Context, tenant string, expected int64) (StateReadView, error) {
+	return j.beginStateRead(ctx, tenant, expected, false)
+}
+
+func (j *Postgres) BeginStateReadAtLeast(ctx context.Context, tenant string, minExpected int64) (StateReadView, error) {
+	return j.beginStateRead(ctx, tenant, minExpected, true)
+}
+
+func (j *Postgres) beginStateRead(ctx context.Context, tenant string, expected int64, atLeast bool) (StateReadView, error) {
 	tx, err := j.readPool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return nil, err
 	}
 	v := &postgresStateRead{tx: tx, ctx: ctx, tenant: tenant}
-	if err = tx.QueryRow(ctx, `select seq from runtime_tenants where tenant=$1`, tenant).Scan(&v.position); err == nil && v.position != expected {
-		err = &StatePositionError{Tenant: tenant, Position: v.position, Applied: expected}
+	if err = tx.QueryRow(ctx, `select seq from runtime_tenants where tenant=$1`, tenant).Scan(&v.position); err == nil {
+		if (!atLeast && v.position != expected) || (atLeast && v.position < expected) {
+			err = &StatePositionError{Tenant: tenant, Position: v.position, Applied: expected}
+		}
 	}
 	if err != nil {
 		_ = v.Close()
@@ -167,14 +179,41 @@ func (v *postgresStateRead) StateHistory(ctx context.Context, tenant, typ, id st
 	})
 }
 func (v *postgresStateRead) StateChanges(ctx context.Context, tenant, app, key, id string, through int) ([][]byte, error) {
-	return readState(v, ctx, tenant, func(db stateQueries) ([][]byte, error) { return stateChanges(ctx, db, tenant, app, key, id, through) })
+	return readState(v, ctx, tenant, func(db stateQueries) ([][]byte, error) {
+		if key != "" || id != "" {
+			ck := [4]string{app, key, id, fmt.Sprint(through)}
+			if cached, ok := v.changes[ck]; ok {
+				return cached, nil
+			}
+			rows, err := stateChanges(ctx, db, tenant, app, key, id, through)
+			if err == nil && len(v.changes) < pointReadMemory {
+				if v.changes == nil {
+					v.changes = map[[4]string][][]byte{}
+				}
+				v.changes[ck] = rows
+			}
+			return rows, err
+		}
+		return stateChanges(ctx, db, tenant, app, key, id, through)
+	})
 }
 func (v *postgresStateRead) StateValue(ctx context.Context, tenant, owner, key string, through int64) (json.RawMessage, error) {
 	return readState(v, ctx, tenant, func(db stateQueries) (json.RawMessage, error) {
 		if through >= 0 && through != v.position {
 			return nil, fmt.Errorf("owner-value position %d differs from read view %d", through, v.position)
 		}
-		return stateValue(ctx, db, tenant, owner, key, through)
+		vk := [2]string{owner, key}
+		if cached, ok := v.values[vk]; ok {
+			return slices.Clone(cached), nil
+		}
+		raw, err := stateValue(ctx, db, tenant, owner, key, through)
+		if err == nil && len(v.values) < pointReadMemory {
+			if v.values == nil {
+				v.values = map[[2]string]json.RawMessage{}
+			}
+			v.values[vk] = slices.Clone(raw)
+		}
+		return raw, err
 	})
 }
 func (v *postgresStateRead) StateValues(ctx context.Context, tenant, owner string, through int64) (map[string]json.RawMessage, error) {

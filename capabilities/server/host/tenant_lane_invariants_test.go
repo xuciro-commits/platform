@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"platformserver/kernel/protocol"
 	"platformserver/services/actions"
 	"platformserver/services/objects"
@@ -18,6 +19,7 @@ import (
 	"platformserver/platform"
 	automation "platformserver/services/automate/runtime"
 	build "platformserver/services/resources/authoring"
+	"platformserver/services/resources/monitoring"
 )
 
 type readImageSQLState struct {
@@ -230,7 +232,7 @@ func TestInvariantK13PublishedReadsDoNotWaitForBackgroundLane(t *testing.T) {
 	}
 	retained, refusal, err := readImageState(live.Tenant, image.state, t.Context(), func(scope *Tenant) (objects.RecordView, *platform.Error) {
 		return scope.recordOf(member, "invariantproject.alpha", "A1", invariantClock)
-	})
+	}, false)
 	if err != nil || refusal != nil || json.Unmarshal(platform.Raw(retained.Record), &record) != nil || record["note"] != "before" {
 		t.Fatalf("publication changed an older reader's state: %v, %v, %v", retained.Record, refusal, err)
 	}
@@ -441,22 +443,37 @@ func TestInvariantK13ConcurrentNamingCreatesAreUniqueAndContinuous(t *testing.T)
 func TestInvariantK13DisjointEditsHaveSerialAcceptedBytes(t *testing.T) {
 	live := newInvariantTenant(t, "disjoint-edits")
 	const typ = "invariantproject.item"
-	live.accept(t, "build.object.create", build.ObjectType, "ITEM", invariantObject("item", "Item"))
+	obj := map[string]any{
+		"name": "item", "title": "Item",
+		"fields": []map[string]any{
+			{"name": "note", "title": "Note", "type": "text"},
+			{"name": "code", "title": "Code", "type": "text"},
+		},
+		"constraints": []platform.Constraint{{Name: "code_unique", Kind: "unique", Fields: []string{"code"}, Message: "Code must be unique"}},
+	}
+	live.accept(t, "build.object.create", build.ObjectType, "ITEM", obj)
 	live.accept(t, "build.object.publish", build.ObjectType, "ITEM", nil)
-	requests := map[string]*pb.Submission{}
-	for _, id := range []string{"A", "B"} {
-		live.accept(t, typ+".create", typ, id, map[string]any{"note": "before"})
-		sub := live.submission(typ+".edit", typ, id, map[string]any{"note": id})
+
+	const disjointCount = 16
+	requests := make(map[string]*pb.Submission, disjointCount)
+	submitted := make(map[string]time.Time, disjointCount)
+	for i := range disjointCount {
+		id := fmt.Sprintf("I%02d", i)
+		live.accept(t, typ+".create", typ, id, map[string]any{"note": "before", "code": "C-" + id})
+		sub := live.submission(typ+".edit", typ, id, map[string]any{"note": "after-" + id, "code": "C-" + id})
 		requests[sub.IdempotencyKey] = sub
+		submitted[sub.IdempotencyKey] = invariantClock.Add(time.Duration(i+1) * time.Millisecond)
 	}
 	serial := live.restore(t, live.entries)
 	initial := len(live.entries)
 	member := live.member(t)
+
+	retriesBefore, fallbacksBefore := monitoring.SubmissionCounters()
 	finished := make(chan *platform.Error, len(requests))
 	live.Lane.Lock()
-	for _, sub := range requests {
+	for key, sub := range requests {
 		go func() {
-			_, refusal := live.Submit(member, sub, invariantClock)
+			_, refusal := live.Submit(member, sub, submitted[key])
 			finished <- refusal
 		}()
 	}
@@ -471,8 +488,12 @@ func TestInvariantK13DisjointEditsHaveSerialAcceptedBytes(t *testing.T) {
 			t.Fatal(refusal)
 		}
 	}
-	if waiters != int64(len(requests)) || len(live.entries)-initial != len(requests) {
-		t.Fatal("both edits must prepare from the same published image and commit once")
+	retriesAfter, fallbacksAfter := monitoring.SubmissionCounters()
+	if waiters != int64(disjointCount) || len(live.entries)-initial != disjointCount {
+		t.Fatalf("all %d disjoint edits must prepare from the same image and commit once: waiters=%d entries=%d", disjointCount, waiters, len(live.entries)-initial)
+	}
+	if fallbacksAfter != fallbacksBefore || retriesAfter != retriesBefore {
+		t.Fatalf("disjoint concurrent writes must not retry or fall back to lane: retries=%d fallbacks=%d", retriesAfter-retriesBefore, fallbacksAfter-fallbacksBefore)
 	}
 	for _, entry := range live.entries[initial:] {
 		identity, err := acceptedIdentity(entry.Body)
@@ -484,11 +505,72 @@ func TestInvariantK13DisjointEditsHaveSerialAcceptedBytes(t *testing.T) {
 			t.Fatalf("unexpected or duplicate accepted key %s", identity.Key)
 		}
 		delete(requests, identity.Key)
-		if _, refusal := serial.Submit(member, sub, invariantClock); refusal != nil {
+		if _, refusal := serial.Submit(member, sub, submitted[identity.Key]); refusal != nil {
 			t.Fatal(refusal)
 		}
 		if !bytes.Equal(entry.Body, serial.entries[len(serial.entries)-1].Body) {
 			t.Fatalf("concurrent accepted bytes diverged from serial execution at %s", identity.Key)
+		}
+	}
+
+	// Conflicting concurrent writes (same record + duplicate unique key) must be caught by read-set conflict detection.
+	reasonsBefore := monitoring.SubmissionConflictReasons()
+	conflictBase := len(live.entries)
+	conflictReqs := map[string]*pb.Submission{}
+	rev2 := uint32(2)
+	sameA := live.submission(typ+".edit", typ, "I00", map[string]any{"note": "race-1", "code": "C-I00"})
+	sameA.ExpectedRevision = &rev2
+	sameB := live.submission(typ+".edit", typ, "I00", map[string]any{"note": "race-2", "code": "C-I00"})
+	sameB.ExpectedRevision = &rev2
+	uniqA := live.submission(typ+".create", typ, "U1", map[string]any{"note": "u1", "code": "DUP-KEY"})
+	uniqB := live.submission(typ+".create", typ, "U2", map[string]any{"note": "u2", "code": "DUP-KEY"})
+	for _, sub := range []*pb.Submission{sameA, sameB, uniqA, uniqB} {
+		conflictReqs[sub.IdempotencyKey] = sub
+	}
+	conflictDone := make(chan *platform.Error, 4)
+	live.Lane.Lock()
+	for _, sub := range []*pb.Submission{sameA, sameB, uniqA, uniqB} {
+		go func() {
+			_, refusal := live.Submit(member, sub, invariantClock)
+			conflictDone <- refusal
+		}()
+	}
+	deadline = time.Now().Add(10 * time.Second)
+	for live.Lane.State().Waiters < 4 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	live.Lane.Unlock()
+	okCount, refusedCount := 0, 0
+	for range 4 {
+		if refusal := <-conflictDone; refusal == nil {
+			okCount++
+		} else {
+			refusedCount++
+		}
+	}
+	if okCount != 2 || refusedCount != 2 {
+		t.Fatalf("expected 2 winners and 2 refused conflicting writes, got ok=%d refused=%d", okCount, refusedCount)
+	}
+	reasonsAfter := monitoring.SubmissionConflictReasons()
+	countReason := func(reason string) uint64 {
+		return (reasonsAfter[[2]string{"retried", reason}] - reasonsBefore[[2]string{"retried", reason}]) +
+			(reasonsAfter[[2]string{"fallback", reason}] - reasonsBefore[[2]string{"fallback", reason}])
+	}
+	if countReason("record_conflict") == 0 || countReason("unique_conflict") == 0 {
+		t.Fatalf("expected per-reason conflict counters for record_conflict and unique_conflict, got before=%v after=%v", reasonsBefore, reasonsAfter)
+	}
+	for _, entry := range live.entries[conflictBase:] {
+		identity, err := acceptedIdentity(entry.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sub := conflictReqs[identity.Key]
+		if sub == nil {
+			t.Fatalf("unexpected accepted conflict entry %s", identity.Key)
+		}
+		_, _ = serial.Submit(member, sub, invariantClock)
+		if !bytes.Equal(entry.Body, serial.entries[len(serial.entries)-1].Body) {
+			t.Fatalf("conflicting batch accepted bytes diverged from serial execution at %s", identity.Key)
 		}
 	}
 }

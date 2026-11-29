@@ -60,6 +60,10 @@ func DecodeBatch(raw []byte) (Batch, *pb.ChangeRecord, error) {
 	if len(raw) == 0 {
 		return result, nil, fmt.Errorf("record batch is empty")
 	}
+	sum, cachedBatch, cachedReceipt, hit := lookupVerifiedBatch(raw)
+	if hit {
+		return cachedBatch, cachedReceipt, nil
+	}
 	if err := platform.DecodeJSON(raw, &result, "record batch"); err != nil {
 		return result, nil, err
 	}
@@ -250,6 +254,7 @@ func DecodeBatch(raw []byte) (Batch, *pb.ChangeRecord, error) {
 	if len(result.SequenceBases) != len(result.Sequences) {
 		return result, nil, fmt.Errorf("record batch has unmatched sequence predecessors")
 	}
+	rememberVerifiedBatch(sum, len(raw), result, receipt)
 	return result, receipt, nil
 }
 

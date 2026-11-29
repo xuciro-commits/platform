@@ -327,11 +327,13 @@ type CurrentScope struct {
 	ctx             context.Context
 	backend         persistence.RuntimeState
 	view            persistence.StateReadView
+	lazy            *lazyStateRead
 	tenant, release string
 	applied         int64
 	position        func() int64
 	info            func(string) platform.RecordTypeInfo
 	point           currentPoint
+	priors          map[[2]string]persistence.StateCurrent
 	decoded         *decodedRowCache
 }
 
@@ -359,19 +361,20 @@ func (s *CurrentScope) Configure(backend persistence.RuntimeState, tenant string
 func (s *CurrentScope) Backend() persistence.RuntimeState { return s.backend }
 func (s *CurrentScope) View() persistence.StateReadView   { return s.view }
 func (s *CurrentScope) Bind(view persistence.StateReadView) {
-	s.view, s.point = view, currentPoint{}
+	s.view, s.lazy, s.point, s.priors = view, nil, currentPoint{}, nil
 	if view != nil {
 		s.decoded = &decodedRowCache{entries: map[decodedRowKey]decodedRowEntry{}}
 	} else {
 		s.decoded = nil
 	}
 }
-func (s *CurrentScope) Tenant() string               { return s.tenant }
-func (s *CurrentScope) Applied() int64               { return s.applied }
-func (s *CurrentScope) MarkApplied(position int64)   { s.applied = position }
-func (s *CurrentScope) Position() func() int64       { return s.position }
-func (s *CurrentScope) Release() string              { return s.release }
-func (s *CurrentScope) SelectRelease(release string) { s.release = release }
+func (s *CurrentScope) Tenant() string                                           { return s.tenant }
+func (s *CurrentScope) Applied() int64                                           { return s.applied }
+func (s *CurrentScope) MarkApplied(position int64)                               { s.applied = position; s.priors = nil }
+func (s *CurrentScope) SeedPriors(priors map[[2]string]persistence.StateCurrent) { s.priors = priors }
+func (s *CurrentScope) Position() func() int64                                   { return s.position }
+func (s *CurrentScope) Release() string                                          { return s.release }
+func (s *CurrentScope) SelectRelease(release string)                             { s.release = release }
 func (s *CurrentScope) Source(typ string, info *platform.RecordTypeInfo) RowSource {
 	return &currentRows{store: s, typ: typ, info: info}
 }
@@ -390,6 +393,9 @@ func (r *currentRows) view() persistence.StateReadView {
 }
 
 func (r *currentRows) Get(id string) *Row {
+	if current, ok := r.store.priors[[2]string{r.typ, id}]; ok {
+		return r.decode(id, current)
+	}
 	point := &r.store.point
 	pinned := point.typ == r.typ && point.id == id
 	if pinned && point.saved {
@@ -493,14 +499,12 @@ func (r *currentRows) decode(id string, current persistence.StateCurrent) *Row {
 }
 
 func (r *currentRows) Count(overlay Index[*Row]) (int, bool) {
-	counter, ok := r.view().(interface {
-		StateCount(context.Context, string, string) (int, error)
-	})
-	if !ok {
+	view := r.view()
+	if view == nil {
 		return 0, false
 	}
 	ctx, tenant := r.store.Context(), r.store.tenant
-	n, err := counter.StateCount(ctx, tenant, r.typ)
+	n, err := view.StateCount(ctx, tenant, r.typ)
 	if err != nil {
 		panic(fmt.Errorf("record count %s: %w", r.typ, err))
 	}
@@ -555,6 +559,45 @@ func (s *CurrentScope) Open(ctx context.Context) (persistence.StateReadView, err
 	s.Bind(view)
 	return view, nil
 }
+
+func (s *CurrentScope) EnsureOpen() error {
+	if s.lazy == nil {
+		return nil
+	}
+	_, err := s.lazy.ensure()
+	return err
+}
+
+func (s *CurrentScope) OpenLazy(ctx context.Context, onError func(error)) persistence.StateReadView {
+	switch views := s.backend.(type) {
+	case persistence.StateReadViews:
+		view := &lazyStateRead{views: views, ctx: ctx, tenant: s.tenant, expected: s.applied, onError: onError}
+		s.ctx = ctx
+		s.Bind(view)
+		s.lazy = view
+		return view
+	default:
+		s.ctx = nil
+		return nil
+	}
+}
+
+func (s *CurrentScope) OpenAtLeast(ctx context.Context) (persistence.StateReadView, error) {
+	switch views := s.backend.(type) {
+	case persistence.DecisionStateReadViews:
+		view, err := views.BeginStateReadAtLeast(ctx, s.tenant, s.applied)
+		if err != nil {
+			s.ctx = nil
+			return nil, err
+		}
+		s.ctx = ctx
+		s.applied = view.Position()
+		s.Bind(view)
+		return view, nil
+	default:
+		return s.Open(ctx)
+	}
+}
 func (s *CurrentScope) Detach() persistence.StateReadView {
 	view := s.view
 	s.ctx = nil
@@ -603,6 +646,7 @@ func VisitPlan(image IndexImage, lookup ImageLookup, plan Plan, visible func(ref
 			visit(rows[id])
 		}
 	} else if image.Rows.Sourced() && current.Backend() != nil {
+		image.Reads.ScanType(image.Info.Type)
 		var filters []persistence.StateFilter
 		if !image.RetainedProjection && len(image.Info.RecordImages) == 0 {
 			filters = plan.Pushdown
@@ -643,6 +687,7 @@ func VisitPlan(image IndexImage, lookup ImageLookup, plan Plan, visible func(ref
 			visit(row)
 		}
 	} else {
+		image.Reads.ScanType(image.Info.Type)
 		for _, r := range image.Rows.All() {
 			visit(r)
 		}

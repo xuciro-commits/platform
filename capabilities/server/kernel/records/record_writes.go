@@ -40,7 +40,7 @@ func (s *Store) Declare(a platform.Service) error {
 		if err != nil {
 			return fmt.Errorf("entity %s: %w", e.Type, err)
 		}
-		et := &Type{store: s, info: info, rows: Rows{}, knowledge: KnowledgeBearing(info), formats: formats}
+		et := &Type{store: s, info: info, rows: Rows{}.WithReads(e.Type, s.reads), knowledge: KnowledgeBearing(info), formats: formats}
 		s.types[e.Type], s.byGo[info.Go] = et, et
 		s.changed(e.Type)
 		s.generation++
@@ -415,6 +415,7 @@ func (s *Store) UniqueConstraint(info platform.RecordTypeInfo, rule platform.Con
 	if err != nil || key == "" {
 		return err == nil, err
 	}
+	s.reads.ReadUnique(info.Type, rule.Name, key)
 	et := s.types[info.Type]
 	if s.current.Backend() != nil {
 		var storage persistence.UniqueState

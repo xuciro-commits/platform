@@ -9,13 +9,34 @@ import (
 	"platformserver/platform"
 )
 
-func (s *Sequence) OpenReadScope(ctx context.Context, apps []platform.Service, copied bool, quarantine func(error)) error {
-	view, err := s.Projection.Current().Open(ctx)
-	if err != nil {
+// OpenReadScope binds the tenant's SQL read view. The live tenant opens it lazily at
+// its applied position, where SQL may be ahead only by the lane's own append; a read
+// image opens it exactly there; a decision prepared on an image reads at least there,
+// since its read set catches any row that moved since.
+func (s *Sequence) OpenReadScope(ctx context.Context, apps []platform.Service, copied, decision bool, quarantine func(error)) error {
+	behind := func(err error) {
 		var mismatch *persistence.StatePositionError
-		if errors.As(err, &mismatch) && (!copied || mismatch.Position < mismatch.Applied) {
-			quarantine(err)
+		if !errors.As(err, &mismatch) || copied && mismatch.Position >= mismatch.Applied {
+			return
 		}
+		if !copied && mismatch.Position > mismatch.Applied && s.RuntimePosition != nil && mismatch.Position == s.RuntimePosition() {
+			return
+		}
+		quarantine(err)
+	}
+	current := s.Projection.Current()
+	var view persistence.StateReadView
+	var err error
+	switch {
+	case !copied:
+		view = current.OpenLazy(ctx, behind)
+	case decision:
+		view, err = current.OpenAtLeast(ctx)
+	default:
+		view, err = current.Open(ctx)
+	}
+	if err != nil {
+		behind(err)
 		return err
 	}
 	if view != nil {

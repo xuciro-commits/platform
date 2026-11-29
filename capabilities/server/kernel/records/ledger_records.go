@@ -71,7 +71,11 @@ func ledgerRecord(v reflect.Value) (ledgerFact, error) {
 }
 
 func (et *Type) ensureLedger() error {
-	if et.info.Ledger == nil || et.ledgerReady {
+	if et.info.Ledger == nil {
+		return nil
+	}
+	et.store.RecordScan(et.info.Type)
+	if et.ledgerReady {
 		return nil
 	}
 	plan, err := compileLedgerPlan(et.info, et.store.rules)
@@ -224,7 +228,7 @@ func (s *Store) rebuildLedgerBalanceLocked(target *Type) error {
 		return err
 	}
 	name := strings.TrimPrefix(target.info.Type, source.info.Type+".")
-	target.rows = Rows{}
+	target.rows = Rows{}.WithReads(target.info.Type, s.reads)
 	target.indexes.Reset()
 	for _, b := range source.ledgerPlan.balances {
 		if b.name != name {

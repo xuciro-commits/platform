@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	pgx "github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"platformserver/platform"
 	"strings"
 )
@@ -296,34 +297,63 @@ func sameJSON(a, b []byte) bool {
 	return bytes.Equal(ax, by)
 }
 
-func (j *Postgres) writeState(ctx context.Context, tx pgx.Tx, tenant string, position int64, d StateDelta) error {
+type stateTx interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults
+}
+
+func (j *Postgres) writeState(ctx context.Context, tx stateTx, tenant string, position int64, d StateDelta) error {
+	j.forgetTips(tenant)
+	_, _, err := j.writeStateInternal(ctx, tx, tenant, position, d, nil, nil)
+	return err
+}
+
+// writeStateInternal reads the prior rows unless the caller fetched them already,
+// and queues after's statements behind the state writes in the last batch.
+func (j *Postgres) writeStateInternal(ctx context.Context, tx stateTx, tenant string, position int64, d StateDelta, fetched map[[2]string]StateCurrent, after func(func(string, ...any) error) error) (priors, written map[[2]string]StateCurrent, err error) {
 	type historyTip struct {
 		count int
 		head  string
 	}
+	for _, r := range d.Records {
+		if _, ok := fetched[[2]string{r.Type, r.ID}]; !ok {
+			fetched = nil
+			break
+		}
+	}
 	tips := make(map[[2]string]historyTip, len(d.Records))
-	if len(d.Records) != 0 {
+	priors = fetched
+	for key, cur := range fetched {
+		tips[key] = historyTip{count: cur.HistoryCount, head: cur.HistoryHead}
+	}
+	if fetched == nil && len(d.Records) != 0 {
+		priors = make(map[[2]string]StateCurrent, len(d.Records))
 		types, ids := make([]string, len(d.Records)), make([]string, len(d.Records))
 		for i, record := range d.Records {
 			types[i], ids[i] = record.Type, record.ID
+			priors[[2]string{record.Type, record.ID}] = StateCurrent{}
 		}
-		rows, err := tx.Query(ctx, `select r.type,r.id,r.history_count,r.history_head from runtime_records r
+		rows, err := tx.Query(ctx, `select r.type,r.id,r.image,r.history_count,r.history_head,r.seq from runtime_records r
 			join unnest($2::text[],$3::text[]) as wanted(type,id) using(type,id) where r.tenant=$1`, tenant, types, ids)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		for rows.Next() {
 			var typ, id string
-			var tip historyTip
-			if err := rows.Scan(&typ, &id, &tip.count, &tip.head); err != nil {
+			var cur StateCurrent
+			if err := rows.Scan(&typ, &id, &cur.Image, &cur.HistoryCount, &cur.HistoryHead, &cur.Position); err != nil {
 				rows.Close()
-				return err
+				return nil, nil, err
 			}
-			tips[[2]string{typ, id}] = tip
+			key := [2]string{typ, id}
+			tips[key] = historyTip{count: cur.HistoryCount, head: cur.HistoryHead}
+			priors[key] = cur
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
-			return err
+			return nil, nil, err
 		}
 	}
 	var batch pgx.Batch
@@ -351,113 +381,129 @@ func (j *Postgres) writeState(ctx context.Context, tx pgx.Tx, tenant string, pos
 		if base < 0 {
 			base = n
 			if len(h) < n {
-				return fmt.Errorf("record history shrank: %s/%s", r.Type, r.ID)
+				return nil, nil, fmt.Errorf("record history shrank: %s/%s", r.Type, r.ID)
 			}
 			h = h[n:]
 		} else if base != n {
-			return fmt.Errorf("record history predecessor differs: %s/%s (%d/%d)", r.Type, r.ID, base, n)
+			return nil, nil, fmt.Errorf("record history predecessor differs: %s/%s (%d/%d)", r.Type, r.ID, base, n)
 		}
 		if n == 0 && head == "" {
 			head = platform.EmptyRecordHistory
 		}
 		if head == "" {
 			if r.HistoryPrior != "" {
-				return fmt.Errorf("record history head was not initialized")
+				return nil, nil, fmt.Errorf("record history head was not initialized")
 			}
 			head = platform.EmptyRecordHistory
 			prefix, err := tx.Query(ctx, `select image from runtime_history where tenant=$1 and type=$2 and id=$3 order by pos`, tenant, r.Type, r.ID)
 			if err != nil {
-				return err
+				return nil, nil, err
 			}
 			at := 0
 			for prefix.Next() {
 				var raw []byte
 				if err = prefix.Scan(&raw); err != nil {
 					prefix.Close()
-					return err
+					return nil, nil, err
 				}
 				head, err = platform.AppendRecordHistory(head, at, raw)
 				if err != nil {
 					prefix.Close()
-					return err
+					return nil, nil, err
 				}
 				at++
 			}
 			err = prefix.Err()
 			prefix.Close()
 			if err != nil {
-				return err
+				return nil, nil, err
 			}
 			if at != n {
-				return fmt.Errorf("record history prefix is incomplete")
+				return nil, nil, fmt.Errorf("record history prefix is incomplete")
 			}
 		}
 		if r.HistoryPrior != "" && head != r.HistoryPrior {
-			return fmt.Errorf("record history chain predecessor differs")
+			return nil, nil, fmt.Errorf("record history chain predecessor differs")
 		}
 		for i, image := range h {
 			head, err = platform.AppendRecordHistory(head, base+i, image)
 			if err != nil {
-				return err
+				return nil, nil, err
 			}
 		}
 		if r.HistoryHead != "" && head != r.HistoryHead {
-			return fmt.Errorf("record history appended chain differs")
+			return nil, nil, fmt.Errorf("record history appended chain differs")
 		}
 		for i, image := range h {
 			if err := queue(`insert into runtime_history (tenant,type,id,pos,image,query) values ($1,$2,$3,$4,$5,$6::jsonb)`, tenant, r.Type, r.ID, base+i, []byte(image), string(image)); err != nil {
-				return err
+				return nil, nil, err
 			}
 		}
 		if err := queue(`insert into runtime_records (tenant,type,id,image,query,history_count,seq,history_head) values ($1,$2,$3,$4,$5::jsonb,$6,$7,$8) on conflict(tenant,type,id) do update set image=excluded.image,query=excluded.query,history_count=excluded.history_count,seq=excluded.seq,history_head=excluded.history_head`, tenant, r.Type, r.ID, []byte(r.Image), string(r.Image), base+len(h), position, head); err != nil {
-			return err
+			return nil, nil, err
 		}
 		tips[key] = historyTip{base + len(h), head}
+		if written == nil {
+			written = make(map[[2]string]StateCurrent, len(d.Records))
+		}
+		written[key] = StateCurrent{Image: r.Image, HistoryCount: base + len(h), HistoryHead: head, Position: position}
 	}
-	if err := flush(); err != nil {
-		return err
+	if len(d.Replacements) > 0 {
+		if err := flush(); err != nil {
+			return nil, nil, err
+		}
 	}
 	for _, replacement := range d.Replacements {
 		var image []byte
 		if err := tx.QueryRow(ctx, `select image from runtime_records where tenant=$1 and type=$2 and id=$3`, tenant, replacement.Type, replacement.ID).Scan(&image); err != nil {
-			return err
+			return nil, nil, err
 		}
 		replaced, err := ReplaceStateRecordValue(image, replacement)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		if _, err = tx.Exec(ctx, `update runtime_records set image=$4,query=$5::jsonb,seq=$6 where tenant=$1 and type=$2 and id=$3`, tenant, replacement.Type, replacement.ID, []byte(replaced), string(replaced), position); err != nil {
-			return err
+			return nil, nil, err
 		}
 	}
 	for _, c := range d.Changes {
 		if err := queue(`insert into runtime_changes (tenant,app,id,key,num,image) values ($1,$2,$3,$4,
 			coalesce(nullif($5::int,0),(select coalesce(max(num),0)+1 from runtime_changes where tenant=$1 and app=$2)), $6)`, tenant, c.App, c.ID, c.Key, c.Index, c.Image); err != nil {
-			return err
+			return nil, nil, err
 		}
 	}
 	for _, v := range d.Values {
 		if err := queue(`insert into runtime_values (tenant,owner,key,image,query,seq) values ($1,$2,$3,$4,$5::jsonb,$6) on conflict(tenant,owner,key) do update set image=excluded.image,query=excluded.query,seq=excluded.seq`, tenant, v.Owner, v.Key, []byte(v.Image), string(v.Image), position); err != nil {
-			return err
+			return nil, nil, err
 		}
 	}
-	if err := flush(); err != nil {
-		return err
+	if len(d.ValueUpdates) > 0 {
+		if err := flush(); err != nil {
+			return nil, nil, err
+		}
 	}
 	for _, update := range d.ValueUpdates {
 		var image []byte
 		if err := tx.QueryRow(ctx, `select image from runtime_values where tenant=$1 and owner=$2 and key=$3`, tenant, update.Owner, update.Key).Scan(&image); err != nil {
-			return err
+			return nil, nil, err
 		}
 		updated, err := update.Apply(image)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		if _, err = tx.Exec(ctx, `update runtime_values set image=$4,query=$5::jsonb,seq=$6 where tenant=$1 and owner=$2 and key=$3`, tenant, update.Owner, update.Key, []byte(updated), string(updated), position); err != nil {
-			return err
+			return nil, nil, err
 		}
 	}
-	return j.writeUnique(ctx, tx, tenant, position, d.Unique)
+	if err := j.queueUnique(queue, tenant, position, d.Unique); err != nil {
+		return nil, nil, err
+	}
+	if after != nil {
+		if err := after(queue); err != nil {
+			return nil, nil, err
+		}
+	}
+	return priors, written, flush()
 }
 
 func (j *Postgres) StateRecord(ctx context.Context, tenant, typ, id string) (json.RawMessage, error) {

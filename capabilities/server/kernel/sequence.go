@@ -2,6 +2,8 @@ package kernel
 
 import (
 	"context"
+	"fmt"
+	"log"
 	"sync/atomic"
 	"time"
 
@@ -27,6 +29,9 @@ type Sequence struct {
 	ObservationBuffer ObservationBuffer
 	Fault             atomic.Pointer[Fault]
 	StateEpoch        atomic.Uint64
+	Commits           CommitHistory
+	freshKeys         atomic.Pointer[map[[2]string]bool]
+	auditSaved        bool
 	WorkEpoch         atomic.Uint64
 	DefinitionEpoch   atomic.Uint64
 	StateReader       AcceptedStateReader
@@ -42,6 +47,15 @@ type LaneHold struct {
 	Holder  string    `json:"holder"`
 	Seconds float64   `json:"seconds"`
 	At      time.Time `json:"at"`
+}
+
+// Raise quarantines the tenant with err unless it already is, and logs why.
+func (s *Sequence) Raise(err error) bool {
+	if !s.Fault.CompareAndSwap(nil, &Fault{Reason: fmt.Sprintf("%v", err)}) {
+		return false
+	}
+	log.Printf("tenant %s quarantined: %v", s.ID, err)
+	return true
 }
 
 type Fault struct {

@@ -329,15 +329,20 @@ func (m *k58StateStore) AppendAccepted(_ context.Context, tenant string, e persi
 	pos := m.seq[tenant]
 	m.entries[tenant] = append(m.entries[tenant], e)
 	var delta *persistence.StateDelta
+	var priors map[[2]string]persistence.StateCurrent
 	if m.active[tenant] && e.Kind == "accepted-result" {
 		d, err := storageDelta(e.Body)
 		if err != nil {
 			return nil, err
 		}
+		priors = map[[2]string]persistence.StateCurrent{}
+		for _, r := range d.Records {
+			priors[[2]string{r.Type, r.ID}] = m.records[tenant][r.Type][r.ID]
+		}
 		m.applyLocked(tenant, pos, d)
 		delta = &d
 	}
-	return &persistence.AcceptedWrite{Body: slices.Clone(e.Body), Delta: delta}, nil
+	return &persistence.AcceptedWrite{Body: slices.Clone(e.Body), Delta: delta, Fresh: true, PriorRecords: priors}, nil
 }
 func (m *k58StateStore) AppendAcceptedBatch(_ context.Context, tenant string, batch []persistence.AcceptedAppend) ([][]byte, error) {
 	m.mu.Lock()
@@ -595,6 +600,18 @@ func (v *k58ReadView) StateCurrents(_ context.Context, tenant, typ string, ids [
 	}
 	return out, nil
 }
+func (v *k58ReadView) StateCount(_ context.Context, tenant, typ string) (int, error) {
+	v.parent.mu.RLock()
+	defer v.parent.mu.RUnlock()
+	count := 0
+	for id := range v.parent.versions[tenant][typ] {
+		if len(v.visibleAtLocked(tenant, typ, id).Image) != 0 {
+			count++
+		}
+	}
+	return count, nil
+}
+func (v *k58ReadView) ExportSnapshot(context.Context) (string, error) { return "", nil }
 func (v *k58ReadView) StateWindow(context.Context, string, string, persistence.StateWindow) (persistence.StateWindowResult, error) {
 	return persistence.StateWindowResult{}, nil
 }

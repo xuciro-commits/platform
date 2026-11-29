@@ -30,6 +30,7 @@ func (d *Decision) Settled(record *pb.ChangeRecord, refusal *platform.Error, unc
 }
 
 func (d *Decision) Outcome(src ResultSources, h OutcomeHooks, app string, s *pb.Submission, record *pb.ChangeRecord, refusal *platform.Error, binding *platform.SchemaVersion, source *ClaimSet, now time.Time) ([]byte, *platform.Error, error) {
+	d.outcomeHooks = h
 	var raw []byte
 	var err error
 	if refusal != nil {

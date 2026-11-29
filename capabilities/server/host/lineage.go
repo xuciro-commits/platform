@@ -1,6 +1,7 @@
 package host
 
 import (
+	"cmp"
 	"context"
 	"platformserver/kernel/protocol"
 	"platformserver/kernel/records"
@@ -61,7 +62,7 @@ func (t *Tenant) markingsIn(store *records.Store, held bool) lineage.MarkingInde
 		defer store.Unlock()
 	}
 	key, cacheable := lineage.MarkingKeyOf(store, t.DataOwner(), t.DefinitionEpoch.Load())
-	return t.markings.Get(key, cacheable, store == t.Projection, func() lineage.MarkingIndex {
+	return cmp.Or(t.readOrigin, t).markings.Get(key, cacheable, func() lineage.MarkingIndex {
 		return lineage.IndexMarkings(lineage.Build(lineage.NewReader(t).Guard(lineage.StoreInput(store)), lineage.Guard), store.Generation())
 	})
 }

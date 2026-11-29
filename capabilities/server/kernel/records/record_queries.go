@@ -48,6 +48,7 @@ func (s *Store) FindPlan(et *Type, plan Plan, visible func(reflect.Value) bool, 
 		}
 	}
 	if window {
+		s.reads.ScanType(et.info.Type)
 		result, err := s.current.View().StateWindow(s.current.Context(), s.current.Tenant(), et.info.Type, persistence.StateWindow{Archived: plan.Archived, Descending: len(order.keys) == 1 && order.keys[0].desc, Offset: max(offset, 0), Limit: limit})
 		if err != nil {
 			panic(fmt.Errorf("record window: %w", err))

@@ -5,6 +5,7 @@ import (
 	"maps"
 	runtimekernel "platformserver/kernel"
 	"platformserver/platform"
+	build "platformserver/services/resources/authoring"
 	"platformserver/services/resources/monitoring"
 	"slices"
 	"strings"
@@ -14,11 +15,12 @@ import (
 )
 
 type preparedAccepted struct {
-	entry   Entry
-	key     string
-	hash    string
-	issues  []platform.FieldIssue
-	uploads []string
+	entry      Entry
+	key        string
+	hash       string
+	issues     []platform.FieldIssue
+	uploads    []string
+	optimistic *runtimekernel.Optimistic
 }
 
 func decideOnImage[T any](t *Tenant, ctx context.Context, holder string, prepare func(*Tenant) (T, *platform.Error), finish func(*Tenant, preparedAccepted, T, *platform.Error) (T, *platform.Error)) (T, *platform.Error) {
@@ -28,13 +30,13 @@ func decideOnImage[T any](t *Tenant, ctx context.Context, holder string, prepare
 		value, refusal, err = readImageState(t, state, ctx, func(scope *Tenant) (T, *platform.Error) {
 			span.AddEvent("decision.prepare")
 			scope.preparedResult = &decision
-			if state == t {
-				if image := t.readImage.Load(); image != nil && maps.Equal(image.state.disabledOwners, t.disabledOwners) {
-					scope.readScope.definitions = image.state.readScope.definitions.HitsOnly()
-				}
+			if state != t {
+				decision.optimistic = runtimekernel.NewOptimistic(scope.Projection)
+			} else if image := t.readImage.Load(); image != nil && maps.Equal(image.state.disabledOwners, t.disabledOwners) {
+				scope.readScope.definitions = image.state.readScope.definitions.HitsOnly()
 			}
 			return prepare(scope)
-		})
+		}, true)
 		return
 	}
 	attempts := 0
@@ -56,14 +58,13 @@ func decideOnImage[T any](t *Tenant, ctx context.Context, holder string, prepare
 			}
 			return func() (T, preparedAccepted, *platform.Error, error) { return attempt(image.state) },
 				func(decision preparedAccepted) string {
-					t.Projection.Lock()
-					current := t.ImageVersionLocked()
-					t.Projection.Unlock()
-					reason := image.version.Conflict(current, holder == "work")
-					if reason == "" && slices.ContainsFunc(decision.uploads, t.uploads.Unavailable) {
-						reason = "upload"
+					if slices.ContainsFunc(decision.uploads, t.uploads.Unavailable) {
+						return "upload"
 					}
-					return reason
+					t.Projection.Lock()
+					current, resources := t.ImageVersionLocked(), t.Projection.LiveVersion(build.ResourceType)
+					t.Projection.Unlock()
+					return decision.optimistic.Settle(image.version, current, holder == "work", image.resources != resources, decision.entry.App, decision.key, &t.Commits, len(decision.entry.Body) > 0)
 				}
 		},
 		Direct: func() (T, preparedAccepted, *platform.Error, error) { return attempt(t) },

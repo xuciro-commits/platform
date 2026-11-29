@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -10,25 +11,28 @@ import (
 	"errors"
 	"fmt"
 	pgx "github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"go.opentelemetry.io/otel/trace"
 	"io"
 	"log"
 	"platformserver/kernel/protocol"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type Entry struct {
-	App       string          `json:"app"`
-	Kind      string          `json:"kind"`
-	Principal json.RawMessage `json:"principal"`
-	Body      json.RawMessage `json:"body"`
-	At        time.Time       `json:"at"`
-	Versions  map[string]int  `json:"versions,omitempty"`
-	Epoch     int             `json:"epoch"`
+	App       string               `json:"app"`
+	Kind      string               `json:"kind"`
+	Principal json.RawMessage      `json:"principal"`
+	Body      json.RawMessage      `json:"body"`
+	At        time.Time            `json:"at"`
+	Versions  map[string]int       `json:"versions,omitempty"`
+	Epoch     int                  `json:"epoch"`
+	Audit     *protocol.AuditEntry `json:"-"`
 }
 
 const FormatEpoch = 1
@@ -45,6 +49,9 @@ type Postgres struct {
 	readPool *pgxpool.Pool
 	next     map[string]int64
 	locks    map[string]*sync.Mutex
+	tips     map[string]*tenantTips
+
+	committedInOneTrip atomic.Int64
 }
 
 var ErrAcceptedConflict = errors.New("accepted result idempotency key reused for another request")
@@ -412,24 +419,87 @@ func (j *Postgres) AppendAccepted(ctx context.Context, tenant string, e Entry, k
 		}
 		return nil, fmt.Errorf("journal: append to %s before reading its entries", tenant)
 	}
+	if write, done, err := j.appendInOneTrip(ctx, tenant, seq, e, identity.Scope, key, hash, read); done {
+		return write, err
+	}
+	// Two round trips: the first locks the tenant, appends the journal entry and reads
+	// the prior rows; the state is derived from the journal's stored body, so SQL holds
+	// the bytes recovery replays, and the second round trip writes it and commits.
+	var fetchTypes, fetchIDs []string
+	if j.Delta != nil {
+		if planned, planErr := j.Delta(e.Body); planErr == nil {
+			for _, r := range planned.Records {
+				fetchTypes, fetchIDs = append(fetchTypes, r.Type), append(fetchIDs, r.ID)
+			}
+		}
+	}
 	span.AddEvent("storage.begin")
-	tx, err := j.pool.Begin(ctx)
+	conn, err := j.pool.Acquire(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
-	span.AddEvent("storage.advisory_lock")
-	if _, err = tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext($1),63)`, tenant); err != nil {
+	defer conn.Release()
+	open := false
+	defer func() {
+		if open {
+			_, _ = conn.Exec(context.Background(), `rollback`)
+		}
+	}()
+	var prelude pgx.Batch
+	prelude.Queue(`begin`)
+	prelude.Queue(`select pg_advisory_xact_lock(hashtext($1),63)`, tenant)
+	prelude.Queue(`select seq from runtime_tenants where tenant=$1 for update`, tenant)
+	prelude.Queue(`insert into journal (tenant, seq, app, kind, principal, body, at, versions, epoch)
+	select $1,$2,$3,$4,$5,$6,$7,$8,$9 where not exists
+	(select 1 from runtime_results where tenant=$1 and app=$3 and scope=$10 and key=$11)
+	and (not exists (select 1 from runtime_tenants where tenant=$1) or exists (select 1 from runtime_tenants where tenant=$1 and seq=$12))
+	on conflict do nothing returning body`, tenant, seq, e.App, e.Kind, e.Principal, e.Body, e.At, e.Versions, e.Epoch, identity.Scope, key, seq-1)
+	if len(fetchTypes) > 0 {
+		prelude.Queue(`select r.type,r.id,r.image,r.history_count,r.history_head,r.seq from runtime_records r
+			join unnest($2::text[],$3::text[]) as wanted(type,id) using(type,id) where r.tenant=$1`, tenant, fetchTypes, fetchIDs)
+	}
+	pRes := conn.SendBatch(ctx, &prelude)
+	if _, err = pRes.Exec(); err != nil {
+		_ = pRes.Close()
+		return nil, err
+	}
+	open = true
+	_, lockErr := pRes.Exec()
+	var statePosition int64
+	stateErr := pRes.QueryRow().Scan(&statePosition)
+	var saved []byte
+	insErr := pRes.QueryRow().Scan(&saved)
+	var fetched map[[2]string]StateCurrent
+	var fetchErr error
+	if len(fetchTypes) > 0 {
+		fetched = make(map[[2]string]StateCurrent, len(fetchTypes))
+		for i := range fetchTypes {
+			fetched[[2]string{fetchTypes[i], fetchIDs[i]}] = StateCurrent{}
+		}
+		rows, queryErr := pRes.Query()
+		fetchErr = queryErr
+		for queryErr == nil && rows.Next() {
+			var typ, id string
+			var cur StateCurrent
+			if fetchErr = rows.Scan(&typ, &id, &cur.Image, &cur.HistoryCount, &cur.HistoryHead, &cur.Position); fetchErr != nil {
+				break
+			}
+			fetched[[2]string{typ, id}] = cur
+		}
+		if queryErr == nil {
+			rows.Close()
+			fetchErr = cmp.Or(fetchErr, rows.Err())
+		}
+	}
+	if err = cmp.Or(lockErr, pRes.Close()); err != nil {
 		return nil, err
 	}
 	var active bool
-	var statePosition int64
-	span.AddEvent("storage.position_lock")
-	stateErr := tx.QueryRow(ctx, `select seq from runtime_tenants where tenant=$1 for update`, tenant).Scan(&statePosition)
 	if stateErr == nil {
 		active = true
 		if statePosition != seq-1 {
-			_ = tx.Rollback(ctx)
+			_, _ = conn.Exec(context.Background(), `rollback`)
+			open = false
 			if prior, err := read(); err != nil || prior != nil {
 				return prior, err
 			}
@@ -438,22 +508,32 @@ func (j *Postgres) AppendAccepted(ctx context.Context, tenant string, e Entry, k
 	} else if !errors.Is(stateErr, pgx.ErrNoRows) {
 		return nil, stateErr
 	}
-	var saved []byte
-	var committedDelta *StateDelta
-	span.AddEvent("storage.journal")
-	err = tx.QueryRow(ctx, `insert into journal (tenant, seq, app, kind, principal, body, at, versions, epoch)
-	select $1,$2,$3,$4,$5,$6,$7,$8,$9 where not exists
-	(select 1 from runtime_results where tenant=$1 and app=$3 and scope=$10 and key=$11)
-	on conflict do nothing returning body`, tenant, seq, e.App, e.Kind, e.Principal, e.Body, e.At, e.Versions, e.Epoch, identity.Scope, key).Scan(&saved)
-	if errors.Is(err, pgx.ErrNoRows) {
-		_ = tx.Rollback(ctx)
+	if errors.Is(insErr, pgx.ErrNoRows) {
+		_, _ = conn.Exec(context.Background(), `rollback`)
+		open = false
 		if prior, err := read(); err != nil || prior != nil {
 			return prior, err
 		}
 		return nil, fmt.Errorf("journal: concurrent writer changed tenant %s at %d", tenant, seq)
 	}
-	if err != nil {
-		return nil, err
+	if insErr != nil {
+		return nil, insErr
+	}
+	if fetchErr != nil {
+		return nil, fetchErr
+	}
+	var committedDelta *StateDelta
+	var priorRecords map[[2]string]StateCurrent
+	auditSaved, commitQueued := false, false
+	finish := func(queue func(string, ...any) error) error {
+		if active {
+			var err error
+			if auditSaved, err = j.queueAcceptedTail(queue, tenant, e, identity.Scope, key, hash, seq, saved); err != nil {
+				return err
+			}
+		}
+		commitQueued = true
+		return queue(`commit`)
 	}
 	if active {
 		if j.Delta == nil {
@@ -466,34 +546,42 @@ func (j *Postgres) AppendAccepted(ctx context.Context, tenant string, e Entry, k
 		}
 		committedDelta = &delta
 		span.AddEvent("storage.write_state")
-		if err = j.writeState(ctx, tx, tenant, seq, delta); err != nil {
-			return nil, err
+		var written map[[2]string]StateCurrent
+		priorRecords, written, err = j.writeStateInternal(ctx, conn, tenant, seq, delta, fetched, finish)
+		if err == nil {
+			j.rememberTips(tenant, seq, delta, written)
 		}
-		var finish pgx.Batch
-		finish.Queue(`insert into runtime_results (tenant,app,scope,key,hash,seq,body) values ($1,$2,$3,$4,$5,$6,$7)`, tenant, e.App, identity.Scope, key, hash, seq, saved)
-		finish.Queue(`update runtime_tenants set seq=$2 where tenant=$1`, tenant, seq)
-		if err := tx.SendBatch(ctx, &finish).Close(); err != nil {
-			return nil, err
-		}
+	} else {
+		var batch pgx.Batch
+		_ = finish(func(sql string, args ...any) error { batch.Queue(sql, args...); return nil })
+		err = conn.SendBatch(ctx, &batch).Close()
 	}
-	span.AddEvent("storage.commit")
-	if err = tx.Commit(ctx); err != nil {
-		if prior, lookupErr := read(); lookupErr == nil && prior != nil {
-			j.mu.Lock()
-			j.next[tenant] = seq + 1
-			j.mu.Unlock()
-			return prior, nil
-		}
-		if errors.Is(err, pgx.ErrTxCommitRollback) {
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if !commitQueued || errors.As(err, &pgErr) {
 			return nil, err
 		}
-		return nil, fmt.Errorf("%w: %v", ErrCommitUnknown, err)
+		open = false
+		return postCommitFailure(j, tenant, seq, err, read)
 	}
-
+	open = false
 	j.mu.Lock()
 	j.next[tenant] = seq + 1
 	j.mu.Unlock()
-	return &AcceptedWrite{Body: saved, Delta: committedDelta}, nil
+	return &AcceptedWrite{Body: saved, Delta: committedDelta, Fresh: true, AuditSaved: auditSaved, Scope: identity.Scope, PriorRecords: priorRecords}, nil
+}
+
+func postCommitFailure(j *Postgres, tenant string, seq int64, commitErr error, read func() (*AcceptedWrite, error)) (*AcceptedWrite, error) {
+	if prior, lookupErr := read(); lookupErr == nil && prior != nil {
+		j.mu.Lock()
+		j.next[tenant] = seq + 1
+		j.mu.Unlock()
+		return prior, nil
+	}
+	if errors.Is(commitErr, pgx.ErrTxCommitRollback) {
+		return nil, commitErr
+	}
+	return nil, fmt.Errorf("%w: %v", ErrCommitUnknown, commitErr)
 }
 
 func (j *Postgres) Close() { j.readPool.Close(); j.pool.Close() }
