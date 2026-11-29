@@ -710,6 +710,7 @@ test("summary: group deals by stage and owner, drill down to matching list, and 
 
   const firstDetailRow = summaryTable.locator("tbody tr").first();
   const countLink = firstDetailRow.getByRole("link").first();
+  await expect(countLink).toHaveText(/^[1-9][\d,]*$/);
   const expectedCount = Number((await countLink.innerText()).replace(/,/g, "").trim());
   expect(expectedCount).toBeGreaterThan(0);
 
@@ -720,12 +721,13 @@ test("summary: group deals by stage and owner, drill down to matching list, and 
 
   await page.goto("/crm/dashboard");
   const openLeadsCard = page.getByRole("main").getByRole("link", { name: "Open leads", exact: true });
-  await expect(openLeadsCard).toBeVisible();
-  const cardText = await openLeadsCard.locator("..").innerText();
+  const openLeadsTile = openLeadsCard.locator("..");
+  await expect(openLeadsTile).toContainText(/\d+\s*$/);
+  const cardText = await openLeadsTile.innerText();
   const leadMatch = cardText.match(/(\d+)\s*$/);
   expect(leadMatch).toBeTruthy();
   const expectedLeads = Number(leadMatch![1]);
-  await openLeadsCard.locator("..").click();
+  await openLeadsTile.click();
   await expect(page).toHaveURL(/\/crm\/crm\.lead/);
   await expect(page.locator("tbody tr")).toHaveCount(expectedLeads);
 });

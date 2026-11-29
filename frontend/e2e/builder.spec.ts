@@ -251,6 +251,7 @@ test("gate: a builder creates a type with fields, states and a transition, publi
   await createType.getByRole("textbox", { name: /^API name/ }).fill("gateitem");
   await createType.getByRole("textbox", { name: /^Name/ }).fill("Gate item");
   await createType.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(createType).toBeHidden();
   await expect(page.getByRole("heading", { level: 1, name: "Gate item", exact: true })).toBeVisible();
   const press = async (name: string) => {
     const button = page.getByRole("button", { name, exact: true });
@@ -266,6 +267,7 @@ test("gate: a builder creates a type with fields, states and a transition, publi
     await field.getByRole("combobox", { name: /^Type/ }).click();
     await page.getByRole("option", { name: type, exact: true }).click();
     await field.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(field).toBeHidden();
   }
   for (const [name, title] of [["draft", "Draft"], ["active", "Active"]] as const) {
     await press("Add state");
@@ -273,11 +275,13 @@ test("gate: a builder creates a type with fields, states and a transition, publi
     await state.getByRole("textbox", { name: /^API name/ }).fill(name);
     await state.getByRole("textbox", { name: /^Name/ }).fill(title);
     await state.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(state).toBeHidden();
   }
   await press("Create transition");
   const transition = page.getByRole("dialog");
   await transition.getByRole("textbox", { name: "What people call it", exact: true }).fill("Activate gate item");
   await transition.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(transition).toBeHidden();
   await expect(page.getByText("Transitions use the linked action types.", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Preview", exact: true }).click();
   for (const name of ["Code", "Summary", "Quantity"]) await expect(page.getByRole("columnheader", { name, exact: true })).toBeVisible();

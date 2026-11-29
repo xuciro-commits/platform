@@ -1015,7 +1015,7 @@ test("workspace portability: export workspace archive and import onto a second h
       const tamperedBytes = gzipSync(Buffer.from(JSON.stringify({ ...unpacked, manifestSha256: "0".repeat(64) }), "utf8"));
       await importDialog.locator('input[type="file"]').setInputFiles({ name: `${wsId}-tampered.workspace.gz`, mimeType: "application/gzip", buffer: tamperedBytes });
       await importDialog.getByRole("button", { name: "Import workspace", exact: true }).click();
-      await expect(importDialog.getByText(/manifest|sha256|checksum/i)).toBeVisible();
+      await expect(importDialog.getByText(/manifest|sha256|checksum/i).first()).toBeVisible();
 
       await importDialog.locator('input[type="file"]').setInputFiles({ name: `${wsId}.workspace.gz`, mimeType: "application/gzip", buffer: archiveBytes });
       await importDialog.getByRole("button", { name: "Import workspace", exact: true }).click();
