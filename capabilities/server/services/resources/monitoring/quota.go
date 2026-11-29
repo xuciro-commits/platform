@@ -413,7 +413,7 @@ func PrepareHostQuota(tenant, subject string, req protocol.QuotaRequest, now tim
 	}
 	actor := "host:" + subject
 	caller := platform.Member{ID: "app:" + ID, Tenant: tenant}
-	digest, _ := platform.CanonicalDigest([]any{tenant, actor, resolved.Plan, req.Reason, now.UTC().UnixNano()})
+	digest, _ := protocol.CanonicalDigest([]any{tenant, actor, resolved.Plan, req.Reason, now.UTC().UnixNano()})
 	if len(digest) > 24 {
 		digest = digest[:24]
 	}
@@ -539,7 +539,7 @@ func PrepareHostBackup(tenant, subject string, status protocol.BackupStatus, rea
 		status.At = now.UTC()
 	}
 	caller := platform.Member{ID: "app:" + ID, Tenant: tenant}
-	digest, _ := platform.CanonicalDigest([]any{tenant, actor, status.Status, status.Entries, status.Bytes, status.Error, reason, status.At.UnixNano()})
+	digest, _ := protocol.CanonicalDigest([]any{tenant, actor, status.Status, status.Entries, status.Bytes, status.Error, reason, status.At.UnixNano()})
 	if len(digest) > 24 {
 		digest = digest[:24]
 	}

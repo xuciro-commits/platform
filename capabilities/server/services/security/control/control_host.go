@@ -383,7 +383,7 @@ func (d *Console) AcceptedStateDigest(raw json.RawMessage) (string, error) {
 	if current && digest != "" {
 		return digest, nil
 	}
-	digest, err := platform.CanonicalDigest(raw)
+	digest, err := runtimeprotocol.CanonicalDigest(raw)
 	if err != nil || !current {
 		return digest, err
 	}

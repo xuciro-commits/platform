@@ -587,7 +587,7 @@ func jobRecordID(run int) string { return fmt.Sprintf("job-%d", run) }
 func runRecordID(run int) string { return fmt.Sprintf("dlg-%d", run) }
 
 func delegationVersion(d Delegation) string {
-	digest, _ := platform.CanonicalDigest([]any{d.Name, d.Title, d.Trigger, d.Agent, d.Model, d.Prompt, d.Cwd, d.Program, d.OnBehalf, d.Actions, d.Notify, d.DailyTokens})
+	digest, _ := runtimeprotocol.CanonicalDigest([]any{d.Name, d.Title, d.Trigger, d.Agent, d.Model, d.Prompt, d.Cwd, d.Program, d.OnBehalf, d.Actions, d.Notify, d.DailyTokens})
 	return "dlg.sha256." + digest[:16]
 }
 

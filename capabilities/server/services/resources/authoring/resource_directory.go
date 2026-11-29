@@ -254,7 +254,7 @@ func (h ResourceBootstrap) Initialize() error {
 		pending = append(pending, directory[rid])
 	}
 	if len(pending) > 0 {
-		digest, err := platform.CanonicalDigest(pending)
+		digest, err := protocol.CanonicalDigest(pending)
 		if err != nil {
 			return err
 		}
@@ -268,7 +268,7 @@ func (h ResourceBootstrap) Initialize() error {
 	if len(assignments) == 0 {
 		return nil
 	}
-	digest, err := platform.CanonicalDigest(assignments)
+	digest, err := protocol.CanonicalDigest(assignments)
 	if err != nil {
 		return err
 	}

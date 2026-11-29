@@ -387,7 +387,7 @@ func PrepareHostAlertRule(tenant, subject string, store *records.Store, req prot
 	}
 	actor := "host:" + subject
 	caller := platform.Member{ID: "app:" + ID, Tenant: tenant}
-	digest, _ := platform.CanonicalDigest([]any{tenant, actor, rule.ID, rule.Threshold, rule.WindowSeconds, rule.Enabled, req.Reason, now.UTC().UnixNano()})
+	digest, _ := protocol.CanonicalDigest([]any{tenant, actor, rule.ID, rule.Threshold, rule.WindowSeconds, rule.Enabled, req.Reason, now.UTC().UnixNano()})
 	if len(digest) > 24 {
 		digest = digest[:24]
 	}

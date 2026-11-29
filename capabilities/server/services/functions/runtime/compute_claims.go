@@ -36,8 +36,8 @@ func ReplayClaim(works *protocol.Works, before, after platform.Effect, key strin
 	if old, err := works.Get(before.ID); err == nil {
 		prior, _ = protojson.Marshal(old)
 	}
-	priorHash, _ := platform.CanonicalDigest(prior)
-	savedHash, _ := platform.CanonicalDigest(savedPrior)
+	priorHash, _ := protocol.CanonicalDigest(prior)
+	savedHash, _ := protocol.CanonicalDigest(savedPrior)
 	if priorHash != savedHash {
 		return fmt.Errorf("operation K9 predecessor differs")
 	}
@@ -52,8 +52,8 @@ func ReplayClaim(works *protocol.Works, before, after platform.Effect, key strin
 	}
 	started := before
 	started.Generation = generation
-	actual, _ := platform.CanonicalDigest(started)
-	frozen, _ := platform.CanonicalDigest(after)
+	actual, _ := protocol.CanonicalDigest(started)
+	frozen, _ := protocol.CanonicalDigest(after)
 	var work pb.Work
 	if actual != frozen || protojson.Unmarshal(savedWork, &work) != nil {
 		return fmt.Errorf("invalid operation claim transition")
@@ -176,7 +176,7 @@ func PlanCompilation(tenant string, c platform.Caller, r *pb.ChangeRecord, key, 
 	if queued >= 256 {
 		return platform.OperationCall{}, platform.Effect{}, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Operation queue is at capacity")
 	}
-	hash, _ := platform.CanonicalDigest(q)
+	hash, _ := protocol.CanonicalDigest(q)
 	id := fmt.Sprintf("%s:build:operation:%s:%s", tenant, key, operationEndpoint)
 	call := platform.OperationCall{ID: id, InputHash: hash, Definition: hash}
 	body, _ := json.Marshal(OperationBinding{Build: &q, Call: call, Member: c.ID})

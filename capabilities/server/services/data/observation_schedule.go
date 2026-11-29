@@ -2,6 +2,7 @@ package data
 
 import (
 	"encoding/json"
+	"platformserver/kernel/protocol"
 	"strings"
 	"time"
 
@@ -55,7 +56,7 @@ func (s ObservationSchedule) Run(sources []ScheduledObservation, at time.Time) {
 				if json.Unmarshal(platform.Raw(record), &row) != nil || row.ID == "" {
 					continue
 				}
-				identity, err := platform.CanonicalDigest([]any{source.Ref, source.Version, row.ID, until})
+				identity, err := protocol.CanonicalDigest([]any{source.Ref, source.Version, row.ID, until})
 				if err != nil {
 					continue
 				}

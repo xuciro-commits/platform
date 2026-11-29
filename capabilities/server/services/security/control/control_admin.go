@@ -304,6 +304,6 @@ func HostAuthorizationInput(subject string, authenticated, admin bool, permissio
 	if admin {
 		roles = []string{"host-admin"}
 	}
-	definition, _ := platform.CanonicalDigest([]any{permission, tenant, "host-admin"})
+	definition, _ := protocol.CanonicalDigest([]any{permission, tenant, "host-admin"})
 	return platform.AuthorizationInput{Kind: "action", Subject: platform.AuthorizationSubject{ID: "host:" + subject, App: "host", Roles: roles}, Permission: permission, Allowed: []string{"host-admin"}, Context: &platform.AuthorizationContext{Tenant: pass, Principal: platform.AuthorizationGate{Allowed: authenticated && subject != "", Reason: "The operation principal is invalid or inactive"}, Row: pass, Fields: pass, Derived: pass, Markings: pass, Definition: definition}}
 }

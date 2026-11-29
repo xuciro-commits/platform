@@ -35,7 +35,7 @@ func VectorSpace(name string, lookup func(string) (platform.AIModel, platform.AI
 	if err != nil || m.Revision == 0 {
 		return name
 	}
-	digest, _ := platform.CanonicalDigest([]any{name, pv.BaseURL, pv.Wire, m.Revision, m.Capabilities})
+	digest, _ := protocol.CanonicalDigest([]any{name, pv.BaseURL, pv.Wire, m.Revision, m.Capabilities})
 	return name + "@" + digest
 }
 

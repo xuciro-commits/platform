@@ -481,7 +481,7 @@ func (c ContainerCompiler) Compile(ctx context.Context, q platform.CodeBuildRequ
 	var result protocol.CodeBuildResult
 	hash := sha256.Sum256([]byte(q.Source))
 	result.SourceHash = hex.EncodeToString(hash[:])
-	result.BuildHash, _ = platform.CanonicalDigest(q)
+	result.BuildHash, _ = protocol.CanonicalDigest(q)
 	image := c.GoImage
 	if q.Language == "tinygo" {
 		image = c.TinyGoImage

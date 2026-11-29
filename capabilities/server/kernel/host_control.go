@@ -37,10 +37,10 @@ func PrepareHostControl(q HostRequest, image protocol.HostControlImage, audits [
 		}
 		return r, nil, &prior.Answer, nil
 	}
-	if r.Before, err = platform.CanonicalDigest(image); err != nil {
+	if r.Before, err = protocol.CanonicalDigest(image); err != nil {
 		return r, nil, nil, err
 	}
-	if r.AuditBefore, err = platform.CanonicalDigest(audits); err != nil {
+	if r.AuditBefore, err = protocol.CanonicalDigest(audits); err != nil {
 		return r, nil, nil, err
 	}
 	if r.Answer, err = decide(&image); err != nil {
@@ -81,8 +81,8 @@ func CheckHostControl(raw []byte, tenant string, current protocol.HostControlIma
 		}
 		return r, false, nil
 	}
-	before, err := platform.CanonicalDigest(current)
-	auditBefore, auditErr := platform.CanonicalDigest(audits)
+	before, err := protocol.CanonicalDigest(current)
+	auditBefore, auditErr := protocol.CanonicalDigest(audits)
 	if err != nil || auditErr != nil || before != r.Before || auditBefore != r.AuditBefore {
 		return r, false, fmt.Errorf("host result predecessor differs")
 	}
@@ -176,10 +176,10 @@ func hostTransition(current protocol.HostControlImage, r acceptedformat.HostCont
 		expected.Requests = map[string]protocol.HostControlReceipt{}
 	}
 	expected.Requests[r.Key] = protocol.HostControlReceipt{RequestHash: r.RequestHash, Answer: answer}
-	want, err := platform.CanonicalDigest(expected)
-	got, gotErr := platform.CanonicalDigest(r.Image)
-	wantAudit, auditErr := platform.CanonicalDigest(audit)
-	gotAudit, gotAuditErr := platform.CanonicalDigest(r.Audit)
+	want, err := protocol.CanonicalDigest(expected)
+	got, gotErr := protocol.CanonicalDigest(r.Image)
+	wantAudit, auditErr := protocol.CanonicalDigest(audit)
+	gotAudit, gotAuditErr := protocol.CanonicalDigest(r.Audit)
 	if err != nil || gotErr != nil || auditErr != nil || gotAuditErr != nil || want != got || answer != r.Answer || wantAudit != gotAudit {
 		return fmt.Errorf("host result changes unrelated state or audit")
 	}

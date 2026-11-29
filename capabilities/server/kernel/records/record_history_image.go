@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"platformserver/kernel/protocol"
 	"platformserver/platform"
 	"reflect"
 	"slices"
@@ -103,7 +104,7 @@ func DecodeImage(info platform.RecordTypeInfo, value json.RawMessage, projection
 	if projection == nil {
 		return value, nil
 	}
-	shape, err := platform.CanonicalDigest(info.Fields)
+	shape, err := protocol.CanonicalDigest(info.Fields)
 	if err != nil {
 		return nil, err
 	}
@@ -151,8 +152,8 @@ func differentImage(raw, decoded json.RawMessage) bool {
 	if bytes.Equal(raw, decoded) {
 		return false
 	}
-	before, beforeErr := platform.CanonicalDigest(raw)
-	after, afterErr := platform.CanonicalDigest(decoded)
+	before, beforeErr := protocol.CanonicalDigest(raw)
+	after, afterErr := protocol.CanonicalDigest(decoded)
 	return beforeErr == nil && afterErr == nil && before != after
 }
 
@@ -337,7 +338,7 @@ func Predecessor(typ, id string, r *Row) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return platform.CanonicalDigest(struct {
+	return protocol.CanonicalDigest(struct {
 		Version    int         `json:"version"`
 		Type       string      `json:"type"`
 		ID         string      `json:"id"`
@@ -392,8 +393,8 @@ func ImageAlreadyApplied(prior *Row, image Image) bool {
 		head, err := prior.HistoryDigest()
 		return err == nil && prior.HistoryLength() == image.HistoryRef.Base+len(image.History) && head == image.HistoryRef.Head
 	}
-	a, err := platform.CanonicalDigest(prior.RecordHistory())
-	b, err2 := platform.CanonicalDigest(image.History)
+	a, err := protocol.CanonicalDigest(prior.RecordHistory())
+	b, err2 := protocol.CanonicalDigest(image.History)
 	return err == nil && err2 == nil && a == b
 }
 
@@ -403,7 +404,7 @@ func DecodeFormattedImage(info platform.RecordTypeInfo, value json.RawMessage, p
 		return nil, err
 	}
 	if selected := ProjectionFor(projection, release); selected != nil {
-		shape, err := platform.CanonicalDigest(info.Fields)
+		shape, err := protocol.CanonicalDigest(info.Fields)
 		if err != nil {
 			return nil, err
 		}

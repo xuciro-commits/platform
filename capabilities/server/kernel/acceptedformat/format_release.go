@@ -36,7 +36,7 @@ func ReleaseRequestHash(tenant, member, key, id string, active bool, upgrade ...
 	if len(upgrade) > 0 {
 		upgradeID = upgrade[0]
 	}
-	return platform.CanonicalDigest(struct {
+	return protocol.CanonicalDigest(struct {
 		Tenant, Member, Key, CandidateID string
 		Active                           bool
 		UpgradeID                        string `json:"UpgradeID,omitempty"`
@@ -59,7 +59,7 @@ func EncodeRelease(saved Release, readCandidate func(string, []byte) (protocol.R
 
 func DigestRelease(saved Release) (string, error) {
 	saved.Digest = ""
-	return platform.CanonicalDigest(saved)
+	return protocol.CanonicalDigest(saved)
 }
 
 func DecodeRelease(raw []byte, readCandidate func(string, []byte) (protocol.ReleaseCandidate, error)) (Release, error) {

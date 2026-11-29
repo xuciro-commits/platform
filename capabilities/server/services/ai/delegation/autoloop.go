@@ -339,7 +339,7 @@ func (a *Service) ServeAutoloop(w http.ResponseWriter, r *http.Request, now func
 		}
 		var canonicalMap any
 		_ = json.Unmarshal(rawBody, &canonicalMap)
-		digest, err := platform.CanonicalDigest(canonicalMap)
+		digest, err := runtimeprotocol.CanonicalDigest(canonicalMap)
 		if err != nil {
 			writeAutoloopErr(w, http.StatusBadRequest, "invalid receipt json")
 			return

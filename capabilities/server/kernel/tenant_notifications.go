@@ -136,7 +136,7 @@ func (b *NoticeBoard) Draft() *NoticeDraft {
 
 func (d *NoticeDraft) touch() {
 	if d.before == "" {
-		d.before, _ = platform.CanonicalDigest(d.notices)
+		d.before, _ = protocol.CanonicalDigest(d.notices)
 	}
 }
 
@@ -203,7 +203,7 @@ func (b *NoticeBoard) Check(n *acceptedformat.Notices) error {
 		return nil
 	}
 	current, seq := b.State()
-	before, err := platform.CanonicalDigest(current)
+	before, err := protocol.CanonicalDigest(current)
 	if err != nil || n.Base != seq || n.Before != before || n.Seq < n.Base || len(n.Notices) > NoticesKept {
 		return fmt.Errorf("notification result predecessor differs")
 	}

@@ -191,7 +191,7 @@ func UpgradePlan(candidate, active string, shapes []StoredShape) (*ReleaseUpgrad
 		if len(fields) == 0 {
 			return nil, fmt.Errorf("object %s needs an unsupported storage migration", shape.Before.Type)
 		}
-		digest, err := platform.CanonicalDigest(shape.Before.Fields)
+		digest, err := ruleprotocol.CanonicalDigest(shape.Before.Fields)
 		if err != nil {
 			return nil, err
 		}
@@ -213,7 +213,7 @@ func UpgradePlan(candidate, active string, shapes []StoredShape) (*ReleaseUpgrad
 		return 0
 	})
 	var err error
-	plan.ID, err = platform.CanonicalDigest(plan)
+	plan.ID, err = ruleprotocol.CanonicalDigest(plan)
 	return plan, err
 }
 

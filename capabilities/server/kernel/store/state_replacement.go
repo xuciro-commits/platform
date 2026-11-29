@@ -3,7 +3,7 @@ package store
 import (
 	"encoding/json"
 	"fmt"
-	"platformserver/platform"
+	"platformserver/kernel/protocol"
 )
 
 func ReplaceStateRecordValue(image json.RawMessage, replacement StateReplacement) (json.RawMessage, error) {
@@ -11,7 +11,7 @@ func ReplaceStateRecordValue(image json.RawMessage, replacement StateReplacement
 	if err := json.Unmarshal(image, &envelope); err != nil {
 		return nil, err
 	}
-	before, err := platform.CanonicalDigest(envelope["value"])
+	before, err := protocol.CanonicalDigest(envelope["value"])
 	if err != nil || before != replacement.Before {
 		return nil, fmt.Errorf("installation predecessor differs: %s/%s", replacement.Type, replacement.ID)
 	}

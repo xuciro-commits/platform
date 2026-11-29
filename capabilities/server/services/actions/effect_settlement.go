@@ -65,7 +65,7 @@ func (s EffectSettlement) Settle(id string, out platform.Outcome, usage *platfor
 	if usage != nil {
 		state, snapshotErr := s.Snapshot()
 		if snapshotErr == nil {
-			result.UsageBefore, snapshotErr = platform.CanonicalDigest(state)
+			result.UsageBefore, snapshotErr = protocol.CanonicalDigest(state)
 		}
 		if snapshotErr != nil {
 			s.Failed(before, snapshotErr)

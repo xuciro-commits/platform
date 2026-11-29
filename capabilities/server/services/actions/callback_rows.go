@@ -2,6 +2,7 @@ package actions
 
 import (
 	"fmt"
+	"platformserver/kernel/protocol"
 	"strings"
 	"time"
 
@@ -29,8 +30,8 @@ func (c CallbackRows) Apply(target *records.Store, rows []acceptedformat.Callbac
 			return fmt.Errorf("callback row has no effect answer owner")
 		}
 		current := c.Pending(source.ID)
-		actual, err := platform.CanonicalDigest(current)
-		expected, expectedErr := platform.CanonicalDigest(source)
+		actual, err := protocol.CanonicalDigest(current)
+		expected, expectedErr := protocol.CanonicalDigest(source)
 		if current.ID == "" || err != nil || expectedErr != nil || actual != expected {
 			return fmt.Errorf("callback row source effect predecessor differs")
 		}

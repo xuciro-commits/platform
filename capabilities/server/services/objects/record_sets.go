@@ -83,7 +83,7 @@ func (t *Owner) ReadRecordSetFrom(store *records.Store, c platform.Caller, objec
 	}
 	set := info.Sets[slices.IndexFunc(info.Sets, func(set platform.RecordSet) bool { return set.Name == name })]
 	result.Object = set.Object
-	result.Definition, _ = platform.CanonicalDigest(set)
+	result.Definition, _ = ruleprotocol.CanonicalDigest(set)
 	question := platform.AuthzRequest{Principal: c.ID, Tenant: c.Tenant, Kind: "read", Type: object, Record: id}
 	outer := t.authorizeFrom(store, c, question, at, false)
 	result.Authorization = &platform.AuthzCollection{Decision: outer, Elements: []platform.AuthzElement{}}

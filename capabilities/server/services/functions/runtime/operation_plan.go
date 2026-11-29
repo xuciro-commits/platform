@@ -58,7 +58,7 @@ func (p OperationPlan) Plan(c platform.Caller, r *pb.ChangeRecord, q platform.Op
 	if !ok {
 		return refuse(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "Operation is not declared")
 	}
-	definition, err := platform.CanonicalDigest([]any{owner, op, version})
+	definition, err := ruleprotocol.CanonicalDigest([]any{owner, op, version})
 	if err != nil {
 		return refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "Operation definition cannot be bound")
 	}
@@ -75,7 +75,7 @@ func (p OperationPlan) Plan(c platform.Caller, r *pb.ChangeRecord, q platform.Op
 	if err != nil {
 		return refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "Operation dependencies cannot be bound")
 	}
-	hash, _ := platform.CanonicalDigest(q.Inputs)
+	hash, _ := ruleprotocol.CanonicalDigest(q.Inputs)
 	id := fmt.Sprintf("%s:%s:operation:%s:%s", p.Tenant, owner, q.Key, operationEndpoint)
 	if input != nil {
 		if input.Tenant != p.Tenant || input.Member != member.ID || input.Call != id || input.Definition != definition || op.Binding.ABI != platform.WasmDataABI || input.Size > op.Limits.DataInputBytes {

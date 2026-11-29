@@ -49,7 +49,7 @@ func EvaluationPlan(c platform.Caller) func(string) (descriptor.FunctionEvaluati
 			Function: string(plan.Function), Model: plan.Model, Evaluation: plan.Evaluation,
 			Digest: func(model string, evaluation []platform.EvaluationPolicy) (string, error) {
 				plan.Model, plan.Evaluation = model, evaluation
-				return platform.CanonicalDigest(plan)
+				return protocol.CanonicalDigest(plan)
 			}}, ok
 	}
 }
@@ -169,7 +169,7 @@ func PrepareEvaluation(candidateID, planID string, hooks EvaluationHooks) (descr
 			return descriptor.FunctionEvaluationStart{}, fmt.Errorf("the plan's synthetic cases do not fit the saved function")
 		}
 	}
-	definitionDigest, err := platform.CanonicalDigest(json.RawMessage(asset.Body))
+	definitionDigest, err := protocol.CanonicalDigest(json.RawMessage(asset.Body))
 	if err != nil {
 		return descriptor.FunctionEvaluationStart{}, err
 	}

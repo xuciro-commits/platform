@@ -36,7 +36,7 @@ type canonicalBalanceDigestItem struct {
 
 func ComputeProjectionDigests(store *records.Store) (string, string, error) {
 	if store == nil {
-		emptyDigest, err := platform.CanonicalDigest([]any{})
+		emptyDigest, err := runtimeprotocol.CanonicalDigest([]any{})
 		return emptyDigest, emptyDigest, err
 	}
 	var recItems []canonicalRecordDigestItem
@@ -106,11 +106,11 @@ func ComputeProjectionDigests(store *records.Store) (string, string, error) {
 	if balItems == nil {
 		balItems = []canonicalBalanceDigestItem{}
 	}
-	recDigest, err := platform.CanonicalDigest(recItems)
+	recDigest, err := runtimeprotocol.CanonicalDigest(recItems)
 	if err != nil {
 		return "", "", err
 	}
-	balDigest, err := platform.CanonicalDigest(balItems)
+	balDigest, err := runtimeprotocol.CanonicalDigest(balItems)
 	if err != nil {
 		return "", "", err
 	}

@@ -49,11 +49,11 @@ func (h FunctionFixtureHooks) Apply(actor platform.Member, fixture platform.Func
 		return false, nil
 	}
 	if fixture.ExpectOutput != "" {
-		actual, err := platform.CanonicalDigest(output)
+		actual, err := protocol.CanonicalDigest(output)
 		if err != nil {
 			return false, nil
 		}
-		expected, err := platform.CanonicalDigest(json.RawMessage(fixture.ExpectOutput))
+		expected, err := protocol.CanonicalDigest(json.RawMessage(fixture.ExpectOutput))
 		return err == nil && actual == expected, nil
 	}
 	return true, nil
@@ -106,11 +106,11 @@ func (h ComputeFixtureHooks) Apply(fixture platform.ComputeFixture) (bool, error
 		return false, nil
 	}
 	if fixture.ExpectOutput != "" {
-		actual, err := platform.CanonicalDigest(output)
+		actual, err := protocol.CanonicalDigest(output)
 		if err != nil {
 			return false, err
 		}
-		expected, err := platform.CanonicalDigest(json.RawMessage(fixture.ExpectOutput))
+		expected, err := protocol.CanonicalDigest(json.RawMessage(fixture.ExpectOutput))
 		return err == nil && actual == expected, err
 	}
 	return true, nil

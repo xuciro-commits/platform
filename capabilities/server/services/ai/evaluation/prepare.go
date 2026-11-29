@@ -2,12 +2,13 @@ package evaluation
 
 import (
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
+	"platformserver/kernel/protocol"
 	"platformserver/platform"
 	"platformserver/services/devops/descriptor"
 )
 
 func Prepare(tenant, app, key string, start descriptor.FunctionEvaluationStart) (*pb.Submission, string, error) {
-	identity, err := platform.CanonicalDigest([]string{tenant, start.Candidate, start.Plan, key})
+	identity, err := protocol.CanonicalDigest([]string{tenant, start.Candidate, start.Plan, key})
 	if err != nil {
 		return nil, "", err
 	}

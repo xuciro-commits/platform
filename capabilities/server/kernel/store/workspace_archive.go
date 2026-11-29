@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"platformserver/kernel/protocol"
-	"platformserver/platform"
 )
 
 const (
@@ -55,7 +54,7 @@ func HistoryDigest(entries []Entry) (string, error) {
 			Body:      e.Body,
 		}
 	}
-	return platform.CanonicalDigest(items)
+	return protocol.CanonicalDigest(items)
 }
 
 func validWorkspaceArtifactKey(tenant, key string) bool {

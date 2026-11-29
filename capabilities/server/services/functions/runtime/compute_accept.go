@@ -38,8 +38,8 @@ func (c OperationClaims) Apply(raw []byte) (acceptedformat.OperationClaim, error
 	if !ok {
 		return saved, fmt.Errorf("operation claim has no accepted intent")
 	}
-	same, _ := platform.CanonicalDigest(current)
-	expected, _ := platform.CanonicalDigest(saved.Before)
+	same, _ := protocol.CanonicalDigest(current)
+	expected, _ := protocol.CanonicalDigest(saved.Before)
 	if same != expected {
 		return saved, fmt.Errorf("operation claim predecessor differs")
 	}
@@ -64,7 +64,7 @@ func (c OperationClaims) Prepare(id string, now time.Time) (acceptedformat.Opera
 	after := before
 	after.Generation = generation
 	r := acceptedformat.OperationClaim{Version: 1, Kind: "operation-claim", Tenant: c.Tenant, App: c.App, At: now.UTC(), Key: fmt.Sprintf("operation-claim:%s:%d", id, generation), Before: before, After: after, PriorWork: prior, Work: rawWork}
-	r.RequestHash, _ = platform.CanonicalDigest([]any{before, prior})
+	r.RequestHash, _ = protocol.CanonicalDigest([]any{before, prior})
 	r.Digest, _ = acceptedformat.OperationClaimDigest(r)
 	raw, _ := json.Marshal(r)
 	return r, raw, true
@@ -167,8 +167,8 @@ func (c OperationCancellations) Validate(saved []acceptedformat.OperationCancell
 		if err != nil {
 			return err
 		}
-		actualHash, _ := platform.CanonicalDigest(r)
-		expectedHash, _ := platform.CanonicalDigest(expected)
+		actualHash, _ := protocol.CanonicalDigest(r)
+		expectedHash, _ := protocol.CanonicalDigest(expected)
 		if actualHash != expectedHash {
 			return fmt.Errorf("operation cancellation predecessor differs")
 		}

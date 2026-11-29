@@ -3,6 +3,7 @@ package kernel
 import (
 	"encoding/json"
 	"fmt"
+	"platformserver/kernel/protocol"
 	"reflect"
 	"slices"
 	"strings"
@@ -61,7 +62,7 @@ func Compatibility(apps []platform.Service) (SnapshotCompatibility, error) {
 		composition = append(composition, item)
 	}
 	slices.SortFunc(composition, func(a, b compositionApp) int { return strings.Compare(a.ID, b.ID) })
-	digest, err := platform.CanonicalDigest(composition)
+	digest, err := protocol.CanonicalDigest(composition)
 	compatibility.Composition = digest
 	return compatibility, err
 }
@@ -70,19 +71,19 @@ func (c SnapshotCompatibility) Key(code string) (string, error) {
 	if c.Host == "" {
 		return code, nil
 	}
-	return platform.CanonicalDigest(c)
+	return protocol.CanonicalDigest(c)
 }
 
 func (c SnapshotCompatibility) RuntimeKey(code string) (string, error) {
 	exact := c.Host == ""
 	c.Host = TenantSQLSnapshotFormat
 	if exact {
-		return platform.CanonicalDigest(struct {
+		return protocol.CanonicalDigest(struct {
 			Compatibility SnapshotCompatibility
 			Build         string
 		}{c, code})
 	}
-	return platform.CanonicalDigest(c)
+	return protocol.CanonicalDigest(c)
 }
 
 func (c SnapshotCompatibility) Check(tenant string, raw []byte, position int64, build string) error {

@@ -19,25 +19,6 @@ type ReleasePublication struct {
 
 const AcceptedResultMaxBytes = 4 << 20
 
-func CanonicalDigest(value any) (string, error) {
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return "", err
-	}
-	var normalized any
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	if err := decoder.Decode(&normalized); err != nil {
-		return "", err
-	}
-	canonical, err := json.Marshal(normalized)
-	if err != nil {
-		return "", err
-	}
-	digest := sha256.Sum256(canonical)
-	return hex.EncodeToString(digest[:]), nil
-}
-
 type DecisionDefinition struct {
 	Observation       *ObservationDecisionEvidence `json:"observation,omitempty"`
 	Definition        AssetBinding                 `json:"definition"`

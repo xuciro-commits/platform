@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"google.golang.org/protobuf/encoding/protojson"
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
+	"platformserver/kernel/protocol"
 	"platformserver/kernel/records"
 	persistence "platformserver/kernel/store"
 	"platformserver/platform"
@@ -55,12 +56,12 @@ func EffectResultKey(before EffectState) string {
 }
 
 func EffectResultHash(before EffectState, out platform.Outcome, at time.Time) (string, error) {
-	return platform.CanonicalDigest([]any{before, out, at})
+	return protocol.CanonicalDigest([]any{before, out, at})
 }
 
 func DigestEffect(result Effect) (string, error) {
 	result.Digest = ""
-	return platform.CanonicalDigest(result)
+	return protocol.CanonicalDigest(result)
 }
 
 func DecodeEffect(raw []byte) (Effect, error) {

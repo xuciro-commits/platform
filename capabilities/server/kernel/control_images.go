@@ -4,10 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"platformserver/kernel/protocol"
 	"slices"
 
 	"platformserver/kernel/acceptedformat"
-	"platformserver/platform"
 )
 
 func ControlDiff(base, current map[string]json.RawMessage, cancelled map[string]bool) (*acceptedformat.Control, error) {
@@ -33,8 +33,8 @@ func ControlDiff(base, current map[string]json.RawMessage, cancelled map[string]
 				if !known {
 					return nil, fmt.Errorf("control may not create effect intents")
 				}
-				oldHash, _ := platform.CanonicalDigest(old)
-				newHash, _ := platform.CanonicalDigest(x)
+				oldHash, _ := protocol.CanonicalDigest(old)
+				newHash, _ := protocol.CanonicalDigest(x)
 				if oldHash != newHash && !cancelled[x.ID] {
 					beforeChanges = append(beforeChanges, old)
 					afterChanges = append(afterChanges, x)
@@ -46,11 +46,11 @@ func ControlDiff(base, current map[string]json.RawMessage, cancelled map[string]
 			prior, _ = json.Marshal(beforeChanges)
 			image, _ = json.Marshal(afterChanges)
 		}
-		before, err := platform.CanonicalDigest(prior)
+		before, err := protocol.CanonicalDigest(prior)
 		if err != nil {
 			return nil, err
 		}
-		after, err := platform.CanonicalDigest(image)
+		after, err := protocol.CanonicalDigest(image)
 		if err != nil {
 			return nil, err
 		}
@@ -88,8 +88,8 @@ func ControlNext(current map[string]json.RawMessage, saved *acceptedformat.Contr
 				fixed := next
 				fixed.State, fixed.Due, fixed.Since = old.State, old.Due, old.Since
 				fixed.Last, fixed.Error, fixed.CallbackError = old.Last, old.Error, old.CallbackError
-				oldHash, _ := platform.CanonicalDigest(old)
-				fixedHash, _ := platform.CanonicalDigest(fixed)
+				oldHash, _ := protocol.CanonicalDigest(old)
+				fixedHash, _ := protocol.CanonicalDigest(fixed)
 				if oldHash != fixedHash {
 					return nil, fmt.Errorf("control effect rewrites immutable intent")
 				}
@@ -99,7 +99,7 @@ func ControlNext(current map[string]json.RawMessage, saved *acceptedformat.Contr
 			prior, _ = json.Marshal(selected)
 			current[change.Kind], _ = json.Marshal(all)
 		}
-		before, err := platform.CanonicalDigest(prior)
+		before, err := protocol.CanonicalDigest(prior)
 		if err != nil || seen[change.Kind] || current[change.Kind] == nil || change.Before != before {
 			return nil, fmt.Errorf("control %s predecessor differs", change.Kind)
 		}

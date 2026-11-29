@@ -2,7 +2,6 @@ package control
 
 import (
 	"platformserver/kernel/protocol"
-	"platformserver/platform"
 	"slices"
 	"strconv"
 	"time"
@@ -126,7 +125,7 @@ func MigrationAction(result protocol.MigrationResult) HostAction {
 }
 
 func SupportGrantID(tenant, subject string, action HostAction, now time.Time) (string, error) {
-	hash, err := platform.CanonicalDigest([]any{tenant, subject, action.Request, now.UTC()})
+	hash, err := protocol.CanonicalDigest([]any{tenant, subject, action.Request, now.UTC()})
 	if err != nil {
 		return "", err
 	}

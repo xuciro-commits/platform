@@ -28,8 +28,8 @@ func (a UsageAcceptance) Seal(m platform.Member, u platform.AIUsage) (acceptedfo
 			if prior.Call != u.Call {
 				continue
 			}
-			x, _ := platform.CanonicalDigest(prior)
-			y, _ := platform.CanonicalDigest(u)
+			x, _ := protocol.CanonicalDigest(prior)
+			y, _ := protocol.CanonicalDigest(u)
 			if x != y {
 				return acceptedformat.Usage{}, nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_IDEMPOTENCY_CONFLICT, "The model usage differs from its accepted reading")
 			}

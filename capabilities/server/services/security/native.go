@@ -1,6 +1,7 @@
 package security
 
 import (
+	"platformserver/kernel/protocol"
 	"platformserver/kernel/records"
 	"platformserver/platform"
 	"slices"
@@ -36,7 +37,7 @@ func (a Authorizer) Native(c platform.Caller, permission, kind string, allowed [
 	var policies []platform.AuthorizationPolicy
 	if owner != nil {
 		policies = owner.Manifest().Actions.AuthorizationPolicies()
-		context.Definition, _ = platform.CanonicalDigest([]any{c.App, owner.Manifest().Version, permission, allowed})
+		context.Definition, _ = protocol.CanonicalDigest([]any{c.App, owner.Manifest().Version, permission, allowed})
 	}
 	if len(details) > 0 {
 		detail := details[0]
@@ -91,7 +92,7 @@ func (a Authorizer) Entry(m platform.Member, app, permission, kind string, at ti
 			allowed = []string{platform.AnyMember}
 		}
 		policies = owner.Manifest().Actions.AuthorizationPolicies()
-		context.Definition, _ = platform.CanonicalDigest([]any{app, owner.Manifest().Version, permission, kind, allowed})
+		context.Definition, _ = protocol.CanonicalDigest([]any{app, owner.Manifest().Version, permission, kind, allowed})
 		if name, input := strings.CutPrefix(permission, "input:"); input {
 			if a.sources.InputGranted(m, app, name) {
 				allowed = []string{platform.AnyMember}

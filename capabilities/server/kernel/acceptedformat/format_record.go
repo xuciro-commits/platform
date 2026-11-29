@@ -130,5 +130,5 @@ func DecodeRecord(raw []byte) (Record, *pb.ChangeRecord, error) {
 
 func DigestRecord(result Record) (string, error) {
 	result.Digest = ""
-	return platform.CanonicalDigest(result)
+	return protocol.CanonicalDigest(result)
 }

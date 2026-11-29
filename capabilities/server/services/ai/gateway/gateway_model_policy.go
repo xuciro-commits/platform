@@ -220,5 +220,5 @@ func ConfigurationDigest(model platform.AIModel, provider platform.AIProvider, b
 	if binding != nil {
 		identity = append(identity, *binding)
 	}
-	return platform.CanonicalDigest(identity)
+	return protocol.CanonicalDigest(identity)
 }

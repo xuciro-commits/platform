@@ -29,7 +29,7 @@ func RetainedFields(current, info platform.RecordTypeInfo, raw []byte, source Re
 		} else if !found || next.Type != old.Type || next.Ref != old.Ref || next.ReadOnly && !old.ReadOnly && hasSource {
 			if prior == nil {
 				shape, value, ok := source()
-				digest, _ := platform.CanonicalDigest(info.Fields)
+				digest, _ := protocol.CanonicalDigest(info.Fields)
 				if !ok || shape != digest || json.Unmarshal(value, &prior) != nil {
 					return nil, fmt.Errorf("retained field %s.%s has no saved source image", info.Type, old.Name)
 				}
@@ -170,7 +170,7 @@ func ReadableFields(raw []byte, info *platform.RecordTypeInfo, c platform.Caller
 func RetainedCompatible(selected, current []platform.ReleaseAsset, native func(platform.ReleaseAsset) (platform.ReleaseAsset, bool)) error {
 	for _, asset := range selected {
 		a := slices.IndexFunc(current, func(x platform.ReleaseAsset) bool { return x.Ref == asset.Ref })
-		before, _ := platform.CanonicalDigest(asset)
+		before, _ := protocol.CanonicalDigest(asset)
 		var after string
 		if a >= 0 {
 			chosen := current[a]
@@ -179,7 +179,7 @@ func RetainedCompatible(selected, current []platform.ReleaseAsset, native func(p
 					chosen = candidate
 				}
 			}
-			after, _ = platform.CanonicalDigest(chosen)
+			after, _ = protocol.CanonicalDigest(chosen)
 		}
 		if before != after {
 			return fmt.Errorf("retained dependency %s has no compatible execution owner", asset.Ref)

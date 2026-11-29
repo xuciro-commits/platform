@@ -47,8 +47,8 @@ func ChangedBusinessInputs(before, after []byte) []protocol.BusinessInputChange 
 	}
 	var out []protocol.BusinessInputChange
 	for k := range names {
-		ah, _ := platform.CanonicalDigest(a[k])
-		bh, _ := platform.CanonicalDigest(b[k])
+		ah, _ := protocol.CanonicalDigest(a[k])
+		bh, _ := protocol.CanonicalDigest(b[k])
 		_, aExists := a[k]
 		_, bExists := b[k]
 		if ah != bh || aExists != bExists {
@@ -105,7 +105,7 @@ func RefusalEscalations(events []RefusalEvent, at time.Time, exists func(string)
 			if index-start+1 != g.policy.Count {
 				continue
 			}
-			key, err := platform.CanonicalDigest([]any{g.app, g.subject, g.action, g.code, g.policy, events[start].Key})
+			key, err := protocol.CanonicalDigest([]any{g.app, g.subject, g.action, g.code, g.policy, events[start].Key})
 			if err != nil {
 				return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "The refusal escalation identity cannot be frozen")
 			}

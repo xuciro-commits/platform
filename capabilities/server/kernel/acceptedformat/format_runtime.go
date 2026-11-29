@@ -34,10 +34,10 @@ type RuntimeAgent struct {
 	Changes     json.RawMessage          `json:"changes"`
 }
 
-func DigestAgent(r RuntimeAgent) (string, error) { r.Digest = ""; return platform.CanonicalDigest(r) }
+func DigestAgent(r RuntimeAgent) (string, error) { r.Digest = ""; return protocol.CanonicalDigest(r) }
 
 func AgentRequestHash(r RuntimeAgent) (string, error) {
-	return platform.CanonicalDigest([]any{r.Tenant, r.Member, r.Step, r.UsageBefore})
+	return protocol.CanonicalDigest([]any{r.Tenant, r.Member, r.Step, r.UsageBefore})
 }
 
 func DecodeAgent(raw []byte) (RuntimeAgent, error) {
@@ -86,12 +86,12 @@ type HostControl struct {
 }
 
 func HostRequestHash(r HostControl) (string, error) {
-	return platform.CanonicalDigest([]any{r.Tenant, r.Member, r.Action, r.Request, r.At})
+	return protocol.CanonicalDigest([]any{r.Tenant, r.Member, r.Action, r.Request, r.At})
 }
 
 func HostResultDigest(r HostControl) (string, error) {
 	r.Digest = ""
-	return platform.CanonicalDigest(r)
+	return protocol.CanonicalDigest(r)
 }
 
 func DecodeHostControl(raw []byte) (HostControl, error) {
@@ -146,12 +146,12 @@ type Work struct {
 }
 
 func WorkInputHash(input protocol.ScheduledTaskState, prior json.RawMessage) (string, error) {
-	return platform.CanonicalDigest([]any{input, prior})
+	return protocol.CanonicalDigest([]any{input, prior})
 }
 
 func DigestWork(result Work) (string, error) {
 	result.Digest = ""
-	return platform.CanonicalDigest(result)
+	return protocol.CanonicalDigest(result)
 }
 
 func DecodeWork(raw []byte) (Work, error) {
@@ -237,7 +237,7 @@ type OperationClaim struct {
 
 func OperationClaimDigest(r OperationClaim) (string, error) {
 	r.Digest = ""
-	return platform.CanonicalDigest(r)
+	return protocol.CanonicalDigest(r)
 }
 
 func DecodeOperationClaim(raw []byte) (OperationClaim, error) {
@@ -249,7 +249,7 @@ func DecodeOperationClaim(raw []byte) (OperationClaim, error) {
 		return saved, err
 	}
 	digest, err := OperationClaimDigest(saved)
-	hash, _ := platform.CanonicalDigest([]any{saved.Before, saved.PriorWork})
+	hash, _ := protocol.CanonicalDigest([]any{saved.Before, saved.PriorWork})
 	if err != nil || saved.Kind != "operation-claim" || saved.Version != 1 || saved.Tenant == "" || saved.App != EffectApp || saved.RequestHash != hash || saved.Digest != digest || saved.Before.Endpoint != OperationEndpoint || saved.Before.ID == "" || protocol.EffectSettled(saved.Before.State) || saved.At.IsZero() {
 		return saved, fmt.Errorf("invalid operation ownership result")
 	}
@@ -280,7 +280,7 @@ type Composite struct {
 }
 
 func CompositeRequestHash(tenant, member, key string, edits []protocol.CompositeEdit) (string, error) {
-	return platform.CanonicalDigest(struct {
+	return protocol.CanonicalDigest(struct {
 		Tenant, Member, Key string
 		Edits               []protocol.CompositeEdit
 	}{tenant, member, key, edits})
@@ -301,18 +301,18 @@ func EncodeComposite(saved Composite) ([]byte, error) {
 
 func CompositeDigest(saved Composite) (string, error) {
 	saved.Digest = ""
-	return platform.CanonicalDigest(saved)
+	return protocol.CanonicalDigest(saved)
 }
 
 func SameCompositePayload(a, b []byte) bool {
 	if len(a) == 0 || len(b) == 0 {
 		return len(a) == len(b)
 	}
-	left, err := platform.CanonicalDigest(json.RawMessage(a))
+	left, err := protocol.CanonicalDigest(json.RawMessage(a))
 	if err != nil {
 		return false
 	}
-	right, err := platform.CanonicalDigest(json.RawMessage(b))
+	right, err := protocol.CanonicalDigest(json.RawMessage(b))
 	return err == nil && left == right
 }
 

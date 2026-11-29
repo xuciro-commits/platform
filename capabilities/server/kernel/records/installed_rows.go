@@ -3,6 +3,7 @@ package records
 import (
 	"encoding/json"
 	"fmt"
+	"platformserver/kernel/protocol"
 	"reflect"
 	"strings"
 
@@ -24,7 +25,7 @@ func (s *Store) RowDigest(record string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return platform.CanonicalDigest(image)
+	return protocol.CanonicalDigest(image)
 }
 
 func (s *Store) InstallImage(record string, image json.RawMessage) error {

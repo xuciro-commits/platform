@@ -6,6 +6,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
+	"platformserver/kernel/protocol"
 	"platformserver/kernel/records"
 	persistence "platformserver/kernel/store"
 	"platformserver/platform"
@@ -297,7 +298,7 @@ func BatchSubmission(result Batch, receipt *pb.ChangeRecord) (*pb.Submission, er
 
 func DigestBatch(result Batch) (string, error) {
 	result.Digest = ""
-	return platform.CanonicalDigest(result)
+	return protocol.CanonicalDigest(result)
 }
 
 func ReceiptID(raw json.RawMessage) string {

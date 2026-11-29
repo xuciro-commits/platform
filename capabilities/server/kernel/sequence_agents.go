@@ -3,6 +3,7 @@ package kernel
 import (
 	"encoding/json"
 	"fmt"
+	"platformserver/kernel/protocol"
 
 	"platformserver/kernel/acceptedformat"
 	"platformserver/platform"
@@ -21,7 +22,7 @@ func (u UsageApply) Predecessor() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return platform.CanonicalDigest(raw)
+	return protocol.CanonicalDigest(raw)
 }
 
 func (s *Sequence) ApplyUsageResult(raw []byte, h UsageApply) (acceptedformat.Usage, error) {

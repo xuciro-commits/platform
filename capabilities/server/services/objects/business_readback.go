@@ -105,8 +105,8 @@ func ReadableBusinessFact(store *records.Store, m platform.Member, f platform.Bu
 		_ = json.Unmarshal(platform.Raw(historical.Interface()), &rawBefore)
 		_ = json.Unmarshal(platform.Raw(narrowed.Interface()), &rawAfter)
 		for name := range original {
-			beforeHash, _ := platform.CanonicalDigest(rawBefore[name])
-			afterHash, _ := platform.CanonicalDigest(rawAfter[name])
+			beforeHash, _ := ruleprotocol.CanonicalDigest(rawBefore[name])
+			afterHash, _ := ruleprotocol.CanonicalDigest(rawAfter[name])
 			if beforeHash != afterHash {
 				delete(original, name)
 			}

@@ -36,7 +36,7 @@ func (s OperationInputSealer) Prepare(member platform.Member, instance string, r
 	if refusal != nil {
 		return nil, refusal
 	}
-	definition, err := platform.CanonicalDigest([]any{request.App, op, version})
+	definition, err := protocol.CanonicalDigest([]any{request.App, op, version})
 	if err != nil {
 		return refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "The prepared window Compute definition cannot be bound")
 	}
@@ -47,7 +47,7 @@ func (s OperationInputSealer) Prepare(member platform.Member, instance string, r
 	if err := op.Input.Validate(request.Inputs, budget); err != nil {
 		return refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "The window does not satisfy its Compute input: "+err.Error())
 	}
-	hash, err := platform.CanonicalDigest(request.Inputs)
+	hash, err := protocol.CanonicalDigest(request.Inputs)
 	if err != nil {
 		return refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "The prepared window Compute input cannot be encoded")
 	}
@@ -56,7 +56,7 @@ func (s OperationInputSealer) Prepare(member platform.Member, instance string, r
 		s.Discard(ref)
 		return refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "The prepared window Compute input could not be sealed: "+err.Error())
 	}
-	requestHash, err := platform.CanonicalDigest(request)
+	requestHash, err := protocol.CanonicalDigest(request)
 	if err != nil {
 		s.Discard(ref)
 		return refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "The prepared window Compute request cannot be bound")
@@ -86,7 +86,7 @@ func PendingOperationInputs(inputs map[string][]*OperationInput) int {
 }
 
 func TakeOperationInput(inputs map[string][]*OperationInput, c platform.Caller, q platform.OperationRequest, platformApp string) (*protocol.OperationInputArtifact, *platform.Error) {
-	hash, _ := platform.CanonicalDigest(q)
+	hash, _ := protocol.CanonicalDigest(q)
 	pending := inputs[hash]
 	if len(pending) == 0 {
 		return nil, nil

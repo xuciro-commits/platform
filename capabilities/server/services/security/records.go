@@ -130,7 +130,7 @@ func (a Authorizer) Authorize(store *records.Store, c platform.Caller, q platfor
 	}
 	if et != nil {
 		context.Definition = et.Info().Type
-		if digest, err := platform.CanonicalDigest(struct {
+		if digest, err := protocol.CanonicalDigest(struct {
 			Fields                          []platform.FieldInfo
 			Derived                         []platform.DerivationInfo
 			Withheld                        []int

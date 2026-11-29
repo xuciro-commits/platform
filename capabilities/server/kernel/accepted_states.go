@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"platformserver/kernel/protocol"
 	"slices"
 
 	"platformserver/kernel/acceptedformat"
@@ -16,7 +17,7 @@ func acceptedStateDigest(owner platform.AcceptedStateApp, image json.RawMessage)
 	}); ok {
 		return digest.AcceptedStateDigest(image)
 	}
-	return platform.CanonicalDigest(image)
+	return protocol.CanonicalDigest(image)
 }
 
 func SavedStates(owners map[string]platform.AcceptedStateApp, bases map[string]json.RawMessage) ([]acceptedformat.State, error) {

@@ -18,11 +18,11 @@ func ImmutableCodeAssetMatches(resolver publication.Resolver, current, retained 
 		return false, nil
 	}
 	if retained.Provides != nil {
-		before, err := platform.CanonicalDigest(current)
+		before, err := runtimeprotocol.CanonicalDigest(current)
 		if err != nil {
 			return false, err
 		}
-		after, err := platform.CanonicalDigest(retained)
+		after, err := runtimeprotocol.CanonicalDigest(retained)
 		return err == nil && before == after, err
 	}
 	if err := resolver.CheckAssetDependencies(retained); err != nil {
@@ -70,11 +70,11 @@ func ImmutableCodeAssetMatches(resolver publication.Resolver, current, retained 
 			}
 		}
 	}
-	before, err := platform.CanonicalDigest(original)
+	before, err := runtimeprotocol.CanonicalDigest(original)
 	if err != nil {
 		return false, err
 	}
-	after, err := platform.CanonicalDigest(selected)
+	after, err := runtimeprotocol.CanonicalDigest(selected)
 	return err == nil && before == after, err
 }
 

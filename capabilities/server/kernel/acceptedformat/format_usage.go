@@ -36,10 +36,10 @@ func ValidUsage(u platform.AIUsage) bool {
 }
 
 func UsageHash(before string, u platform.AIUsage) (string, error) {
-	return platform.CanonicalDigest([]any{before, u})
+	return protocol.CanonicalDigest([]any{before, u})
 }
 
-func DigestUsage(r Usage) (string, error) { r.Digest = ""; return platform.CanonicalDigest(r) }
+func DigestUsage(r Usage) (string, error) { r.Digest = ""; return protocol.CanonicalDigest(r) }
 
 func DecodeUsage(raw []byte) (Usage, error) {
 	var r Usage

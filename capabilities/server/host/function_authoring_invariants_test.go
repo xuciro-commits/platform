@@ -104,11 +104,11 @@ func TestInvariantK1FunctionAuthoringPublishesEvaluatesReviewsAndReplays(t *test
 	if !ok {
 		t.Fatal("saved evaluation plan is unavailable")
 	}
-	definitionDigest, err := platform.CanonicalDigest(definition)
+	definitionDigest, err := protocol.CanonicalDigest(definition)
 	if err != nil {
 		t.Fatal(err)
 	}
-	planDigest, err := platform.CanonicalDigest(plan)
+	planDigest, err := protocol.CanonicalDigest(plan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestInvariantK1FunctionAuthoringPublishesEvaluatesReviewsAndReplays(t *test
 			return descriptor.FunctionEvaluationPlan{Revision: plan.Revision, Name: plan.Name, Function: string(plan.Function),
 				Model: plan.Model, Evaluation: plan.Evaluation, Digest: func(model string, evaluation []platform.EvaluationPolicy) (string, error) {
 					plan.Model, plan.Evaluation = model, evaluation
-					return platform.CanonicalDigest(plan)
+					return protocol.CanonicalDigest(plan)
 				}}, true
 		},
 		Function:       func(string) (protocol.Function, bool) { return protocol.Function{}, false },

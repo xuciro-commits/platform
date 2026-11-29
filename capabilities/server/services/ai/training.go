@@ -123,13 +123,13 @@ func (a *AI) Listen(c platform.Caller, event platform.Event, _ []string, now tim
 			break
 		}
 		if candidate.Outcome == "accepted" && len(candidate.Rejected) == 0 && candidate.Policy != "" && candidate.Authorization != "" {
-			current, _ := platform.CanonicalDigest([]any{candidate.Intent, candidate.Action, candidate.Definition, candidate.Sources, candidate.ModelConfig, candidate.Policy, candidate.PolicyVersion, candidate.Authorization})
+			current, _ := runtimeprotocol.CanonicalDigest([]any{candidate.Intent, candidate.Action, candidate.Definition, candidate.Sources, candidate.ModelConfig, candidate.Policy, candidate.PolicyVersion, candidate.Authorization})
 			var rejected runtimeprotocol.AITrainingCandidate
 			for _, previous := range a.trainingCandidates {
 				if previous.Outcome != "rejected" || len(previous.Rejected) == 0 || previous.At.After(candidate.At) {
 					continue
 				}
-				prior, _ := platform.CanonicalDigest([]any{previous.Intent, previous.Action, previous.Definition, previous.Sources, previous.ModelConfig, previous.Policy, previous.PolicyVersion, previous.Authorization})
+				prior, _ := runtimeprotocol.CanonicalDigest([]any{previous.Intent, previous.Action, previous.Definition, previous.Sources, previous.ModelConfig, previous.Policy, previous.PolicyVersion, previous.Authorization})
 				if prior == current && (rejected.ID == "" || previous.At.After(rejected.At) || previous.At.Equal(rejected.At) && previous.ID > rejected.ID) {
 					rejected = previous
 				}

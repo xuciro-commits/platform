@@ -32,14 +32,14 @@ func (c *Channel) SealCallInput(call, member string, q platform.OperationRequest
 	if err := op.Input.Validate(raw, op.Limits.DataInputBytes); err != nil {
 		return q, protocol.OperationInputArtifact{}, "", platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
-	hash, _ := platform.CanonicalDigest(json.RawMessage(raw))
-	definition, _ := platform.CanonicalDigest([]any{q.App, op, version})
+	hash, _ := protocol.CanonicalDigest(json.RawMessage(raw))
+	definition, _ := protocol.CanonicalDigest([]any{q.App, op, version})
 	ref, err := c.SealInput(call, member, definition, hash, raw, op.Limits.DataInputBytes)
 	if err != nil {
 		return q, protocol.OperationInputArtifact{}, "", platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, err.Error())
 	}
 	q.Inputs = platform.Raw(map[string]any{"sealedInput": map[string]any{"digest": ref.Digest, "size": ref.Size, "inputHash": ref.InputHash, "definition": ref.Definition}})
-	requestHash, _ := platform.CanonicalDigest(q)
+	requestHash, _ := protocol.CanonicalDigest(q)
 	return q, ref, requestHash, nil
 }
 

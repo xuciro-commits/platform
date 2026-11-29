@@ -30,8 +30,8 @@ func (s *Sequence) ApplyEffectResult(raw []byte, h EffectApply) (acceptedformat.
 		return result, false, fmt.Errorf("effect result belongs to another tenant")
 	}
 	before, found := h.Current(result.Before.ID)
-	beforeHash, err := platform.CanonicalDigest(before)
-	savedHash, savedErr := platform.CanonicalDigest(result.Before)
+	beforeHash, err := protocol.CanonicalDigest(before)
+	savedHash, savedErr := protocol.CanonicalDigest(result.Before)
 	if !found || err != nil || savedErr != nil || beforeHash != savedHash {
 		return result, false, fmt.Errorf("effect result predecessor differs")
 	}
@@ -40,10 +40,10 @@ func (s *Sequence) ApplyEffectResult(raw []byte, h EffectApply) (acceptedformat.
 		return result, false, err
 	}
 	if works != nil {
-		priorHash, _ := platform.CanonicalDigest(priorWork)
-		expectedPrior, _ := platform.CanonicalDigest(result.WorkBefore)
-		workHash, _ := platform.CanonicalDigest(savedWork)
-		expectedWork, _ := platform.CanonicalDigest(result.Work)
+		priorHash, _ := protocol.CanonicalDigest(priorWork)
+		expectedPrior, _ := protocol.CanonicalDigest(result.WorkBefore)
+		workHash, _ := protocol.CanonicalDigest(savedWork)
+		expectedWork, _ := protocol.CanonicalDigest(result.Work)
 		if priorHash != expectedPrior || workHash != expectedWork {
 			return result, false, fmt.Errorf("operation result ownership differs")
 		}
@@ -53,7 +53,7 @@ func (s *Sequence) ApplyEffectResult(raw []byte, h EffectApply) (acceptedformat.
 			return result, false, fmt.Errorf("effect result needs the AI meter")
 		}
 		state, err := h.Usage()
-		currentHash, hashErr := platform.CanonicalDigest(state)
+		currentHash, hashErr := protocol.CanonicalDigest(state)
 		if err != nil || hashErr != nil || currentHash != result.UsageBefore {
 			return result, false, fmt.Errorf("effect result model usage predecessor differs")
 		}

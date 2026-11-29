@@ -327,7 +327,7 @@ func RunCandidate(request CandidateSimulationRequest, candidate protocol.Release
 		return empty, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "The candidate cannot be tested: {why}", err.Error())
 	}
 	out := CandidateSimulation{CandidateID: candidate.ID, Steps: []Simulation{}}
-	out.TestID, err = platform.CanonicalDigest([]any{candidate.ID, request, members, member.ID})
+	out.TestID, err = protocol.CanonicalDigest([]any{candidate.ID, request, members, member.ID})
 	if err != nil {
 		return empty, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "The candidate cannot be tested: {why}", err.Error())
 	}

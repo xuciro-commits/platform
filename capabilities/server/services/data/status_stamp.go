@@ -2,6 +2,7 @@ package data
 
 import (
 	"encoding/json"
+	"platformserver/kernel/protocol"
 
 	"platformserver/platform"
 )
@@ -36,7 +37,7 @@ func (s StatusStamp) Of(revision uint32, applicant string, sourceRaw, connection
 	if localRecords {
 		generation = s.Generation()
 	}
-	stamp, err := platform.CanonicalDigest([]any{revision, member, publisher, marking, credential, generation})
+	stamp, err := protocol.CanonicalDigest([]any{revision, member, publisher, marking, credential, generation})
 	return stamp, err == nil
 }
 

@@ -40,7 +40,7 @@ func (w TrainingWorld) Evidence(event platform.Event) runtimeprotocol.AITraining
 		for _, effect := range w.Models {
 			var ask aigateway.ModelAsk
 			if json.Unmarshal([]byte(effect.Body), &ask) == nil && ask.Record == candidate.Run && ask.Binding != nil {
-				candidate.ModelConfig, _ = platform.CanonicalDigest(ask.Binding)
+				candidate.ModelConfig, _ = runtimeprotocol.CanonicalDigest(ask.Binding)
 				candidate.PolicyRevision = ask.Binding.PolicyRevision
 				break
 			}
@@ -63,11 +63,11 @@ func (w TrainingWorld) Evidence(event platform.Event) runtimeprotocol.AITraining
 		if draft.Outcome == "" || draft.Evidence != event.App+"/"+event.Record.GetChangeId() {
 			continue
 		}
-		identity, _ := platform.CanonicalDigest([]any{w.Tenant, run.ID, i, draft.Definition, draft.Sources, draft.Accepted, draft.Rejected, draft.Outcome})
+		identity, _ := runtimeprotocol.CanonicalDigest([]any{w.Tenant, run.ID, i, draft.Definition, draft.Sources, draft.Accepted, draft.Rejected, draft.Outcome})
 		candidate := runtimeprotocol.AITrainingCandidate{Target: draft.Type + "/" + draft.Target, ExpectedSources: draft.ExpectedSources, Authorization: draft.Authorization, ID: identity, Tenant: w.Tenant, Intent: run.ID, Run: run.ID, Step: i, App: draft.Owner, Action: draft.Action, Definition: draft.Definition, ActionDefinition: draft.Definition, Sources: draft.Sources, Model: run.Model, Evidence: draft.Evidence, At: at, Outcome: draft.Outcome}
 		if run.ModelBinding != nil {
 			candidate.PolicyRevision = run.ModelBinding.PolicyRevision
-			candidate.ModelConfig, _ = platform.CanonicalDigest(run.ModelBinding)
+			candidate.ModelConfig, _ = runtimeprotocol.CanonicalDigest(run.ModelBinding)
 		}
 		if draft.Accepted != "" {
 			_ = json.Unmarshal([]byte(draft.Accepted), &candidate.Chosen)
@@ -141,7 +141,7 @@ func (w TrainingWorld) Readable(c platform.Caller, candidate runtimeprotocol.AIT
 			if !ok {
 				return "The proposed action definition changed"
 			}
-			digest, _ := platform.CanonicalDigest([]any{candidate.App, candidate.Action, action, action.Roles, action.NeedsApproval})
+			digest, _ := runtimeprotocol.CanonicalDigest([]any{candidate.App, candidate.Action, action, action.Roles, action.NeedsApproval})
 			if digest != candidate.ActionDefinition {
 				return "The proposed action definition changed"
 			}
@@ -150,7 +150,7 @@ func (w TrainingWorld) Readable(c platform.Caller, candidate runtimeprotocol.AIT
 			if !ok {
 				return "The proposed action definition changed"
 			}
-			digest, _ := platform.CanonicalDigest([]any{candidate.App, action, action.Roles, action.NeedsApproval})
+			digest, _ := runtimeprotocol.CanonicalDigest([]any{candidate.App, action, action.Roles, action.NeedsApproval})
 			if digest != candidate.ActionDefinition {
 				return "The proposed action definition changed"
 			}

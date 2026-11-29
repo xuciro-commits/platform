@@ -26,7 +26,7 @@ func FreezeVersion(resolver publication.Resolver, raw []byte, request platform.P
 		return platform.FrozenProductVersion{}, err
 	}
 	candidateSum := sha256.Sum256(raw)
-	content, err := platform.CanonicalDigest(descriptor)
+	content, err := protocol.CanonicalDigest(descriptor)
 	if err != nil {
 		return platform.FrozenProductVersion{}, err
 	}

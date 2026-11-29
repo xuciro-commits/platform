@@ -119,7 +119,7 @@ func (p *Proposal) Finish(c platform.Caller, r *pb.ChangeRecord, now time.Time) 
 	run.DecidedAt = now
 	run.AdoptedAction = r.GetSubmission().GetSchema().GetName()
 	run.AdoptedChange = r.GetChangeId()
-	authorization, _ := platform.CanonicalDigest([]any{c.ID, c.Tenant, c.Roles, c.Grants, c.Scopes, c.Status})
+	authorization, _ := protocol.CanonicalDigest([]any{c.ID, c.Tenant, c.Roles, c.Grants, c.Scopes, c.Status})
 	if run.TrainingAuthorization != authorization {
 		run.TrainingAuthorization = ""
 	}

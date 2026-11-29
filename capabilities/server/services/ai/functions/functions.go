@@ -93,7 +93,7 @@ func PlanFunction(ctx FunctionContext, c platform.Caller, r *pb.ChangeRecord, re
 		return refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Choose an AI function source record")
 	}
 	sourceRef := f.Object + "/" + source
-	definition, err := platform.CanonicalDigest([]any{owner, f})
+	definition, err := protocol.CanonicalDigest([]any{owner, f})
 	if err != nil {
 		return refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "The AI function definition cannot be bound")
 	}
@@ -125,7 +125,7 @@ func PlanFunction(ctx FunctionContext, c platform.Caller, r *pb.ChangeRecord, re
 	if err != nil {
 		return refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "The AI function dependencies cannot be bound")
 	}
-	hash, _ := platform.CanonicalDigest(string(raw))
+	hash, _ := protocol.CanonicalDigest(string(raw))
 	q := platform.Request{Model: f.Model, Target: target.GetId(), Reply: request.Reply,
 		Payload: protocol.Prompt{System: f.SystemPrompt(), User: string(raw), MaxTokens: f.MaxTokens}}
 	dispatch, problem := ctx.Model(c, r, q, pending, f.ModelOptions.Override(platform.ModelOptions{MaxTokens: f.MaxTokens}))
@@ -221,8 +221,8 @@ func FunctionAllowed(ctx FunctionAccess, app string, binding *FunctionBinding, m
 	if owner == "" {
 		owner = app
 	}
-	definition, err := platform.CanonicalDigest([]any{owner, f})
-	hash, hashErr := platform.CanonicalDigest(prompt.User)
+	definition, err := protocol.CanonicalDigest([]any{owner, f})
+	hash, hashErr := protocol.CanonicalDigest(prompt.User)
 	member, ok := ctx.Member(binding.Member)
 	sourceType, sourceID, sourceOK := strings.Cut(binding.Call.Source, "/")
 	replyType, replyID, replyOK := strings.Cut(record, "/")

@@ -28,7 +28,7 @@ func BindStream(name string, intake *platform.StreamIntake, source Source, conne
 	frozenSource.DefinitionVersion, frozenSource.Published, frozenSource.Versions = 0, "", nil
 	frozenConnection.DefinitionVersion, frozenConnection.Published, frozenConnection.Versions = 0, "", nil
 	frozenConnection.Name, frozenConnection.Title = "", ""
-	hash, err := platform.CanonicalDigest([]any{frozenSource, frozenConnection, intake})
+	hash, err := protocol.CanonicalDigest([]any{frozenSource, frozenConnection, intake})
 	if err != nil {
 		return refuse("The Flow source configuration cannot be bound")
 	}

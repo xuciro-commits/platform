@@ -6,6 +6,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
+	"platformserver/kernel/protocol"
 	"platformserver/kernel/records"
 	persistence "platformserver/kernel/store"
 	"platformserver/platform"
@@ -35,7 +36,7 @@ type Input struct {
 }
 
 func InputHash(tenant, app, name, member string, body []byte) (string, error) {
-	return platform.CanonicalDigest(struct {
+	return protocol.CanonicalDigest(struct {
 		Tenant, App, Name, Member string
 		Body                      []byte
 	}{tenant, app, name, member, body})
@@ -43,7 +44,7 @@ func InputHash(tenant, app, name, member string, body []byte) (string, error) {
 
 func DigestInput(result Input) (string, error) {
 	result.Digest = ""
-	return platform.CanonicalDigest(result)
+	return protocol.CanonicalDigest(result)
 }
 
 func DecodeInput(raw []byte) (Input, error) {

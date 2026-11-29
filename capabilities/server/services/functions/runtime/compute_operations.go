@@ -114,11 +114,11 @@ func Execute(ctx context.Context, host ExecutionHost, tenant string, x platform.
 		out.Result = "delivered"
 	} else {
 		op := b.Definition
-		hash, _ := platform.CanonicalDigest(b.Inputs)
+		hash, _ := ruleprotocol.CanonicalDigest(b.Inputs)
 		if b.SealedInput != nil {
 			hash = b.SealedInput.InputHash
 		}
-		definition, _ := platform.CanonicalDigest([]any{x.App, op, b.Call.Version})
+		definition, _ := ruleprotocol.CanonicalDigest([]any{x.App, op, b.Call.Version})
 		if op.Check() != nil || hash != b.Call.InputHash || definition != b.Call.Definition {
 			out.Detail = "Operation definition or permission differs"
 			return out
@@ -134,7 +134,7 @@ func Execute(ctx context.Context, host ExecutionHost, tenant string, x platform.
 				err = op.Input.Validate(inputs, op.Limits.DataInputBytes)
 			}
 			if err == nil {
-				actual, digestErr := platform.CanonicalDigest(json.RawMessage(inputs))
+				actual, digestErr := ruleprotocol.CanonicalDigest(json.RawMessage(inputs))
 				if digestErr != nil || actual != b.Call.InputHash {
 					err = fmt.Errorf("the sealed input differs from its accepted input hash")
 				}

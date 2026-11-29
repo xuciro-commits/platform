@@ -175,7 +175,7 @@ func StreamBatch(before protocol.FlowInstance, source Source, connection Connect
 		}
 		batch.Signals = append(batch.Signals, protocol.FlowSignal{Key: key, Partition: string(platform.Raw(partition)), At: at, Value: value})
 	}
-	fingerprint, err := platform.CanonicalDigest([]any{batch.Predecessor, batch.Source, batch.Bootstrap, batch.Signals})
+	fingerprint, err := protocol.CanonicalDigest([]any{batch.Predecessor, batch.Source, batch.Bootstrap, batch.Signals})
 	if err != nil {
 		if bootstrap {
 			return protocol.FlowBatch{}, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "The source bootstrap cannot be bound")

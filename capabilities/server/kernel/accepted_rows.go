@@ -122,7 +122,7 @@ func ApplyDirectRows(base *records.Store, rows []acceptedformat.InputRow, member
 				if err != nil {
 					return nil, err
 				}
-				before, err = platform.CanonicalDigest(row)
+				before, err = protocol.CanonicalDigest(row)
 				if err != nil {
 					return nil, err
 				}
@@ -132,8 +132,8 @@ func ApplyDirectRows(base *records.Store, rows []acceptedformat.InputRow, member
 				return nil, fmt.Errorf("direct record predecessor differs")
 			}
 			if prior != nil {
-				old, err := platform.CanonicalDigest(image.History[:previousHistory])
-				actual, actualErr := platform.CanonicalDigest(prior.RecordHistory())
+				old, err := protocol.CanonicalDigest(image.History[:previousHistory])
+				actual, actualErr := protocol.CanonicalDigest(prior.RecordHistory())
 				if err != nil || actualErr != nil || old != actual {
 					return nil, fmt.Errorf("direct record history predecessor differs")
 				}

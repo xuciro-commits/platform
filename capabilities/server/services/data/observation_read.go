@@ -185,7 +185,7 @@ func (o Observations) Prepare(m platform.Member, ref platform.AssetRef, record s
 		}
 		actionVersion = &version
 	}
-	plan.Stamp, err = platform.CanonicalDigest([]any{plan.Info, plan.Entity, plan.Record, plan.Connection, m, plan.Header, actionVersion})
+	plan.Stamp, err = observationprotocol.CanonicalDigest([]any{plan.Info, plan.Entity, plan.Record, plan.Connection, m, plan.Header, actionVersion})
 	if err != nil {
 		return plan, ObservationUnavailable(err)
 	}

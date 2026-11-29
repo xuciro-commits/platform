@@ -6,6 +6,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"maps"
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
+	"platformserver/kernel/protocol"
 	"platformserver/platform"
 	"slices"
 	"time"
@@ -147,7 +148,7 @@ func DecodeRefusal(raw []byte) (Refusal, *pb.Submission, error) {
 
 func DigestRefusal(result Refusal) (string, error) {
 	result.Digest = ""
-	return platform.CanonicalDigest(result)
+	return protocol.CanonicalDigest(result)
 }
 
 func CloneBusinessFact(f platform.BusinessRefusalFact) platform.BusinessRefusalFact {
