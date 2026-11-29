@@ -283,6 +283,7 @@ type RowSource interface {
 	Get(string) *Row
 	GetBatch([]string) map[string]*Row
 	IDs(after string, limit int) []string
+	Count(overlay Index[*Row]) (int, bool)
 }
 
 type Rows struct {
@@ -392,10 +393,8 @@ func (r Rows) Len() int {
 	if r.source == nil {
 		return r.index.Len()
 	}
-	if source, ok := r.source.(*currentRows); ok {
-		if n, counted := source.count(r.index); counted {
-			return n
-		}
+	if n, counted := r.source.Count(r.index); counted {
+		return n
 	}
 	n := 0
 	after := ""

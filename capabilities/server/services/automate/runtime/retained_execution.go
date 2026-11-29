@@ -273,6 +273,8 @@ type RetainedRows[R comparable] struct {
 
 func (s RetainedRows[R]) IDs(after string, limit int) []string { return s.List(after, limit) }
 
+func (s RetainedRows[R]) Count(records.Index[*records.Row]) (int, bool) { return 0, false }
+
 func (s RetainedRows[R]) Get(id string) R {
 	var none R
 	row := s.Fetch(id)

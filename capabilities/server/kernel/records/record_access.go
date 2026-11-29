@@ -492,7 +492,7 @@ func (r *currentRows) decode(id string, current persistence.StateCurrent) *Row {
 	return row
 }
 
-func (r *currentRows) count(overlay Index[*Row]) (int, bool) {
+func (r *currentRows) Count(overlay Index[*Row]) (int, bool) {
 	counter, ok := r.view().(interface {
 		StateCount(context.Context, string, string) (int, error)
 	})
