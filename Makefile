@@ -139,14 +139,15 @@ check:
 
 _check:
 	@printf '\n\033[1mEIDOS · 后端与仓库全检\033[0m\n'
-	@$(STEP) "[1/7]" "Go 编译、vet 与代码格式" 'cd capabilities/server && $(TIMED) "Server Go 编译" $(GO) build ./... && $(TIMED) "Server go vet" $(GO) vet ./... && test -z "$$(gofmt -l .)" && cd ../voice && $(TIMED) "Voice Go 编译" $(GO) build ./... && $(TIMED) "Voice go vet" $(GO) vet ./... && test -z "$$(gofmt -l .)"'
-	@$(STEP) "[2/7]" "模块边界与代码形状棘轮" 'node scripts/check-boundaries.mjs'
-	@$(STEP) "[3/7]" "远程包输入及验收包校验" 'node scripts/package-fixtures.mjs --check'
-	@$(STEP) "[4/7]" "宿主契约零漂移校验" 'mkdir -p .build/contract && cp frontend/src/host/gen/host.ts .build/contract/host.ts && cp frontend/src/host/gen/enterprise-sdk.ts .build/contract/enterprise-sdk.ts && cp capabilities/server/services/apps/pages/page_compat.json .build/contract/page_compat.json && $(MAKE) -s contract && cmp .build/contract/host.ts frontend/src/host/gen/host.ts && cmp .build/contract/enterprise-sdk.ts frontend/src/host/gen/enterprise-sdk.ts && cmp .build/contract/page_compat.json capabilities/server/services/apps/pages/page_compat.json'
-	@$(STEP) "[5/7]" "文档预算与引用检查" 'node scripts/check-docs.mjs'
-	@$(STEP) "[6/7]" "格式纪元：冻结之后只经迁移" 'node scripts/check-epoch.mjs'
-	@$(STEP) "[7/7]" "Git 空白字符检查" 'git diff HEAD --check'
-	@printf '\033[32m✓ 全部 7 项检查通过\033[0m\n\n'
+	@$(STEP) "[1/8]" "Go 编译、vet 与代码格式" 'cd capabilities/server && $(TIMED) "Server Go 编译" $(GO) build ./... && $(TIMED) "Server go vet" $(GO) vet ./... && test -z "$$(gofmt -l .)" && cd ../voice && $(TIMED) "Voice Go 编译" $(GO) build ./... && $(TIMED) "Voice go vet" $(GO) vet ./... && test -z "$$(gofmt -l .)"'
+	@$(STEP) "[2/8]" "模块边界与代码形状棘轮" 'node scripts/check-boundaries.mjs'
+	@$(STEP) "[3/8]" "远程包输入及验收包校验" 'node scripts/package-fixtures.mjs --check'
+	@$(STEP) "[4/8]" "宿主契约零漂移校验" 'mkdir -p .build/contract && cp frontend/src/host/gen/host.ts .build/contract/host.ts && cp frontend/src/host/gen/enterprise-sdk.ts .build/contract/enterprise-sdk.ts && cp capabilities/server/services/apps/pages/page_compat.json .build/contract/page_compat.json && $(MAKE) -s contract && cmp .build/contract/host.ts frontend/src/host/gen/host.ts && cmp .build/contract/enterprise-sdk.ts frontend/src/host/gen/enterprise-sdk.ts && cmp .build/contract/page_compat.json capabilities/server/services/apps/pages/page_compat.json'
+	@$(STEP) "[5/8]" "文档预算与引用检查" 'node scripts/check-docs.mjs'
+	@$(STEP) "[6/8]" "格式纪元：冻结之后只经迁移" 'node scripts/check-epoch.mjs'
+	@$(STEP) "[7/8]" "Git 空白字符检查" 'git diff HEAD --check'
+	@$(STEP) "[8/8]" "过程产物残留：文件名带 scratch" '! git ls-files --cached --others --exclude-standard | grep -i "scratch[^/]*$$"'
+	@printf '\033[32m✓ 全部 8 项检查通过\033[0m\n\n'
 
 check-frontend:
 	@$(TIMED) check-frontend $(MAKE) --no-print-directory _check-frontend
