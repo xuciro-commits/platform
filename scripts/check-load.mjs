@@ -6,6 +6,7 @@ import { createGunzip } from "node:zlib";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
+import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 
 const base = new URL(process.env.PLATFORM_LOAD_BASE ?? "http://127.0.0.1:20296");
 const tenant = process.env.PLATFORM_LOAD_TENANT;
@@ -25,6 +26,7 @@ const fixturePath = join(directory, "fixture.json");
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const userSubject = i => `load${String(i + 1).padStart(5, "0")}`;
 const rowID = i => `r${String(i).padStart(6, "0")}`;
+const epoch = () => performance.timeOrigin + performance.now();
 let measured;
 let administrator;
 let schemas = new Map();
@@ -163,7 +165,7 @@ function connect(index, fixture, stage) {
               resolve();
             }
             if (stage.probe && !stage.notifications.has(index) && result.body.records.some(record => record.note === stage.probe.note)) {
-              stage.notifications.set(index, performance.now() - stage.probe.started);
+              stage.notifications.set(index, epoch() - stage.probe.startedEpoch);
             }
           }
         }
@@ -184,22 +186,69 @@ function connect(index, fixture, stage) {
   });
 }
 
-async function runStage(count, fixture) {
-  const stage = { users: count, ready: 0, streams: [], streamErrors: {}, handshakes: [], frames: 0, notifications: new Map(), http: { latencies: [], statuses: {}, errors: {} }, operations: [], failures: {}, kinds: {} };
-  const connectedAt = performance.now();
+function follow() {
+  const { fixture, indexes, parallel } = workerData;
+  const stage = { ready: 0, streams: [], streamErrors: {}, handshakes: [], frames: 0, notifications: new Map() };
+  parentPort.on("message", message => {
+    if (message.type === "probe") stage.probe = message;
+    if (message.type !== "stop") return;
+    stage.stopping = true;
+    stage.streams.forEach(stream => stream.destroy());
+    parentPort.postMessage({ type: "stopped", frames: stage.frames, notifications: [...stage.notifications.values()], streamErrors: stage.streamErrors });
+  });
   let next = 0;
-  await Promise.all(Array.from({ length: Math.min(25, count) }, async () => {
-    while (next < count) {
-      const i = next++;
+  Promise.all(Array.from({ length: parallel }, async () => {
+    while (next < indexes.length) {
+      const i = indexes[next++];
       try { await connect(i, fixture, stage); } catch {}
     }
+  })).then(() => parentPort.postMessage({ type: "connected", ready: stage.ready, handshakes: stage.handshakes }));
+}
+
+function answer(worker, type) {
+  return new Promise((resolve, reject) => {
+    const onMessage = message => {
+      if (message.type !== type) return;
+      worker.off("message", onMessage);
+      resolve(message);
+    };
+    worker.on("message", onMessage);
+    worker.once("error", reject);
+  });
+}
+
+async function stopFollowers(workers) {
+  const stopped = await Promise.all(workers.map(worker => {
+    const done = answer(worker, "stopped");
+    worker.postMessage({ type: "stop" });
+    return done;
   }));
+  await Promise.all(workers.map(worker => worker.terminate()));
+  return {
+    frames: stopped.reduce((sum, part) => sum + part.frames, 0),
+    notifications: stopped.flatMap(part => part.notifications),
+    streamErrors: stopped.reduce((all, part) => {
+      for (const [key, n] of Object.entries(part.streamErrors)) all[key] = (all[key] ?? 0) + n;
+      return all;
+    }, {}),
+  };
+}
+
+async function runStage(count, fixture) {
+  const stage = { users: count, http: { latencies: [], statuses: {}, errors: {} }, operations: [], failures: {}, kinds: {} };
+  const connectedAt = performance.now();
+  const followers = Math.min(Number(process.env.PLATFORM_LOAD_FOLLOWERS ?? 4), count);
+  const workers = Array.from({ length: followers }, (_, w) => new Worker(new URL(import.meta.url), {
+    workerData: { fixture, indexes: Array.from({ length: count }, (_, i) => i).filter(i => i % followers === w), parallel: Math.ceil(Math.min(25, count) / followers) },
+  }));
+  const connected = await Promise.all(workers.map(worker => answer(worker, "connected")));
+  stage.ready = connected.reduce((sum, part) => sum + part.ready, 0);
+  stage.handshakes = connected.flatMap(part => part.handshakes);
   stage.connectionMs = performance.now() - connectedAt;
   process.stdout.write(`${count} users: ${stage.ready} SSE ready in ${(stage.connectionMs / 1000).toFixed(1)}s\n`);
   if (stage.ready !== count) {
-    stage.stopping = true;
-    stage.streams.forEach(stream => stream.destroy());
-    return { users: count, ready: stage.ready, connectionMs: stage.connectionMs, streamErrors: stage.streamErrors, failed: true };
+    const { streamErrors } = await stopFollowers(workers);
+    return { users: count, ready: stage.ready, connectionMs: stage.connectionMs, streamErrors, failed: true };
   }
   measured = stage;
   const started = performance.now(), pending = new Set();
@@ -227,7 +276,8 @@ async function runStage(count, fixture) {
     const now = performance.now();
     while (started + operation * interval * 1000 / count <= now) issue();
     if (!probe && now >= probeAt) {
-      stage.probe = { note: `Probe ${count}-${Date.now()}`, started: performance.now() };
+      stage.probe = { type: "probe", note: `Probe ${count}-${Date.now()}`, started: performance.now(), startedEpoch: epoch() };
+      workers.forEach(worker => worker.postMessage(stage.probe));
       probe = submit(fixture.object, fixture.first, "edit", { note: stage.probe.note }, undefined, false).then(() => { stage.probe.acceptedMs = performance.now() - stage.probe.started; }).catch(error => { stage.probe.error = error.message; });
     }
     await delay(20);
@@ -236,19 +286,18 @@ async function runStage(count, fixture) {
   editBase += Math.ceil(operation / 20);
   const elapsed = performance.now() - started;
   measured = undefined;
-  stage.stopping = true;
-  stage.streams.forEach(stream => stream.destroy());
+  const { frames, notifications, streamErrors } = await stopFollowers(workers);
   const result = {
-    users: count, ready: stage.ready, connectionMs: stage.connectionMs, handshake: distribution(stage.handshakes), streamErrors: stage.streamErrors,
+    users: count, ready: stage.ready, connectionMs: stage.connectionMs, handshake: distribution(stage.handshakes), streamErrors,
     durationSeconds: duration, elapsedSeconds: elapsed / 1000, targetOpsPerSecond: count / interval,
     completedOpsPerSecond: stage.operations.length / (elapsed / 1000), operations: distribution(stage.operations),
     kinds: Object.fromEntries(Object.entries(stage.kinds).map(([kind, latencies]) => [kind, distribution(latencies)])), operationErrors: stage.failures,
     http: { ...distribution(stage.http.latencies), statuses: stage.http.statuses, transportErrors: stage.http.errors },
-    notifications: { frames: stage.frames, received: stage.notifications.size, expected: count, probeAcceptedMs: stage.probe?.acceptedMs, probeError: stage.probe?.error, ...distribution([...stage.notifications.values()]) },
+    notifications: { frames, received: notifications.length, expected: count, probeAcceptedMs: stage.probe?.acceptedMs, probeError: stage.probe?.error, ...distribution(notifications) },
   };
-  result.failed = Object.keys(stage.failures).length > 0 || Object.keys(stage.streamErrors).length > 0 || !!stage.probe?.error || stage.notifications.size !== count
+  result.failed = Object.keys(stage.failures).length > 0 || Object.keys(streamErrors).length > 0 || !!stage.probe?.error || notifications.length !== count
     || result.kinds.list.p95Ms > 1000 || result.kinds.record.p95Ms > 1000 || result.notifications.p95Ms > 2000;
-  process.stdout.write(`${count} users: ${result.completedOpsPerSecond.toFixed(1)} ops/s, p95 ${result.operations.p95Ms}ms, errors ${Object.values(stage.failures).reduce((a, b) => a + b, 0)}, update ${stage.notifications.size}/${count}\n`);
+  process.stdout.write(`${count} users: ${result.completedOpsPerSecond.toFixed(1)} ops/s, p95 ${result.operations.p95Ms}ms, errors ${Object.values(stage.failures).reduce((a, b) => a + b, 0)}, update ${notifications.length}/${count}\n`);
   return result;
 }
 
@@ -305,7 +354,8 @@ async function restoredFixture() {
   return fixture;
 }
 
-try {
+if (!isMainThread) follow();
+else try {
   if (process.argv.includes("--seed")) await seed();
   else if (process.argv.includes("--run") && process.env.PLATFORM_LOAD_MODE === "writes") {
     const fixture = await restoredFixture();
@@ -323,7 +373,7 @@ try {
       at: new Date().toISOString(), base: base.origin, fixture,
       hardware: { platform: os.platform(), release: os.release(), arch: os.arch(), cpus: os.cpus().length, cpu: os.cpus()[0]?.model, totalMemoryBytes: os.totalmem(), node: process.version },
       profile: { users, configuredMembers: Math.max(...users) + 1, durationSeconds: duration, secondsPerUserOperation: interval, listPercent: 80, recordPercent: 15, editPercent: 5, listLimit: 25, requestTimeoutMs: requestTimeout, distinctMembers: true, database: "isolated PostgreSQL after restart" },
-      boundaries: ["One loopback host and one tenant; client and server share this machine", "Development bearer subjects exclude external OIDC latency", "Each business edit uses a distinct member and record; admin performs seed and endpoint fixture operations", "Latency includes HTTP response parsing; no browser/render measurements", "Notification probe is an extra write, excluded from business operation and HTTP statistics", "Notification probe starts before its accepted write and ends when each client sees that value", "Endpoint baselines run after SSE connections close; member.add includes complete preparation, commit and publication", "Online users describe open SSE connections; throughput is measured separately"], stages: [],
+      boundaries: ["One loopback host and one tenant; client and server share this machine", "Development bearer subjects exclude external OIDC latency", "Each business edit uses a distinct member and record; admin performs seed and endpoint fixture operations", "Latency includes HTTP response parsing; no browser/render measurements", "Notification probe is an extra write, excluded from business operation and HTTP statistics", "Notification probe starts before its accepted write and ends when each client sees that value", "Endpoint baselines run after SSE connections close; member.add includes complete preparation, commit and publication", "Online users describe open SSE connections; throughput is measured separately", "SSE followers run in worker threads so frame parsing does not delay request timing"], stages: [],
     };
     for (const count of users) {
       result.stages.push(await runStage(count, fixture));
