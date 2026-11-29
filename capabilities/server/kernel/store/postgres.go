@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	pgx "github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"go.opentelemetry.io/otel/trace"
 	"io"
 	"log"
@@ -540,9 +539,9 @@ func (j *Postgres) AppendAccepted(ctx context.Context, tenant string, e Entry, k
 			return nil, fmt.Errorf("tenant %s has no state delta owner", tenant)
 		}
 		span.AddEvent("storage.delta")
-		delta, err := j.Delta(saved)
-		if err != nil {
-			return nil, err
+		delta, deltaErr := j.Delta(saved)
+		if deltaErr != nil {
+			return nil, deltaErr
 		}
 		committedDelta = &delta
 		span.AddEvent("storage.write_state")
@@ -557,8 +556,7 @@ func (j *Postgres) AppendAccepted(ctx context.Context, tenant string, e Entry, k
 		err = conn.SendBatch(ctx, &batch).Close()
 	}
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if !commitQueued || errors.As(err, &pgErr) {
+		if !commitQueued || notCommitted(err) {
 			return nil, err
 		}
 		open = false

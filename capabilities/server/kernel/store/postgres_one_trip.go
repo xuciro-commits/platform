@@ -30,12 +30,18 @@ func (j *Postgres) forgetTips(tenant string) {
 func (j *Postgres) rememberTips(tenant string, position int64, d StateDelta, written map[[2]string]StateCurrent) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if len(d.Replacements) > 0 {
+	if len(d.Replacements) > 0 || len(written) > tenantTipsLimit {
 		delete(j.tips, tenant)
 		return
 	}
-	if j.tips == nil || j.tips[tenant] == nil && len(j.tips) >= tipsTenantLimit {
+	if j.tips == nil {
 		j.tips = map[string]*tenantTips{}
+	}
+	if j.tips[tenant] == nil && len(j.tips) >= tipsTenantLimit {
+		for other := range j.tips {
+			delete(j.tips, other)
+			break
+		}
 	}
 	current := j.tips[tenant]
 	if current == nil || current.position != position-1 || len(current.rows)+len(written) > tenantTipsLimit {
@@ -173,10 +179,10 @@ func (j *Postgres) appendInOneTrip(ctx context.Context, tenant string, seq int64
 	var pgErr *pgconn.PgError
 	switch {
 	case failed == nil && tag.String() == "COMMIT":
-	case failed == nil || errors.As(failed, &pgErr) || pgconn.SafeToRetry(failed):
+	case failed == nil || notCommitted(failed):
 		_, _ = conn.Exec(context.Background(), `rollback`)
 		j.forgetTips(tenant)
-		if pgErr == nil || pgErr.Code == "22012" {
+		if !errors.As(failed, &pgErr) || pgErr.Code == "22012" {
 			return nil, false, nil
 		}
 		return nil, true, failed
@@ -191,6 +197,16 @@ func (j *Postgres) appendInOneTrip(ctx context.Context, tenant string, seq int64
 	j.rememberTips(tenant, seq, delta, written)
 	j.committedInOneTrip.Add(1)
 	return &AcceptedWrite{Body: body, Delta: &delta, Fresh: true, AuditSaved: auditSaved, Scope: scope, PriorRecords: priors}, true, nil
+}
+
+// notCommitted reports an error after which the transaction certainly did not commit:
+// the server refused a statement, or pgx failed while preparing or encoding the batch.
+// Statements encoded before the failure may still reach the server, but pgx then
+// terminates the connection, and commit is always the batch's last statement.
+func notCommitted(err error) bool {
+	var pgErr *pgconn.PgError
+	var preprocessing pgx.ErrPreprocessingBatch
+	return errors.As(err, &pgErr) || errors.As(err, &preprocessing) || pgconn.SafeToRetry(err)
 }
 
 // queueAcceptedTail queues what every accepted append writes after its state: the
