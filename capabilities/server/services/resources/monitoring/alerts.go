@@ -30,8 +30,26 @@ type laneSample struct {
 }
 
 type LaneHoldTracker struct {
-	mu      sync.Mutex
-	samples []laneSample
+	mu       sync.Mutex
+	samples  []laneSample
+	lastTick time.Time
+}
+
+func (l *LaneHoldTracker) AllowBackgroundTick(now time.Time, interval time.Duration) bool {
+	if l == nil {
+		return true
+	}
+	t := now.UTC()
+	if t.IsZero() {
+		t = time.Now().UTC()
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.lastTick.IsZero() && t.Sub(l.lastTick) >= 0 && t.Sub(l.lastTick) < interval {
+		return false
+	}
+	l.lastTick = t
+	return true
 }
 
 func (l *LaneHoldTracker) Record(holder string, held time.Duration, at time.Time) {
@@ -264,7 +282,7 @@ func EvaluateAlertRules(rules []protocol.AlertRule, sig AlertSignals) map[string
 	return fired
 }
 
-func ReconcileAlertSubmissions(tenant string, store *records.Store, sig AlertSignals, admins []string) (platform.Member, []*pb.Submission) {
+func ReconcileAlertSubmissions(tenant string, store *records.Store, sig AlertSignals, adminsFn func() []string) (platform.Member, []*pb.Submission) {
 	caller := platform.Member{ID: "app:" + ID, Tenant: tenant}
 	if store == nil {
 		return caller, nil
@@ -284,7 +302,7 @@ func ReconcileAlertSubmissions(tenant string, store *records.Store, sig AlertSig
 	var subs []*pb.Submission
 	for id, ev := range fired {
 		cur, ok := existing[id]
-		if ok && !cur.Archived && cur.State == "open" && cur.Threshold == ev.Threshold && cur.Message == ev.Message {
+		if ok && !cur.Archived && cur.State == "open" && cur.Threshold == ev.Threshold && cur.Severity == ev.Severity {
 			continue
 		}
 		noticeKey := fmt.Sprintf("alert:%s:%s:%d", tenant, id, now.UnixNano())
@@ -301,7 +319,7 @@ func ReconcileAlertSubmissions(tenant string, store *records.Store, sig AlertSig
 			"threshold": ev.Threshold,
 			"unit":      ev.Unit,
 			"noticeKey": noticeKey,
-			"admins":    admins,
+			"admins":    adminsFn(),
 		}
 		subs = append(subs, &pb.Submission{
 			TenantId:       tenant,

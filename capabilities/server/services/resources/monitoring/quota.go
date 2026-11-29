@@ -564,17 +564,13 @@ func PrepareHostBackup(tenant, subject string, status protocol.BackupStatus, rea
 	return caller, sub, audit
 }
 
-func CheckSubmissionHardQuota(m *Monitoring, pos int64, store *records.Store, s *pb.Submission, packages func() map[string]*protocol.InstalledPackage, usage func() protocol.TenantUsage) *platform.Error {
+func CheckSubmissionHardQuota(m *Monitoring, pos int64, store *records.Store, s *pb.Submission, pkgs map[string]*protocol.InstalledPackage, usage func() protocol.TenantUsage) *platform.Error {
 	if QuotaExemptSubmission(s) {
 		return nil
 	}
 	quota := CachedQuota(m, pos, store)
 	if quota == nil {
 		return nil
-	}
-	var pkgs map[string]*protocol.InstalledPackage
-	if packages != nil {
-		pkgs = packages()
 	}
 	return CheckHardQuota(usage(), quota, s, pkgs)
 }

@@ -106,15 +106,11 @@ func (t *Tenant) monitoringRunsFromOwners(m platform.Member, filter monitoring.M
 
 func (t *Tenant) usagePosition() int64 {
 	origin := cmp.Or(t.readOrigin, t)
-	if applied := t.Projection.Current().Applied(); applied > 0 {
-		return applied
-	}
+	var rtPos int64
 	if origin.RuntimePosition != nil {
-		if pos := origin.RuntimePosition(); pos > 0 {
-			return pos
-		}
+		rtPos = origin.RuntimePosition()
 	}
-	return t.SnapshotPosition
+	return cmp.Or(t.Projection.Current().Applied(), rtPos, t.SnapshotPosition)
 }
 
 func (t *Tenant) usageInput(now time.Time) (*monitoring.Monitoring, monitoring.UsageInput) {
@@ -157,13 +153,11 @@ func (t *Tenant) checkInputHardQuota(a platform.AcceptedInputApp, name string, b
 }
 
 func (t *Tenant) checkHardQuota(s *pb.Submission, now time.Time, delta monitoring.StagedQuotaDelta) *platform.Error {
-	origin := cmp.Or(t.readOrigin, t)
-	return monitoring.CheckSubmissionHardQuota(origin.Monitoring, t.usagePosition(), t.Projection, s, func() map[string]*protocol.InstalledPackage {
-		if t.PackageOwner != nil {
-			return t.PackageOwner.InstalledPackages()
-		}
-		return nil
-	}, func() protocol.TenantUsage { return t.quotaUsage(now, delta) })
+	var pkgs map[string]*protocol.InstalledPackage
+	if t.PackageOwner != nil {
+		pkgs = t.PackageOwner.InstalledPackages()
+	}
+	return monitoring.CheckSubmissionHardQuota(cmp.Or(t.readOrigin, t).Monitoring, t.usagePosition(), t.Projection, s, pkgs, func() protocol.TenantUsage { return t.quotaUsage(now, delta) })
 }
 
 func (t *Tenant) notifySoftQuota(now time.Time) {
@@ -188,12 +182,11 @@ func (t *Tenant) notifySoftQuota(now time.Time) {
 }
 
 func (t *Tenant) setHostQuota(req protocol.QuotaRequest, subject string, now time.Time) error {
-	now = cmp.Or(now, Now())
-	caller, sub, audit, err := monitoring.PrepareHostQuota(t.ID, subject, req, now)
+	caller, sub, audit, err := monitoring.PrepareHostQuota(t.ID, subject, req, cmp.Or(now, Now()))
 	if err != nil {
 		return err
 	}
-	if _, refusal := t.submitBackground(caller, sub, now); refusal != nil {
+	if _, refusal := t.submitBackground(caller, sub, cmp.Or(now, Now())); refusal != nil {
 		return refusal
 	}
 	t.AuditLog.Remember(audit)
@@ -222,6 +215,12 @@ func (t *Tenant) runHostBackup(req protocol.BackupRequest, subject string, now t
 	return nil
 }
 
+func (t *Tenant) SyncAlertsTick(now time.Time) {
+	if t.Monitoring != nil && t.Monitoring.LaneTracker().AllowBackgroundTick(now, 15*time.Second) {
+		t.SyncAlerts(now)
+	}
+}
+
 func (t *Tenant) SyncAlerts(now time.Time) {
 	if t.readOrigin != nil || t.businessStopped() || t.quarantined() || t.Monitoring == nil {
 		return
@@ -230,7 +229,6 @@ func (t *Tenant) SyncAlerts(now time.Time) {
 	t.FlushObservations()
 	lane := t.laneHealth(now, true)
 	freeBytes, _, freePct := monitoring.DiskUsage(".")
-	admins := (hostView{t: t}).Holding(controlowner.PlatformApp, controlowner.Admin)
 	var summarize func(time.Time, time.Time) (protocol.ObservationSummary, error)
 	if t.Log() != nil {
 		summarize = func(from, to time.Time) (protocol.ObservationSummary, error) {
@@ -245,7 +243,9 @@ func (t *Tenant) SyncAlerts(now time.Time) {
 			DiskFreePercent: freePct, DiskFreeBytes: freeBytes,
 		}
 		var out []*pb.Submission
-		caller, out = monitoring.ReconcileAlertSubmissions(t.ID, view.Projection, sig, admins)
+		caller, out = monitoring.ReconcileAlertSubmissions(t.ID, view.Projection, sig, func() []string {
+			return (hostView{t: t}).Holding(controlowner.PlatformApp, controlowner.Admin)
+		})
 		return out, nil
 	})
 	for _, sub := range subs {
