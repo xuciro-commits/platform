@@ -49,6 +49,7 @@ type Postgres struct {
 	next     map[string]int64
 	locks    map[string]*sync.Mutex
 	tips     map[string]*tenantTips
+	totals   windowTotals
 
 	committedInOneTrip atomic.Int64
 }

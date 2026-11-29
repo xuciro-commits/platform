@@ -33,6 +33,7 @@ type postgresStateRead struct {
 	values          map[[2]string]json.RawMessage
 	changes         map[[4]string][][]byte
 	firstCandidates map[string][]string
+	totals          *windowTotals
 }
 
 func (j *Postgres) BeginStateRead(ctx context.Context, tenant string, expected int64) (StateReadView, error) {
@@ -48,7 +49,7 @@ func (j *Postgres) beginStateRead(ctx context.Context, tenant string, expected i
 	if err != nil {
 		return nil, err
 	}
-	v := &postgresStateRead{tx: tx, ctx: ctx, tenant: tenant}
+	v := &postgresStateRead{tx: tx, ctx: ctx, tenant: tenant, totals: &j.totals}
 	if err = tx.QueryRow(ctx, `select seq from runtime_tenants where tenant=$1`, tenant).Scan(&v.position); err == nil {
 		if (!atLeast && v.position != expected) || (atLeast && v.position < expected) {
 			err = &StatePositionError{Tenant: tenant, Position: v.position, Applied: expected}
@@ -164,7 +165,15 @@ func (v *postgresStateRead) StateCount(ctx context.Context, tenant, typ string) 
 }
 func (v *postgresStateRead) StateWindow(ctx context.Context, tenant, typ string, window StateWindow) (StateWindowResult, error) {
 	return readState(v, ctx, tenant, func(db stateQueries) (StateWindowResult, error) {
-		return stateWindow(ctx, db, tenant, typ, window, nil)
+		key := windowTotalKey{tenant: tenant, typ: typ, archived: window.Archived}
+		if total, known := v.totals.at(key, v.position); known {
+			return stateWindow(ctx, db, tenant, typ, window, nil, total)
+		}
+		result, err := stateWindow(ctx, db, tenant, typ, window, nil, -1)
+		if err == nil {
+			v.totals.remember(key, v.position, result.Total)
+		}
+		return result, err
 	})
 }
 func (v *postgresStateRead) StateRecord(ctx context.Context, tenant, typ, id string) (json.RawMessage, error) {

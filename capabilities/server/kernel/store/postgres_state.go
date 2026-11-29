@@ -549,7 +549,7 @@ func stateCurrents(ctx context.Context, db stateQueries, tenant, typ string, ids
 	return out, rows.Err()
 }
 
-func stateWindow(ctx context.Context, db stateQueries, tenant, typ string, window StateWindow, snapshot *int64) (StateWindowResult, error) {
+func stateWindow(ctx context.Context, db stateQueries, tenant, typ string, window StateWindow, snapshot *int64, total int) (StateWindowResult, error) {
 	table, where := "runtime_records", "tenant=$1 and type=$2 and ($3::boolean or not query @> '{\"value\":{\"archived\":true}}'::jsonb)"
 	args := []any{tenant, typ, window.Archived}
 	if snapshot != nil {
@@ -557,9 +557,11 @@ func stateWindow(ctx context.Context, db stateQueries, tenant, typ string, windo
 		where += " and snapshot_seq=$4"
 		args = append(args, *snapshot)
 	}
-	var out StateWindowResult
-	if err := db.QueryRow(ctx, `select count(*) from `+table+` where `+where, args...).Scan(&out.Total); err != nil {
-		return out, err
+	out := StateWindowResult{Total: total}
+	if total < 0 {
+		if err := db.QueryRow(ctx, `select count(*) from `+table+` where `+where, args...).Scan(&out.Total); err != nil {
+			return out, err
+		}
 	}
 	if window.Limit == 0 {
 		return out, nil
