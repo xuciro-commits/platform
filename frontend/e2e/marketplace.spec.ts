@@ -35,11 +35,11 @@ test("blank tenant: an administrator installs CRM from the marketplace after rev
   await expect(page.getByRole("link", { name: "CRM", exact: true })).toHaveCount(0);
 
   await open(page, "Delivery", "Marketplace");
-  const crm = page.getByRole("listitem").filter({ hasText: /^CRM/ }).filter({ hasText: `crm · ${input("crm").version}` }).first();
+  const crm = page.getByRole("listitem").filter({ hasText: /^CRM/ }).filter({ hasText: `crm · ${input("crm-next").version}` }).first();
   await expect(crm).toBeVisible({ timeout: 30_000 });
   await crm.getByRole("button", { name: "Install", exact: true }).click();
   const wizard = page.getByRole("dialog", { name: /Install from URL or file/ });
-  await expect(wizard.getByText(input("crm").sha256, { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(wizard.getByText(input("crm-next").sha256, { exact: true })).toBeVisible({ timeout: 30_000 });
   await addToLibrary(wizard);
   await expect(wizard.getByText(/salesrep/).first()).toBeVisible();
   await wizard.getByRole("button", { name: "Continue", exact: true }).click();

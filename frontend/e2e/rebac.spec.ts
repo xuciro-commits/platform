@@ -8,7 +8,7 @@ test("self-service request, withdraw, inbox & admin approval, and temporary gran
   await page.getByRole("button", { name: "Request access", exact: true }).click();
 
   let dialog = page.getByRole("dialog");
-  await dialog.getByRole("combobox", { name: /^Application/ }).click();
+  await dialog.getByRole("combobox", { name: /^Application/ }).or(dialog.getByRole("button", { name: /^Application/ })).click();
   await page.getByRole("option", { name: /\(platform\)/ }).click();
   await dialog.getByRole("combobox", { name: /^Role/ }).click();
   await page.getByRole("option", { name: /Auditor/ }).click();
@@ -27,7 +27,7 @@ test("self-service request, withdraw, inbox & admin approval, and temporary gran
 
   await settings.getByRole("button", { name: "Request access", exact: true }).click();
   dialog = page.getByRole("dialog").last();
-  await dialog.getByRole("combobox", { name: /^Application/ }).click();
+  await dialog.getByRole("combobox", { name: /^Application/ }).or(dialog.getByRole("button", { name: /^Application/ })).click();
   await page.getByRole("option", { name: /\(platform\)/ }).click();
   await dialog.getByRole("combobox", { name: /^Role/ }).click();
   await page.getByRole("option", { name: /Auditor/ }).click();
