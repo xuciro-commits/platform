@@ -118,3 +118,55 @@ test("assistant: a member asks who won the most this month, gets a record link, 
   await expect(page.getByText("crm_deal_edit", { exact: true })).toBeVisible();
   await expect(page.getByText("script/assistant", { exact: true })).toBeVisible();
 });
+
+async function rpc(page: Page, headers: Record<string, string>, method: string, params: Record<string, unknown>) {
+  const response = await page.request.post("/mcp", { headers, data: { jsonrpc: "2.0", id: Date.now(), method, params } });
+  expect(response.ok()).toBeTruthy();
+  return { body: await response.json() as { result: Record<string, unknown> }, session: response.headers()["mcp-session-id"] };
+}
+
+test("builder agent: an MCP client with a builder's token builds a type and submits it; a person approves the publish and the type takes records", async ({ page }) => {
+  await signIn(page);
+  const suffix = Date.now().toString(36);
+  const draft = `SERVICE-${suffix}`;
+  const name = `ticket${suffix}`;
+  await submit(page, "platform.token.issue", "platform.token", `mcp-${suffix}`, { label: "MCP builder" });
+  const own = await page.evaluate(() => JSON.parse(sessionStorage.getItem("platform:session")!) as { token: string; tenant: string });
+  const minted = await page.request.get(`/v1/tokens/mcp-${suffix}/secret`, { headers: { authorization: `Bearer ${own.token}`, "platform-tenant": own.tenant } });
+  const { secret } = await minted.json() as { secret: string };
+  expect(secret).toMatch(/^pat_/);
+  const headers = { authorization: `Bearer ${secret}`, "platform-tenant": own.tenant, "content-type": "application/json" };
+  const opened = await rpc(page, headers, "initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "builder-agent", version: "1" } });
+  const withSession = { ...headers, "Mcp-Session-Id": opened.session };
+  const call = async (tool: string, args: Record<string, unknown>) => (await rpc(page, withSession, "tools/call", { name: tool, arguments: args })).body.result.structuredContent as Record<string, unknown>;
+
+  const listed = (await rpc(page, withSession, "tools/list", {})).body.result.tools as { name: string; "x-platform-risk"?: string }[];
+  expect(listed.find((tool) => tool.name === "build_object_create")?.["x-platform-risk"]).toBe("direct");
+  expect(listed.find((tool) => tool.name === "build_object_edit")?.["x-platform-risk"]).toBe("direct");
+  expect(listed.find((tool) => tool.name === "build_object_publish")?.["x-platform-risk"]).toBe("ask");
+
+  const title = { name: "title", title: "Title", type: "text", required: true, search: true };
+  expect((await call("build_object_create", { target: draft, payload: { project: "sales", name, title: "服务工单", plural: "服务工单", display: "title", fields: [title] } })).status).toBe("accepted");
+  expect((await call("build_object_edit", { target: draft, payload: { fields: [title, { name: "customer", title: "Customer", type: "text" }, { name: "due", title: "Due", type: "date" }] } })).status).toBe("accepted");
+  const asked = await call("build_object_publish", { target: draft });
+  expect(asked.status).toBe("pending_approval");
+
+  await page.goto(`/ontology/object-types/${draft}`);
+  await expect(page.getByRole("heading", { level: 1, name: "服务工单" })).toBeVisible();
+  await expect(page.getByText("Draft", { exact: true })).toBeVisible();
+
+  const question = new URL(String(asked.link));
+  await page.goto(question.pathname + question.search);
+  await expect(page.getByText("Publishing changes what the whole workspace runs; a person approves it.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.getByText("Question approved.", { exact: true }).first()).toBeVisible();
+
+  await page.goto(`/ontology/object-types/${draft}`);
+  await expect(page.getByText("Published", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Open records" }).click();
+  await page.getByRole("button", { name: "New" }).click();
+  const form = page.getByRole("dialog");
+  await form.getByRole("textbox", { name: "Title" }).fill("空调不制冷");
+  await form.getByRole("button", { name: "Create" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "空调不制冷" })).toBeVisible();
+});

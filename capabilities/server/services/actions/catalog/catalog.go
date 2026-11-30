@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"cmp"
 	"fmt"
 	"reflect"
 	"slices"
@@ -9,6 +10,8 @@ import (
 	"platformserver/kernel/records"
 	"platformserver/platform"
 )
+
+const definitions = "build."
 
 func payloadColumns(columns []platform.FieldInfo) []platform.Field {
 	if len(columns) == 0 {
@@ -158,8 +161,12 @@ func EntityActions(e platform.RecordType) []platform.Action {
 					description = fmt.Sprintf("Apply %s to %s.", t.Name, article(info.Title))
 				}
 			}
+			ask, askReason := t.Ask, t.AskReason
+			if t.Name == "publish" && strings.HasPrefix(e.Type, definitions) {
+				ask, askReason = true, cmp.Or(askReason, "Publishing changes what the whole workspace runs; a person approves it.")
+			}
 			out = append(out, platform.Action{Schema: e.Type + "." + t.Name, Reverse: reverses[i], Target: e.Type, Capability: c, Title: title,
-				Description: description, Payload: payload, Roles: t.Roles, Adoption: t.Adoption, Approval: t.Approval, Ask: t.Ask, AskReason: t.AskReason, DeferRequired: t.DeferRequired, ConfirmationOnly: t.ConfirmationOnly, Open: t.Open})
+				Description: description, Payload: payload, Roles: t.Roles, Adoption: t.Adoption, Approval: t.Approval, Ask: ask, AskReason: askReason, DeferRequired: t.DeferRequired, ConfirmationOnly: t.ConfirmationOnly, Open: t.Open})
 			if t.Approval != nil && t.Approval.Pending != "" {
 				for _, m := range [][2]string{{platform.ApprovalHeld, "Hold for approval"}, {platform.ApprovalRejected, "Mark rejected"}, {platform.ApprovalReturned, "Return from approval"}} {
 					suffix, title := m[0], m[1]

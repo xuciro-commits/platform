@@ -602,6 +602,7 @@
   "This change is no longer waiting for your confirmation": "这项更改已不在等你确认",
   "The model did not answer: {detail}": "模型没有回答：{detail}",
   "The conversation could not be read": "读不了这段对话",
+  "Publishing changes what the whole workspace runs; a person approves it.": "发布会改变整个工作区的运行内容，需要人批准。",
   "The assistant stopped after {count} steps without an answer; ask a narrower question": "助手走了 {count} 步仍没有答案；请把问题问得更具体",
   "Choose a different external target": "请选择其他外部目标",
   "Choose a listed value.": "请从列表中选择。",
