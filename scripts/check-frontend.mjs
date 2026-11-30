@@ -15,6 +15,8 @@ const allowedPackages = [
   "@codemirror/view",
   "@heroicons/react",
   "@stylexjs/stylex",
+  "@xyflow/react",
+  "elkjs",
   "lucide-react",
   "pdfjs-dist",
   "react",
@@ -29,7 +31,7 @@ const allowedPackages = [
   "typescript",
   "vite",
 ];
-const allowedImports = [/^\.\.?\//, /^react$/, /^react-dom\/client$/, /^@astryxdesign\//, /^@codemirror\/(autocomplete|lint|state|view)$/, /^@stylexjs\/stylex$/, /^@heroicons\/react\//, /^pdfjs-dist(\/|$)/, /^recharts$/, /^virtual:stylex:/];
+const allowedImports = [/^\.\.?\//, /^react$/, /^react-dom\/client$/, /^@astryxdesign\//, /^@codemirror\/(autocomplete|lint|state|view)$/, /^@stylexjs\/stylex$/, /^@heroicons\/react\//, /^pdfjs-dist(\/|$)/, /^recharts$/, /^@xyflow\/react$/, /^elkjs\/lib\/elk\.bundled\.js$/, /^virtual:stylex:/];
 const rawElements = { "router.tsx": ["a"], "pages/ExpressionEditor.tsx": ["div"] };
 const visibleProps = "label|title|description|placeholder|tooltip|heading|subheading|superheading|aria-label|buttonLabel|cancelLabel|actionLabel";
 

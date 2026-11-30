@@ -14,7 +14,7 @@
 - 手写文件不超过 600 行；注释遵循根 `AGENTS.md`。
 - 依赖是固定的一组：Astryx（组件、官方主题、命令行，三者同一版本，一起升级）、StyleX、Heroicons、React、Vite、TypeScript；
   验收用 Playwright。专用库负责人定了三个，到用它的那一行再加进 `package.json` 与检查的白名单：
-  PDF 预览 `pdfjs-dist`（用时才加载）、图表 `recharts`（与官方模板一致）、节点画布 `@xyflow/react` 与 `elkjs`（阶段 3）、代码与公式编辑器一个（阶段 3，到时选定）。其余新增依赖先问负责人。
+  PDF 预览 `pdfjs-dist`（用时才加载）、图表 `recharts`（与官方模板一致）、节点画布 `@xyflow/react` 与 `elkjs`（`FlowCanvas` 用时才加载）、代码与公式编辑器一个（阶段 3，到时选定）。其余新增依赖先问负责人。
 
 ## 三层
 
@@ -183,7 +183,7 @@ export default recordList({
 | `SettingsPage` | 设置页：左列各应用，右边按设置的类型出控件，失焦、回车或切换即提交；窄屏先列表后详情 | 官方 `settings-sidebar`，行取自 `SettingsRows`（个人设置对话框共用） |
 
 入口形状建在表现上：`recordList`（一类记录）、`resourceList`（一类资源的目录）、
-`objectBrowser`（所有已发布的业务类型）、`listPage`（任意读取路径）、`treeList`（层级）、`dashboardPage`、`settingsPage`（按应用分组的设置）。
+`objectBrowser`（所有已发布的业务类型）、`listPage`（任意读取路径）、`treeList`（层级）、`canvasPage`（任意读取路径画成节点图）、`dashboardPage`、`settingsPage`（按应用分组的设置）。
 `listPage` 可按答案出列、接着读下一页、把搜索交给宿主，并把动作放进页头“新建”与详情栏；
 新建要填的必填参数里有表单填不了的（json），就不出“新建”。
 

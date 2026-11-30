@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { type Locator, type Page, expect, test } from "@playwright/test";
-import { open, property, signIn, submit } from "./support";
+import { metadata, open, property, signIn, submit } from "./support";
 
 const legacy = process.env.TRUNK_LEGACY_DATABASE ?? "";
 const legacySQL = (query: string) => execFileSync("docker", [...JSON.parse(process.env.TRUNK_LEGACY_PSQL ?? "[]") as string[], query], { encoding: "utf8" });
@@ -105,6 +105,12 @@ test("data: a legacy PostgreSQL table becomes customers, and an external change 
   await pulled(page, "1 read · 0 created · 1 updated · 0 failed · 0 archived");
   await page.goto("/ontology/objects/sales.customer/C-1001");
   await expect(property(page, "City")).toContainText("无锡");
+
+  await open(page, "Data", "Lineage");
+  await expect(page.getByRole("img", { name: "旧 CRM 数据库 → 旧客户" })).toBeAttached();
+  await expect(page.getByRole("img", { name: "旧客户 → Customer" })).toBeAttached();
+  await page.getByRole("link", { name: "旧 CRM 数据库" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "旧 CRM 数据库" })).toBeVisible();
 });
 
 test("data: a dataset's versions show their rows, and a pipeline previews and runs from one version to the next", async ({ page }) => {
@@ -142,6 +148,7 @@ test("data: a dataset's versions show their rows, and a pipeline previews and ru
 
   await page.getByRole("link", { name: "Details", exact: true }).click();
   await act(page, "Publish");
+  await expect(metadata(page, "Updated")).toContainText("app:build");
   await act(page, "Run now");
   await ran(page, "苏州客户", "v2 → v1");
 });
