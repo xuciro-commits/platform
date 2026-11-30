@@ -10,6 +10,7 @@ import { useSearch } from "../router";
 import { type RecordHome, useRecordHome } from "../recordRoutes";
 import { useAct } from "./act";
 import { ActionDialog } from "./ActionDialog";
+import { RevealDialog } from "./RevealDialog";
 import type { Values } from "./describe";
 import type { ImportTarget } from "./ImportWizard";
 
@@ -26,7 +27,7 @@ export type ListDefinition<Answer, Row> = Omit<ListShape<Answer, Row>, "columns"
   link?: (row: Row, recordHref: RecordHome) => string;
   columns: EntryColumn<Row>[] | { (answer: Answer): EntryColumn<Row>[] };
   more?: (answer: Answer) => string | undefined;
-  actions?: { create?: string; row?: (row: Row) => RowAction[] };
+  actions?: { create?: string; row?: (row: Row) => RowAction[]; target?: Api.Field; reveal?: (id: string) => string };
   createLabel?: string;
   secondaryCreate?: { schema: string; label: string; creator: (props: { onClose: () => void }) => ReactNode };
   creator?: (props: { onClose: () => void }) => ReactNode;
@@ -40,7 +41,7 @@ type Later<Answer> = { path?: string; answers: Answer[]; loading: boolean };
 const quoteCell = (cell: string) => `"${cell.replaceAll("\"", "\"\"")}"`;
 
 function nameOf(payload: Values) {
-  const words = String(payload.title ?? payload.name ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+  const words = String(payload.title ?? payload.name ?? payload.label ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
   return `${/^[a-z]/.test(words) ? words : `n${words && `-${words}`}`}-${crypto.randomUUID().slice(0, 6)}`;
 }
 
@@ -100,6 +101,9 @@ export function listPage<Answer, Row>(definition: ListDefinition<Answer, Row>) {
     const creatable = create ? !create.payload.some((parameter) => parameter.required && !enterable(parameter)) : Boolean(definition.creator && !definition.actions?.create && first.status === "ready");
     const importTarget = first.status === "ready" && definition.import ? definition.import(first.data, action) : undefined;
     const [creating, setCreating] = useState(false);
+    const [revealed, setRevealed] = useState("");
+    const target = definition.actions?.target;
+    const reveal = definition.actions?.reveal;
     const [secondaryCreating, setSecondaryCreating] = useState(false);
     const secondary = definition.secondaryCreate;
     const secondaryAllowed = Boolean(secondary && action(secondary.schema));
@@ -194,9 +198,17 @@ export function listPage<Answer, Row>(definition: ListDefinition<Answer, Row>) {
         {secondaryCreating && secondaryAllowed && secondary && secondary.creator({ onClose: () => setSecondaryCreating(false) })}
         {creating && creatable && definition.creator && definition.creator({ onClose: () => setCreating(false) })}
         {creating && create && !definition.creator && (
-          <ActionDialog action={create} heading={t(create.title)} confirm={t("Create")} onClose={() => setCreating(false)} onDone={() => setCreating(false)}
-            perform={async (payload) => void (await send(create, typeof payload.id === "string" ? payload.id : nameOf(payload), payload))} />
+          <ActionDialog action={target ? { ...create, payload: [target, ...create.payload] } : create} heading={t(create.title)} confirm={t("Create")}
+            onClose={() => setCreating(false)} onDone={() => setCreating(false)}
+            perform={async ({ ...payload }) => {
+              const chosen = target ? String(payload[target.name]) : undefined;
+              if (target) delete payload[target.name];
+              const id = chosen ?? (typeof payload.id === "string" ? payload.id : nameOf(payload));
+              await send(create, id, payload);
+              if (reveal) setRevealed((await request<{ secret: string }>(reveal(id))).secret);
+            }} />
         )}
+        {revealed && create && <RevealDialog title={t(create.title)} secret={revealed} onClose={() => setRevealed("")} />}
       </>
     );
   };

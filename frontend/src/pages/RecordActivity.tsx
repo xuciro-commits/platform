@@ -11,7 +11,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Token } from "@astryxdesign/core/Token";
 import { colorVars, radiusVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
-import { ChatBubbleLeftIcon, ChevronDownIcon, ChevronRightIcon, DocumentTextIcon, PencilSquareIcon } from "@heroicons/react/24/outline";
+import { ChatBubbleLeftIcon, ChevronDownIcon, ChevronRightIcon, DocumentTextIcon, NoSymbolIcon, PencilSquareIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
 import { type KeyboardEvent, useRef, useState } from "react";
 import { type Api, type Read, useRead, reasonOf, send } from "../host";
@@ -30,6 +30,7 @@ type Event =
   | ChangeEvent
   | { kind: "comment"; key: string; at: string; by: string; text: string }
   | { kind: "activity"; key: string; at: string; by: string; title: string; text: string }
+  | { kind: "refusal"; key: string; at: string; by: string; title: string; text: string }
   | { kind: "followup"; key: string; at: string; by: string; item: FollowUp };
 type TimelineItem =
   | Event
@@ -94,6 +95,7 @@ export function RecordActivity({ described, id, comments, catalog, entities }: {
   const root = `/v1/records/${described.type}/${encodeURIComponent(id)}/sections`;
   const activity = useRead<Api.RecordSectionView>(`${root}/activity`);
   const history = useRead<Api.RecordSectionView>(`${root}/history`);
+  const refusals = useRead<Api.BusinessRefusalPage>(`/v1/business-refusals?type=${encodeURIComponent(described.type)}&id=${encodeURIComponent(id)}`);
   const comment = catalog.find((action) => action.schema === "platform.comment.add");
   const directory = useRead<Api.MemberOption[]>(comment ? "/v1/member-directory" : null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -220,6 +222,11 @@ export function RecordActivity({ described, id, comments, catalog, entities }: {
       events.push({ kind: "activity", key: `activity-${index}`, at: note.at, by: note.by, title: t(note.title), text: note.text });
     }
   }
+  if (refusals.status === "ready") {
+    for (const refusal of refusals.data.records) {
+      events.push({ kind: "refusal", key: `refusal-${refusal.key}`, at: refusal.at, by: refusal.member, title: t(described.action(refusal.action)?.title ?? "Changed"), text: t(refusal.message) });
+    }
+  }
   if (comments.status === "ready") {
     for (const message of (comments.data.comments ?? []) as Comment[]) {
       events.push({ kind: "comment", key: message.id, at: message.created.at, by: message.by, text: message.text });
@@ -331,7 +338,7 @@ export function RecordActivity({ described, id, comments, catalog, entities }: {
         {items.map((item, position) => {
           const last = position === items.length - 1;
           const actor = person(item.by);
-          const glyph = item.kind === "comment" ? ChatBubbleLeftIcon : item.kind === "activity" ? DocumentTextIcon : item.kind === "followup" ? item.item.icon : PencilSquareIcon;
+          const glyph = item.kind === "comment" ? ChatBubbleLeftIcon : item.kind === "activity" ? DocumentTextIcon : item.kind === "refusal" ? NoSymbolIcon : item.kind === "followup" ? item.item.icon : PencilSquareIcon;
           const open = (item.kind === "group" || (item.kind === "change" && Boolean(item.ai))) && expanded.has(item.key);
           const ai = item.kind === "change" ? item.ai : undefined;
           const aiUsage = ai ? formatAIUsage(locale, ai) : "";
@@ -350,6 +357,7 @@ export function RecordActivity({ described, id, comments, catalog, entities }: {
                       {item.kind === "comment" ? <Text type="body" weight="medium">{actor}</Text> : <PersonLabel id={item.by} name={actor} size="xsm" weight="medium" />}
                       <Text type="body" color="secondary">{item.kind === "comment" ? t("Commented") : item.kind === "group" ? item.items[0].title : item.kind === "followup" ? item.item.kind : item.title}</Text>
                       {ai && <Token size="sm" color="blue" label={t("AI")} />}
+                      {item.kind === "refusal" && <Token size="sm" color="red" label={t("Refused")} />}
                     </HStack>
                     <HStack xstyle={styles.stamp}>
                       <TemporalValue value={item.at} kind="datetime" mode="relative" size="xs" surface="inline" />
@@ -427,7 +435,7 @@ export function RecordActivity({ described, id, comments, catalog, entities }: {
                       <Text type="body">{item.text}</Text>
                     </VStack>
                   )}
-                  {item.kind === "activity" && item.text && (
+                  {(item.kind === "activity" || item.kind === "refusal") && item.text && (
                     <Card padding={3}>
                       <Text type="body">{item.text}</Text>
                     </Card>

@@ -1,6 +1,6 @@
 import { type Page, expect, test } from "@playwright/test";
 import type { Api } from "../src/host";
-import { open } from "./support";
+import { open, submit } from "./support";
 
 async function signInAs(page: Page, member: string, tenant: string) {
   await page.goto("/");
@@ -284,4 +284,29 @@ test("alerts: data-driven rules surface in host console, operations alerts and n
   await open(page, "Operations", "Alerts");
   await expect(page.getByText("Workspace backup failed", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Host disk free space below threshold", { exact: true })).toHaveCount(0);
+});
+
+test("runtime: a schedule shows its next run and opens its record, and an undelivered effect is retried or discarded", async ({ page }) => {
+  await signInAs(page, "admin-1", "acceptance");
+  await open(page, "Operations", "Schedules");
+  const schedule = page.getByRole("row").filter({ hasText: /Daily CRM refresh|每日/ }).first();
+  await expect(schedule).toBeVisible();
+  await schedule.getByRole("link").first().click();
+  await expect(page).toHaveURL(/build\.schedule|\/schedules\//);
+
+  await submit(page, "platform.endpoint.add", "platform.endpoint", "trunk-unreachable", {
+    url: "http://127.0.0.1:9/hook", secret: "trunk-hook-signing", allowPrivate: true, events: ["platform.comment.add"],
+  });
+  await submit(page, "platform.comment.add", "platform.comment", crypto.randomUUID(), { target: "sales.opportunity/OPP-001", text: "Effect probe" });
+  await open(page, "Operations", "Effects");
+  const effect = page.getByRole("row").filter({ hasText: "platform.comment.add" }).first();
+  await expect(effect).toBeVisible();
+  await effect.click();
+  const retry = page.getByRole("button", { name: "Retry effect" });
+  const discard = page.getByRole("button", { name: "Discard effect" });
+  await expect(retry.or(discard)).toBeVisible();
+  const label = await retry.isVisible() ? "Retry effect" : "Discard effect";
+  await page.getByRole("button", { name: label }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: label }).click();
+  await expect(page.getByText(`Done: ${label}`, { exact: false }).first()).toBeVisible();
 });

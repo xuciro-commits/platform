@@ -471,6 +471,41 @@ test("settings: an app's setting changes in place and survives a reload", async 
 });
 
 
+test("tokens and AI: issue a token shown once, revoke it, set and remove an AI limit, and read AI usage", async ({ page }) => {
+  await signIn(page);
+  await open(page, "Admin", "Personal tokens");
+  await page.getByRole("button", { name: "Issue token" }).first().click();
+  const issue = page.getByRole("dialog", { name: "Issue personal token" });
+  await issue.getByRole("textbox", { name: "Name" }).fill("Nightly export");
+  await issue.getByRole("button", { name: "Create" }).click();
+  const shown = page.getByRole("dialog", { name: "Issue personal token" });
+  await expect(shown.getByText("Copy it now")).toBeVisible();
+  await expect(shown.getByText(/^pat_/)).toBeVisible();
+  await shown.getByRole("button", { name: "Done" }).click();
+  const token = page.getByRole("row", { name: /Nightly export/ });
+  await token.click();
+  await page.getByRole("button", { name: "Revoke personal token" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Revoke personal token" }).click();
+  await expect(token).toHaveCount(0);
+
+  await open(page, "Admin", "AI limits");
+  await page.getByRole("button", { name: "Set limit" }).first().click();
+  const limit = page.getByRole("dialog", { name: "Set AI limit" });
+  await limit.getByRole("combobox", { name: "Member" }).click();
+  await page.getByRole("option", { name: /王丹/ }).click();
+  await limit.getByRole("spinbutton", { name: "Tokens a day" }).fill("50000");
+  await limit.getByRole("button", { name: "Create" }).click();
+  const row = page.getByRole("row", { name: /50000/ });
+  await expect(row).toBeVisible();
+  await row.click();
+  await page.getByRole("button", { name: "Remove AI limit" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Remove AI limit" }).click();
+  await expect(row).toHaveCount(0);
+
+  await open(page, "Admin", "AI usage");
+  await expect(page.getByRole("heading", { level: 1, name: "AI usage", exact: true })).toBeVisible();
+});
+
 test("menu: representative entries from data, operations and administration open their pages", async ({ page }) => {
   await signIn(page);
   for (const [app, entry] of [["Data", "Datasets"], ["Operations", "Health"], ["Admin", "Members"]]) {

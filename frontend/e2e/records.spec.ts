@@ -292,6 +292,8 @@ test("leave: a refused inline edit asks whether to stay or discard", async ({ pa
   await expect(page.getByRole("heading", { level: 1, name: "Opportunities" })).toBeVisible();
   await page.getByRole("link", { name: "车队追踪上线" }).click();
   await expect(property(page, "Subject")).toHaveText("车队追踪上线");
+  await page.getByRole("link", { name: "Activity", exact: true }).click();
+  await expect(page.getByText("Refused", { exact: true }).first()).toBeVisible();
 });
 
 

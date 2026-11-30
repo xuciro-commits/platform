@@ -97,7 +97,8 @@ func New(tenant string, authorities platform.Authorities) *AI {
 			Description: "Stop calls to a model.", Payload: []platform.Field{}},
 		platform.Action{Schema: SchemaLimitSet, Target: LimitType, New: true, Capability: "limits", Title: "Set AI limit", Roles: admin,
 			Description: "Limit what one member, agent or app (target its member ID) may call: tokens a day and calls a minute, in place of the defaults in the AI settings.",
-			Payload:     []platform.Field{f("dailyTokens", "integer", "Tokens a day; 0: the default", false), f("perMinute", "integer", "Calls a minute; 0: the default", false)}},
+			Payload: []platform.Field{{Name: "dailyTokens", Label: "Tokens a day", Type: "integer", Description: "Tokens a day; 0: the default"},
+				{Name: "perMinute", Label: "Calls a minute", Type: "integer", Description: "Calls a minute; 0: the default"}}},
 		platform.Action{Schema: SchemaLimitRemove, Target: LimitType, Capability: "limits", Title: "Remove AI limit", Roles: admin,
 			Description: "Return a member, agent or app to the default limits.", Payload: []platform.Field{}},
 	}...)...), ProviderType, ModelType, LimitType, trainingPolicyType, trainingCandidateType)}
@@ -474,7 +475,7 @@ func (a *AI) Read(c platform.Caller, name string) (any, *platform.Error) {
 		if !admin {
 			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED}
 		}
-		out := slices.Collect(maps.Values(a.limits))
+		out := append([]Limit{}, slices.Collect(maps.Values(a.limits))...)
 		slices.SortFunc(out, func(x, y Limit) int { return strings.Compare(x.Member, y.Member) })
 		return out, nil
 	case "ai-models":

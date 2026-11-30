@@ -30,9 +30,7 @@
 ### 5.8 产品面补齐
 
 - 宿主已有、前端没有的产品块，按 plan“SaaS 产品矩阵”归到应用，写进 [ux](ux.md) 的应用表，每块是类型生成的列表或记录页：
-  - 管理：个人令牌（`/v1/tokens`）、AI 用量与限额（`/v1/ai-usage`、`/v1/ai-limits`）。
   - 宿主：总览与告警（`/v1/host/overview`、`/v1/monitoring/alerts`）、套餐（`/v1/host/plans`）、租户记录页（支持接入、迁移、制品）。
-  - 运行：计划任务、副作用、业务拒绝（`/v1/schedules`、`/v1/effects`、`/v1/business-refusals`）。
 - 验收：每块在 trunk 里有一步打开它并做一次它的主动作。
 
 ## 之后的项
