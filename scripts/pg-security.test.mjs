@@ -106,6 +106,25 @@ test("租户隔离：直接读取及伪造提交不能跨工作区", async () =>
   assert.deepEqual((await json(a, record)).record, before.record);
 });
 
+test("个人令牌是程序调用者：发布定义进收件箱，启用发布只给人", async () => {
+  const a = seat("audit-a"), tokenId = key(), project = key(), type = project + ".item";
+  await submit(a, "platform.token.issue", "platform.token", tokenId, { label: "Audit agent" });
+  const program = { tenant: "audit-a", subject: (await json(a, "/v1/tokens/" + tokenId + "/secret")).secret };
+  await submit(program, "build.app.create", "build.app", project, { name: project, title: project });
+  await submit(program, "build.object.create", "build.object", type, {
+    name: "item", project, title: "Audit item", plural: "Audit items", display: "note",
+    fields: [{ name: "note", title: "Note", type: "text", required: true }],
+  });
+  const asked = await submit(program, "build.object.publish", "build.object", type, {}, 1);
+  assert.equal(asked.record.submission.target.type, "work.question");
+  assert.ok(JSON.stringify(await json(a, "/v1/inbox")).includes("work.question/" + asked.record.submission.target.id));
+  const activate = await request(program, "/v1/releases/active", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ candidateId: "audit", key: key() }),
+  });
+  assert.equal(activate.status, 409);
+  assert.match(await activate.text(), /a person activates releases/);
+});
+
 test("租户隔离：相同业务与附件 ID 的读取、写入和 CSV 导出互不串扰", async () => {
   const a = seat("audit-a"), b = seat("audit-b");
   const project = key(), id = "SAME-ID", file = "same-file", privateFile = "private-file";

@@ -373,7 +373,7 @@ func (d *Console) MemberByToken(secret string, now time.Time) (platform.Member, 
 		if out.Scopes == nil {
 			out.Scopes = []string{"*"}
 		}
-		return out, true
+		return protocol.WithAICaller(out, &protocol.AICaller{Kind: "token", Name: t.Label}), true
 	}
 	return platform.Member{}, false
 }

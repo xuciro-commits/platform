@@ -181,7 +181,7 @@ func (g Tools) Serve(w http.ResponseWriter, r *http.Request, m platform.Member) 
 
 func withMCPCaller(m platform.Member, client mcpClientInfo, tool string, meta mcpCallMeta) platform.Member {
 	caller := runtimeprotocol.ReadAICaller(m)
-	if caller == nil {
+	if caller == nil || caller.Kind == "token" {
 		caller = &runtimeprotocol.AICaller{
 			Kind:    "mcp",
 			Name:    cmp.Or(strings.TrimSpace(client.Name), "mcp-client"),

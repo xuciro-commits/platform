@@ -377,6 +377,9 @@ func (o *Owner) review(c platform.Caller, record any, payload json.RawMessage, a
 	if json.Unmarshal(payload, &p) != nil || branch.Proposal == nil || !slices.Contains([]string{"approve", "changes"}, p.Decision) || len(p.Note) > 4096 {
 		return branchInvalid("A review approves or asks for changes")
 	}
+	if c.IsAI() {
+		return platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "A person reviews proposals")
+	}
 	if !slices.Contains(branch.Proposal.Reviewers, c.ID) {
 		return platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "Only a named reviewer may review this proposal")
 	}

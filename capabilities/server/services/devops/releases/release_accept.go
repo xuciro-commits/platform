@@ -157,6 +157,9 @@ func (a ReleaseAcceptance) Save(m platform.Member, drafts []build.JointDraftRef,
 }
 
 func (a ReleaseAcceptance) Activate(m platform.Member, candidateID, key, upgradeID string, now time.Time) (string, error) {
+	if m.IsAI() {
+		return "", fmt.Errorf("a person activates releases")
+	}
 	if err := a.admitted(m, candidateID, key, now); err != nil {
 		return "", err
 	}

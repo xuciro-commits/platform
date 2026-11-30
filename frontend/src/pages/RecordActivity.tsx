@@ -342,7 +342,7 @@ export function RecordActivity({ described, id, comments, catalog, entities }: {
           const open = (item.kind === "group" || (item.kind === "change" && Boolean(item.ai))) && expanded.has(item.key);
           const ai = item.kind === "change" ? item.ai : undefined;
           const aiUsage = ai ? formatAIUsage(locale, ai) : "";
-          const aiKind = ai ? (ai.kind === "delegation" ? t("Delegation") : ai.kind === "mcp" ? t("MCP client") : ai.kind === "assistant" ? t("Assistant") : ai.kind) : "";
+          const aiKind = ai ? (ai.kind === "delegation" ? t("Delegation") : ai.kind === "mcp" ? t("MCP client") : ai.kind === "token" ? t("Personal token") : ai.kind === "assistant" ? t("Assistant") : ai.kind) : "";
           const aiCallerText = ai ? [actor, aiKind, ai.name ? `${ai.name}${ai.version ? ` v${ai.version}` : ""}` : ""].filter(Boolean).join(" · ") : "";
           return (
             <HStack key={item.key} id={item.key} gap={3} vAlign="stretch">
