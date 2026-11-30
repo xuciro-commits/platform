@@ -315,6 +315,9 @@ var ReadTranslationPolicies = map[string]ReadTranslationPolicy{
 	"enterprise-published": ReadTranslateRawData,
 	"links":                ReadTranslateRawData,
 	"views":                ReadTranslateRawData,
+	"source-tables":        ReadTranslateRawData,
+	"source-fields":        ReadTranslateRawData,
+	"source-columns":       ReadTranslateRawData,
 }
 
 func (x *Translator) ForRead(name string, out any, lang string) any {
