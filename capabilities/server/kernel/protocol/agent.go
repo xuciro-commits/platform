@@ -16,6 +16,7 @@ type AgentHost interface {
 	AgentSuspended(string) bool
 	PermittedActions(platform.Member) []string
 	LoadDelegationRecords(platform.Member, string, json.RawMessage, time.Time) []map[string]any
+	Entity(string) (platform.RecordTypeInfo, bool)
 	EventHops() int
 }
 
