@@ -11,6 +11,7 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Switch } from "@astryxdesign/core/Switch";
 import { Text } from "@astryxdesign/core/Text";
+import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { iconField, icons } from "./icons";
 import { kindOf, MediaPreview } from "./MediaPreview";
@@ -48,13 +49,17 @@ function MultipleInput({ parameter, value, form, label, description, status, onC
 }) {
   const members = parameter.type === "member[]";
   const app = String(form?.app ?? "").trim();
+  const object = String(form?.object ?? "").trim();
+  const source = parameter.from ? optionsPath(parameter.from, form) : app ? "/v1/actions" : null;
   const directory = useRead<Api.MemberOption[]>(members ? "/v1/member-directory" : null);
-  const catalog = useRead<Api.Action[]>(!members && app ? "/v1/actions" : null);
+  const catalog = useRead<Api.Action[]>(members ? null : source);
   const read = members ? directory : catalog;
   const selected = Array.isArray(value) ? value as string[] : [];
+  const near = (action: Api.Action) => (object && action.schema.startsWith(object + ".") ? 0 : 1);
   const options = members
     ? (directory.status === "ready" ? directory.data.map((member) => ({ value: member.id, label: member.name, icon: <PersonAvatar id={member.id} name={member.name} size="xs" /> })) : [])
-    : (catalog.status === "ready" ? catalog.data.filter((action) => action.schema.startsWith(app + "."))
+    : (catalog.status === "ready" ? catalog.data.filter((action) => parameter.from || action.schema.startsWith(app + "."))
+      .sort((a, b) => near(a) - near(b))
       .map((action) => ({ value: action.schema, label: `${t(action.title)} · ${action.schema}` })) : []);
   for (const id of selected) {
     if (!options.some((option) => option.value === id)) options.push({ value: id, label: members ? t("Unnamed member") : id });
@@ -65,8 +70,8 @@ function MultipleInput({ parameter, value, form, label, description, status, onC
     isRequired={parameter.required}
     isLabelHidden={labelHidden}
     isLoading={read.status === "loading"}
-    isDisabled={!members && !app}
-    disabledMessage={!members && !app ? t("Enter an app first") : undefined}
+    isDisabled={!members && !source}
+    disabledMessage={!members && !source ? t("Enter an app first") : undefined}
     status={status ?? (read.status === "refused" || read.status === "error" ? { type: "error", message: read.reason } : undefined)}
     controlXstyle={control}
     options={options}
@@ -430,6 +435,10 @@ export function ParameterInput({ parameter, described, value, form, status, onCh
         hasAutoFocus={focused}
       />
     );
+  }
+  if (parameter.type === "longtext") {
+    return <TextArea label={label} isLabelHidden={labelHidden} description={description} isRequired={parameter.required} status={status}
+      rows={4} value={String(value ?? "")} onChange={onChange} hasAutoFocus={focused} />;
   }
   return (
     <TextInput

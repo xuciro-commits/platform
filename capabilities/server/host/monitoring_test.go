@@ -407,9 +407,9 @@ func TestInvariantK4MonitoringOwnerBoundaries(t *testing.T) {
 			dlgID := fmt.Sprintf("DLG-%d", idx+1)
 			submit(spec.member, runtimeprotocol.AgentApp, runtimeprotocol.SchemaDelegationCreate, runtimeprotocol.DelegationType, dlgID, map[string]any{
 				"name": "mon-" + spec.key, "title": "Goal " + spec.key,
-				"trigger": map[string]any{"kind": "schedule", "every": "24h"},
-				"agent":   "probe.helper", "prompt": "Check", "onBehalf": spec.member, "notify": "never",
+				"every": "24h", "agent": "probe.helper", "prompt": "Check", "onBehalf": spec.member, "notify": "never",
 			})
+			submit(spec.member, runtimeprotocol.AgentApp, runtimeprotocol.DelegationType+".publish", runtimeprotocol.DelegationType, dlgID, map[string]any{})
 			submit(spec.member, runtimeprotocol.AgentApp, runtimeprotocol.SchemaDelegationSweep, runtimeprotocol.DelegationType, dlgID, map[string]any{})
 			runID := fmt.Sprintf("dlg-%d", idx+1)
 			agentRunIDs[spec.key] = runID

@@ -5,6 +5,7 @@ import (
 	ruleexpr "platformserver/expr"
 	"platformserver/platform"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -26,15 +27,16 @@ func propertyValues(info platform.RecordTypeInfo, record any) (map[string]any, m
 	row := reflect.ValueOf(record)
 	for _, field := range info.Fields {
 		typ := PropertyValueType(field)
-		if typ == "" && field.Type != "reference" && field.Type != "date" && field.Type != "datetime" && field.Type != "money" && field.Type != "attachment" {
-			continue
-		}
 		value := row.FieldByIndex(field.Index)
 		if value.Kind() == reflect.Pointer {
 			if value.IsNil() {
 				continue
 			}
 			value = value.Elem()
+		}
+		names := (field.Type == "tags" || field.Type == "json") && value.Kind() == reflect.Slice && value.Type().Elem().Kind() == reflect.String && !value.IsNil()
+		if typ == "" && !names && !slices.Contains([]string{"reference", "date", "datetime", "money", "attachment"}, field.Type) || field.Type == "datetime" && value.IsZero() {
+			continue
 		}
 		if typ == "" {
 			raw, err := json.Marshal(value.Interface())

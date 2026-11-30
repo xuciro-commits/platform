@@ -144,6 +144,50 @@ test("个人令牌是程序调用者：装包与删工作区只给人，撤下�
   assert.equal(asked.record.submission.target.type, "work.question");
 });
 
+test("委派：令牌只能调委派列出的动作，接单令牌与 MCP 令牌都不能跨工作区", async () => {
+  const a = seat("audit-a"), project = key(), name = "audit-" + project, worker = "wkr-" + project;
+  const type = await createProject(a, project);
+  await submit(a, type + ".create", type, "R-1", { note: "委派的对象" });
+  await submit(a, "platform.member.grant", "platform.member", "admin-1", { app: "agent", role: "admin" });
+  const created = await submit(a, "agent.delegation.create", "agent.delegation", name, {
+    name, title: "Audit delegation", every: "24h", agent: "claude", prompt: "Edit the item only.", onBehalf: "admin-1", actions: [type + ".edit"], notify: "never",
+  });
+  const delegation = created.record.submission.target.id;
+  const revision = async () => (await json(a, "/v1/records/agent.delegation/" + delegation)).record.revision;
+  await submit(a, "agent.delegation.publish", "agent.delegation", delegation, {}, await revision());
+  await submit(a, "agent.delegation.worker-key", "agent.delegation", worker, { name: "audit worker" });
+  const minted = await request(a, "/autoloop/audit-a/v1/worker-token", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: worker }) });
+  assert.equal(minted.status, 200);
+  const workerKey = (await minted.json()).token;
+  const work = (tenant, claim) => fetch(host + "/autoloop/" + tenant + "/v1/work?wait=0&claim=" + claim, { headers: { authorization: "Bearer " + workerKey }, signal: AbortSignal.timeout(30_000) });
+  assert.equal((await work("audit-b", "cross")).status, 401);
+  await submit(a, "agent.delegation.sweep", "agent.delegation", delegation, {}, await revision());
+  let job;
+  for (let claims = 0; claims < 50 && !job; claims++) {
+    const next = (await (await work("audit-a", project + claims)).json()).job;
+    if (!next) break;
+    if (next.rule.name === name) job = next;
+  }
+  assert.ok(job, "the worker claims the delegation's job");
+  const mcp = (tenant, method, params) => fetch(host + "/mcp", {
+    method: "POST", signal: AbortSignal.timeout(30_000),
+    headers: { authorization: "Bearer " + job.mcpToken, "platform-tenant": tenant, "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  const call = async (action, args) => {
+    const response = await mcp("audit-a", "tools/call", { name: action.replaceAll(".", "_"), arguments: args });
+    assert.equal(response.status, 200);
+    return (await response.json()).result;
+  };
+  assert.equal((await call(type + ".archive", { target: "R-1" })).isError, true);
+  assert.ok(!(await call(type + ".edit", { target: "R-1", payload: { note: "委派改过" } })).isError);
+  const record = await json(a, "/v1/records/" + type + "/R-1");
+  assert.equal(record.record.archived ?? false, false);
+  assert.equal(record.values.note, "委派改过");
+  denied(await mcp("audit-b", "tools/list", {}), [401, 403]);
+  await submit(a, "agent.delegation.pause", "agent.delegation", delegation, {}, await revision());
+});
+
 test("租户隔离：相同业务与附件 ID 的读取、写入和 CSV 导出互不串扰", async () => {
   const a = seat("audit-a"), b = seat("audit-b");
   const project = key(), id = "SAME-ID", file = "same-file", privateFile = "private-file";

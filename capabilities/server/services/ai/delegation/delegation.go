@@ -24,7 +24,13 @@ var languageFiles embed.FS
 
 var languages = platform.LoadLanguages(languageFiles, "i18n")
 
-const maxDelegationHops = 8
+const (
+	maxDelegationHops       = 8
+	schemaDelegationPublish = runtimeprotocol.DelegationType + ".publish"
+	schemaDelegationWatch   = runtimeprotocol.DelegationType + ".watch"
+	readDateFields          = "delegation-date-fields"
+	readStates              = "delegation-states"
+)
 
 var delegationSecret struct {
 	sync.RWMutex
@@ -127,8 +133,12 @@ func (a *Service) Manifest() platform.Manifest {
 		Version:   "1",
 		Actions:   a.authority.Catalog(),
 		Entities:  serviceEntities(),
-		Reads:     []string{"runs"},
-		Everyone:  []string{"runs"},
+		Reads:     []string{"runs", readDateFields, readStates},
+		Everyone:  []string{"runs", readDateFields, readStates},
+		ReadInputs: map[string][]platform.Field{
+			readDateFields: {{Name: "object", Type: "string", Description: "Object type"}},
+			readStates:     {{Name: "object", Type: "string", Description: "Object type"}},
+		},
 		Settings: []platform.Setting{
 			{Name: runtimeprotocol.SettingAgentModel, Title: "Model for agents", Type: "text", Default: "", Description: "The enabled model agents call, <provider>/<model>; it must call tools. Empty: agents stop and hand their goal to a person."},
 			{Name: runtimeprotocol.SettingAgentModel + "-options", Title: "Agent model options", Type: "text", Default: "", Description: "Input, generation and thinking overrides configured in AI configuration."},
@@ -151,6 +161,38 @@ func (a *Service) Read(c platform.Caller, name string) (any, *platform.Error) {
 		return out, nil
 	}
 	return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}
+}
+
+type option struct {
+	Value string `json:"value" source:"record"`
+	Label string `json:"label" source:"record"`
+}
+
+func (a *Service) ReadWith(c platform.Caller, name string, inputs json.RawMessage) (any, *platform.Error) {
+	var in struct{ Object string }
+	if len(inputs) > 0 && json.Unmarshal(inputs, &in) != nil {
+		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Read inputs are not valid")
+	}
+	out := []option{}
+	info, ok := a.host.Entity(in.Object)
+	roles := c.Member.RolesIn(in.Object)
+	if !ok || len(roles) == 0 {
+		return out, nil
+	}
+	if name == readStates {
+		if info.Lifecycle != nil {
+			for _, state := range info.Lifecycle.States {
+				out = append(out, option{Value: state.Name, Label: cmp.Or(state.Title, state.Name)})
+			}
+		}
+		return out, nil
+	}
+	for _, field := range info.Fields {
+		if (field.Type == "date" || field.Type == "datetime") && !field.Internal && field.ReadsAny(roles) {
+			out = append(out, option{Value: field.Name, Label: cmp.Or(field.Title, field.Name)})
+		}
+	}
+	return out, nil
 }
 
 func (a *Service) Start(c platform.Caller, _ *pb.ChangeRecord, _ platform.RunStart, _ time.Time) {
@@ -213,10 +255,11 @@ type Delegation struct {
 	Actions     []string          `json:"actions" type:"json"`
 	Notify      string            `json:"notify" choices:"needed,always,never"`
 	DailyTokens int               `json:"dailyTokens,omitempty"`
-	State       string            `json:"state" field:"readonly" choices:"active,paused"`
+	State       string            `json:"state" field:"readonly" choices:"draft,active,paused"`
 	PauseReason string            `json:"pauseReason,omitempty" field:"readonly" source:"record"`
 	Version     string            `json:"version,omitempty" field:"readonly" source:"record"`
 	LastSweep   time.Time         `json:"lastSweep,omitzero" field:"readonly"`
+	ContinuedOn string            `json:"continuedOn,omitempty" field:"readonly" type:"date"`
 	SeenKeys    []string          `json:"seenKeys,omitempty" field:"readonly,internal" type:"json"`
 }
 
@@ -353,40 +396,34 @@ func delegationActions() []platform.Action {
 			Title:       "Create delegation",
 			Description: "Delegate matching events, due records or schedules to an external agent within selected actions.",
 			Roles:       []string{platform.AnyMember, runtimeprotocol.AgentAdmin},
-			Payload: []platform.Field{
-				{Name: "name", Type: "string", Required: true, Description: "Stable rule identifier"},
-				{Name: "title", Type: "string", Required: true, Description: "Human-readable title"},
-				{Name: "trigger", Type: "json", Required: true, Description: "When this delegation runs"},
-				{Name: "agent", Type: "string", Required: true, Description: "Target agent CLI or identifier"},
-				{Name: "model", Type: "string", Description: "Optional model identifier"},
-				{Name: "prompt", Type: "string", Required: true, Description: "Instructions for the agent"},
-				{Name: "cwd", Type: "string", Description: "Working directory on the worker"},
-				{Name: "program", Type: "string", Description: "Optional CLI executable path"},
-				{Name: "onBehalf", Type: "string", Description: "Member whose permissions bound the run"},
-				{Name: "actions", Type: "json", Description: "Allowed action schemas"},
-				{Name: "notify", Type: "string", Description: "Notification policy: needed, always or never"},
-				{Name: "dailyTokens", Type: "integer", Description: "Optional daily token cap"},
-			},
+			Payload:     append([]platform.Field{{Name: "name", Type: "string", Required: true, Description: "Stable rule identifier"}}, delegationInputs(true)...),
 		},
 		{
 			Schema:      runtimeprotocol.SchemaDelegationEdit,
 			Target:      runtimeprotocol.DelegationType,
 			Capability:  "delegations",
 			Title:       "Edit delegation",
-			Description: "Update a delegation's trigger, instructions, allowed actions or notification policy.",
+			Description: "Update a delegation's trigger, instructions, allowed actions or notification policy; it runs again after it is published.",
 			Roles:       []string{platform.AnyMember, runtimeprotocol.AgentAdmin},
-			Payload: []platform.Field{
-				{Name: "title", Type: "string"},
-				{Name: "trigger", Type: "json"},
-				{Name: "agent", Type: "string"},
-				{Name: "model", Type: "string"},
-				{Name: "prompt", Type: "string"},
-				{Name: "cwd", Type: "string"},
-				{Name: "program", Type: "string"},
-				{Name: "actions", Type: "json"},
-				{Name: "notify", Type: "string"},
-				{Name: "dailyTokens", Type: "integer"},
-			},
+			Payload:     delegationInputs(false),
+		},
+		{
+			Schema:      schemaDelegationWatch,
+			Target:      runtimeprotocol.DelegationType,
+			Capability:  "delegations",
+			Title:       "Choose what it watches",
+			Description: "The object, its date field or state, or a schedule; it runs again after it is published.",
+			Roles:       []string{platform.AnyMember, runtimeprotocol.AgentAdmin},
+			Payload:     delegationInputs(false)[1:6],
+		},
+		{
+			Schema:      schemaDelegationPublish,
+			Target:      runtimeprotocol.DelegationType,
+			Capability:  "delegations",
+			Title:       "Publish delegation",
+			Description: "Start dispatching: the delegation runs as published until it is paused or edited.",
+			Roles:       []string{platform.AnyMember, runtimeprotocol.AgentAdmin},
+			Payload:     []platform.Field{},
 		},
 		{
 			Schema:      runtimeprotocol.SchemaDelegationPause,
@@ -472,6 +509,66 @@ func delegationActions() []platform.Action {
 			},
 		},
 	}
+}
+
+func delegationInputs(create bool) []platform.Field {
+	return []platform.Field{
+		{Name: "title", Type: "string", Required: create, Label: "Title", Description: "Human-readable title"},
+		{Name: "object", Type: "string", Label: "Object", Description: "The object type whose records it watches", From: "/v1/entities", Key: "type"},
+		{Name: "field", Type: "string", Label: "Date field", Description: "Each day, records whose date in this field has passed go to the agent", From: "/v1/" + readDateFields + "?object={object}"},
+		{Name: "state", Type: "string", Label: "State", Description: "With a date field, only records in this state; without one, records that reach it", From: "/v1/" + readStates + "?object={object}"},
+		{Name: "every", Type: "string", Label: "Every", Description: "Run on a schedule instead, such as 24h"},
+		{Name: "domain", Type: "json", Description: "Further conditions on the records"},
+		{Name: "agent", Type: "string", Required: create, Label: "Agent", Description: "Target agent CLI or identifier"},
+		{Name: "prompt", Type: "longtext", Required: create, Label: "Instructions", Description: "Instructions for the agent"},
+		{Name: "onBehalf", Type: "member", Default: platform.Raw("member"), Label: "On behalf of", Description: "Member whose permissions bound the run"},
+		{Name: "actions", Type: "action[]", From: "/v1/actions", Label: "Allowed actions", Description: "Actions the agent may call"},
+		{Name: "dailyTokens", Type: "integer", Label: "Tokens per day", Description: "Tokens per day; when they are used up, dispatch stops until tomorrow"},
+		{Name: "notify", Type: "string", Label: "Notify", Choices: []string{"needed", "always", "never"}, Description: "When to notify the delegator"},
+		{Name: "model", Type: "string", Label: "Model", Description: "Optional model identifier"},
+		{Name: "cwd", Type: "string", Label: "Working directory", Description: "Working directory on the worker"},
+		{Name: "program", Type: "string", Label: "Program", Description: "Optional CLI executable path"},
+	}
+}
+
+type delegationInput struct {
+	Name        string          `json:"name"`
+	Title       string          `json:"title"`
+	Object      string          `json:"object"`
+	Field       string          `json:"field"`
+	State       string          `json:"state"`
+	Every       string          `json:"every"`
+	Domain      json.RawMessage `json:"domain"`
+	Agent       string          `json:"agent"`
+	Model       string          `json:"model"`
+	Prompt      string          `json:"prompt"`
+	Cwd         string          `json:"cwd"`
+	Program     string          `json:"program"`
+	OnBehalf    string          `json:"onBehalf"`
+	Actions     []string        `json:"actions"`
+	Notify      string          `json:"notify"`
+	DailyTokens int             `json:"dailyTokens"`
+}
+
+func inputOf(d Delegation) delegationInput {
+	return delegationInput{Name: d.Name, Title: d.Title, Object: d.Trigger.Object, Field: d.Trigger.Field, State: d.Trigger.State, Every: d.Trigger.Every, Domain: d.Trigger.Domain,
+		Agent: d.Agent, Model: d.Model, Prompt: d.Prompt, Cwd: d.Cwd, Program: d.Program, OnBehalf: d.OnBehalf, Actions: d.Actions, Notify: d.Notify, DailyTokens: d.DailyTokens}
+}
+
+func (in delegationInput) delegation(id string) Delegation {
+	t := DelegationTrigger{Object: strings.TrimSpace(in.Object), Field: strings.TrimSpace(in.Field), State: strings.TrimSpace(in.State), Every: strings.TrimSpace(in.Every), Domain: in.Domain}
+	switch {
+	case t.Every != "":
+		t.Kind = "schedule"
+	case t.Field != "":
+		t.Kind = "due"
+	case t.State != "":
+		t.Kind = "state"
+	default:
+		t.Kind = "object_set"
+	}
+	return Delegation{Record: platform.Record{ID: id}, Name: in.Name, Title: in.Title, Trigger: t, Agent: in.Agent, Model: in.Model, Prompt: in.Prompt, Cwd: in.Cwd,
+		Program: in.Program, OnBehalf: in.OnBehalf, Actions: in.Actions, Notify: in.Notify, DailyTokens: in.DailyTokens, State: "draft"}
 }
 
 func signToken(parts ...string) (string, bool) {
@@ -637,27 +734,6 @@ func validateDelegation(d *Delegation) *platform.Error {
 	if !slices.Contains([]string{"needed", "always", "never"}, d.Notify) {
 		return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Delegation notify must be needed, always or never")
 	}
-	switch d.Trigger.Kind {
-	case "object_set":
-		if strings.TrimSpace(d.Trigger.Object) == "" {
-			return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "object_set trigger requires object")
-		}
-	case "state":
-		if strings.TrimSpace(d.Trigger.Object) == "" || strings.TrimSpace(d.Trigger.State) == "" {
-			return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "state trigger requires object and state")
-		}
-	case "due":
-		if strings.TrimSpace(d.Trigger.Object) == "" || strings.TrimSpace(d.Trigger.Field) == "" {
-			return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "due trigger requires object and field")
-		}
-	case "schedule":
-		dur, err := time.ParseDuration(strings.TrimSpace(d.Trigger.Every))
-		if err != nil || dur < time.Minute {
-			return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "schedule trigger requires a duration of at least 1m")
-		}
-	default:
-		return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Unknown delegation trigger kind")
-	}
 	for _, act := range d.Actions {
 		if platform.StaticControlAction(platform.Action{Schema: act, Target: strings.TrimSuffix(act, "."+lastSegment(act))}) {
 			return platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "Delegations cannot include static platform control actions")
@@ -667,6 +743,31 @@ func validateDelegation(d *Delegation) *platform.Error {
 		d.Actions = []string{}
 	}
 	d.Version = delegationVersion(*d)
+	return nil
+}
+
+func validateTrigger(d Delegation) *platform.Error {
+	switch d.Trigger.Kind {
+	case "object_set":
+		if strings.TrimSpace(d.Trigger.Object) == "" {
+			return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Choose the object it watches")
+		}
+	case "state":
+		if strings.TrimSpace(d.Trigger.Object) == "" || strings.TrimSpace(d.Trigger.State) == "" {
+			return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Choose the object and the state it waits for")
+		}
+	case "due":
+		if strings.TrimSpace(d.Trigger.Object) == "" || strings.TrimSpace(d.Trigger.Field) == "" {
+			return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Choose the object and its date field")
+		}
+	case "schedule":
+		dur, err := time.ParseDuration(strings.TrimSpace(d.Trigger.Every))
+		if err != nil || dur < time.Minute {
+			return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Every needs a duration of at least 1m, such as 24h")
+		}
+	default:
+		return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Unknown delegation trigger kind")
+	}
 	return nil
 }
 
@@ -745,14 +846,12 @@ func (a *Service) enqueueDelegationEvent(c platform.Caller, r *pb.ChangeRecord, 
 		return false, false, true
 	}
 	day := member.Today(now)
-	if d.DailyTokens > 0 && a.tokensUsedToday(ac, d.ID, day) >= d.DailyTokens {
-		ac.Notify(platform.Notification{
-			Category: runtimeprotocol.NotificationSystem,
-			Title:    "Delegation daily token cap reached: " + d.Title,
-			Body:     fmt.Sprintf("Used daily budget of %d tokens on %s", d.DailyTokens, day),
-			Ref:      runtimeprotocol.DelegationType + "/" + d.ID,
-			Key:      "delegation-budget:" + d.ID + ":" + day,
-		}, now, platform.Recipient{Member: d.OnBehalf})
+	if d.DailyTokens > 0 && d.ContinuedOn != day && a.tokensUsedToday(ac, d.ID, day) >= d.DailyTokens {
+		a.askDelegator(c, "dlgcap-"+d.ID+"-"+day, map[string]any{
+			"requester": d.OnBehalf, "title": "Daily token limit reached", "reason": "The delegation used its tokens for today and stopped dispatching. Continue today, or wait until tomorrow.",
+			"options": []string{limitContinue, limitWait}, "optionTitles": []string{"Continue today", "Wait until tomorrow"}, "recommend": 1,
+			"about": runtimeprotocol.DelegationType + "/" + d.ID, "key": limitKey + day, "delegation": d.ID,
+		}, now)
 		return false, true, false
 	}
 	runNum := a.nextRunNum(ac)
@@ -870,20 +969,7 @@ func (a *Service) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*p
 		})
 
 	case runtimeprotocol.SchemaDelegationCreate:
-		var p struct {
-			Name        string            `json:"name"`
-			Title       string            `json:"title"`
-			Trigger     DelegationTrigger `json:"trigger"`
-			Agent       string            `json:"agent"`
-			Model       string            `json:"model"`
-			Prompt      string            `json:"prompt"`
-			Cwd         string            `json:"cwd"`
-			Program     string            `json:"program"`
-			OnBehalf    string            `json:"onBehalf"`
-			Actions     []string          `json:"actions"`
-			Notify      string            `json:"notify"`
-			DailyTokens int               `json:"dailyTokens"`
-		}
+		var p delegationInput
 		if json.Unmarshal(s.GetPayload(), &p) != nil {
 			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
 		}
@@ -895,22 +981,8 @@ func (a *Service) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*p
 			if _, exists := platform.Get[Delegation](ac, id); exists {
 				return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_CONFLICT}
 			}
-			d := Delegation{
-				Record:      platform.Record{ID: id},
-				Name:        p.Name,
-				Title:       p.Title,
-				Trigger:     p.Trigger,
-				Agent:       p.Agent,
-				Model:       p.Model,
-				Prompt:      p.Prompt,
-				Cwd:         p.Cwd,
-				Program:     p.Program,
-				OnBehalf:    onBehalf,
-				Actions:     p.Actions,
-				Notify:      p.Notify,
-				DailyTokens: p.DailyTokens,
-				State:       "active",
-			}
+			p.OnBehalf = onBehalf
+			d := p.delegation(id)
 			if err := validateDelegation(&d); err != nil {
 				return nil, err
 			}
@@ -922,7 +994,7 @@ func (a *Service) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*p
 			return func(r *pb.ChangeRecord) { ac.Put(r, d) }, nil
 		})
 
-	case runtimeprotocol.SchemaDelegationEdit:
+	case runtimeprotocol.SchemaDelegationEdit, schemaDelegationWatch:
 		existing, found := platform.Get[Delegation](ac, id)
 		allowed := func() bool {
 			return found && !c.IsAI() && (existing.OnBehalf == c.ID || c.Holds(runtimeprotocol.AgentApp, runtimeprotocol.AgentAdmin) || c.Holds("platform", "admin"))
@@ -931,23 +1003,16 @@ func (a *Service) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*p
 			if !found {
 				return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}
 			}
-			var patch map[string]json.RawMessage
-			if json.Unmarshal(s.GetPayload(), &patch) != nil {
+			in := inputOf(existing)
+			if schema == schemaDelegationWatch {
+				in.Object, in.Field, in.State, in.Every, in.Domain = "", "", "", "", nil
+			}
+			if json.Unmarshal(s.GetPayload(), &in) != nil {
 				return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
 			}
-			raw, _ := json.Marshal(existing)
-			var merged map[string]json.RawMessage
-			_ = json.Unmarshal(raw, &merged)
-			for k, v := range patch {
-				if slices.Contains([]string{"title", "trigger", "agent", "model", "prompt", "cwd", "program", "actions", "notify", "dailyTokens"}, k) {
-					merged[k] = v
-				}
-			}
-			updatedRaw, _ := json.Marshal(merged)
-			var d Delegation
-			if json.Unmarshal(updatedRaw, &d) != nil {
-				return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
-			}
+			in.Name, in.OnBehalf = existing.Name, existing.OnBehalf
+			d := in.delegation(id)
+			d.Record, d.LastSweep, d.SeenKeys = existing.Record, existing.LastSweep, existing.SeenKeys
 			if err := validateDelegation(&d); err != nil {
 				return nil, err
 			}
@@ -959,7 +1024,7 @@ func (a *Service) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*p
 			return func(r *pb.ChangeRecord) { ac.Put(r, d) }, nil
 		})
 
-	case runtimeprotocol.SchemaDelegationPause, runtimeprotocol.SchemaDelegationResume:
+	case runtimeprotocol.SchemaDelegationPause, runtimeprotocol.SchemaDelegationResume, schemaDelegationPublish:
 		existing, found := platform.Get[Delegation](ac, id)
 		allowed := func() bool {
 			return found && !c.IsAI() && (existing.OnBehalf == c.ID || c.Holds(runtimeprotocol.AgentApp, runtimeprotocol.AgentAdmin) || c.Holds("platform", "admin"))
@@ -972,10 +1037,17 @@ func (a *Service) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*p
 				Reason string `json:"reason"`
 			}
 			_ = json.Unmarshal(s.GetPayload(), &p)
+			from := map[string]string{runtimeprotocol.SchemaDelegationPause: "active", runtimeprotocol.SchemaDelegationResume: "paused", schemaDelegationPublish: "draft"}[schema]
+			if existing.State != from {
+				return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "This delegation is not {state}", from)
+			}
 			if schema == runtimeprotocol.SchemaDelegationPause {
 				existing.State = "paused"
 				existing.PauseReason = strings.TrimSpace(p.Reason)
 			} else {
+				if refusal := validateTrigger(existing); schema == schemaDelegationPublish && refusal != nil {
+					return nil, refusal
+				}
 				if !c.Replaying {
 					if _, ok, reason := a.checkDelegatorPermits(existing); !ok {
 						return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "{why}", reason)
@@ -1027,8 +1099,12 @@ func (a *Service) sweepOneDelegation(c platform.Caller, r *pb.ChangeRecord, d De
 	switch d.Trigger.Kind {
 	case "due":
 		rows := a.host.LoadDelegationRecords(member, d.Trigger.Object, d.Trigger.Domain, now)
+		lifecycle := a.lifecycleField(d.Trigger.Object)
 		changed := false
 		for _, row := range rows {
+			if d.Trigger.State != "" && fmt.Sprint(row[lifecycle]) != d.Trigger.State {
+				continue
+			}
 			rowID, _ := row["id"].(string)
 			dueVal := fmt.Sprint(cmp.Or(row[d.Trigger.Field], ""))
 			if rowID == "" || dueVal == "" || dueVal == "<nil>" {
@@ -1066,7 +1142,7 @@ func (a *Service) sweepOneDelegation(c platform.Caller, r *pb.ChangeRecord, d De
 				ReceivedAt: now,
 			}
 			ac.Put(r, ev)
-			a.enqueueDelegationEvent(c, r, d, ev, nil, "", now)
+			a.holdIfPaused(ac, r, c, d, ev, now)
 		}
 		d.LastSweep = now
 		if changed || !d.LastSweep.IsZero() {
@@ -1094,7 +1170,21 @@ func (a *Service) sweepOneDelegation(c platform.Caller, r *pb.ChangeRecord, d De
 			ReceivedAt: now,
 		}
 		ac.Put(r, ev)
-		a.enqueueDelegationEvent(c, r, d, ev, nil, "", now)
+		a.holdIfPaused(ac, r, c, d, ev, now)
+	}
+}
+
+func (a *Service) lifecycleField(object string) string {
+	if info, ok := a.host.Entity(object); ok && info.Lifecycle != nil {
+		return info.Lifecycle.Field
+	}
+	return ""
+}
+
+func (a *Service) holdIfPaused(ac platform.Caller, r *pb.ChangeRecord, c platform.Caller, d Delegation, ev DelegationEvent, now time.Time) {
+	if _, paused, _ := a.enqueueDelegationEvent(c, r, d, ev, nil, "", now); paused {
+		ev.Paused = append(ev.Paused, d.Name)
+		ac.Put(r, ev)
 	}
 }
 
@@ -1138,6 +1228,17 @@ func (a *Service) listenDelegation(c platform.Caller, e platform.Event, now time
 		if !found {
 			return nil
 		}
+		if day, limit := strings.CutPrefix(q.Key, limitKey); limit {
+			if q.Answer != limitContinue {
+				return nil
+			}
+			_, err := a.continueToday(c, &pb.Submission{
+				TenantId: a.tenant, PrincipalId: c.ID, Authority: runtimeprotocol.AgentApp, IdempotencyKey: "delegation-continue:" + qid,
+				Target: &pb.EntityRef{Type: runtimeprotocol.DelegationEventType, Id: "limit-" + qid},
+				Schema: &pb.SchemaRef{Name: runtimeprotocol.SchemaDelegationIngest, Version: 1}, Payload: platform.Raw(map[string]any{"event": map[string]any{"answerFor": dlg.ID, "continuedOn": day}}),
+			}, dlg, day, now)
+			return err
+		}
 		var choiceIdx *int
 		var chosenText *string
 		if idx := slices.Index(q.Options, q.Answer); idx >= 0 {
@@ -1167,7 +1268,7 @@ func (a *Service) listenDelegation(c platform.Caller, e platform.Event, now time
 			IdempotencyKey: "delegation-answer:" + qid + ":" + e.Record.GetChangeId(),
 			Target:         &pb.EntityRef{Type: runtimeprotocol.DelegationEventType, Id: "ans-" + qid},
 			Schema:         &pb.SchemaRef{Name: runtimeprotocol.SchemaDelegationIngest, Version: 1},
-			Payload:        platform.Raw(map[string]any{"answerFor": dlg.ID, "answer": ans, "session": q.Key}),
+			Payload:        platform.Raw(map[string]any{"event": map[string]any{"answerFor": dlg.ID, "answer": ans, "session": q.Key}}),
 		}
 		_, err := a.receiveAnswerResume(c, sub, dlg, ans, q.Key, now)
 		return err
@@ -1192,7 +1293,7 @@ func (a *Service) listenDelegation(c platform.Caller, e platform.Event, now time
 				IdempotencyKey: fmt.Sprintf("delegation-listen:%s:%s:%s", d.ID, e.Record.GetChangeId(), rowID),
 				Target:         &pb.EntityRef{Type: runtimeprotocol.DelegationEventType, Id: fmt.Sprintf("ev-%s-%s", d.ID, e.Record.GetChangeId())},
 				Schema:         &pb.SchemaRef{Name: runtimeprotocol.SchemaDelegationIngest, Version: 1},
-				Payload:        []byte("{}"),
+				Payload:        platform.Raw(map[string]any{"event": map[string]any{"subject": ref, "change": e.Record.GetChangeId()}}),
 			}
 			_, err := a.authority.Receive(c, sub, now, nil, func() (func(*pb.ChangeRecord), *platform.Error) {
 				currentDlg, exists := platform.Get[Delegation](ac, d.ID)
@@ -1221,7 +1322,7 @@ func (a *Service) listenDelegation(c platform.Caller, e platform.Event, now time
 					return func(*pb.ChangeRecord) {}, nil
 				}
 				row := rows[0]
-				if currentDlg.Trigger.Kind == "state" && fmt.Sprint(row["state"]) != currentDlg.Trigger.State {
+				if currentDlg.Trigger.Kind == "state" && fmt.Sprint(row[a.lifecycleField(currentDlg.Trigger.Object)]) != currentDlg.Trigger.State {
 					return func(*pb.ChangeRecord) {}, nil
 				}
 				return func(r *pb.ChangeRecord) {
@@ -1254,6 +1355,50 @@ func (a *Service) listenDelegation(c platform.Caller, e platform.Event, now time
 		}
 	}
 	return nil
+}
+
+const (
+	limitKey      = "limit:"
+	limitContinue = "continue"
+	limitWait     = "wait"
+)
+
+func (a *Service) askDelegator(c platform.Caller, id string, question map[string]any, now time.Time) {
+	work := a.host.App(runtimeprotocol.WorkApp)
+	wc := a.host.Automation(c, runtimeprotocol.WorkApp)
+	if _, asked := platform.Get[runtimeprotocol.AgentQuestion](wc, id); work == nil || asked {
+		return
+	}
+	if _, refusal := platform.Decide(wc, work, &pb.Submission{
+		TenantId: a.tenant, PrincipalId: wc.ID, Authority: runtimeprotocol.WorkApp, IdempotencyKey: "question:" + id,
+		Target: &pb.EntityRef{Type: runtimeprotocol.WorkQuestionType, Id: id},
+		Schema: &pb.SchemaRef{Name: runtimeprotocol.WorkQuestionRequestSchema, Version: 1}, Payload: platform.Raw(question),
+	}, now); refusal != nil {
+		a.host.Automation(c, runtimeprotocol.AgentApp).Notify(platform.Notification{
+			Category: runtimeprotocol.NotificationSystem, Title: "A delegation question could not reach the inbox", Body: refusal.Message,
+			Ref: runtimeprotocol.WorkQuestionType + "/" + id, Key: "delegation-question:" + id,
+		}, now, platform.Recipient{Member: fmt.Sprint(question["requester"])})
+	}
+}
+
+func (a *Service) continueToday(c platform.Caller, sub *pb.Submission, d Delegation, day string, now time.Time) (*pb.ChangeRecord, *platform.Error) {
+	ac := a.host.Automation(c, runtimeprotocol.AgentApp)
+	member, _ := a.host.Member(d.OnBehalf)
+	return a.authority.Receive(c, sub, now, nil, func() (func(*pb.ChangeRecord), *platform.Error) {
+		return func(r *pb.ChangeRecord) {
+			d.ContinuedOn = day
+			ac.Put(r, d)
+			events, _, _ := platform.Find[DelegationEvent](ac, platform.Query{Sort: []string{"seq"}})
+			for _, ev := range events {
+				if at := slices.Index(ev.Paused, d.Name); at >= 0 && member.Today(ev.ReceivedAt) == day {
+					if _, held, _ := a.enqueueDelegationEvent(c, r, d, ev, nil, "", now); !held {
+						ev.Paused = slices.Delete(ev.Paused, at, at+1)
+						ac.Put(r, ev)
+					}
+				}
+			}
+		}, nil
+	})
 }
 
 func (a *Service) receiveAnswerResume(c platform.Caller, sub *pb.Submission, d Delegation, ans DelegationAnswer, session string, now time.Time) (*pb.ChangeRecord, *platform.Error) {

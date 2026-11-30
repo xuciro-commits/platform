@@ -613,47 +613,27 @@ func (a *Service) receiveReceipt(c platform.Caller, s *pb.Submission, now time.T
 				ac.Put(r, runRec)
 			}
 
-			if len(p.Receipt.Ask) > 0 && a.host != nil {
-				if workSvc := a.host.App(runtimeprotocol.WorkApp); workSvc != nil {
-					switch owner := workSvc.(type) {
-					case runtimeprotocol.ApprovalOwner:
-						for idx, askItem := range p.Receipt.Ask {
-							recIdx := 0
-							if askItem.Recommend != nil {
-								recIdx = *askItem.Recommend
-							}
-							qid := fmt.Sprintf("dlgq-%d-%d", job.Run, idx+1)
-							qReq := &pb.Submission{
-								TenantId:       a.tenant,
-								PrincipalId:    ac.ID,
-								Authority:      runtimeprotocol.WorkApp,
-								IdempotencyKey: "dlg-ask:" + qid,
-								Target:         &pb.EntityRef{Type: runtimeprotocol.WorkQuestionType, Id: qid},
-								Schema:         &pb.SchemaRef{Name: runtimeprotocol.WorkQuestionRequestSchema, Version: 1},
-								Payload: platform.Raw(map[string]any{
-									"requester":   dlg.OnBehalf,
-									"title":       askItem.Title,
-									"reason":      askItem.Text,
-									"options":     askItem.Options,
-									"recommend":   recIdx,
-									"about":       askItem.About,
-									"key":         cmp.Or(job.Session, askItem.Key),
-									"delegation":  dlg.ID,
-									"agentCaller": true,
-									"caller": &runtimeprotocol.AICaller{
-										Kind:    "delegation",
-										Name:    dlg.Name,
-										Version: dlg.Version,
-										Model:   cmp.Or(dlg.Model, "external"),
-										Run:     job.RunRecordID,
-										Hops:    job.Hops,
-									},
-								}),
-							}
-							_, _ = owner.RequestQuestion(a.host.Automation(c, runtimeprotocol.WorkApp), qReq, now)
-						}
-					}
-				}
+			for idx, askItem := range p.Receipt.Ask {
+				qid := fmt.Sprintf("dlgq-%d-%d", job.Run, idx+1)
+				a.askDelegator(c, qid, map[string]any{
+					"requester":   dlg.OnBehalf,
+					"title":       askItem.Title,
+					"reason":      askItem.Text,
+					"options":     askItem.Options,
+					"recommend":   cmp.Or(askItem.Recommend, new(int)),
+					"about":       askItem.About,
+					"key":         cmp.Or(job.Session, askItem.Key),
+					"delegation":  dlg.ID,
+					"agentCaller": true,
+					"caller": &runtimeprotocol.AICaller{
+						Kind:    "delegation",
+						Name:    dlg.Name,
+						Version: dlg.Version,
+						Model:   cmp.Or(dlg.Model, "external"),
+						Run:     job.RunRecordID,
+						Hops:    job.Hops,
+					},
+				}, now)
 			}
 
 			if dlg.OnBehalf != "" && dlg.Notify != "never" {

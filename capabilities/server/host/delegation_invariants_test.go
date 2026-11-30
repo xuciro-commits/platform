@@ -109,7 +109,8 @@ func TestInvariantK57DelegationAutoloop(t *testing.T) {
 	submitAs(manager, runtimeprotocol.AgentApp, "agent.delegation.create", "agent.delegation", "DLG-OVERDUE", map[string]any{
 		"name":     "overdue-tickets",
 		"title":    "Daily Overdue Tickets",
-		"trigger":  map[string]any{"kind": "due", "object": typ, "field": "duedate"},
+		"object":   typ,
+		"field":    "duedate",
 		"agent":    "claude",
 		"model":    "claude-sonnet-4-6",
 		"prompt":   "Inspect overdue tickets and follow up within allowed actions.",
@@ -122,7 +123,8 @@ func TestInvariantK57DelegationAutoloop(t *testing.T) {
 	submitAs(tempMember, runtimeprotocol.AgentApp, "agent.delegation.create", "agent.delegation", "DLG-TEMP", map[string]any{
 		"name":     "temp-overdue",
 		"title":    "Temp Overdue Check",
-		"trigger":  map[string]any{"kind": "due", "object": typ, "field": "duedate"},
+		"object":   typ,
+		"field":    "duedate",
 		"agent":    "claude",
 		"prompt":   "Check overdue records.",
 		"cwd":      "/tmp",
@@ -130,6 +132,8 @@ func TestInvariantK57DelegationAutoloop(t *testing.T) {
 		"actions":  []string{typ + ".edit"},
 		"notify":   "needed",
 	})
+
+	submitAs(tempMember, runtimeprotocol.AgentApp, runtimeprotocol.DelegationType+".publish", "agent.delegation", "DLG-TEMP", map[string]any{})
 
 	keyRec := submitAs(admin, runtimeprotocol.AgentApp, "agent.delegation.worker-key", "agent.delegation", "wkr-1", map[string]any{
 		"name": "local-worker",
@@ -191,6 +195,11 @@ func TestInvariantK57DelegationAutoloop(t *testing.T) {
 		}
 	}
 
+	submitAs(manager, runtimeprotocol.AgentApp, "agent.delegation.sweep", "agent.delegation", "DLG-OVERDUE", map[string]any{})
+	if draft := autoloopCall(http.MethodGet, "/v1/work?claim=claim-draft&wait=0", workerToken, nil); !strings.Contains(draft.Body.String(), `"job":null`) {
+		t.Fatalf("a draft delegation must not dispatch before it is published: %s", draft.Body.String())
+	}
+	submitAs(manager, runtimeprotocol.AgentApp, runtimeprotocol.DelegationType+".publish", "agent.delegation", "DLG-OVERDUE", map[string]any{})
 	submitAs(manager, runtimeprotocol.AgentApp, "agent.delegation.sweep", "agent.delegation", "DLG-OVERDUE", map[string]any{})
 
 	workRes := autoloopCall(http.MethodGet, "/v1/work?claim=claim-1&wait=0", workerToken, nil)
@@ -301,6 +310,7 @@ func TestInvariantK57DelegationAutoloop(t *testing.T) {
 		"summary": "Reviewed T-OVERDUE and requested outbound approval",
 		"session": "sess-overdue-1",
 		"usage":   map[string]any{"input": 1400, "output": 210, "cached": 500, "cost": 0.0074},
+		"ask":     []map[string]any{{"title": "Call the customer?", "text": "The shipment is two weeks late.", "options": []string{"call", "wait"}}},
 	}
 	res1 := autoloopCall(http.MethodPost, runPath+"/result", claimed.Job.Token, receiptBody)
 	if res1.Code != http.StatusOK {
@@ -325,6 +335,54 @@ func TestInvariantK57DelegationAutoloop(t *testing.T) {
 	afterView, refusal := live.objectOwner(live.Projection).RecordOf(manager, typ, "T-OVERDUE", invariantClock)
 	if refusal != nil || afterView.Values["resolution"] != "Reminder sent after approval" {
 		t.Fatalf("approved ask action did not update T-OVERDUE: err=%+v values=%+v", refusal, afterView.Values)
+	}
+
+	question := func(id string) map[string]any {
+		t.Helper()
+		view, refusal := live.objectOwner(live.Projection).RecordOf(manager, runtimeprotocol.WorkQuestionType, id, invariantClock)
+		if refusal != nil {
+			t.Fatalf("question %s is not in the delegator's inbox: %v", id, refusal)
+		}
+		return view.Values
+	}
+	if asked := question("dlgq-" + jsonNumber(claimed.Job.Run) + "-1"); asked["title"] != "Call the customer?" {
+		t.Fatalf("the receipt's question did not reach the inbox: %+v", asked)
+	}
+
+	submitAs(manager, runtimeprotocol.WorkApp, "work.question.answer", runtimeprotocol.WorkQuestionType, "dlgq-"+jsonNumber(claimed.Job.Run)+"-1", map[string]any{"choice": "call"})
+	live.Work(invariantClock)
+	answered := autoloopCall(http.MethodGet, "/v1/work?claim=claim-answer&wait=0", workerToken, nil)
+	if !strings.Contains(answered.Body.String(), `"chosen":"call"`) {
+		t.Fatalf("the answer did not start a new run carrying it: %s", answered.Body.String())
+	}
+	var answeredJob struct {
+		Job struct {
+			Run   int    `json:"run"`
+			Token string `json:"token"`
+		} `json:"job"`
+	}
+	_ = json.Unmarshal(answered.Body.Bytes(), &answeredJob)
+	if done := autoloopCall(http.MethodPost, "/v1/runs/"+jsonNumber(answeredJob.Job.Run)+"/result", answeredJob.Job.Token, map[string]any{"outcome": "done", "summary": "Called"}); done.Code != http.StatusOK {
+		t.Fatalf("the answered run's receipt failed: %d %s", done.Code, done.Body.String())
+	}
+
+	editDlg := map[string]any{"dailyTokens": 100}
+	submitAs(manager, runtimeprotocol.AgentApp, "agent.delegation.edit", "agent.delegation", "DLG-OVERDUE", editDlg)
+	submitAs(manager, runtimeprotocol.AgentApp, runtimeprotocol.DelegationType+".publish", "agent.delegation", "DLG-OVERDUE", map[string]any{})
+	submitAs(manager, build.ID, typ+".create", typ, "T-LATE2", map[string]any{"title": "Late again", "duedate": "2026-10-28"})
+	submitAs(manager, runtimeprotocol.AgentApp, "agent.delegation.sweep", "agent.delegation", "DLG-OVERDUE", map[string]any{})
+	if held := autoloopCall(http.MethodGet, "/v1/work?claim=claim-limit&wait=0", workerToken, nil); !strings.Contains(held.Body.String(), `"job":null`) {
+		t.Fatalf("a delegation over its daily tokens dispatched: %s", held.Body.String())
+	}
+	limitID := "dlgcap-DLG-OVERDUE-" + invariantClock.Format("2006-01-02")
+	if limit := question(limitID); limit["title"] != "Daily token limit reached" {
+		t.Fatalf("the daily limit did not ask the delegator: %+v", limit)
+	}
+	submitAs(manager, runtimeprotocol.WorkApp, "work.question.answer", runtimeprotocol.WorkQuestionType, limitID, map[string]any{"choice": "continue"})
+	live.Work(invariantClock)
+	resumed := autoloopCall(http.MethodGet, "/v1/work?claim=claim-continue&wait=0", workerToken, nil)
+	if !strings.Contains(resumed.Body.String(), typ+"/T-LATE2") {
+		t.Fatalf("continuing today did not dispatch the held record: %s", resumed.Body.String())
 	}
 
 	evHop := autoloopCall(http.MethodPost, "/v1/events", workerToken, map[string]any{
@@ -374,6 +432,17 @@ func TestInvariantK57DelegationAutoloop(t *testing.T) {
 	}
 	if !foundPausedNotice {
 		t.Fatalf("expected delegator notification when delegation pauses due to lost permission, got=%+v", tempNotices)
+	}
+
+	submitAs(manager, runtimeprotocol.AgentApp, "agent.delegation.create", "agent.delegation", "DLG-WATCH", map[string]any{
+		"name": "ticket-changes", "title": "Ticket changes", "object": typ, "agent": "claude", "prompt": "Look at changed tickets.",
+		"onBehalf": "manager", "actions": []string{typ + ".edit"}, "notify": "never",
+	})
+	submitAs(manager, runtimeprotocol.AgentApp, runtimeprotocol.DelegationType+".publish", "agent.delegation", "DLG-WATCH", map[string]any{})
+	submitAs(manager, build.ID, typ+".edit", typ, "T-FUTURE", map[string]any{"resolution": "Rescheduled"})
+	live.Work(invariantClock)
+	if watched := autoloopCall(http.MethodGet, "/v1/work?claim=claim-watch&wait=0", workerToken, nil); !strings.Contains(watched.Body.String(), typ+"/T-FUTURE") {
+		t.Fatalf("a change to a watched object did not dispatch: %s", watched.Body.String())
 	}
 
 	replayed := newInvariantTenantSetup(t, live.ID, apps(live.ID), seats...)
