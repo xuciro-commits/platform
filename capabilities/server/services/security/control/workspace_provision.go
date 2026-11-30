@@ -344,8 +344,13 @@ func MayRestoreWorkspace(hostAdmin bool, owner IdentityOwner, subject string) bo
 	return ok && m.Active() && m.Holds(PlatformApp, Admin)
 }
 
-func ServeWorkspaceDelete(w http.ResponseWriter, r *http.Request, tenant, memberID string, now time.Time, apply func(LifecycleRequest, string, time.Time) error, window func() (*time.Time, *time.Time)) {
+func ServeWorkspaceDelete(w http.ResponseWriter, r *http.Request, tenant string, m platform.Member, now time.Time, apply func(LifecycleRequest, string, time.Time) error, window func() (*time.Time, *time.Time)) {
 	w.Header().Set("Content-Type", "application/json")
+	if m.IsAI() {
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "A person deletes the workspace"})
+		return
+	}
 	var body protocol.WorkspaceDeleteRequest
 	if r.Body != nil {
 		_ = json.NewDecoder(io.LimitReader(r.Body, 16384)).Decode(&body)
@@ -354,7 +359,7 @@ func ServeWorkspaceDelete(w http.ResponseWriter, r *http.Request, tenant, member
 	if reason == "" {
 		reason = "Workspace deleted by administrator"
 	}
-	if err := apply(LifecycleRequest{Action: "delete", Reason: reason}, "member:"+memberID, now); err != nil {
+	if err := apply(LifecycleRequest{Action: "delete", Reason: reason}, "member:"+m.ID, now); err != nil {
 		w.WriteHeader(http.StatusConflict)
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 		return

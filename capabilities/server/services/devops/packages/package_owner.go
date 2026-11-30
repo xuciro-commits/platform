@@ -543,6 +543,9 @@ func (d *Owner) decide(c platform.Caller, s *pb.Submission) (func(*pb.ChangeReco
 		return nil, invalid
 	}
 	schema := s.GetSchema().GetName()
+	if c.IsAI() && schema != SchemaPackageClearDemo {
+		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "A person installs, upgrades and retires packages")
+	}
 	if schema == SchemaPackageClearDemo {
 		held := d.packagesOf()[p.ID]
 		if held == nil || held.State == "retired" {

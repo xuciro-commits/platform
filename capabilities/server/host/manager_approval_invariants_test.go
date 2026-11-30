@@ -117,6 +117,11 @@ func TestInvariantK31ManagerApprovalGoesToTheRequestersOwnUnitManager(t *testing
 	if err := as("head-1", work.ApprovalType+".approve", work.ID, work.ApprovalType, approvals["R1"], map[string]any{}); err == nil {
 		t.Fatal("a manager of another unit must not approve")
 	}
+	program := live.submission(work.ApprovalType+".approve", work.ApprovalType, approvals["R1"], map[string]any{})
+	program.PrincipalId, program.Authority = "lead-1", work.ID
+	if _, refusal := live.Submit(protocol.WithAICaller(people["lead-1"], &protocol.AICaller{Kind: "token", Name: "script"}), program, invariantClock); refusal == nil {
+		t.Fatal("a program holding the approver's token must not approve; a person does")
+	}
 	if err := as("lead-1", work.ApprovalType+".approve", work.ID, work.ApprovalType, approvals["R1"], map[string]any{}); err != nil {
 		t.Fatalf("the team manager approves: %v", err)
 	}

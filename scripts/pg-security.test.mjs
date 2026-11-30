@@ -125,6 +125,25 @@ test("个人令牌是程序调用者：发布定义进收件箱，启用发布�
   assert.match(await activate.text(), /a person activates releases/);
 });
 
+test("个人令牌是程序调用者：装包与删工作区只给人，撤下应用入口先问", async () => {
+  const a = seat("audit-a"), tokenId = key(), app = key();
+  await submit(a, "platform.token.issue", "platform.token", tokenId, { label: "Audit admin script" });
+  const program = { tenant: "audit-a", subject: (await json(a, "/v1/tokens/" + tokenId + "/secret")).secret };
+  const install = await rawSubmission(program, "platform", "platform.package.install", "platform.package", "crm", { id: "crm" });
+  assert.equal(install.status, 403);
+  assert.match(await install.text(), /A person installs, upgrades and retires packages/);
+  const remove = await request(program, "/v1/workspace/delete", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  assert.equal(remove.status, 403);
+  assert.match(await remove.text(), /A person deletes the workspace/);
+  assert.equal((await json(a, "/v1/me")).principalId, "admin-1");
+  const type = await createProject(a, app);
+  const revision = async () => (await json(a, "/v1/records/build.app/" + app)).record.revision;
+  await submit(a, "build.app.edit", "build.app", app, { resources: [{ app: "build", kind: "object", name: type }] }, await revision());
+  await submit(a, "build.app.publish", "build.app", app, {}, await revision());
+  const asked = await submit(program, "build.app.withdraw", "build.app", app, {}, await revision());
+  assert.equal(asked.record.submission.target.type, "work.question");
+});
+
 test("租户隔离：相同业务与附件 ID 的读取、写入和 CSV 导出互不串扰", async () => {
   const a = seat("audit-a"), b = seat("audit-b");
   const project = key(), id = "SAME-ID", file = "same-file", privateFile = "private-file";

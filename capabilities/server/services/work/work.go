@@ -347,7 +347,7 @@ func (w *Work) decider(c platform.Caller, record any, _ json.RawMessage, _ time.
 	a := record.(*ApprovalRequest)
 	step := a.Levels[a.Level]
 	who := approvalActingFor(step, c.ID)
-	if c.Agent || c.ID == a.Requester || who == "" || slices.Contains(step.Approved, who) {
+	if c.IsAI() || c.ID == a.Requester || who == "" || slices.Contains(step.Approved, who) {
 		return &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED}
 	}
 	return nil
