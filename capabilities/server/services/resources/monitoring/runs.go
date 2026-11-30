@@ -28,6 +28,8 @@ type MonitoringRun struct {
 	RetryKind          string                  `json:"retryKind,omitempty" enum:"retry,rerun"`
 	Delayed            bool                    `json:"delayed,omitempty"`
 	Rows               *MonitoringRows         `json:"rows,omitempty"`
+	InputVersion       int                     `json:"inputVersion,omitempty"`
+	OutputVersion      int                     `json:"outputVersion,omitempty"`
 }
 
 type MonitoringRows struct {

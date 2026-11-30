@@ -47,6 +47,7 @@ func pipelineRuns(r *monitoring.Runs, pipelines []dataowner.Pipeline) {
 		run := monitoring.MonitoringRun{Type: "build", Source: "pipeline", ID: "pipeline:" + pipeline.ID, Title: pipeline.Title, ResourceRef: &platform.AssetRef{App: ID, Kind: platform.AssetPipeline, Name: pipeline.Name}, RecordRef: dataowner.PipelineType + "/" + pipeline.ID, When: pipeline.Changed.At, Status: "unknown", OwnerStatus: pipeline.State}
 		if pipeline.Last != nil {
 			run.When, run.Status = pipeline.Last.At, "ok"
+			run.InputVersion, run.OutputVersion = pipeline.Last.Input, pipeline.Last.Output
 			if pipeline.Last.Error != "" || pipeline.Last.Failed > 0 {
 				run.Status = "failed"
 			} else if pipeline.Last.Quarantined > 0 {

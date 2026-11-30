@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { type Locator, type Page, expect, test } from "@playwright/test";
-import { open, property, signIn } from "./support";
+import { open, property, signIn, submit } from "./support";
 
 const legacy = process.env.TRUNK_LEGACY_DATABASE ?? "";
 const legacySQL = (query: string) => execFileSync("docker", [...JSON.parse(process.env.TRUNK_LEGACY_PSQL ?? "[]") as string[], query], { encoding: "utf8" });
@@ -52,13 +52,14 @@ async function act(page: Page, action: string) {
   await expect(page.getByText(`Done: ${action}`, { exact: false }).first()).toBeVisible();
 }
 
-async function pulled(page: Page, rows: string) {
+async function ran(page: Page, title: string, text: string) {
   await open(page, "Operations", "Runs");
   await expect(async () => {
     await page.reload();
-    await expect(page.getByRole("row").filter({ hasText: "旧客户" }).filter({ hasText: rows }).first()).toBeVisible({ timeout: 1_000 });
+    await expect(page.getByRole("row").filter({ hasText: title }).filter({ hasText: text }).first()).toBeVisible({ timeout: 1_000 });
   }).toPass({ timeout: 30_000 });
 }
+const pulled = (page: Page, rows: string) => ran(page, "旧客户", rows);
 
 test("data: a legacy PostgreSQL table becomes customers, and an external change follows on the next pull", async ({ page }) => {
   expect(legacy, "the data scenario provides a legacy database").not.toBe("");
@@ -104,4 +105,43 @@ test("data: a legacy PostgreSQL table becomes customers, and an external change 
   await pulled(page, "1 read · 0 created · 1 updated · 0 failed · 0 archived");
   await page.goto("/ontology/objects/sales.customer/C-1001");
   await expect(property(page, "City")).toContainText("无锡");
+});
+
+test("data: a dataset's versions show their rows, and a pipeline previews and runs from one version to the next", async ({ page }) => {
+  await signIn(page);
+  const customers = [
+    { code: "C-1001", company: "东华精密", city: "苏州" },
+    { code: "C-1002", company: "北辰物流", city: "天津" },
+    { code: "C-1003", company: "南山食品", city: "广州" },
+  ];
+  await submit(page, "build.dataset.create", "build.dataset", "sales.customerset", { project: "sales", name: "customerset", title: "客户集", key: "code" });
+  await submit(page, "build.dataset.create", "build.dataset", "sales.suzhouset", { project: "sales", name: "suzhouset", title: "苏州客户集", key: "code" });
+  await submit(page, "build.dataset.load", "build.dataset", "sales.customerset", { rows: customers.slice(0, 2) });
+  await submit(page, "build.dataset.load", "build.dataset", "sales.customerset", { rows: customers });
+
+  await open(page, "Data", "Datasets");
+  await page.getByRole("link", { name: "客户集", exact: true }).first().click();
+  await page.getByRole("link", { name: "Rows", exact: true }).click();
+  const rows = page.getByRole("table", { name: "Rows of version 2" });
+  await expect(rows.getByRole("row")).toHaveCount(4);
+  await page.getByRole("combobox", { name: "Version" }).click();
+  await page.getByRole("option", { name: /Version 1/ }).click();
+  await expect(page.getByRole("table", { name: "Rows of version 1" }).getByRole("row")).toHaveCount(3);
+
+  await submit(page, "build.pipeline.create", "build.pipeline", "sales.suzhou", {
+    project: "sales", name: "suzhou", title: "苏州客户", input: "sales.customerset", outputDataset: "sales.suzhouset", key: "code",
+    steps: [{ kind: "filter", column: "city", op: "=", value: "苏州" }],
+  });
+  await open(page, "Data", "Pipelines");
+  await page.getByRole("link", { name: "苏州客户", exact: true }).first().click();
+  await page.getByRole("link", { name: "Preview", exact: true }).click();
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await expect(page.getByRole("heading", { name: /Input version 2, 3 of 3 rows sampled/ })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Preview rows" }).getByRole("row")).toHaveCount(2);
+  await expect(page.getByRole("table", { name: "Preview rows" })).toContainText("东华精密");
+
+  await page.getByRole("link", { name: "Details", exact: true }).click();
+  await act(page, "Publish");
+  await act(page, "Run now");
+  await ran(page, "苏州客户", "v2 → v1");
 });

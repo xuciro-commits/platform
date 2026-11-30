@@ -40,7 +40,8 @@ import { plain } from "./values";
 
 type Stamp = { by?: string; at?: string };
 type Kept = { id: string; revision: number; created: Stamp; changed: Stamp; archived?: boolean };
-export type RecordPageProps = { described: Described; id: string; listPath: string; listTitle: string; instances?: Instances; entities: Api.EntityInfo[]; catalog: Api.Action[] };
+export type RecordPanel = { value: string; label: string; render: (record: { id: string; values: Values; record: Values }) => ReactNode };
+export type RecordPageProps = { described: Described; id: string; listPath: string; listTitle: string; instances?: Instances; entities: Api.EntityInfo[]; catalog: Api.Action[]; panels?: RecordPanel[] };
 
 function Loading() {
   return (
@@ -116,7 +117,7 @@ function Rail({ described, editor, kept, refs, people, restricted, collaboration
   );
 }
 
-export function RecordPage({ described, id, listPath, listTitle, instances, entities, catalog }: RecordPageProps) {
+export function RecordPage({ described, id, listPath, listTitle, instances, entities, catalog, panels = [] }: RecordPageProps) {
   const [refusal, setRefusal] = useState("");
   const [acceptedDefinitionRevision, setAcceptedDefinitionRevision] = useState(0);
   const [fresh] = useState(() => (history.state as { fresh?: string } | null)?.fresh === id);
@@ -219,6 +220,7 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
   const tabs = [
     { value: "details", label: "Details" },
     ...(definition ? [{ value: "preview", label: "Preview" }] : []),
+    ...panels.map((panel) => ({ value: panel.value, label: panel.label })),
     ...(isProjectRecord ? [{ value: "access", label: "Access" }] : []),
     { value: "activity", label: "Activity" },
     ...(changes.length ? [{ value: "changes", label: "Changes" }] : []),
@@ -389,6 +391,7 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
               {tab === "files" && <RecordFiles read={files} attach={attach} detach={detach} target={`${described.type}/${id}`} />}
               {tab === "access" && isProjectRecord && <ProjectAccessPanel project={id} title={name} />}
               {tab === "activity" && <RecordActivity described={described} id={id} comments={comments} catalog={catalog} entities={entities} />}
+              {panels.map((panel) => tab === panel.value && <VStack key={panel.value}>{panel.render({ id, values, record: kept as unknown as Values })}</VStack>)}
               {tab === "preview" && definition && <ObjectPreview definition={definition} source={detail} catalog={catalog} />}
               {tab === "properties" && <Rail described={body} editor={editor} kept={kept} refs={refs} people={people} restricted={restricted} collaboration={collaboration} />}
             </VStack>

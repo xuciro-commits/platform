@@ -3460,6 +3460,8 @@ export type MonitoringRun = {
   retryKind?: "retry" | "rerun";
   delayed?: boolean;
   rows?: MonitoringRows;
+  inputVersion?: number;
+  outputVersion?: number;
 };
 
 export type MonitoringRunPage = {

@@ -19,7 +19,7 @@ import { type Described, describe, numeric, type Step } from "./describe";
 import { BatchActions, canBatch } from "./BatchActions";
 import { type Options, useOptions, useRelatedCounts } from "./options";
 import { ExtensionListLoaders, type ExtensionMap, extensionListColumns, extensionsOf } from "./RecordExtensions";
-import { RecordPage } from "./RecordPage";
+import { type RecordPanel, RecordPage } from "./RecordPage";
 import { type Dot, dots, Transitions } from "./Transitions";
 import { isCodeField, isEmailField, isPercentField, isPhoneField, isUrlField, parseQuantity } from "../semantic";
 import { money, plain, present } from "./values";
@@ -27,7 +27,7 @@ import { domainOf, ganttSpan, monthSpan, newView, parseDomain, readView, reportV
 
 type Row = Record<string, unknown>;
 type Creator = ComponentType<{ onClose: () => void; onDone: (id: string) => void }>;
-type Declared = { type: string; title?: string; about: string; fields?: string[]; headers?: Record<string, string>; project?: boolean; instances?: { field: string; path: string }; creator?: Creator };
+type Declared = { type: string; title?: string; about: string; fields?: string[]; headers?: Record<string, string>; project?: boolean; instances?: { field: string; path: string }; creator?: Creator; panels?: RecordPanel[] };
 type Back = { href: string; label: string };
 type Stamp = { at?: string };
 type Formats = Record<string, Api.FieldFormat>;
@@ -453,6 +453,7 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
         listPath={listPath}
         listTitle={declared.title ?? described.plural}
         instances={declared.instances}
+        panels={declared.panels}
         entities={types.status === "ready" ? types.data : []}
         catalog={actions.status === "ready" ? actions.data : []}
       />
