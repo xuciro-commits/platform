@@ -2756,6 +2756,7 @@
   "This proposal needs its designated reviewer or approval checkpoint": "该提议需要指定复核人或审批检查点。",
   "This provider adapter does not support embeddings": "当前接入协议不支持向量模型",
   "This record link is unavailable": "这条记录链接不可用",
+  "This reference would lead to a cycle.": "此引用会形成环路。",
   "This tenant is isolated until its accepted results recover": "此租户已隔离，直至其已接受结果恢复",
   "This tenant runs no manual processes": "此租户没有手动流程",
   "this tenant runs no processes": "该租户没有流程运行时",

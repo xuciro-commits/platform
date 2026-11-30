@@ -322,6 +322,46 @@ func TestInvariantK16ReferencesRespectTargetReadPermissions(t *testing.T) {
 	}
 }
 
+func TestInvariantK16SameTypeReferencesRejectCycles(t *testing.T) {
+	const typ = "invariantproject.node"
+	live := newInvariantTenant(t, "invariant-reference-cycle")
+	object := invariantObject("node", "Node")
+	object["fields"] = []ontology.Field{
+		{Name: "parent", Type: "reference", Title: "Parent", Ref: typ},
+		{Name: "previous", Type: "reference", Title: "Previous", Ref: typ},
+	}
+	live.accept(t, "build.object.create", build.ObjectType, "NODE", object)
+	live.accept(t, "build.object.publish", build.ObjectType, "NODE", nil)
+
+	root := live.accept(t, typ+".create", typ, "ROOT", nil)
+	live.accept(t, typ+".create", typ, "CHILD", map[string]any{"parent": "ROOT"})
+	live.accept(t, typ+".create", typ, "LEAF", map[string]any{"parent": "CHILD"})
+	refuseCycle := func(verb, id, parent string) {
+		t.Helper()
+		sub := live.submission(typ+"."+verb, typ, id, map[string]any{"parent": parent})
+		_, refusal, issues := live.submit(t.Context(), live.member(t), sub, invariantClock, submitOptions{})
+		if refusal == nil || refusal.Code != pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT ||
+			len(issues) != 1 || issues[0].Code != "reference_cycle" || !slices.Equal(issues[0].Path, []string{"parent"}) {
+			t.Fatalf("%s %s -> %s: expected a cycle at parent, got %v with %+v", verb, id, parent, refusal, issues)
+		}
+	}
+	refuseCycle("edit", "ROOT", "LEAF")
+	refuseCycle("edit", "CHILD", "CHILD")
+	refuseCycle("create", "SELF", "SELF")
+
+	updated := live.accept(t, typ+".edit", typ, "ROOT", map[string]any{"previous": "LEAF"})
+	if updated.GetRevision() != root.GetRevision()+1 {
+		t.Fatalf("refused edit changed the root revision: %d -> %d", root.GetRevision(), updated.GetRevision())
+	}
+	live.accept(t, typ+".edit", typ, "LEAF", map[string]any{"parent": ""})
+	live.accept(t, typ+".edit", typ, "ROOT", map[string]any{"parent": "LEAF"})
+
+	replayed := live.restore(t, live.entries)
+	if diff := differingTypes(live.recordImage(t), replayed.recordImage(t)); len(diff) > 0 {
+		t.Fatalf("replay changed record images: %v", diff)
+	}
+}
+
 func TestInvariantK16MembersUseAuthorizedLabels(t *testing.T) {
 	live := newInvariantTenant(t, "invariant-k16-members", protocol.Seat{Subjects: []string{"other"}, Member: platform.Member{ID: "other", Roles: map[string]string{build.ID: ontology.UserRole}}})
 	profile := live.submission("platform.profile.update", "platform.profile", "builder", map[string]string{"displayName": "Casey Rivera", "email": "casey@example.test"})

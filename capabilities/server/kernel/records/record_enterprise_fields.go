@@ -349,6 +349,10 @@ func CheckFields(info platform.RecordTypeInfo, entity any, v, previous reflect.V
 			if f.Ref == "enterprise.element" {
 				continue
 			}
+			// Put checks these references against the staged hierarchy using the final record ID.
+			if !replaying && f.Type == "reference" && f.Ref == info.Type {
+				continue
+			}
 			ids := []string{fv.String()}
 			if f.Type == "references" {
 				ids = ids[:0]

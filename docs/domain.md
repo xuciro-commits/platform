@@ -65,8 +65,8 @@
 - 对象自己声明的只读字段，人不能改，只由它的动作事务写入（公式与读别名除外）。
 - 动作可声明 `open`：对象的一个引用字段。动作被接受后，界面打开这个字段指向的记录，例如事务新建并写进来的那条。
 - 对象类型单条读取的 `changes` 比较已发布定义。字段用 `fields.<字段名>` 标识，新增、删除、修改分别返回 `added`、`removed`、`changed`。
-- 字段类型：`text`、`longtext`、`integer`、`decimal`、`money`、`boolean`、`date`、`datetime`、`choice`、`tags`、
-  `reference`（引用另一类型）、`references`、`member`（租户成员）、`lines`（明细行，行有自己的字段）、`attachment`、`json`。
+- 字段类型：`text`、`longtext`、`integer`、`decimal`、`money`、`boolean`、`date`、`datetime`、`choice`、`tags`、`reference`、`references`、`member`、`lines`（明细行）、`attachment`、`json`。
+- `reference` 指向同类型时，新设或改动该字段须保持该字段的层级无环。指向自己、下级或已有环路时按字段拒绝，清空引用可解除关系。
 - `choices` 用逗号分隔可选值；写成 `值:显示名` 给值起显示名。显示名随类型发布与安装，看板、筛选与输入框都显示它；存储与条件只用值。
 - 状态也可以是字典：引用字段指向一个有 `color` 选项字段、`view.sort` 定顺序的类型（如线索状态）。类型的 `view.lanes` 指向这个字段时，
   看板按字典记录的顺序分列；泳道头、列表单元格与分组带记录的颜色点。`when` 也可以按引用字段的取值（记录标识）写。

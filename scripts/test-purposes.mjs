@@ -1,4 +1,5 @@
 const descriptions = new Map(`
+K16SameTypeReferencesRejectCycles|同类型单值引用拒绝直接和多级环路，按字段返回拒绝原因
 OnboardingEmailVerificationAndRateLimits|注册邮箱一次性验证码过期单次使用速率限制与同邮箱登录合一
 IdentityEntryAndInvitation|零租户认证、自助开通、邀请邮件与接受撤回、管理员保护及重放
 K48LedgerRecordClose|记录关账日期动态读取、拒绝补记、跨期冲正与重放

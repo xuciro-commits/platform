@@ -98,6 +98,11 @@ func (s *Store) Put(c platform.Caller, r *pb.ChangeRecord, entity any) *platform
 	if err := et.CheckLedgerRow(v, prev); err != nil {
 		return platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, err.Error())
 	}
+	if !c.Replaying {
+		if err := et.checkReferenceCycles(c, v, prev); err != nil {
+			return err
+		}
+	}
 	next, refusal := Write(et.info, r, prev, v)
 	if refusal != nil {
 		return refusal
@@ -116,6 +121,44 @@ func (s *Store) Put(c platform.Caller, r *pb.ChangeRecord, entity any) *platform
 	}
 	if s.touched != nil {
 		s.touched(et.info.Type, rec.ID)
+	}
+	return nil
+}
+
+func (et *Type) checkReferenceCycles(c platform.Caller, value reflect.Value, previous *Row) *platform.Error {
+	id := Header(value).ID
+	for _, field := range et.info.Fields {
+		if field.Type != "reference" || field.Ref != et.info.Type {
+			continue
+		}
+		target, _ := ReferenceValue(FieldValue(value, field.Index))
+		if target == "" {
+			continue
+		}
+		if previous != nil {
+			oldTarget, _ := ReferenceValue(FieldValue(previous.Value, field.Index))
+			if oldTarget == target {
+				continue
+			}
+		}
+		seen := map[string]bool{id: true}
+		for next := target; next != ""; {
+			if seen[next] {
+				return c.RefuseFields([]platform.FieldIssue{{
+					Code: "reference_cycle", Path: []string{field.Name},
+					Message: "This reference would lead to a cycle.",
+				}})
+			}
+			seen[next] = true
+			row := et.rows.Get(next)
+			if row == nil {
+				if next == target {
+					return &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_REFERENCE}
+				}
+				break
+			}
+			next, _ = ReferenceValue(FieldValue(row.Value, field.Index))
+		}
 	}
 	return nil
 }
