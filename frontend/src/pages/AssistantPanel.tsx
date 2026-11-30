@@ -11,6 +11,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { useState } from "react";
 import { type Api, reasonOf, request } from "../host";
 import { t } from "../i18n";
+import { usePath } from "../router";
 
 function shown(value: unknown): string {
   if (value == null) return "";
@@ -50,12 +51,13 @@ export function AssistantPanel({ isOpen, onOpenChange }: { isOpen: boolean; onOp
   const [pending, setPending] = useState<Api.AssistantWrite>();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
+  const page = usePath();
   const turn = async (next: Api.Message[], confirm?: string) => {
     setBusy(true);
     setFailure("");
     setMessages(next);
     try {
-      const reply = await request<Api.AssistantReply>("/v1/ai/assistant", { body: { messages: next, confirm } });
+      const reply = await request<Api.AssistantReply>("/v1/ai/assistant", { body: { messages: next, confirm, page } });
       setMessages(reply.messages);
       setPending(reply.pending);
     } catch (problem) {

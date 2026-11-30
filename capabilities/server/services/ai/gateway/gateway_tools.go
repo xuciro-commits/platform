@@ -364,6 +364,9 @@ func describeReadableFields(info platform.RecordTypeInfo) string {
 		if f.Ref != "" {
 			part += " -> " + f.Ref
 		}
+		if f.Type == "money" {
+			part += ", {amount, currency} with amount in hundredths: 123456 is 1,234.56"
+		}
 		parts = append(parts, part+")")
 	}
 	return strings.Join(parts, ", ")

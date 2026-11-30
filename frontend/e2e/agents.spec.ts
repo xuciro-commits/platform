@@ -25,6 +25,21 @@ function call(name: string, args: unknown): Message {
   return { role: "assistant", content: "", tool_calls: [{ id: `call-${name}-${Date.now()}`, type: "function", function: { name, arguments: JSON.stringify(args) } }] };
 }
 
+type Request = { messages: Message[]; tools: { function: { name: string; description: string } }[] };
+
+function problems({ messages, tools }: Request): string[] {
+  const names = tools.map((tool) => tool.function.name);
+  const queried = messages.some((message) => message.tool_calls?.some((call) => call.function.name.startsWith("query_")));
+  const prompt = messages[0]?.content ?? "";
+  return [
+    !prompt.includes(`Today is ${today}.`) && "the prompt does not say today's date",
+    !prompt.includes("/crm/dashboard") && "the prompt does not name the member's page",
+    !tools.find((tool) => tool.function.name === "query_crm_deal")?.function.description.includes("amount in hundredths") && "the deal query does not state the money unit",
+    !queried && names.some((name) => !name.startsWith("query_")) && "action tools were offered before any query",
+    queried && !names.includes("crm_deal_edit") && "the deal edit tool was not offered after querying deals",
+  ].filter((problem): problem is string => Boolean(problem));
+}
+
 function script(messages: Message[]): Message {
   const last = messages[messages.length - 1];
   const question = [...messages].reverse().find((message) => message.role === "user")?.content ?? "";
@@ -47,7 +62,9 @@ test.beforeAll(async () => {
     let body = "";
     request.on("data", (chunk) => (body += chunk));
     request.on("end", () => {
-      const message = script((JSON.parse(body) as { messages: Message[] }).messages);
+      const request = JSON.parse(body) as Request;
+      const wrong = problems(request);
+      const message = wrong.length ? { role: "assistant", content: `Request problems: ${wrong.join("; ")}` } : script(request.messages);
       response.writeHead(200, { "Content-Type": "application/json" });
       response.end(JSON.stringify({
         model: "assistant",

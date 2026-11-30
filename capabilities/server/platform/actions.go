@@ -64,7 +64,7 @@ func inputFieldSchema(field Field, columns []FieldInfo, roles []string) map[stri
 	case "attachment":
 		schema = map[string]any{"type": "object", "properties": map[string]any{"mediaSet": map[string]any{"type": "string", "minLength": 1}, "item": map[string]any{"type": "string", "pattern": "^[0-9a-f]{64}$"}}, "required": []string{"mediaSet", "item"}, "additionalProperties": false}
 	case "money":
-		schema = map[string]any{"type": "object", "properties": map[string]any{"amount": map[string]any{"type": "integer"}, "currency": map[string]any{"type": "string"}}, "required": []string{"amount", "currency"}, "additionalProperties": false}
+		schema = map[string]any{"type": "object", "properties": map[string]any{"amount": map[string]any{"type": "integer", "description": "In hundredths of the currency unit: 123456 is 1,234.56"}, "currency": map[string]any{"type": "string"}}, "required": []string{"amount", "currency"}, "additionalProperties": false}
 	case "lines":
 		items := ActionInputSchema(Action{Payload: field.Fields}, nil, roles)
 		row, required := items["properties"].(map[string]any), items["required"].([]string)

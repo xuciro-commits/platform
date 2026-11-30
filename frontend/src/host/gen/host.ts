@@ -783,6 +783,7 @@ export type AssistantReply = {
 export type AssistantTurn = {
   messages: Message[];
   confirm?: string;
+  page?: string;
 };
 
 export type AssistantWrite = {
