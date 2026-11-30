@@ -117,11 +117,16 @@ func (s *Resources) Close(ctx context.Context) error {
 	}
 }
 
-func CallRead(app Service, c Caller, name string, _ ...json.RawMessage) (any, *Error) {
+func CallRead(app Service, c Caller, name string, inputs ...json.RawMessage) (any, *Error) {
 	if app == nil {
 		return nil, &Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}
 	}
 	switch reader := app.(type) {
+	case InputReader:
+		if _, declared := app.Manifest().ReadInputs[name]; declared {
+			return reader.ReadWith(c, name, append(inputs, nil)[0])
+		}
+		return reader.Read(c, name)
 	case Reader:
 		if _, declared := app.Manifest().ReadInputs[name]; !declared {
 			return reader.Read(c, name)

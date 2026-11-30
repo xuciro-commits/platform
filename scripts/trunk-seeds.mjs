@@ -14,6 +14,7 @@ const SCENARIOS = {
     "crm-records": { tenants: ["acceptance"], acceptanceCrm: true },
     phone: { tenants: ["phone"] },
     connector: { tenants: ["acceptance"] },
+    data: { tenants: ["acceptance"] },
   },
   delivery: {
     "package-extension": { tenants: ["acceptance"], acceptanceCrm: true },

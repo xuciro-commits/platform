@@ -280,7 +280,7 @@ func (b *Build) Manifest() platform.Manifest {
 			}
 		}
 	}
-	return platform.Manifest{ID: ID, Title: platform.BuiltinManifestTitle(ID), Version: ValueDefinitionVersion, Sequences: sequences, Actions: catalog, Entities: entities, Roles: roles, Settings: b.settings(), Jobs: buildManifestJobs, Provides: provisions, Consumes: b.consumedProtocols(), Reads: reads, ReadSources: readSources, Queries: b.queries.Declarations(), Functions: b.functions.Declarations(), Operations: b.functions.OperationDeclarations(), Pages: pages, Languages: languages, Subscribes: []string{ontology.SchemaPublish}}
+	return platform.Manifest{ID: ID, Title: platform.BuiltinManifestTitle(ID), Version: ValueDefinitionVersion, Sequences: sequences, Actions: catalog, Entities: entities, Roles: roles, Settings: b.settings(), Jobs: buildManifestJobs, Provides: provisions, Consumes: b.consumedProtocols(), Reads: slices.Concat(reads, dataowner.OptionReads), ReadInputs: dataowner.OptionReadInputs, ReadSources: readSources, Queries: b.queries.Declarations(), Functions: b.functions.Declarations(), Operations: b.functions.OperationDeclarations(), Pages: pages, Languages: languages, Subscribes: []string{ontology.SchemaPublish}}
 }
 
 func (b *Build) Interested(names []string, e platform.Event) bool {
@@ -419,6 +419,10 @@ func (b *Build) Read(c platform.Caller, name string) (any, *platform.Error) {
 		profile = ProfileDevelopment
 	}
 	return ReleaseProfile{Profile: profile, DirectInstall: profile != ProfileProduction}, nil
+}
+
+func (b *Build) ReadWith(c platform.Caller, name string, inputs json.RawMessage) (any, *platform.Error) {
+	return b.data.ReadOptions(c, name, inputs)
 }
 
 type ReleaseProfile struct {

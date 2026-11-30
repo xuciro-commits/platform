@@ -1517,6 +1517,12 @@ export type ConnectionCheck = {
   ok: boolean;
   error?: string;
   detail?: string;
+  tables?: ConnectionTable[];
+};
+
+export type ConnectionColumn = {
+  name: string;
+  type: string;
 };
 
 export type ConnectionKind = {
@@ -1528,6 +1534,11 @@ export type ConnectionKind = {
 
 export type ConnectionKindPage = {
   items: ConnectionKind[];
+};
+
+export type ConnectionTable = {
+  name: string;
+  columns: ConnectionColumn[];
 };
 
 export type ConnectorError = {
@@ -3424,6 +3435,14 @@ export type MonitoringRetryTarget = {
   id: string;
 };
 
+export type MonitoringRows = {
+  read: number;
+  created: number;
+  updated: number;
+  failed: number;
+  archived: number;
+};
+
 export type MonitoringRun = {
   type: "sync" | "build" | "automation" | "function" | "delivery";
   id: string;
@@ -3440,6 +3459,7 @@ export type MonitoringRun = {
   retrySchemaVersion?: SchemaVersion;
   retryKind?: "retry" | "rerun";
   delayed?: boolean;
+  rows?: MonitoringRows;
 };
 
 export type MonitoringRunPage = {
@@ -5751,6 +5771,8 @@ export type SourcePull = {
   at: string;
   rows: number;
   applied: number;
+  created?: number;
+  updated?: number;
   deleted?: number;
   failed: number;
   merged?: number;

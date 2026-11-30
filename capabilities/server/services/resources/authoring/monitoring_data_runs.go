@@ -17,6 +17,7 @@ func sourceRuns(o *dataowner.Owner, r *monitoring.Runs, sources []dataowner.Sour
 		run := monitoring.MonitoringRun{Type: "sync", Source: "source", ID: "source:" + source.ID, Title: source.Title, ResourceRef: &platform.AssetRef{App: ID, Kind: platform.AssetSource, Name: source.Name}, RecordRef: dataowner.SourceType + "/" + source.ID, Status: "unknown", OwnerStatus: source.State, When: source.Changed.At}
 		if source.Last != nil {
 			run.When, run.Status = source.Last.At, "ok"
+			run.Rows = &monitoring.MonitoringRows{Read: source.Last.Rows, Created: source.Last.Created, Updated: source.Last.Updated, Failed: source.Last.Failed, Archived: source.Last.Deleted}
 			if source.Last.Error != "" || source.Last.Failed > 0 {
 				run.Status = "failed"
 			}

@@ -7,6 +7,8 @@ const statuses = ["ok", "failed", "pending", "running", "warning", "paused", "ca
 const types = ["sync", "build", "automation", "function", "delivery"];
 const dots: Record<string, Dot> = { ok: "success", failed: "error", warning: "warning", running: "accent" };
 const page = 50;
+const counted = [["read", "{n} read"], ["created", "{n} created"], ["updated", "{n} updated"], ["failed", "{n} failed"], ["archived", "{n} archived"]] as const;
+const rows = (run: Api.MonitoringRun) => run.rows ? counted.map(([name, text]) => t(text).replace("{n}", String(run.rows![name]))).join(" · ") : "";
 
 export default listPage<Api.MonitoringRunPage, Api.MonitoringRun>({
   title: "Runs",
@@ -24,6 +26,7 @@ export default listPage<Api.MonitoringRunPage, Api.MonitoringRun>({
     { key: "status", header: "Status", width: 130, kind: "enum", choices: statuses, text: (run) => t(run.status), value: (run) => run.status, dot: (run) => dots[run.status] ?? "neutral" },
     { key: "type", header: "Type", width: 130, kind: "enum", choices: types, text: (run) => t(run.type), value: (run) => run.type },
     { key: "source", header: "Source", width: 120, kind: "code", text: (run) => run.source },
+    { key: "rows", header: "Rows", width: 320, text: rows },
     { key: "when", header: "When", width: 140, kind: "time", text: (run) => run.when ?? "" },
     { key: "owner", header: "Owner status", width: 140, kind: "code", hiddenByDefault: true, text: (run) => run.ownerStatus ?? "" },
   ],

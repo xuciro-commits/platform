@@ -82,7 +82,49 @@ function MultipleInput({ parameter, value, form, label, description, status, onC
   />;
 }
 
-function LinesInput({ parameter, value, label, description, status, onChange, labelHidden }: ParameterInputProps & { label: string; description?: string }) {
+function optionsPath(from: string, form?: Record<string, unknown>) {
+  let missing = false;
+  const path = from.replace(/\{(\w+)\}/g, (_, name: string) => {
+    const value = form?.[name];
+    if (value == null || value === "") missing = true;
+    return encodeURIComponent(String(value ?? ""));
+  });
+  return missing ? null : path;
+}
+
+function OptionsInput({ parameter, value, form, label, description, status, onChange, labelHidden, control }: ParameterInputProps & {
+  label: string;
+  description?: string;
+  control?: ComponentProps<typeof Selector>["controlXstyle"];
+}) {
+  const path = optionsPath(parameter.from ?? "", form);
+  const read = useRead<Record<string, unknown>[]>(path);
+  const key = parameter.key || "value";
+  const current = String(value ?? "");
+  const options = read.status === "ready"
+    ? read.data.map((row) => ({ value: String(row[key] ?? ""), label: t(String(row.label ?? row.title ?? row[key] ?? "")), description: parameter.key ? String(row[key] ?? "") : undefined }))
+    : [];
+  if (current && !options.some((option) => option.value === current)) options.push({ value: current, label: current, description: undefined });
+  return <Selector
+    label={label}
+    isLabelHidden={labelHidden}
+    description={description}
+    isRequired={parameter.required}
+    status={status ?? (read.status === "refused" || read.status === "error" ? { type: "error", message: read.reason } : undefined)}
+    controlXstyle={control}
+    isDisabled={!path}
+    disabledMessage={!path ? t("Fill in the fields this choice depends on first") : undefined}
+    hasSearch
+    searchPlaceholder={t("Search")}
+    emptyText={read.status === "loading" ? t("Loading…") : t("No results")}
+    emptySearchText={t("No results")}
+    value={current}
+    onChange={(next) => onChange(next ?? "")}
+    options={options}
+  />;
+}
+
+function LinesInput({ parameter, value, form, label, description, status, onChange, labelHidden }: ParameterInputProps & { label: string; description?: string }) {
   const id = useId();
   const rows = Array.isArray(value) ? value as Record<string, unknown>[] : [];
   return <Field label={label} inputID={id} labelID={`${id}-label`} isGroupLabel isLabelHidden={labelHidden}
@@ -91,7 +133,7 @@ function LinesInput({ parameter, value, label, description, status, onChange, la
       {rows.map((row, index) => (
         <VStack key={index} gap={2}>
           <FormLayout defaultOptionality="optional">
-            {parameter.fields?.map((column) => <ParameterInput key={column.name} parameter={column} value={row[column.name]} form={row}
+            {parameter.fields?.map((column) => <ParameterInput key={column.name} parameter={column} value={row[column.name]} form={{ ...form, ...row }}
               onChange={(value) => onChange(rows.map((entry, i) => i === index ? { ...entry, [column.name]: value } : entry))} />)}
           </FormLayout>
           <HStack hAlign="start">
@@ -289,8 +331,12 @@ export function ParameterInput({ parameter, described, value, form, status, onCh
       status={status} onChange={onChange} labelHidden={labelHidden} control={control} />;
   }
   if (parameter.type === "lines") {
-    return <LinesInput parameter={parameter} value={value} label={label} description={description ?? t(parameter.description)}
+    return <LinesInput parameter={parameter} value={value} form={form} label={label} description={description ?? t(parameter.description)}
       status={status} onChange={onChange} labelHidden={labelHidden} />;
+  }
+  if (parameter.from) {
+    return <OptionsInput parameter={parameter} value={value} form={form} label={label} description={description}
+      status={status} onChange={onChange} labelHidden={labelHidden} control={control} />;
   }
   const reference = parameter.ref ?? (field?.type === "reference" ? field.ref : undefined);
   if (reference) {

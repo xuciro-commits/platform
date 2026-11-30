@@ -104,6 +104,10 @@ async function pool() {
   throw Error("PostgreSQL test pool did not become ready");
 }
 
+const legacySeed = `create schema crm;
+create table crm.customers (code text primary key, company_name text not null, city text, contact_name text, headcount integer, updated_at timestamptz not null default now());
+insert into crm.customers (code, company_name, city, contact_name, headcount) values
+  ('C-1001', '东华精密', '苏州', '周岚', 320), ('C-1002', '北辰物流', '天津', '韩松', 860), ('C-1003', '南山食品', '广州', '林夏', 140);`;
 const sql = (pg, query, db = "postgres") => docker("exec", pg.name, "psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", db, "-Atc", query);
 const createDB = (pg, db, template) => measure(template ? "克隆基准数据库" : "创建独立数据库", () => docker("exec", pg.name, "createdb", "-U", "postgres", ...(template ? ["-T", template] : []), db));
 const dropDB = (pg, db) => docker("exec", pg.name, "dropdb", "-U", "postgres", "--if-exists", "--force", db);
@@ -118,7 +122,7 @@ function tenantFile(work, plan) {
 }
 function hostArgs(work, pg, db, port) {
   return ["-addr", "127.0.0.1:" + port, "-database", pg.url(db), "-files", pathToFileURL(join(work, "files")).href,
-    "-tenants", join(work, "tenants.json"), "-host-admins", "admin,root", "-allow-loopback-packages"];
+    "-tenants", join(work, "tenants.json"), "-host-admins", "admin,root", "-allow-loopback-packages", "-allow-private-outbound"];
 }
 async function ready(proc, port) {
   const deadline = performance.now() + 60_000;
@@ -239,6 +243,7 @@ async function runBrowserSpec(pg, bin, baseArgs, spec, jsonOut) {
   const runNonce = randomBytes(6).toString("hex");
   const db = "trunk_run_" + runNonce;
   const restore = spec === "official" ? "trunk_restore_" + runNonce : "";
+  const legacy = spec === "data" ? "trunk_legacy_" + runNonce : "";
   const work = mkdtempSync(join(build, "trunk-run-"));
   const plan = seedPlan([spec + ".spec.ts"], false);
   const started = performance.now();
@@ -250,6 +255,10 @@ async function runBrowserSpec(pg, bin, baseArgs, spec, jsonOut) {
       else { createDB(pg, db); await seed(work, bin, pg, db, seedPort, plan); }
     });
     if (restore) createDB(pg, restore);
+    if (legacy) {
+      createDB(pg, legacy);
+      sql(pg, legacySeed, legacy);
+    }
     const specArgs = specSelectors(baseArgs, spec);
     const reporter = join(root, "frontend/e2e/timing-reporter.ts");
     const reporterIndex = specArgs.findIndex(arg => arg === "--reporter" || arg.startsWith("--reporter="));
@@ -264,6 +273,8 @@ async function runBrowserSpec(pg, bin, baseArgs, spec, jsonOut) {
       PLATFORM_TIMING_SCOPE: spec,
       TRUNK_DATABASE: pg.url(db),
       TRUNK_RESTORE_DATABASE: restore ? pg.url(restore) : "",
+      TRUNK_LEGACY_DATABASE: legacy ? pg.url(legacy) : "",
+      TRUNK_LEGACY_PSQL: legacy ? JSON.stringify(["exec", pg.name, "psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", legacy, "-Atc"]) : "",
       PLATFORM_TRUNK_HOST_PORT: String(hostPort),
       PLATFORM_TRUNK_CONTROL_PORT: String(controlPort),
       PLATFORM_TRUNK_PAGE_PORT: String(pagePort),
@@ -281,6 +292,7 @@ async function runBrowserSpec(pg, bin, baseArgs, spec, jsonOut) {
   } finally {
     measure(spec + " · 清理隔离数据库", () => {
       if (restore && existsDB(pg, restore)) dropDB(pg, restore);
+      if (legacy && existsDB(pg, legacy)) dropDB(pg, legacy);
       if (existsDB(pg, db)) dropDB(pg, db);
     });
     if (success && process.env.TRUNK_KEEP_EVIDENCE !== "1") rmSync(work, { recursive: true, force: true });

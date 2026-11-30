@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"platformserver/platform"
@@ -33,6 +34,7 @@ type Client struct {
 	Send        func(req *http.Request, allowPrivate bool) (*http.Response, error)
 	A2A         func(id, url, secret string, allowPrivate bool, x platform.Effect) platform.Outcome
 	Private     error
+	Dial        func(allowPrivate bool) *net.Dialer
 }
 
 func (r Client) Read(s Source, conn *Connection) ([]map[string]any, error) {
@@ -320,6 +322,9 @@ func (r Client) openPostgres(ctx context.Context, c Connection) (*pgx.Conn, erro
 			return nil, fmt.Errorf("The database credential is unavailable or not authorized for this target")
 		}
 	}
+	if r.Dial != nil {
+		cfg.DialFunc = r.Dial(c.AllowPrivate).DialContext
+	}
 	cfg.RuntimeParams["default_transaction_read_only"] = "on"
 	cfg.RuntimeParams["application_name"] = "platform-source"
 	conn, err := pgx.ConnectConfig(ctx, cfg)
@@ -329,10 +334,10 @@ func (r Client) openPostgres(ctx context.Context, c Connection) (*pgx.Conn, erro
 	return conn, nil
 }
 
-func (r Client) Check(c Connection) (string, error) {
+func (r Client) Check(c Connection) (ConnectionCheck, error) {
 	if c.Secret != "" {
 		if value, ok := r.Credentials.CredentialValue(c.Secret, "connection/"+c.ID, c.Address); !ok || len(strings.TrimSpace(string(value))) == 0 {
-			return "", fmt.Errorf("the named connection secret is unavailable")
+			return ConnectionCheck{}, fmt.Errorf("the named connection secret is unavailable")
 		}
 	}
 	switch c.Kind {
@@ -341,36 +346,71 @@ func (r Client) Check(c Connection) (string, error) {
 		defer cancel()
 		conn, err := r.openPostgres(ctx, c)
 		if err != nil {
-			return "", err
+			return ConnectionCheck{}, err
 		}
 		defer conn.Close(ctx)
-		var version string
-		if err := conn.QueryRow(ctx, "select version()").Scan(&version); err != nil {
-			return "", fmt.Errorf("the database did not answer: %v", err)
+		var check ConnectionCheck
+		if err := conn.QueryRow(ctx, "select version()").Scan(&check.Detail); err != nil {
+			return ConnectionCheck{}, fmt.Errorf("the database did not answer: %v", err)
 		}
-		return version, nil
+		if check.Tables, err = readableTables(ctx, conn); err != nil {
+			check.Detail += "; " + err.Error()
+		}
+		return check, nil
 	case "odata":
 		body, err := r.Fetch(c.Resolve("")+"?$format=json", r.Authorization(c), c.AllowPrivate, "application/json")
 		if err != nil {
-			return "", err
+			return ConnectionCheck{}, err
 		}
 		var doc struct {
 			Context string `json:"@odata.context"`
 			D       any    `json:"d"`
 		}
 		if json.Unmarshal(body, &doc) != nil {
-			return "", fmt.Errorf("the service root did not answer JSON")
+			return ConnectionCheck{}, fmt.Errorf("the service root did not answer JSON")
 		}
 		if doc.Context != "" {
-			return "OData v4", nil
+			return ConnectionCheck{Detail: "OData v4"}, nil
 		}
-		return "OData v2", nil
+		return ConnectionCheck{Detail: "OData v2"}, nil
 	default:
 		if _, err := r.Fetch(c.Resolve(""), r.Authorization(c), c.AllowPrivate, "*/*"); err != nil {
-			return "", err
+			return ConnectionCheck{}, err
 		}
-		return "answered", nil
+		return ConnectionCheck{Detail: "answered"}, nil
 	}
+}
+
+func readableTables(ctx context.Context, conn *pgx.Conn) ([]ConnectionTable, error) {
+	rows, err := conn.Query(ctx, `select c.table_schema || '.' || c.table_name, c.column_name, c.data_type
+		from information_schema.columns c join information_schema.tables t using (table_schema, table_name)
+		where c.table_schema not in ('pg_catalog', 'information_schema') and t.table_type in ('BASE TABLE', 'VIEW')
+		order by 1, c.ordinal_position limit 2001`)
+	if err != nil {
+		return nil, fmt.Errorf("the readable tables could not be listed: %v", err)
+	}
+	defer rows.Close()
+	var tables []ConnectionTable
+	read := 0
+	for rows.Next() {
+		if read++; read > 2000 {
+			tables = tables[:len(tables)-1]
+			break
+		}
+		var table string
+		var column ConnectionColumn
+		if err := rows.Scan(&table, &column.Name, &column.Type); err != nil {
+			return nil, fmt.Errorf("the readable tables could not be listed: %v", err)
+		}
+		if len(tables) == 0 || tables[len(tables)-1].Name != table {
+			if len(tables) == 200 {
+				break
+			}
+			tables = append(tables, ConnectionTable{Name: table})
+		}
+		tables[len(tables)-1].Columns = append(tables[len(tables)-1].Columns, column)
+	}
+	return tables, rows.Err()
 }
 
 func (req WritebackRequest) HTTPRequest(key string, credential []byte) (*http.Request, error) {

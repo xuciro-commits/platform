@@ -27,6 +27,15 @@ type MonitoringRun struct {
 	RetrySchemaVersion *platform.SchemaVersion `json:"retrySchemaVersion,omitempty"`
 	RetryKind          string                  `json:"retryKind,omitempty" enum:"retry,rerun"`
 	Delayed            bool                    `json:"delayed,omitempty"`
+	Rows               *MonitoringRows         `json:"rows,omitempty"`
+}
+
+type MonitoringRows struct {
+	Read     int `json:"read"`
+	Created  int `json:"created"`
+	Updated  int `json:"updated"`
+	Failed   int `json:"failed"`
+	Archived int `json:"archived"`
 }
 
 type MonitoringRetryTarget struct {

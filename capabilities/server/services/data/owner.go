@@ -132,6 +132,11 @@ func (o *Owner) Actions() []platform.Action {
 	for _, entity := range o.Entities() {
 		actions = append(actions, actioncatalog.EntityActions(entity)...)
 	}
+	for i := range actions {
+		if actions[i].Schema == SourceType+".create" || actions[i].Schema == SourceType+".edit" {
+			actions[i].Payload = sourceOptionFields(actions[i].Payload)
+		}
+	}
 	actions = append(actions, connectionActions()...)
 	actions = append(actions, datasetActions()...)
 	actions = append(actions, sourceActions()...)

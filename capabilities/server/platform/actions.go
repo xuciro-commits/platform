@@ -117,7 +117,7 @@ func inputFieldSchema(field Field, columns []FieldInfo, roles []string) map[stri
 		schema["x-platform-stereotypes"] = slices.Clone(field.Stereotypes)
 	}
 	if field.From != "" {
-		schema["x-platform-source"] = map[string]string{"read": field.From, "key": field.Key, "label": field.Label}
+		schema["x-platform-source"] = map[string]string{"read": field.From, "key": field.Key}
 	}
 	if c := field.Constraints; c != nil {
 		for _, bound := range []struct {

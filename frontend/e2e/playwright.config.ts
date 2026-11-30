@@ -47,6 +47,7 @@ async function startHostProcess(snapshotEvery) {
     "-tenants", tenantsFile,
     "-host-admins", "admin,root,user:operator@host.test",
     "-allow-loopback-packages",
+    "-allow-private-outbound",
     "-database", currentDatabase,
     "-files", process.env.PLATFORM_TRUNK_FILES,
     ...(snapshotEvery === undefined ? [] : ["-snapshot-every", String(snapshotEvery)]),

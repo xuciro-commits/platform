@@ -169,6 +169,11 @@ func (a RowApplication) Apply(member platform.Member, plan IntegrationPreparatio
 			pull.Deleted++
 		} else {
 			pull.Applied++
+			if row.Verb == ".create" {
+				pull.Created++
+			} else {
+				pull.Updated++
+			}
 		}
 	}
 	return true

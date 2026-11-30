@@ -41,7 +41,7 @@ const styles = stylex.create({
 });
 
 export function picks(parameter: Api.Field, field?: Api.FieldInfo) {
-  return Boolean(parameter.choices || parameter.ref) || iconField(parameter.name, parameter.type) || ["choice", "reference", "member", "date"].includes(field?.type ?? parameter.type);
+  return Boolean(parameter.choices || parameter.ref || parameter.from) || iconField(parameter.name, parameter.type) || ["choice", "reference", "member", "date"].includes(field?.type ?? parameter.type);
 }
 
 export function PropertyValue({

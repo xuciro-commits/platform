@@ -438,16 +438,27 @@ type Connection struct {
 }
 
 type ConnectionCheck struct {
-	At     time.Time `json:"at"`
-	OK     bool      `json:"ok"`
-	Error  string    `json:"error,omitempty"`
-	Detail string    `json:"detail,omitempty"`
+	At     time.Time         `json:"at"`
+	OK     bool              `json:"ok"`
+	Error  string            `json:"error,omitempty"`
+	Detail string            `json:"detail,omitempty"`
+	Tables []ConnectionTable `json:"tables,omitempty"`
 }
 
-func ConnectionCheckSubmission(tenant, authority string, caller platform.Member, c Connection, detail string, checkErr error, now time.Time) *pb.Submission {
-	check := ConnectionCheck{At: now, OK: checkErr == nil, Detail: detail}
+type ConnectionTable struct {
+	Name    string             `json:"name"`
+	Columns []ConnectionColumn `json:"columns"`
+}
+
+type ConnectionColumn struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
+func ConnectionCheckSubmission(tenant, authority string, caller platform.Member, c Connection, check ConnectionCheck, checkErr error, now time.Time) *pb.Submission {
+	check.At, check.OK = now, checkErr == nil
 	if checkErr != nil {
-		check.Error = checkErr.Error()
+		check = ConnectionCheck{At: now, Error: checkErr.Error()}
 	}
 	payload, _ := json.Marshal(map[string]any{"revision": c.Revision, "check": check})
 	return &pb.Submission{TenantId: tenant, PrincipalId: caller.ID, Authority: authority, IdempotencyKey: fmt.Sprintf("checked:%s:%d:%s", c.ID, c.Revision, now.UTC().Format(time.RFC3339Nano)),

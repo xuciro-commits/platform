@@ -24,7 +24,7 @@ func payloadColumns(columns []platform.FieldInfo) []platform.Field {
 		if typ == "" {
 			typ = "string"
 		}
-		field := platform.Field{Name: column.Name, Type: typ, Required: column.Required && column.When == nil, Description: column.Title,
+		field := platform.Field{Name: column.Name, Type: typ, Required: column.Required && column.When == nil, Description: column.Title, Label: column.Title,
 			Choices: column.Choices, Constraints: column.Constraints, Range: column.Range, Fields: payloadColumns(column.Fields)}
 		if column.Ref == "enterprise.element" {
 			field.Ref, field.Stereotype, field.Stereotypes = column.Ref, column.Stereotype, slices.Clone(column.Stereotypes)

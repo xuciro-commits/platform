@@ -563,5 +563,13 @@
   "{count} assets": "{count} 个资产",
   "Verified": "已校验",
   "Not verified": "未校验",
-  "Details {id}": "{id} 的详情"
+  "Details {id}": "{id} 的详情",
+  "Fill in the fields this choice depends on first": "先填好这一项依赖的字段",
+  "Read inputs are not valid": "读取的输入无效",
+  "Rows": "行数",
+  "{n} read": "读到 {n}",
+  "{n} created": "新建 {n}",
+  "{n} updated": "更新 {n}",
+  "{n} failed": "失败 {n}",
+  "{n} archived": "归档 {n}"
 }

@@ -402,6 +402,8 @@ type SourcePull struct {
 	At                time.Time             `json:"at"`
 	Rows              int                   `json:"rows"`
 	Applied           int                   `json:"applied"`
+	Created           int                   `json:"created,omitempty"`
+	Updated           int                   `json:"updated,omitempty"`
 	Deleted           int                   `json:"deleted,omitempty"`
 	Failed            int                   `json:"failed"`
 	Merged            int                   `json:"merged,omitempty"`

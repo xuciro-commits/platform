@@ -16,7 +16,7 @@ import (
 )
 
 type CheckEnvironment struct {
-	Connection      func(dataowner.Connection) (string, error)
+	Connection      func(dataowner.Connection) (dataowner.ConnectionCheck, error)
 	Credential      func(name, consumer, address string) ([]byte, bool)
 	CredentialValue func(name, consumer, address string) ([]byte, bool)
 	Send            func(*http.Request, bool) (*http.Response, error)
@@ -51,8 +51,8 @@ func (b *Build) PendingChecks(c platform.Caller) ([]PendingCheck, *platform.Erro
 
 func (p PendingCheck) Run(tenant string, caller platform.Member, env CheckEnvironment, now time.Time) *pb.Submission {
 	if p.connection != nil {
-		detail, err := env.Connection(*p.connection)
-		return dataowner.ConnectionCheckSubmission(tenant, ID, caller, *p.connection, detail, err, now)
+		check, err := env.Connection(*p.connection)
+		return dataowner.ConnectionCheckSubmission(tenant, ID, caller, *p.connection, check, err, now)
 	}
 	var credential []byte
 	allowed := false
