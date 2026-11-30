@@ -249,7 +249,7 @@ async function runBrowserSpec(pg, bin, baseArgs, spec, jsonOut) {
   const started = performance.now();
   let success = false;
   try {
-    const [seedPort, hostPort, controlPort, pagePort] = await measure(spec + " · 分配隔离端口", () => freePorts(4));
+    const [seedPort, hostPort, controlPort, pagePort, modelPort] = await measure(spec + " · 分配隔离端口", () => freePorts(5));
     await measure(spec + " · 数据库与文件准备", async () => {
       if (plan.cache && process.env.TRUNK_FRESH !== "1") await cloneBaseline(pg, work, bin, db, seedPort, plan);
       else { createDB(pg, db); await seed(work, bin, pg, db, seedPort, plan); }
@@ -278,6 +278,8 @@ async function runBrowserSpec(pg, bin, baseArgs, spec, jsonOut) {
       PLATFORM_TRUNK_HOST_PORT: String(hostPort),
       PLATFORM_TRUNK_CONTROL_PORT: String(controlPort),
       PLATFORM_TRUNK_PAGE_PORT: String(pagePort),
+      PLATFORM_TRUNK_MODEL_PORT: String(modelPort),
+      PLATFORM_AI_INFERENCE_POLICY: JSON.stringify({ runtime: [{ provider: "script", origin: `http://127.0.0.1:${modelPort}`, location: "local" }] }),
       PLATFORM_TRUNK_WORK: work,
       PLATFORM_TRUNK_SPECS: JSON.stringify([spec]),
       PLATFORM_TRUNK_FILES: pathToFileURL(join(work, "files")).href,

@@ -471,6 +471,16 @@ func (g Tools) Call(ctx context.Context, origin string, m platform.Member, name 
 		_ = json.Unmarshal(raw, &body)
 		body["object"] = tool.objectInfo.Type
 		body["link"] = workspaceURL(origin, surface.Applications, tool.objectInfo.Type, singleID)
+		records, _ := body["records"].([]any)
+		links := map[string]string{}
+		for _, record := range records {
+			if row, ok := record.(map[string]any); ok {
+				if id, ok := row["id"].(string); ok && id != "" {
+					links[id] = workspaceURL(origin, surface.Applications, tool.objectInfo.Type, id)
+				}
+			}
+		}
+		body["links"] = links
 		return answer(body, false)
 	}
 	key, _ := args["idempotencyKey"].(string)

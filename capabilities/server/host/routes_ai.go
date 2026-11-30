@@ -60,6 +60,9 @@ func (h *Host) routesAI(rt *routes) {
 			}.Serve(w, r)
 		})
 	}
+	rt.handle(transport.Route{Pattern: "POST /v1/ai/assistant", Summary: "One assistant turn: the model answers with the caller's tools; reads run, a write comes back to confirm", Body: gateway.AssistantTurn{}, Answer: gateway.AssistantReply{}}, transport.Bounded(chatMaxBytes, "The conversation could not be read", func(r *http.Request, m platform.Member, t *Tenant, turn gateway.AssistantTurn) (gateway.AssistantReply, *platform.Error) {
+		return gateway.Assistant{Runtime: t.gatewayRuntime(), Tools: gateway.Tools{Host: t, Now: h.Now}}.Turn(r.Context(), m, turn)
+	}))
 	rt.handle(transport.Route{Pattern: "GET /v1/ai/providers/{id}/models", Summary: "A provider's catalog of models", Answer: []protocol.CatalogModel{}, Query: []transport.Param{{Name: "refresh", Description: "true reads the catalog from the provider again"}}}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
 		models, err, failure := t.ProviderModels(m, r.PathValue("id"), r.URL.Query().Get("refresh") == "true")
 		switch {

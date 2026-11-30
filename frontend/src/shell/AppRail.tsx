@@ -10,11 +10,12 @@ import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
-import { BellIcon, ChevronDoubleRightIcon, InboxIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
+import { BellIcon, ChevronDoubleRightIcon, InboxIcon, MagnifyingGlassIcon, SparklesIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
-import { Fragment, type ReactElement, type ReactNode } from "react";
+import { Fragment, type ReactElement, type ReactNode, useState } from "react";
 import { type App, pathOf, type RailGroup } from "../apps";
 import { t } from "../i18n";
+import { AssistantPanel } from "../pages/AssistantPanel";
 import { useInbox } from "../pages/inbox";
 import { navigate } from "../router";
 import { motionStyles } from "../pages/motion";
@@ -46,6 +47,18 @@ export function AppRail({ current, compact, apps, collapsed, onExpand }: { curre
       }} />
     </Tip>
   );
+  const [asking, setAsking] = useState(false);
+  const assistant = (
+    <>
+      <Tip label={t("Assistant")} below={compact}>
+        <IconButton label={t("Assistant")} variant={asking ? "secondary" : "ghost"} icon={<Icon icon={SparklesIcon} />} onClick={() => {
+          if (compact) closeMobileNav();
+          setAsking(!asking);
+        }} />
+      </Tip>
+      <AssistantPanel isOpen={asking} onOpenChange={setAsking} />
+    </>
+  );
   const bell = unread ? `${t("Notifications")} (${unread})` : t("Notifications");
   const notifications = (
     <DropdownMenu
@@ -70,7 +83,7 @@ export function AppRail({ current, compact, apps, collapsed, onExpand }: { curre
     />
   );
   const member = <MemberMenu compact={compact} />;
-  if (compact) return <HStack gap={1} vAlign="center">{search}{notifications}{member}</HStack>;
+  if (compact) return <HStack gap={1} vAlign="center">{search}{assistant}{notifications}{member}</HStack>;
   const link = (app: App, icon: ReactNode) => (
     <Tip key={app.id} label={t(app.label)}>
       <IconButton label={t(app.label)} variant={app.id === current.id ? "secondary" : "ghost"} icon={icon} href={pathOf(app)} onClick={onExpand} aria-current={app.id === current.id ? "page" : undefined} />
@@ -92,6 +105,7 @@ export function AppRail({ current, compact, apps, collapsed, onExpand }: { curre
         <VStack gap={1} hAlign="center">
           {of("start")}
           {search}
+          {assistant}
           {groups.map((links, index) => <Fragment key={index}><Divider />{links}</Fragment>)}
         </VStack>
       </VStack>

@@ -45,9 +45,6 @@ func (t *Tenant) ApplicationRuntimeOf(m platform.Member, ref platform.AssetRef, 
 func (t *Tenant) bindApplications(resource platform.AssetRef, release, dependencies string, jobOwner ...string) ([]platform.AssetBinding, error) {
 	return t.applicationContext().Bind(resource, release, dependencies, jobOwner...)
 }
-func (h hostView) ApplicationBindings(resource platform.AssetRef, release, dependencies string) ([]platform.AssetBinding, error) {
-	return h.t.bindApplications(resource, release, dependencies)
-}
 func (t *Tenant) ApplicationRecordDiagnostic(m platform.Member, ref platform.AssetRef, typ, id string, now time.Time) (protocol.ApplicationDiagnostic, *platform.Error) {
 	return recordRead(t, context.Background(), func(t *Tenant) (protocol.ApplicationDiagnostic, *platform.Error) {
 		return t.applicationContext().RecordDiagnostic(m, ref, typ, id, now)

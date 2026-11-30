@@ -25,6 +25,8 @@ const rules = [
   [/^frontend\/src\/apps\/(home|ai)\//, ["workspace"]],
   [/^frontend\/src\/apps\/data\//, ["data", "workspace"]],
   [/^capabilities\/server\/services\/data\//, ["data"]],
+  [/^capabilities\/server\/services\/ai\/gateway\//, ["agents"]],
+  [/^frontend\/src\/pages\/AssistantPanel\.tsx$/, ["agents"]],
   [/^frontend\/src\/apps\/(operations|host)\//, ["operations", "workspace"]],
   [/^frontend\/src\/pages\/(WorkspaceUsage|HostTenantsPage|HostAlertRulesDialog)\.tsx$/, ["operations"]],
   [/^frontend\/src\/pages\/WorkspaceMembersSettings\.tsx$/, ["workspace"]],

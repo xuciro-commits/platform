@@ -769,6 +769,32 @@ export type AssetRef = {
   name: string;
 };
 
+export type AssistantChange = {
+  field: string;
+  label: string;
+  value: unknown;
+};
+
+export type AssistantReply = {
+  messages: Message[];
+  pending?: AssistantWrite;
+};
+
+export type AssistantTurn = {
+  messages: Message[];
+  confirm?: string;
+};
+
+export type AssistantWrite = {
+  call: string;
+  tool: string;
+  action: string;
+  title: string;
+  object: string;
+  target?: string;
+  changes: AssistantChange[];
+};
+
 export type Attachment = {
   mediaSet: string;
   item: string;
