@@ -40,8 +40,6 @@ func (h hostView) LoadDelegationRecords(member platform.Member, object string, d
 	return decoded.Records
 }
 
-var _ runtimeprotocol.AgentHost = hostView{}
-
 func (t *Tenant) suspended(member string) bool {
 	v, ok := t.held(runtimeprotocol.SwitchType + "/" + member)
 	return ok && v.(runtimeprotocol.Switch).Suspended
@@ -49,7 +47,9 @@ func (t *Tenant) suspended(member string) bool {
 
 func (t *Tenant) SweepDelegations(now time.Time) {
 	if t.Agents != nil && !t.businessStopped() && !t.quarantined() {
-		t.Agents.SweepDelegations(now, func(fn func()) { readOnly(t, func(*Tenant) struct{} { fn(); return struct{}{} }) }, t.Submit)
+		t.Agents.SweepDelegations(now, func(read func(runtimeprotocol.AgentHost)) {
+			readOnly(t, func(v *Tenant) any { read(hostView{t: v}); return nil })
+		}, t.Submit)
 	}
 }
 

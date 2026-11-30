@@ -1267,18 +1267,17 @@ func (a *Service) receiveAnswerResume(c platform.Caller, sub *pb.Submission, d D
 	})
 }
 
-func (a *Service) SweepDelegations(now time.Time, scope func(func()), submit func(platform.Member, *pb.Submission, time.Time) (*pb.ChangeRecord, *platform.Error)) {
+func (a *Service) SweepDelegations(now time.Time, scope func(func(runtimeprotocol.AgentHost)), submit func(platform.Member, *pb.Submission, time.Time) (*pb.ChangeRecord, *platform.Error)) {
 	if scope == nil {
-		scope = func(read func()) { read() }
+		scope = func(read func(runtimeprotocol.AgentHost)) { read(a.host) }
 	}
 	if a.host == nil {
 		return
 	}
 	var delegations []Delegation
 	var findErr error
-	scope(func() {
-		c := a.automation(runtimeprotocol.AgentApp, false)
-		delegations, _, findErr = platform.Find[Delegation](c, platform.Query{Sort: []string{"id"}})
+	scope(func(view runtimeprotocol.AgentHost) {
+		delegations, _, findErr = platform.Find[Delegation](view.Automation(platform.Caller{}, runtimeprotocol.AgentApp), platform.Query{Sort: []string{"id"}})
 	})
 	if findErr != nil {
 		return
