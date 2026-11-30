@@ -20,6 +20,7 @@ import { t } from "../i18n";
 import { formatTenantNumber, NumberValue } from "../semantic";
 import { PageTitle, useGutter } from "./frame";
 import { HostAlertRulesDialog } from "./HostAlertRulesDialog";
+import { HostTenantDetail } from "./HostTenantDetail";
 import { NewWorkspaceDialog } from "./NewWorkspaceDialog";
 
 type SortKey = "tenant" | "health" | "records" | "storage" | "lane" | "errorRate" | "backup";
@@ -212,6 +213,7 @@ export function HostTenantsPage() {
   const [lifecycleTarget, setLifecycleTarget] = useState<LifecycleTarget | null>(null);
   const [planTenant, setPlanTenant] = useState<Api.HostTenantView | null>(null);
   const [rulesTenant, setRulesTenant] = useState<string>("");
+  const [detailTenant, setDetailTenant] = useState("");
   const [backingUp, setBackingUp] = useState("");
 
   const tenants = read.status === "ready" ? read.data.tenants : [];
@@ -428,6 +430,12 @@ export function HostTenantsPage() {
                               </HStack>
                               <HStack gap={2} vAlign="center" wrap="wrap">
                                 <Button
+                                  label={t("Details {id}").replace("{id}", tenant.id)}
+                                  variant="secondary"
+                                  size="sm"
+                                  onClick={() => setDetailTenant(tenant.id)}
+                                />
+                                <Button
                                   label={t("Alert rules {id}").replace("{id}", tenant.id)}
                                   variant="secondary"
                                   size="sm"
@@ -518,6 +526,7 @@ export function HostTenantsPage() {
           {lifecycleTarget && <LifecycleDialog target={lifecycleTarget} onClose={() => setLifecycleTarget(null)} />}
           {planTenant && <PlanDialog tenant={planTenant.id} currentPlan={planTenant.plan} onClose={() => setPlanTenant(null)} />}
           {rulesTenant && <HostAlertRulesDialog tenant={rulesTenant} onClose={() => setRulesTenant("")} />}
+          {detailTenant && <HostTenantDetail tenant={detailTenant} onClose={() => setDetailTenant("")} />}
         </LayoutContent>
       }
     />

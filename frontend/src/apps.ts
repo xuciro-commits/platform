@@ -306,6 +306,8 @@ export const apps: App[] = [
         title: "Operate",
         items: [
           { id: "tenants", label: "Tenants", icon: BuildingOfficeIcon },
+          { id: "alerts", label: "Host alerts", icon: BellAlertIcon },
+          { id: "plans", label: "Plans", icon: ScaleIcon },
         ],
       },
     ],

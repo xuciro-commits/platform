@@ -79,7 +79,7 @@ func (h *HostState) UsableSupport(tenant, id string, now time.Time) (protocol.Su
 func (h *HostState) Migrations() []protocol.MigrationManifest {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return slices.Clone(h.migrations)
+	return append([]protocol.MigrationManifest{}, h.migrations...)
 }
 
 func (h *HostState) SnapshotState() protocol.HostControlImage {

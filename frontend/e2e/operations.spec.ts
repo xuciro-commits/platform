@@ -310,3 +310,24 @@ test("runtime: a schedule shows its next run and opens its record, and an undeli
   await page.getByRole("alertdialog").getByRole("button", { name: label }).click();
   await expect(page.getByText(`Done: ${label}`, { exact: false }).first()).toBeVisible();
 });
+
+test("host: plans list their limits, host alerts open, and a tenant's details open a support session and show migrations and artifacts", async ({ page }) => {
+  await signInAs(page, "admin-1", "acceptance");
+  await open(page, "Host", "Plans");
+  await expect(page.getByRole("row").filter({ hasText: "starter" })).toBeVisible();
+  await open(page, "Host", "Host alerts");
+  await expect(page.getByRole("heading", { level: 1, name: "Host alerts", exact: true })).toBeVisible();
+
+  await open(page, "Host", "Tenants");
+  await page.getByRole("button", { name: "Details acceptance", exact: true }).click();
+  const detail = page.getByRole("dialog", { name: "acceptance" });
+  await detail.getByRole("textbox", { name: "Member" }).fill("user-1");
+  await detail.getByRole("textbox", { name: "Reason" }).fill("Check a stuck import");
+  await detail.getByRole("button", { name: "Open support session" }).click();
+  await expect(detail.getByText("Check a stuck import")).toBeVisible();
+  await detail.getByRole("tab", { name: "Migrations" }).click();
+  await expect(detail.getByText("Nothing has been moved in or out of this workspace.").first()).toBeVisible();
+  await detail.getByRole("tab", { name: "Artifacts" }).click();
+  await expect(detail.getByRole("tabpanel")).toBeVisible();
+  await expect(detail.getByText("Could not load")).toHaveCount(0);
+});
