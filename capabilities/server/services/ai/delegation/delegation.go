@@ -178,6 +178,18 @@ func (a *Service) automation(app string, replaying bool) platform.Caller {
 	return c
 }
 
+func (a *Service) reading(read runtimeprotocol.AgentReads, do func(*Service, platform.Caller)) {
+	read(func(h runtimeprotocol.AgentHost) {
+		s := &Service{host: h, tenant: a.tenant, authority: a.authority, authorities: a.authorities}
+		do(s, s.automation(runtimeprotocol.AgentApp, false))
+	})
+}
+
+func (a *Service) workerExists(read runtimeprotocol.AgentReads, id string) (found bool) {
+	a.reading(read, func(_ *Service, c platform.Caller) { _, found = platform.Get[DelegationWorker](c, id) })
+	return found
+}
+
 type DelegationTrigger struct {
 	Kind   string          `json:"kind"`
 	Object string          `json:"object,omitempty"`
@@ -491,18 +503,14 @@ func eventRecordID(tenant, id string) string {
 	return "ev-in-" + hex.EncodeToString(sum[:])[:16]
 }
 
-func (a *Service) MintWorkerToken(id string) string {
-	if strings.TrimSpace(id) == "" {
-		return ""
-	}
-	c := a.automation(runtimeprotocol.AgentApp, false)
-	if _, ok := platform.Get[DelegationWorker](c, id); !ok {
+func (a *Service) MintWorkerToken(read runtimeprotocol.AgentReads, id string) string {
+	if strings.TrimSpace(id) == "" || !a.workerExists(read, id) {
 		return ""
 	}
 	return signedToken("dwkr_", "worker", a.tenant, id)
 }
 
-func (a *Service) verifyWorkerToken(token string) (string, bool) {
+func (a *Service) verifyWorkerToken(read runtimeprotocol.AgentReads, token string) (string, bool) {
 	rest, ok := strings.CutPrefix(strings.TrimSpace(token), "dwkr_"+a.tenant+"_")
 	if !ok {
 		return "", false
@@ -515,8 +523,7 @@ func (a *Service) verifyWorkerToken(token string) (string, bool) {
 	if !validSignature(sig, "worker", a.tenant, id) {
 		return "", false
 	}
-	c := a.automation(runtimeprotocol.AgentApp, false)
-	if _, exists := platform.Get[DelegationWorker](c, id); !exists {
+	if !a.workerExists(read, id) {
 		return "", false
 	}
 	return id, true
@@ -532,7 +539,7 @@ func (a *Service) MintRunMCPToken(run int, attempt int) string {
 	return signedToken("dmcp_", "mcp", a.tenant, r, att)
 }
 
-func (a *Service) ResolveDelegationMCP(token string, now time.Time) (platform.Member, bool) {
+func (a *Service) ResolveDelegationMCP(read runtimeprotocol.AgentReads, token string, now time.Time) (platform.Member, bool) {
 	rest, ok := strings.CutPrefix(strings.TrimSpace(token), "dmcp_"+a.tenant+"_")
 	if !ok {
 		return platform.Member{}, false
@@ -550,7 +557,14 @@ func (a *Service) ResolveDelegationMCP(token string, now time.Time) (platform.Me
 	if err1 != nil || err2 != nil || runNum < 1 || attNum < 1 {
 		return platform.Member{}, false
 	}
-	c := a.automation(runtimeprotocol.AgentApp, false)
+	var member platform.Member
+	var delegated bool
+	a.reading(read, func(s *Service, c platform.Caller) { member, delegated = s.delegatedMember(c, runNum, attNum) })
+	_ = now
+	return member, delegated
+}
+
+func (a *Service) delegatedMember(c platform.Caller, runNum, attNum int) (platform.Member, bool) {
 	job, exists := platform.Get[DelegationJob](c, jobRecordID(runNum))
 	if !exists || job.Attempt != attNum || (job.State != "claimed" && job.State != "queued") {
 		return platform.Member{}, false
@@ -579,7 +593,6 @@ func (a *Service) ResolveDelegationMCP(token string, now time.Time) (platform.Me
 		Run:     job.RunRecordID,
 		Hops:    job.Hops + 1,
 	})
-	_ = now
 	return member, true
 }
 
@@ -1267,17 +1280,14 @@ func (a *Service) receiveAnswerResume(c platform.Caller, sub *pb.Submission, d D
 	})
 }
 
-func (a *Service) SweepDelegations(now time.Time, scope func(func(runtimeprotocol.AgentHost)), submit func(platform.Member, *pb.Submission, time.Time) (*pb.ChangeRecord, *platform.Error)) {
-	if scope == nil {
-		scope = func(read func(runtimeprotocol.AgentHost)) { read(a.host) }
-	}
+func (a *Service) SweepDelegations(now time.Time, read runtimeprotocol.AgentReads, submit func(platform.Member, *pb.Submission, time.Time) (*pb.ChangeRecord, *platform.Error)) {
 	if a.host == nil {
 		return
 	}
 	var delegations []Delegation
 	var findErr error
-	scope(func(view runtimeprotocol.AgentHost) {
-		delegations, _, findErr = platform.Find[Delegation](view.Automation(platform.Caller{}, runtimeprotocol.AgentApp), platform.Query{Sort: []string{"id"}})
+	a.reading(read, func(_ *Service, c platform.Caller) {
+		delegations, _, findErr = platform.Find[Delegation](c, platform.Query{Sort: []string{"id"}})
 	})
 	if findErr != nil {
 		return

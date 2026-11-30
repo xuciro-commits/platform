@@ -20,6 +20,8 @@ type AgentHost interface {
 	EventHops() int
 }
 
+type AgentReads func(func(AgentHost))
+
 type AgentResultStep struct {
 	Protocol    json.RawMessage     `json:"protocol,omitempty"`
 	Run         string              `json:"run"`
@@ -39,8 +41,8 @@ type AgentRuntime interface {
 	platform.Runs
 	platform.Service
 	ApplyAgentStep(AgentResultStep, time.Time, bool) *platform.Error
-	MintWorkerToken(string) string
-	ResolveDelegationMCP(string, time.Time) (platform.Member, bool)
-	ServeAutoloop(http.ResponseWriter, *http.Request, func() time.Time, func(*http.Request) (platform.Member, bool), func(platform.Member, *pb.Submission, time.Time) (*pb.ChangeRecord, *platform.Error))
-	SweepDelegations(time.Time, func(func(AgentHost)), func(platform.Member, *pb.Submission, time.Time) (*pb.ChangeRecord, *platform.Error))
+	MintWorkerToken(AgentReads, string) string
+	ResolveDelegationMCP(AgentReads, string, time.Time) (platform.Member, bool)
+	ServeAutoloop(http.ResponseWriter, *http.Request, func() time.Time, func(*http.Request) (platform.Member, bool), AgentReads, func(platform.Member, *pb.Submission, time.Time) (*pb.ChangeRecord, *platform.Error))
+	SweepDelegations(time.Time, AgentReads, func(platform.Member, *pb.Submission, time.Time) (*pb.ChangeRecord, *platform.Error))
 }

@@ -102,7 +102,7 @@ func TestInvariantSecurityReviewKeysAndTokens(t *testing.T) {
 	if _, refusal := live.Submit(admin, wkrSub, invariantClock); refusal == nil {
 		t.Fatal("expected delegation worker key issue without host signing key to be refused")
 	}
-	if tok := live.Agents.MintWorkerToken("wkr-nokey"); tok != "" {
+	if tok := live.Agents.MintWorkerToken(live.agentReads, "wkr-nokey"); tok != "" {
 		t.Fatalf("minted worker token without host key: %s", tok)
 	}
 
@@ -279,7 +279,7 @@ func TestInvariantSecurityReviewIdentityBoundaries(t *testing.T) {
 	if _, refusal := live.Submit(admin, wkrSub, invariantClock); refusal != nil {
 		t.Fatalf("worker key setup failed: %+v", refusal)
 	}
-	wkrTok := live.Agents.MintWorkerToken("wkr-sec")
+	wkrTok := live.Agents.MintWorkerToken(live.agentReads, "wkr-sec")
 	evRaw, _ := json.Marshal(map[string]any{"id": "neg-hop-1", "type": "custom.evt", "hops": -50})
 	evReq := httptest.NewRequest(http.MethodPost, "/autoloop/"+live.ID+"/v1/events", bytes.NewReader(evRaw))
 	evReq.Header.Set("Authorization", "Bearer "+wkrTok)

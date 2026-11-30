@@ -5,14 +5,20 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
 	"platformserver/kernel/protocol"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
+	"platformserver/kernel/records"
 	persistence "platformserver/kernel/store"
 	"platformserver/platform"
 	"platformserver/services/actions"
+	agentowner "platformserver/services/ai/delegation"
 	"platformserver/services/objects"
 	build "platformserver/services/resources/authoring"
 	enterprisemodel "platformserver/services/security/organization"
@@ -380,6 +386,46 @@ func TestInvariantReadScopeDetachesCanceledContextBeforeSweep(t *testing.T) {
 
 	if err := live.Projection.Current().Context().Err(); err != nil {
 		t.Fatalf("detached read scope retained canceled request context: %v", err)
+	}
+	live.SweepDelegations(invariantClock)
+}
+
+func TestInvariantDelegationTokensAndWorkersReadOutsideTheLane(t *testing.T) {
+	agentowner.UseTokenKey([]byte("invariant-delegation-signing-key"))
+	live := newInvariantTenantWithApps(t, "invariant-delegation-read-view", []platform.Service{agentowner.New("invariant-delegation-read-view", actions.NewAuthority)})
+	row := func(typ, id, value string) map[string]persistence.StateCurrent {
+		return map[string]persistence.StateCurrent{id: {Image: platform.Raw(records.Image{Type: typ, ID: id, Value: json.RawMessage(value)})}}
+	}
+	reads := &sqlShapedReads{rows: map[string]map[string]persistence.StateCurrent{
+		protocol.DelegationWorkerType: row(protocol.DelegationWorkerType, "w1", `{"id":"w1"}`),
+		protocol.DelegationJobType:    row(protocol.DelegationJobType, "job-1", `{"id":"job-1","run":1,"attempt":1,"state":"queued","delegationId":"d1"}`),
+		protocol.DelegationType:       row(protocol.DelegationType, "d1", `{"id":"d1","name":"d1","state":"active","onBehalf":"nobody","trigger":{"kind":"schedule","every":"24h"}}`),
+	}}
+	withSQLShapedReads(t, live, reads)
+	_ = live.Projection.Current().Detach()
+	worker := live.Agents.MintWorkerToken(live.agentReads, "w1")
+	if worker == "" {
+		t.Fatal("a stored worker got no token")
+	}
+	mcp := live.Agents.(interface{ MintRunMCPToken(int, int) string }).MintRunMCPToken(1, 1)
+	if _, ok := live.Agents.ResolveDelegationMCP(live.agentReads, mcp, invariantClock); ok {
+		t.Fatal("a delegation on behalf of a missing member resolved")
+	}
+	held := func(platform.Member, *pb.Submission, time.Time) (*pb.ChangeRecord, *platform.Error) {
+		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "held")
+	}
+	serve := func(method, path, token string) int {
+		req := httptest.NewRequest(method, "/autoloop/"+live.ID+path, strings.NewReader("{}"))
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		live.Agents.ServeAutoloop(rec, req, func() time.Time { return invariantClock }, func(*http.Request) (platform.Member, bool) { return platform.Member{}, false }, live.agentReads, held)
+		return rec.Code
+	}
+	if code := serve(http.MethodGet, "/v1/work?claim=c1&wait=0&running=1", worker); code != http.StatusConflict {
+		t.Fatalf("the worker did not reach the queued job: %d", code)
+	}
+	if code := serve(http.MethodPost, "/v1/runs/1/result", "wrong"); code != http.StatusUnauthorized {
+		t.Fatalf("a wrong run token was not refused: %d", code)
 	}
 	live.SweepDelegations(invariantClock)
 }

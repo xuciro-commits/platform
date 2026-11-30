@@ -394,7 +394,7 @@ func TestInvariantK4MonitoringOwnerBoundaries(t *testing.T) {
 		privateFlow := startFlow("other", "compensated", "private-flow")
 		agents.UseTokenKey([]byte("invariant-delegation-signing-key"))
 		submit("admin", runtimeprotocol.AgentApp, runtimeprotocol.SchemaDelegationWorkerKey, runtimeprotocol.DelegationType, "mon-wkr", map[string]any{"name": "mon-worker"})
-		wkrToken := live.Agents.MintWorkerToken("mon-wkr")
+		wkrToken := live.Agents.MintWorkerToken(live.agentReads, "mon-wkr")
 		agentRunIDs := map[string]string{}
 		for idx, spec := range []struct{ key, member, outcome string }{
 			{"waiting", "builder", "ask"},

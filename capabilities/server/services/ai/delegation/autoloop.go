@@ -98,8 +98,7 @@ func (a *Service) askFirstActions(d Delegation) []string {
 	return out
 }
 
-func (a *Service) buildJobPayload(r *http.Request, job DelegationJob, dlg Delegation) map[string]any {
-	c := a.automation(runtimeprotocol.AgentApp, false)
+func (a *Service) buildJobPayload(c platform.Caller, r *http.Request, job DelegationJob, dlg Delegation) map[string]any {
 	events := make([]map[string]any, 0, len(job.EventIDs))
 	for _, evID := range job.EventIDs {
 		if ev, ok := platform.Get[DelegationEvent](c, evID); ok {
@@ -171,12 +170,11 @@ func (a *Service) buildJobPayload(r *http.Request, job DelegationJob, dlg Delega
 	}
 }
 
-func (a *Service) cancelledRuns(runningParam string) []int {
+func (a *Service) cancelledRuns(c platform.Caller, runningParam string) []int {
 	out := []int{}
 	if strings.TrimSpace(runningParam) == "" {
 		return out
 	}
-	c := a.automation(runtimeprotocol.AgentApp, false)
 	for _, part := range strings.Split(runningParam, ",") {
 		n, err := strconv.Atoi(strings.TrimSpace(part))
 		if err != nil || n < 1 {
@@ -189,7 +187,7 @@ func (a *Service) cancelledRuns(runningParam string) []int {
 	return out
 }
 
-func (a *Service) ServeAutoloop(w http.ResponseWriter, r *http.Request, now func() time.Time, memberOf func(*http.Request) (platform.Member, bool), submit func(platform.Member, *pb.Submission, time.Time) (*pb.ChangeRecord, *platform.Error)) {
+func (a *Service) ServeAutoloop(w http.ResponseWriter, r *http.Request, now func() time.Time, memberOf func(*http.Request) (platform.Member, bool), read runtimeprotocol.AgentReads, submit func(platform.Member, *pb.Submission, time.Time) (*pb.ChangeRecord, *platform.Error)) {
 	prefix := "/autoloop/" + a.tenant
 	subpath := strings.TrimPrefix(r.URL.Path, prefix)
 	serviceActor := platform.Member{
@@ -200,7 +198,7 @@ func (a *Service) ServeAutoloop(w http.ResponseWriter, r *http.Request, now func
 
 	switch {
 	case r.Method == http.MethodGet && subpath == "/v1/work":
-		workerID, ok := a.verifyWorkerToken(bearerToken(r))
+		workerID, ok := a.verifyWorkerToken(read, bearerToken(r))
 		if !ok {
 			writeAutoloopErr(w, http.StatusUnauthorized, "invalid worker key")
 			return
@@ -215,13 +213,18 @@ func (a *Service) ServeAutoloop(w http.ResponseWriter, r *http.Request, now func
 		deadline := time.Now().Add(time.Duration(waitSec) * time.Second)
 
 		for {
-			cancelList := a.cancelledRuns(runningParam)
+			var cancelList []int
+			var jobs []DelegationJob
+			a.reading(read, func(s *Service, c platform.Caller) {
+				cancelList = s.cancelledRuns(c, runningParam)
+				if hasCap {
+					jobs, _, _ = platform.Find[DelegationJob](c, platform.Query{Sort: []string{"id"}})
+				}
+			})
 			if !hasCap {
 				writeAutoloopJSON(w, http.StatusOK, map[string]any{"job": nil, "cancel": cancelList})
 				return
 			}
-			c := a.automation(runtimeprotocol.AgentApp, false)
-			jobs, _, _ := platform.Find[DelegationJob](c, platform.Query{Sort: []string{"id"}})
 			slices.SortFunc(jobs, func(x, y DelegationJob) int { return x.Run - y.Run })
 			var picked *DelegationJob
 			for i := range jobs {
@@ -248,22 +251,27 @@ func (a *Service) ServeAutoloop(w http.ResponseWriter, r *http.Request, now func
 						writeAutoloopErr(w, http.StatusConflict, refusal.Message)
 						return
 					}
-					c2 := a.automation(runtimeprotocol.AgentApp, false)
-					updated, exists := platform.Get[DelegationJob](c2, picked.ID)
+					var updated DelegationJob
+					var exists bool
+					a.reading(read, func(_ *Service, c platform.Caller) { updated, exists = platform.Get[DelegationJob](c, picked.ID) })
 					if !exists || updated.ClaimKey != claim {
 						writeAutoloopJSON(w, http.StatusOK, map[string]any{"job": nil, "cancel": cancelList})
 						return
 					}
 					picked = &updated
 				}
-				c3 := a.automation(runtimeprotocol.AgentApp, false)
-				dlg, exists := platform.Get[Delegation](c3, picked.DelegationID)
-				if !exists {
+				var payload map[string]any
+				a.reading(read, func(s *Service, c platform.Caller) {
+					if dlg, exists := platform.Get[Delegation](c, picked.DelegationID); exists {
+						payload = s.buildJobPayload(c, r, *picked, dlg)
+					}
+				})
+				if payload == nil {
 					writeAutoloopJSON(w, http.StatusOK, map[string]any{"job": nil, "cancel": cancelList})
 					return
 				}
 				writeAutoloopJSON(w, http.StatusOK, map[string]any{
-					"job":    a.buildJobPayload(r, *picked, dlg),
+					"job":    payload,
 					"cancel": cancelList,
 				})
 				return
@@ -287,8 +295,9 @@ func (a *Service) ServeAutoloop(w http.ResponseWriter, r *http.Request, now func
 			return
 		}
 		tok := bearerToken(r)
-		c := a.automation(runtimeprotocol.AgentApp, false)
-		job, exists := platform.Get[DelegationJob](c, jobRecordID(runNum))
+		var job DelegationJob
+		var exists bool
+		a.reading(read, func(_ *Service, c platform.Caller) { job, exists = platform.Get[DelegationJob](c, jobRecordID(runNum)) })
 		if !exists || tok == "" || job.Token != tok {
 			writeAutoloopErr(w, http.StatusUnauthorized, "invalid run token")
 			return
@@ -321,8 +330,9 @@ func (a *Service) ServeAutoloop(w http.ResponseWriter, r *http.Request, now func
 			return
 		}
 		tok := bearerToken(r)
-		c := a.automation(runtimeprotocol.AgentApp, false)
-		job, exists := platform.Get[DelegationJob](c, jobRecordID(runNum))
+		var job DelegationJob
+		var exists bool
+		a.reading(read, func(_ *Service, c platform.Caller) { job, exists = platform.Get[DelegationJob](c, jobRecordID(runNum)) })
 		if !exists || tok == "" || job.Token != tok {
 			writeAutoloopErr(w, http.StatusUnauthorized, "invalid run token")
 			return
@@ -372,7 +382,7 @@ func (a *Service) ServeAutoloop(w http.ResponseWriter, r *http.Request, now func
 		writeAutoloopJSON(w, http.StatusOK, map[string]any{"rejected": []any{}, "duplicate": false})
 
 	case r.Method == http.MethodPost && subpath == "/v1/events":
-		if _, ok := a.verifyWorkerToken(bearerToken(r)); !ok {
+		if _, ok := a.verifyWorkerToken(read, bearerToken(r)); !ok {
 			writeAutoloopErr(w, http.StatusUnauthorized, "invalid worker key")
 			return
 		}
@@ -381,8 +391,10 @@ func (a *Service) ServeAutoloop(w http.ResponseWriter, r *http.Request, now func
 			writeAutoloopErr(w, http.StatusBadRequest, "event requires id and type")
 			return
 		}
-		c := a.automation(runtimeprotocol.AgentApp, false)
-		existingEvents, _, _ := platform.Find[DelegationEvent](c, platform.Query{})
+		var existingEvents []DelegationEvent
+		a.reading(read, func(_ *Service, c platform.Caller) {
+			existingEvents, _, _ = platform.Find[DelegationEvent](c, platform.Query{})
+		})
 		for _, prior := range existingEvents {
 			if prior.ExternalID == ev.ID && prior.Source == "autoloop" {
 				out := map[string]any{"event": prior.Seq, "duplicate": true, "routed": nonNilStrings(prior.Routed), "paused": nonNilStrings(prior.Paused)}
@@ -407,8 +419,8 @@ func (a *Service) ServeAutoloop(w http.ResponseWriter, r *http.Request, now func
 			writeAutoloopErr(w, http.StatusBadRequest, refusal.Message)
 			return
 		}
-		cAfter := a.automation(runtimeprotocol.AgentApp, false)
-		stored, _ := platform.Get[DelegationEvent](cAfter, evRecID)
+		var stored DelegationEvent
+		a.reading(read, func(_ *Service, c platform.Caller) { stored, _ = platform.Get[DelegationEvent](c, evRecID) })
 		out := map[string]any{
 			"event":     stored.Seq,
 			"duplicate": false,
@@ -430,7 +442,7 @@ func (a *Service) ServeAutoloop(w http.ResponseWriter, r *http.Request, now func
 			ID string `json:"id"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		tok := a.MintWorkerToken(body.ID)
+		tok := a.MintWorkerToken(read, body.ID)
 		if tok == "" {
 			writeAutoloopErr(w, http.StatusNotFound, "worker not found")
 			return

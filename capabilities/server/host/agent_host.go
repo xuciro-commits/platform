@@ -25,16 +25,11 @@ func (h hostView) PermittedActions(m platform.Member) []string {
 
 func (h hostView) LoadDelegationRecords(member platform.Member, object string, domain json.RawMessage, now time.Time) []map[string]any {
 	member.AIContext = true
-	caller := platform.NewCaller(runtime{t: h.t}, member, "", false, false)
-	page, _, err := h.t.loadObjectSet(h.t.Projection, caller, platform.ObjectSet{Object: object, Domain: domain}, objects.Window{Sort: []string{"id"}, Limit: 50, Bounded: true}, now)
-	if err != nil {
-		return nil
-	}
-	raw, _ := json.Marshal(page)
+	page, _, err := h.t.loadObjectSet(h.t.Projection, platform.NewCaller(runtime{t: h.t}, member, "", false, false), platform.ObjectSet{Object: object, Domain: domain}, objects.Window{Sort: []string{"id"}, Limit: 50, Bounded: true}, now)
 	var decoded struct {
 		Records []map[string]any `json:"records"`
 	}
-	if json.Unmarshal(raw, &decoded) != nil {
+	if raw, _ := json.Marshal(page); err != nil || json.Unmarshal(raw, &decoded) != nil {
 		return nil
 	}
 	return decoded.Records
@@ -47,10 +42,12 @@ func (t *Tenant) suspended(member string) bool {
 
 func (t *Tenant) SweepDelegations(now time.Time) {
 	if t.Agents != nil && !t.businessStopped() && !t.quarantined() {
-		t.Agents.SweepDelegations(now, func(read func(runtimeprotocol.AgentHost)) {
-			readOnly(t, func(v *Tenant) any { read(hostView{t: v}); return nil })
-		}, t.Submit)
+		t.Agents.SweepDelegations(now, t.agentReads, t.Submit)
 	}
+}
+
+func (t *Tenant) agentReads(read func(runtimeprotocol.AgentHost)) {
+	readOnly(t, func(v *Tenant) any { read(hostView{t: v}); return nil })
 }
 
 func (t *Tenant) applyAcceptedAgent(raw []byte) (acceptedformat.RuntimeAgent, error) {

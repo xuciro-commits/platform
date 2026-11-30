@@ -177,7 +177,7 @@ func TestInvariantK57DelegationAutoloop(t *testing.T) {
 		return out
 	}
 
-	workerToken := live.Agents.MintWorkerToken("wkr-1")
+	workerToken := live.Agents.MintWorkerToken(live.agentReads, "wkr-1")
 	if workerToken == "" {
 		t.Fatal("expected minted worker token")
 	}
@@ -226,7 +226,7 @@ func TestInvariantK57DelegationAutoloop(t *testing.T) {
 		t.Fatalf("expected overdue record external text isolated in context detail 资料: %+v", claimed.Job.Context.Events)
 	}
 
-	delegated, ok := live.Agents.ResolveDelegationMCP(claimed.Job.McpToken, invariantClock)
+	delegated, ok := live.Agents.ResolveDelegationMCP(live.agentReads, claimed.Job.McpToken, invariantClock)
 	if !ok {
 		t.Fatal("the claimed run's MCP token did not resolve")
 	}
@@ -239,7 +239,7 @@ func TestInvariantK57DelegationAutoloop(t *testing.T) {
 		t.Fatalf("a request header set server-only provenance: %+v (%v)", ai, refusal)
 	}
 	flip := map[bool]string{true: "1", false: "0"}[strings.HasSuffix(claimed.Job.McpToken, "0")]
-	if _, ok := live.Agents.ResolveDelegationMCP(claimed.Job.McpToken[:len(claimed.Job.McpToken)-1]+flip, invariantClock); ok {
+	if _, ok := live.Agents.ResolveDelegationMCP(live.agentReads, claimed.Job.McpToken[:len(claimed.Job.McpToken)-1]+flip, invariantClock); ok {
 		t.Fatal("a tampered MCP token resolved")
 	}
 	if _, refusal := transport.WithAICallerHeader(platform.Member{ID: "manager"}, `{"kind":"delegation","name":"daily"}`); refusal == nil {

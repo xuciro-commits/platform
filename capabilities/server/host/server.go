@@ -98,7 +98,7 @@ func (h *Host) member(r *http.Request) (platform.Member, *Tenant, bool) {
 		wantTenant := strings.TrimSpace(r.Header.Get(TenantHeader))
 		for _, t := range h.currentTenants() {
 			if (wantTenant == "" || wantTenant == t.ID) && t.Agents != nil {
-				if m, valid := t.Agents.ResolveDelegationMCP(tok, h.Now()); valid {
+				if m, valid := t.Agents.ResolveDelegationMCP(t.agentReads, tok, h.Now()); valid {
 					return m, t, true
 				}
 			}
