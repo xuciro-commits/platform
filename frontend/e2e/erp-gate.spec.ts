@@ -1,28 +1,12 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { installInput } from "./package-inputs";
 import { expect, test } from "@playwright/test";
+import { screencast } from "./saas";
 import { property, signIn, submit } from "./support";
 
 test("ERP stage 4 step 7: sales order through MRP, procurement, production, delivery, invoicing, GL reconciliation and period close", async ({ page }) => {
   test.setTimeout(600_000);
   const gateStarted = performance.now();
-  const videoOut = process.env.STEP7_VIDEO_OUT;
-  const frameDir = videoOut ? mkdtempSync(join(tmpdir(), "erp-step7-frames-")) : "";
-  let frameCount = 0;
-  const cdp = videoOut ? await page.context().newCDPSession(page) : null;
-  if (cdp && frameDir) {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    mkdirSync(frameDir, { recursive: true });
-    cdp.on("Page.screencastFrame", ({ data, sessionId }) => {
-      frameCount += 1;
-      writeFileSync(join(frameDir, `frame-${String(frameCount).padStart(5, "0")}.jpg`), Buffer.from(data, "base64"));
-      void cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
-    });
-    await cdp.send("Page.startScreencast", { format: "jpeg", quality: 80, maxWidth: 1280, maxHeight: 800, everyNthFrame: 1 });
-  }
+  const stopRecording = await screencast(page, process.env.STEP7_VIDEO_OUT);
   try {
   await signIn(page, "admin-1 · blank");
 
@@ -304,14 +288,8 @@ test("ERP stage 4 step 7: sales order through MRP, procurement, production, deli
 
   const elapsedSec = (performance.now() - gateStarted) / 1000;
   expect(elapsedSec).toBeLessThan(600);
-  console.log("ERP_STEP7_GATE", JSON.stringify({ elapsedSec: Number(elapsedSec.toFixed(3)), armWoId, fgWoId, frames: frameCount }));
+  console.log("ERP_STEP7_GATE", JSON.stringify({ elapsedSec: Number(elapsedSec.toFixed(3)), armWoId, fgWoId, frames: await stopRecording() }));
   } finally {
-    if (cdp && videoOut && frameDir) {
-      await cdp.send("Page.stopScreencast").catch(() => {});
-      if (frameCount > 0) {
-        execFileSync("ffmpeg", ["-y", "-framerate", "10", "-i", join(frameDir, "frame-%05d.jpg"), "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", videoOut], { stdio: "ignore" });
-      }
-      rmSync(frameDir, { recursive: true, force: true });
-    }
+    await stopRecording();
   }
 });

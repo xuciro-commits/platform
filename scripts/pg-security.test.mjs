@@ -197,6 +197,58 @@ test("身份与边界：请求头、查询参数与内部负载均不可改写�
   }
 });
 
+async function emailCode(email) {
+  const sent = await fetch(host + "/v1/auth/email/code", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email }) });
+  assert.equal(sent.status, 200);
+  const letters = await (await fetch(host + "/v1/dev/mailbox?to=" + encodeURIComponent(email))).json();
+  return letters.at(-1).text.match(/\b(\d{6})\b/)[1];
+}
+const verify = (email, code) => fetch(host + "/v1/auth/email/verify", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, code }) });
+async function account(email) {
+  const response = await verify(email, await emailCode(email));
+  assert.equal(response.status, 200);
+  return (await response.json()).token;
+}
+async function act(actor, schema, id, payload, revision = 0) {
+  const action = (await json(actor, "/v1/actions")).find(entry => entry.schema === schema);
+  assert.ok(action, "missing action " + schema);
+  return submit(actor, schema, action.target, id, payload, revision);
+}
+const accept = (token, path) => fetch(host + path, { method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body: "{}" });
+
+test("开通与搬迁：验证码只用一次、邀请只进发出它的工作区、撤回的链接失效、导出只给本工作区管理员", async () => {
+  const a = seat("audit-a", "admin"), userA = seat("audit-a", "user");
+  const stranger = key() + "@stranger.test";
+  const code = await emailCode(stranger);
+  const wrong = String((Number(code) + 1) % 1_000_000).padStart(6, "0");
+  denied(await verify(stranger, wrong), [400, 401, 403]);
+  assert.equal((await verify(stranger, code)).status, 200);
+  denied(await verify(stranger, code), [400, 401, 403]);
+
+  const invitee = key() + "@invitee.test";
+  const member = key();
+  await act(a, "platform.member.invite", member, { subject: "user:" + invitee, agent: false });
+  await act(a, "platform.member.invite.send", member, { expiresInDays: 7 }, 1);
+  const token = await account(invitee);
+  denied(await accept(token, "/v1/auth/invitations/audit-b/accept"), [403, 404]);
+  assert.equal((await accept(token, "/v1/auth/invitations/audit-a/accept")).status, 200);
+  const inviteeA = { tenant: "audit-a", subject: token };
+  assert.equal((await request(inviteeA, "/v1/me")).status, 200);
+  denied(await request({ tenant: "audit-b", subject: token }, "/v1/me"), [401, 403, 404]);
+
+  const link = key();
+  await act(a, "platform.invite.link.create", link, { label: "Audit link", grants: [], expiresInDays: 7 });
+  const linkToken = (await json(a, "/v1/invite-links")).find(entry => entry.id === link)?.token;
+  assert.ok(linkToken, "expected the link token for its administrator");
+  await act(a, "platform.invite.link.revoke", link, {}, 1);
+  denied(await accept(await account(key() + "@late.test"), "/v1/auth/invite-links/" + linkToken + "/accept"), [400, 403, 404, 410]);
+
+  denied(await request(userA, "/v1/workspace/export"), [403]);
+  denied(await request(inviteeA, "/v1/workspace/export"), [403]);
+  denied(await request({ tenant: "audit-b", subject: token }, "/v1/workspace/export"), [401, 403, 404]);
+  assert.equal((await request(a, "/v1/workspace/export")).status, 200);
+});
+
 test("上传隔离、个人令牌跨租户拒绝、单会话撤销、退出全部设备与跨站写入防护", async () => {
   const a = seat("audit-a", "admin"), b = seat("audit-b", "admin"), userA = seat("audit-a", "user");
 

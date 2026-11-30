@@ -45,7 +45,7 @@ async function startHostProcess(snapshotEvery) {
   const args = [
     "-addr", "127.0.0.1:${hostPort}",
     "-tenants", tenantsFile,
-    "-host-admins", "admin,root",
+    "-host-admins", "admin,root,user:operator@host.test",
     "-allow-loopback-packages",
     "-database", currentDatabase,
     "-files", process.env.PLATFORM_TRUNK_FILES,
