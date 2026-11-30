@@ -49,7 +49,7 @@ func TestInvariantAccessRequestAppliesGrantOnApproval(t *testing.T) {
 		return record
 	}
 	submit("requester", "REQ1", controlowner.SchemaAccessRequest, map[string]any{
-		"scope": "project", "project": "PROJ", "role": protocol.ProjectViewerRole, "reason": "Inspect the line",
+		"scope": "project", "project": "PROJ", "role": protocol.ProjectViewerRole, "reason": "Inspect the line", "until": "2099-12-31",
 	})
 	requesterMember, _ := tn.Member("requester")
 	requests, refusal := tn.read(requesterMember, "access-requests")
