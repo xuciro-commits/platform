@@ -32,7 +32,7 @@ func (s *Sequence) Accept(ctx context.Context, entry persistence.Entry, key, has
 		s.auditSaved = false
 		s.Projection.Current().SeedPriors(nil)
 	}
-	if !s.canApplyFromPriors(entry.Body, key) {
+	if !s.canApplyFromPriors(entry.Body, entry.App, key) {
 		if err := s.Projection.Current().EnsureOpen(); err != nil {
 			return nil, err
 		}
@@ -191,7 +191,10 @@ func OutcomeOf(err *platform.Error) string {
 	return "ok"
 }
 
-func (s *Sequence) canApplyFromPriors(raw []byte, submissionKey string) bool {
+// canApplyFromPriors reports whether applying the entry after its append reads
+// only rows seeded as priors and keys held fresh for the submission; anything
+// else must be read from a view opened before the append moves SQL ahead.
+func (s *Sequence) canApplyFromPriors(raw []byte, app, submissionKey string) bool {
 	if submissionKey == "" || s.Projection == nil || s.Projection.NeedsCrossRowValidation() {
 		return false
 	}
@@ -219,10 +222,16 @@ func (s *Sequence) canApplyFromPriors(raw []byte, submissionKey string) bool {
 		if len(env.Definitions) > 0 || len(env.DirectRows) > 0 || len(env.Control) > 0 || len(env.States) > 0 || len(env.Operations) > 0 || len(env.Decisions) != 1 {
 			return false
 		}
-		if env.Decisions[0].Publication != nil {
+		decision := env.Decisions[0]
+		if decision.Publication != nil || decision.Event.App != app {
 			return false
 		}
-		return true
+		var child struct {
+			Submission struct {
+				IdempotencyKey string `json:"idempotencyKey"`
+			} `json:"submission"`
+		}
+		return json.Unmarshal(decision.Receipt, &child) == nil && child.Submission.IdempotencyKey == submissionKey
 	default:
 		return false
 	}
