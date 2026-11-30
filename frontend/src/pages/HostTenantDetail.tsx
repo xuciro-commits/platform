@@ -92,17 +92,17 @@ export function HostTenantDetail({ tenant, onClose }: { tenant: string; onClose:
               <VStack gap={0} id={panelId} role="tabpanel" aria-labelledby={`${panelId}-${pane}`}>
                 {pane === "support" && <SupportPane tenant={tenant} />}
                 {pane === "migrations" && (
-                  <Rows read={migrations} empty={t("Nothing has been moved in or out of this workspace.")} row={(item, index) => (
-                    <ListItem key={`${item.key}-${index}`} label={`${item.from} → ${item.to}`}
-                      description={`${item.member} · ${t("{count} types").replace("{count}", String(item.types.length))}`}
-                      endContent={<TemporalValue value={item.at} kind="datetime" mode="relative" size="xs" surface="inline" />} />
+                  <Rows read={migrations} empty={t("Nothing has been moved in or out of this workspace.")} row={(moved, index) => (
+                    <ListItem key={`${moved.key}-${index}`} label={`${moved.from} → ${moved.to}`}
+                      description={[moved.member, t("{count} types").replace("{count}", String(moved.types.length))].join(" · ")}
+                      endContent={<TemporalValue value={moved.at} kind="datetime" mode="relative" size="xs" surface="inline" />} />
                   )} />
                 )}
                 {pane === "artifacts" && (
-                  <Rows read={artifacts} empty={t("This workspace has no trusted releases or saved candidates.")} row={(item) => (
-                    <ListItem key={item.candidate} label={item.candidate}
-                      description={`${t("{count} assets").replace("{count}", String(item.assets))}${item.note ? ` · ${item.note}` : ""}`}
-                      endContent={<StatusDot variant={item.verified ? "success" : "warning"} label={item.active ? t("Active") : item.verified ? t("Verified") : t("Not verified")} />} />
+                  <Rows read={artifacts} empty={t("This workspace has no trusted releases or saved candidates.")} row={(artifact) => (
+                    <ListItem key={artifact.candidate} label={artifact.candidate}
+                      description={[t("{count} assets").replace("{count}", String(artifact.assets)), artifact.note].filter(Boolean).join(" · ")}
+                      endContent={<StatusDot variant={artifact.verified ? "success" : "warning"} label={artifact.active ? t("Active") : artifact.verified ? t("Verified") : t("Not verified")} />} />
                   )} />
                 )}
               </VStack>
