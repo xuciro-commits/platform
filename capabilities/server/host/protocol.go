@@ -31,20 +31,29 @@ func (t *Tenant) Invoke(m platform.Member, protocol, action, id string, payload 
 }
 
 func (t *Tenant) invokeDiagnosed(ctx context.Context, m platform.Member, protocol, action, id string, payload []byte, key string, now time.Time) (*pb.EntityRef, *pb.ChangeRecord, *platform.Error, []platform.FieldIssue) {
-	sub, ok := t.router().Submission(m.ID, protocol, action, id, payload, key)
-	if !ok {
-		return nil, nil, t.router().Unavailable(protocol), nil
+	sub, refusal := recordRead(t, ctx, func(t *Tenant) (*pb.Submission, *platform.Error) {
+		router := t.router()
+		sub, ok := router.Submission(m.ID, protocol, action, id, payload, key)
+		if !ok {
+			return nil, router.Unavailable(protocol)
+		}
+		return sub, nil
+	})
+	if refusal != nil {
+		return nil, nil, refusal, nil
 	}
 	record, err, issues := t.submit(ctx, m, sub, now, submitOptions{})
 	return sub.GetTarget(), record, err, issues
 }
 
 func (t *Tenant) Query(m platform.Member, protocol, read string) (any, *platform.Error) {
-	name, err := t.router().ReadName(protocol, read)
-	if err != nil {
-		return nil, err
-	}
-	return t.read(m, name)
+	return recordRead(t, context.Background(), func(t *Tenant) (any, *platform.Error) {
+		name, err := t.router().ReadName(protocol, read)
+		if err != nil {
+			return nil, err
+		}
+		return t.read(m, name)
+	})
 }
 
 func (t *Tenant) AuthorityOf(dataClass string) string {

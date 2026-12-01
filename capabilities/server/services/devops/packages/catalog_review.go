@@ -22,15 +22,17 @@ const listingVersionHeld = "A package version cannot be replaced; publish a new 
 
 type ListingApplication struct {
 	platform.Record
-	Title       string `json:"title" field:"readonly,search"`
-	Package     string `json:"package" field:"readonly,search" title:"Package ID"`
-	Version     string `json:"version" field:"readonly"`
-	Sha256      string `json:"sha256" field:"readonly" title:"SHA-256"`
-	Description string `json:"description,omitempty" field:"readonly"`
-	State       string `json:"state" field:"readonly"`
-	Applicant   string `json:"applicant" field:"readonly"`
-	Reviewer    string `json:"reviewer,omitempty" field:"readonly"`
-	Note        string `json:"note,omitempty" field:"readonly" title:"Review note"`
+	Title       string   `json:"title" field:"readonly,search"`
+	Package     string   `json:"package" field:"readonly,search" title:"Package ID"`
+	Version     string   `json:"version" field:"readonly"`
+	Sha256      string   `json:"sha256" field:"readonly" title:"SHA-256"`
+	Description string   `json:"description,omitempty" field:"readonly"`
+	State       string   `json:"state" field:"readonly"`
+	Applicant   string   `json:"applicant" field:"readonly"`
+	Reviewer    string   `json:"reviewer,omitempty" field:"readonly"`
+	Note        string   `json:"note,omitempty" field:"readonly" title:"Review note"`
+	DirectKind  string   `json:"directKind,omitempty" field:"readonly,internal"`
+	Requires    []string `json:"requires,omitempty" field:"readonly,internal"`
 }
 
 func (d *Owner) ListingType() platform.RecordType { return listingRecordType() }
@@ -146,8 +148,10 @@ func (d *Owner) decideListingSubmission(c platform.Caller, s *pb.Submission) (fu
 	if id != descriptor.ID+"@"+descriptor.Version {
 		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "The package ID and version must match the submitted file")
 	}
+	kind := packagedesc.KindInputOf(descriptor)
 	listing := ListingApplication{Record: platform.Record{ID: id}, Title: cmp.Or(strings.TrimSpace(descriptor.Title), descriptor.ID),
-		Package: descriptor.ID, Version: descriptor.Version, Sha256: digest, Description: descriptor.Description, Applicant: c.ID, State: "pending"}
+		Package: descriptor.ID, Version: descriptor.Version, Sha256: digest, Description: descriptor.Description, Applicant: c.ID,
+		State: "pending", DirectKind: kind.DirectKind, Requires: kind.Requires}
 	return func(r *pb.ChangeRecord) {
 		if refusal := c.Put(r, listing); refusal != nil {
 			c.FailDecision(refusal)
@@ -171,18 +175,41 @@ func reviewListing(c platform.Caller, record any, payload json.RawMessage, _ tim
 	return nil
 }
 
-func ApprovedCatalog(c platform.Caller) (CatalogDocument, *platform.Error) {
+type ApprovedDirectory struct {
+	Title    string
+	Listings []ListingApplication
+}
+
+func ReadApprovedDirectory(c platform.Caller) (ApprovedDirectory, *platform.Error) {
 	if refusal := RequireDirectory(c); refusal != nil {
-		return CatalogDocument{}, refusal
+		return ApprovedDirectory{}, refusal
 	}
 	listings, _, refusal := platform.Find[ListingApplication](c, platform.Query{Domain: json.RawMessage(`[["state","=","approved"]]`)})
 	if refusal != nil {
-		return CatalogDocument{}, refusal
+		return ApprovedDirectory{}, refusal
 	}
-	entries := make([]protocol.PackageCatalogEntry, 0, len(listings))
-	for _, listing := range listings {
+	return ApprovedDirectory{Title: cmp.Or(c.Setting("name"), c.Tenant), Listings: listings}, nil
+}
+
+func (d ApprovedDirectory) Catalog(ctx context.Context, tenant string, files platform.FileStore) CatalogDocument {
+	inputs := make([]packagedesc.KindInput, 0, len(d.Listings))
+	for _, listing := range d.Listings {
+		input := packagedesc.KindInput{ID: listing.Package, DirectKind: listing.DirectKind, Requires: listing.Requires}
+		if input.DirectKind == "" {
+			// A legacy entry keeps its original unclassified listing while its file is unavailable.
+			if raw, err := listing.ReadArtifact(ctx, tenant, files); err == nil {
+				if descriptor, err := DecodeContent(raw); err == nil {
+					input = packagedesc.KindInputOf(descriptor)
+				}
+			}
+		}
+		inputs = append(inputs, input)
+	}
+	kinds := packagedesc.KindIndex(inputs)
+	entries := make([]protocol.PackageCatalogEntry, 0, len(d.Listings))
+	for i, listing := range d.Listings {
 		entries = append(entries, protocol.PackageCatalogEntry{ID: listing.Package, Version: listing.Version, Title: listing.Title,
-			Description: listing.Description, Sha256: listing.Sha256, URL: "./artifacts/" + url.PathEscape(listing.ID)})
+			Kind: inputs[i].Resolve(kinds), Description: listing.Description, Sha256: listing.Sha256, URL: "./artifacts/" + url.PathEscape(listing.ID)})
 	}
-	return CatalogDocument{Version: 1, Title: cmp.Or(c.Setting("name"), c.Tenant), Packages: entries}, nil
+	return CatalogDocument{Version: 1, Title: d.Title, Packages: entries}
 }

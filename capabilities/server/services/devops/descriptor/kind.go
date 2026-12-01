@@ -17,13 +17,36 @@ const (
 
 var Kinds = []string{KindApplication, KindMasterData, KindCapability, KindExtension}
 
+type KindInput struct {
+	ID, DirectKind string
+	Requires       []string
+}
+
+func KindInputOf(p platform.PackageDescriptor) KindInput {
+	input := KindInput{ID: p.ID, DirectKind: KindMasterData, Requires: p.Requires}
+	if hasApplication(p) {
+		input.DirectKind = KindApplication
+	} else if providesContract(p) {
+		input.DirectKind = KindCapability
+	}
+	return input
+}
+
 func PackageKinds(packages []platform.PackageDescriptor) map[string]string {
+	inputs := make([]KindInput, 0, len(packages))
+	for _, p := range packages {
+		inputs = append(inputs, KindInputOf(p))
+	}
+	return KindIndex(inputs)
+}
+
+func KindIndex(packages []KindInput) map[string]string {
 	kinds := map[string]string{}
 	inSet := map[string]bool{}
 	for _, p := range packages {
 		inSet[p.ID] = true
 	}
-	ready := func(p platform.PackageDescriptor) bool {
+	ready := func(p KindInput) bool {
 		for _, need := range p.Requires {
 			if id, _ := PackageDependency(need); inSet[id] && kinds[id] == "" {
 				return false
@@ -34,24 +57,25 @@ func PackageKinds(packages []platform.PackageDescriptor) map[string]string {
 	for range packages {
 		for _, p := range packages {
 			if kinds[p.ID] == "" && ready(p) {
-				kinds[p.ID] = Kind(p, kinds)
+				kinds[p.ID] = p.Resolve(kinds)
 			}
 		}
 	}
 	for _, p := range packages {
 		if kinds[p.ID] == "" {
-			kinds[p.ID] = Kind(p, kinds)
+			kinds[p.ID] = p.Resolve(kinds)
 		}
 	}
 	return kinds
 }
 
 func Kind(p platform.PackageDescriptor, kinds map[string]string) string {
-	if hasApplication(p) {
-		return KindApplication
-	}
-	if providesContract(p) {
-		return KindCapability
+	return KindInputOf(p).Resolve(kinds)
+}
+
+func (p KindInput) Resolve(kinds map[string]string) string {
+	if p.DirectKind != KindMasterData {
+		return p.DirectKind
 	}
 	for _, need := range p.Requires {
 		if id, _ := PackageDependency(need); kinds[id] == KindApplication || kinds[id] == KindExtension {

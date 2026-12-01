@@ -671,8 +671,16 @@ func TestInvariantK9PackageDirectoryReviewsFrozenVersions(t *testing.T) {
 	submit("reviewer", listingType+".approve", listingType, rejectedID, map[string]string{}, "ERROR_CODE_CONFLICT")
 	request("GET", "/v1/package-catalogs/review/artifacts/"+rejectedID, "", "", nil, http.StatusNotFound)
 	entries := catalog()
-	if len(entries) != 1 || entries[0].Version != "1.0.0" || entries[0].Sha256 != digest(raw) || entries[0].URL != "https://packages.example.com"+publicPath {
+	if len(entries) != 1 || entries[0].Version != "1.0.0" || entries[0].Sha256 != digest(raw) || entries[0].URL != "https://packages.example.com"+publicPath || entries[0].Kind != "master-data" {
 		t.Fatalf("directory must contain exactly the approved file: %+v", entries)
+	}
+	legacy, _ := platform.Get[packages.ListingApplication](directory.automation("platform", false), id)
+	legacy.DirectKind, legacy.Requires = "", nil
+	unavailable := legacy
+	unavailable.ID, unavailable.Package, unavailable.Sha256 = "absent@1.0.0", "absent", digest([]byte("unavailable"))
+	oldDirectory := packages.ApprovedDirectory{Listings: []packages.ListingApplication{legacy, unavailable}}
+	if old := oldDirectory.Catalog(t.Context(), directory.ID, directory.files()); len(old.Packages) != 2 || old.Packages[0].Kind != entries[0].Kind || old.Packages[1].Kind != "" {
+		t.Fatalf("legacy classification must preserve the directory when one artifact is unavailable: %+v", old)
 	}
 	if published := request("GET", publicPath, "", "", nil, http.StatusOK); !bytes.Equal(raw, published) {
 		t.Fatal("directory must serve the exact approved bytes")

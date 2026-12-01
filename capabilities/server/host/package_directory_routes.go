@@ -49,11 +49,15 @@ func (h *Host) routesPackageDirectory(rt *routes) {
 		if t == nil {
 			return
 		}
-		catalog, refusal := recordRead(t, r.Context(), func(t *Tenant) (packages.CatalogDocument, *platform.Error) {
-			return packages.ApprovedCatalog(t.automation(app, false))
+		directory, refusal := recordRead(t, r.Context(), func(t *Tenant) (packages.ApprovedDirectory, *platform.Error) {
+			return packages.ReadApprovedDirectory(t.automation(app, false))
 		})
 		w.Header().Set("Cache-Control", "no-store")
-		transport.Answer(w, catalog, refusal)
+		if refusal != nil {
+			Reply(w, nil, refusal)
+			return
+		}
+		WriteJSON(w, http.StatusOK, directory.Catalog(r.Context(), t.ID, t.files()))
 	})
 	rt.public(transport.Route{Pattern: "GET /v1/package-catalogs/{tenant}/artifacts/{listing}", Summary: "Download an approved product version at its original SHA-256", Answer: json.RawMessage{}}, func(w http.ResponseWriter, r *http.Request) {
 		if t := h.packageDirectoryTenant(w, r); t != nil {
