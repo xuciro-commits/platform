@@ -2,6 +2,7 @@ const SCENARIOS = {
   runtime: {
     signup: { tenants: [], seed: [] },
     "saas-gate": { tenants: [], seed: [] },
+    "data-ai-gate": { tenants: [], seed: [] },
     records: { tenants: ["acceptance"] },
     gantt: { tenants: ["acceptance"] },
     workspace: { tenants: ["acceptance", "publisher"], seed: ["acceptance"] },

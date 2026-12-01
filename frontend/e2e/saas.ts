@@ -170,13 +170,14 @@ export async function screencast(page: Page, out: string | undefined) {
   await page.setViewportSize({ width: 1280, height: 800 });
   mkdirSync(frames, { recursive: true });
   const cdp = await page.context().newCDPSession(page);
+  let stopped: Promise<number> | undefined;
   cdp.on("Page.screencastFrame", ({ data, sessionId }) => {
+    if (stopped) return;
     count += 1;
     writeFileSync(join(frames, `frame-${String(count).padStart(5, "0")}.jpg`), Buffer.from(data, "base64"));
     void cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
   });
   await cdp.send("Page.startScreencast", { format: "jpeg", quality: 80, maxWidth: 1280, maxHeight: 800, everyNthFrame: 1 });
-  let stopped: Promise<number> | undefined;
   return () => stopped ??= (async () => {
     await cdp.send("Page.stopScreencast").catch(() => {});
     if (count > 0) {

@@ -255,7 +255,7 @@ type Delegation struct {
 	Actions     []string          `json:"actions" type:"json"`
 	Notify      string            `json:"notify" choices:"needed,always,never"`
 	DailyTokens int               `json:"dailyTokens,omitempty"`
-	State       string            `json:"state" field:"readonly" choices:"draft,active,paused"`
+	State       string            `json:"state" field:"readonly" choices:"draft,active,paused" choiceTitles:"Draft,Active,Paused"`
 	PauseReason string            `json:"pauseReason,omitempty" field:"readonly" source:"record"`
 	Version     string            `json:"version,omitempty" field:"readonly" source:"record"`
 	LastSweep   time.Time         `json:"lastSweep,omitzero" field:"readonly"`

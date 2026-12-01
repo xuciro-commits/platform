@@ -243,7 +243,7 @@ async function runBrowserSpec(pg, bin, baseArgs, spec, jsonOut) {
   const runNonce = randomBytes(6).toString("hex");
   const db = "trunk_run_" + runNonce;
   const restore = spec === "official" ? "trunk_restore_" + runNonce : "";
-  const legacy = spec === "data" ? "trunk_legacy_" + runNonce : "";
+  const legacy = spec === "data" || spec === "data-ai-gate" ? "trunk_legacy_" + runNonce : "";
   const work = mkdtempSync(join(build, "trunk-run-"));
   const plan = seedPlan([spec + ".spec.ts"], false);
   const started = performance.now();
