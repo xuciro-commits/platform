@@ -308,5 +308,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
   } else if (args[0] === "--lazy" && args[1] === "--" && args[2]) await runWithInputs(args.slice(2), true);
   else if (args[0] === "--" && args[1]) await runWithInputs(args.slice(1), false);
-  else throw Error("Use --revision, --check [--install], [--lazy] -- <command>");
+  else if (args[0] === "--materialize" && args.length === 2) packageInput(args[1]);
+  else throw Error("Use --revision, --check [--install], --materialize <package>, or [--lazy] -- <command>");
 }

@@ -13,6 +13,7 @@ STEP := bash scripts/make-step.sh
 TIMED := node "$(CURDIR)/scripts/timing.mjs" run
 PACKAGE_INPUTS := node "$(CURDIR)/scripts/package-fixtures.mjs" --
 PACKAGE_INPUTS_LAZY := node "$(CURDIR)/scripts/package-fixtures.mjs" --lazy --
+PACKAGE_INPUTS_FOR_RUN = $(if $(strip $(RUN)),$(PACKAGE_INPUTS_LAZY),$(PACKAGE_INPUTS))
 export GOPROXY
 
 .PHONY: _check _check-frontend _test-pg _verify help hooks bootstrap setup local docker infra infra-down build-compute dev dev-light host lite build bundle contract local-update packages fast check check-frontend verify verify-sql load-sql frontend-host frontend-dev trunk trunk-special trunk-changed trunk-cache-clean test test-fast test-runner test-pg test-security-pg test-voice
@@ -168,7 +169,7 @@ test-pg:
 	@$(TIMED) test-pg $(MAKE) --no-print-directory _test-pg
 
 _test-pg:
-	@GO="$(GO)" $(TIMED) "PG 后端验收" $(PACKAGE_INPUTS) node scripts/trunk-postgres.mjs --backend '$(RUN)'
+	@GO="$(GO)" $(TIMED) "PG 后端验收" $(PACKAGE_INPUTS_FOR_RUN) node scripts/trunk-postgres.mjs --backend '$(RUN)'
 	$(if $(RUN),:,$(MAKE) test-security-pg)
 
 test-security-pg:
@@ -187,10 +188,10 @@ test-runner:
 	@$(TIMED) test-runner node --test scripts/test-results.test.mjs scripts/trunk-seeds.test.mjs
 
 test-fast:
-	@GO="$(GO)" $(TIMED) test-fast $(PACKAGE_INPUTS) node scripts/check-invariants.mjs '$(RUN)' --tier=small
+	@GO="$(GO)" $(TIMED) test-fast $(PACKAGE_INPUTS_FOR_RUN) node scripts/check-invariants.mjs '$(RUN)' --tier=small
 
 test:
-	@GO="$(GO)" $(TIMED) test $(PACKAGE_INPUTS) node scripts/check-invariants.mjs '$(RUN)'
+	@GO="$(GO)" $(TIMED) test $(PACKAGE_INPUTS_FOR_RUN) node scripts/check-invariants.mjs '$(RUN)'
 
 test-voice:
 	@$(TIMED) test-voice bash -c 'cd capabilities/voice && $(GO) test -race -count=1 ./...'

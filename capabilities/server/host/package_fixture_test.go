@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -20,12 +21,20 @@ func fixturePath(t testing.TB, name string) string {
 		t.Fatal(err)
 	}
 	var inputs struct {
+		Lazy     bool
 		Packages map[string]struct{ SHA256 string }
 	}
 	if err := json.Unmarshal(raw, &inputs); err != nil {
 		t.Fatal(err)
 	}
 	file := filepath.Join(root, name+".json")
+	if inputs.Lazy {
+		script := filepath.Join("..", "..", "..", "scripts", "package-fixtures.mjs")
+		if output, err := exec.Command("node", script, "--materialize", name).CombinedOutput(); err != nil {
+			t.Fatalf("prepare package input %s: %v\n%s", name, err, output)
+		}
+		return file
+	}
 	content, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
