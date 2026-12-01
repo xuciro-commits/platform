@@ -16,7 +16,7 @@ PACKAGE_INPUTS_LAZY := node "$(CURDIR)/scripts/package-fixtures.mjs" --lazy --
 PACKAGE_INPUTS_FOR_RUN = $(if $(strip $(RUN)),$(PACKAGE_INPUTS_LAZY),$(PACKAGE_INPUTS))
 export GOPROXY
 
-.PHONY: _check _check-frontend _test-pg _verify help hooks bootstrap setup local docker infra infra-down build-compute dev dev-light host lite build bundle contract local-update packages fast check check-frontend verify verify-sql load-sql frontend-host frontend-dev trunk trunk-special trunk-changed trunk-cache-clean test test-fast test-runner test-pg test-security-pg test-voice
+.PHONY: _check _check-contract _check-frontend _test-pg _verify help hooks bootstrap setup local docker infra infra-down build-compute dev dev-light host lite build bundle contract local-update packages fast check check-frontend verify verify-sql load-sql frontend-host frontend-dev trunk trunk-special trunk-changed trunk-cache-clean test test-fast test-runner test-pg test-security-pg test-voice
 
 help:
 	@bash -c '\
@@ -126,8 +126,8 @@ bundle:
 	ls -lh "$$out"
 
 contract:
-	cd capabilities/server && $(TIMED) "生成页面安全契约" $(GO) run ./cmd/page-contract
-	cd capabilities/server && $(TIMED) "生成宿主 API 类型" $(GO) run ./cmd/api-types
+	cd capabilities/server && $(TIMED) "生成页面安全契约" $(GO) run ./cmd/page-contract $(if $(CONTRACT_OUTPUT_DIR),-compat "$(CONTRACT_OUTPUT_DIR)/page_compat.json")
+	cd capabilities/server && $(TIMED) "生成宿主 API 类型" $(GO) run ./cmd/api-types $(if $(CONTRACT_OUTPUT_DIR),-out "$(CONTRACT_OUTPUT_DIR)/gen/host.ts" -sdk "$(CONTRACT_OUTPUT_DIR)/gen/enterprise-sdk.ts")
 
 packages:
 	@$(TIMED) packages node scripts/package-fixtures.mjs --check --install
@@ -143,12 +143,22 @@ _check:
 	@$(STEP) "[1/8]" "Go 编译、vet 与代码格式" 'cd capabilities/server && $(TIMED) "Server Go 编译" $(GO) build ./... && $(TIMED) "Windows 交叉编译" env CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build ./cmd/platform-server ./cmd/pkg && $(TIMED) "Server go vet" $(GO) vet ./... && test -z "$$(gofmt -l .)" && cd ../voice && $(TIMED) "Voice Go 编译" $(GO) build ./... && $(TIMED) "Voice go vet" $(GO) vet ./... && test -z "$$(gofmt -l .)"'
 	@$(STEP) "[2/8]" "模块边界与代码形状棘轮" 'node scripts/check-boundaries.mjs'
 	@$(STEP) "[3/8]" "远程包输入及验收包校验" 'node scripts/package-fixtures.mjs --check'
-	@$(STEP) "[4/8]" "宿主契约零漂移校验" 'mkdir -p .build/contract && cp frontend/src/host/gen/host.ts .build/contract/host.ts && cp frontend/src/host/gen/enterprise-sdk.ts .build/contract/enterprise-sdk.ts && cp capabilities/server/services/apps/pages/page_compat.json .build/contract/page_compat.json && $(MAKE) -s contract && cmp .build/contract/host.ts frontend/src/host/gen/host.ts && cmp .build/contract/enterprise-sdk.ts frontend/src/host/gen/enterprise-sdk.ts && cmp .build/contract/page_compat.json capabilities/server/services/apps/pages/page_compat.json'
+	@$(STEP) "[4/8]" "宿主契约零漂移校验" '$(MAKE) -s _check-contract'
 	@$(STEP) "[5/8]" "文档预算与引用检查" 'node scripts/check-docs.mjs'
 	@$(STEP) "[6/8]" "格式纪元：冻结之后只经迁移" 'node scripts/check-epoch.mjs'
 	@$(STEP) "[7/8]" "Git 空白字符检查" 'git diff HEAD --check'
 	@$(STEP) "[8/8]" "过程产物残留：文件名带 scratch" '! git ls-files --cached --others --exclude-standard | grep -i "scratch[^/]*$$"'
 	@printf '\033[32m✓ 全部 8 项检查通过\033[0m\n\n'
+
+_check-contract:
+	@set -e; \
+	  out=$$(mktemp -d); \
+	  trap 'rm -rf -- "$$out"' EXIT; \
+	  cp -R frontend/src/host/gen "$$out/gen"; \
+	  $(MAKE) -s contract CONTRACT_OUTPUT_DIR="$$out"; \
+	  cmp frontend/src/host/gen/host.ts "$$out/gen/host.ts"; \
+	  cmp frontend/src/host/gen/enterprise-sdk.ts "$$out/gen/enterprise-sdk.ts"; \
+	  cmp capabilities/server/services/apps/pages/page_compat.json "$$out/page_compat.json"
 
 check-frontend:
 	@$(TIMED) check-frontend $(MAKE) --no-print-directory _check-frontend
