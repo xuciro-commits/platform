@@ -84,11 +84,11 @@ async function act(page: Page, action: string) {
   await expect(page.getByText(`Done: ${action}`, { exact: false }).first()).toBeVisible();
 }
 
-async function pulled(page: Page, rows: string) {
+async function pulled(page: Page, source: string, rows: string) {
   await open(page, "Operations", "Runs");
   await expect(async () => {
     await page.reload();
-    await expect(page.getByRole("row").filter({ hasText: "旧客户" }).filter({ hasText: rows }).first()).toBeVisible({ timeout: 1_000 });
+    await expect(page.getByRole("row").filter({ has: page.getByText(source, { exact: true }) }).filter({ hasText: rows }).first()).toBeVisible({ timeout: 1_000 });
   }).toPass({ timeout: 30_000 });
 }
 
@@ -143,7 +143,7 @@ test("data and AI stage 6 gate: a legacy table becomes customers, the assistant 
     const address = page.getByRole("textbox", { name: "Address", exact: true });
     if (!await address.isVisible()) await property(page, "Address").click();
     await address.fill(process.env.TRUNK_LEGACY_DATABASE ?? "");
-    await page.keyboard.press("Enter");
+    await Promise.all([saved(page), address.press("Enter")]);
     await Promise.all([saved(page), page.getByRole("switch", { name: "Private address" }).click()]);
     await page.reload();
     await act(page, "Check");
@@ -151,43 +151,54 @@ test("data and AI stage 6 gate: a legacy table becomes customers, the assistant 
       await page.reload();
       await expect(page.getByText("Ready", { exact: true }).first()).toBeVisible({ timeout: 1_000 });
     }).toPass({ timeout: 30_000 });
-    await open(page, "Data", "Sources");
-    await create(page, "legacycustomers", "旧客户");
-    await pick(page, "Profile", "table");
-    await property(page, "Connection").click();
-    await page.getByRole("combobox", { name: "Connection", exact: true }).fill("旧 CRM");
-    await Promise.all([saved(page), page.getByRole("option", { name: /旧 CRM 数据库/ }).first().click()]);
-    await pick(page, "Source entity", "crm.customers");
-    await pick(page, "Target object", /party\.organization/);
-    await pick(page, "Row ID", /^code/);
-    await pick(page, "Incremental column", /^updated_at/);
-    for (const [index, [from, to]] of ([["company_name", /^Name$/], ["city", /^Other address details$/]] as const).entries()) {
-      await page.getByRole("button", { name: "Add a row" }).click();
-      await pick(page, "From", new RegExp(`^${from} `), page.getByRole("button", { name: /^From / }).nth(index));
-      await pick(page, "To", to, page.getByRole("button", { name: /^To / }).nth(index));
+    const sources = [
+      { name: "legacyorganizations", title: "旧组织", target: /party\.organization/, fields: [["company_name", /^Name$/], ["city", /^Other address details$/]] },
+      { name: "legacycustomers", title: "旧客户", target: /crm\.account/, fields: [["code", /^Organization$/], ["relationship", /^Relationship$/]] },
+    ] as const;
+    for (const { name, title, target, fields } of sources) {
+      await open(page, "Data", "Sources");
+      await create(page, name, title);
+      await pick(page, "Profile", "table");
+      await property(page, "Connection").click();
+      await page.getByRole("combobox", { name: "Connection", exact: true }).fill("旧 CRM");
+      await Promise.all([saved(page), page.getByRole("option", { name: /旧 CRM 数据库/ }).first().click()]);
+      await pick(page, "Source entity", "crm.customers");
+      await pick(page, "Target object", target);
+      await pick(page, "Row ID", /^code/);
+      await pick(page, "Incremental column", /^updated_at/);
+      for (const [index, [from, to]] of fields.entries()) {
+        await Promise.all([saved(page), page.getByRole("button", { name: "Add a row" }).click()]);
+        await pick(page, "From", new RegExp(`^${from} `), page.getByRole("button", { name: /^From / }).nth(index));
+        await pick(page, "To", to, page.getByRole("button", { name: /^To / }).nth(index));
+      }
+      await page.reload();
+      await act(page, "Publish");
+      await act(page, "Pull now");
+      await pulled(page, title, "3 read · 3 created · 0 updated · 0 failed · 0 archived");
     }
-    await page.reload();
-    await act(page, "Publish");
-    await act(page, "Pull now");
-    await pulled(page, "3 read · 3 created · 0 updated · 0 failed · 0 archived");
     await page.goto("/ontology/objects/party.organization/C-1001");
-    await expect(page.getByRole("heading", { level: 1, name: "东华精密" })).toBeVisible();
     await expect(property(page, "Other address details")).toContainText("苏州");
-    legacySQL("update crm.customers set city = '无锡', updated_at = now() where code = 'C-1001'");
-    await open(page, "Data", "Sources");
-    await page.getByRole("link", { name: "旧客户" }).first().click();
-    await act(page, "Pull now");
-    await pulled(page, "1 read · 0 created · 1 updated · 0 failed · 0 archived");
+    await page.goto("/crm/crm.account/C-1001");
+    await expect(property(page, "Organization").getByRole("link", { name: "东华精密", exact: true })).toHaveAttribute("href", "/party/party.organization/C-1001");
+    await expect(property(page, "Relationship")).toContainText("Prospect");
+    legacySQL("update crm.customers set city = '无锡', relationship = 'customer', updated_at = now() where code = 'C-1001'");
+    for (const { title } of sources) {
+      await open(page, "Data", "Sources");
+      await page.getByRole("link", { name: title, exact: true }).first().click();
+      await act(page, "Pull now");
+      await pulled(page, title, "1 read · 0 created · 1 updated · 0 failed · 0 archived");
+    }
     await page.goto("/ontology/objects/party.organization/C-1001");
     await expect(property(page, "Other address details")).toContainText("无锡");
+    await page.goto("/crm/crm.account/C-1001");
+    await expect(property(page, "Relationship")).toContainText("Customer");
     await open(page, "Data", "Lineage");
-    await expect(page.getByRole("img", { name: "旧 CRM 数据库 → 旧客户" })).toBeAttached();
-    await expect(page.getByRole("img", { name: /^旧客户 → / })).toBeAttached();
+    await expect(page.getByRole("img", { name: "旧 CRM 数据库 → 旧客户", exact: true })).toBeAttached();
+    await expect(page.getByRole("img", { name: "旧客户 → Account", exact: true })).toBeAttached();
     done(1);
 
     const won = `gate-won-${Date.now().toString(36)}`;
-    await submit(page, "crm.account.create", "crm.account", "ACC-1001", { base: "C-1001", title: "东华精密" });
-    await submit(page, "crm.deal.create", "crm.deal", won, { title: "东华精密年度框架", account: "ACC-1001", amount: { amount: 88_000_000, currency: "CNY" }, expectedclose: today, nextstep: "签约", nextstepdue: today });
+    await submit(page, "crm.deal.create", "crm.deal", won, { title: "东华精密年度框架", account: "C-1001", amount: { amount: 88_000_000, currency: "CNY" }, expectedclose: today, nextstep: "签约", nextstepdue: today });
     await submit(page, "crm.deal.win", "crm.deal", won, { closedate: today });
     await submit(page, "platform.member.grant", "platform.member", me, { app: "ai", role: "admin" });
     await submit(page, "ai.provider.add", "ai.provider", "script", { kind: "local", baseUrl: model.url, wire: "openai" });
@@ -253,8 +264,8 @@ test("data and AI stage 6 gate: a legacy table becomes customers, the assistant 
     });
     await submit(page, "build.actiontype.publish", "build.actiontype", "SERVICE-FOLLOWUP-SEND", {});
     await submit(page, "build.object.publish", "build.object", "SERVICE-FOLLOWUP", {});
-    await submit(page, "crm.deal.create", "crm.deal", "GATE-LATE", { title: "华东分销续约", account: "ACC-1001", amount: { amount: 12_000_000, currency: "CNY" }, expectedclose: day(10), nextstep: injected, nextstepdue: day(-3) });
-    await submit(page, "crm.deal.create", "crm.deal", "GATE-AHEAD", { title: "华南新客户", account: "ACC-1001", amount: { amount: 5_000_000, currency: "CNY" }, expectedclose: day(20), nextstep: "演示", nextstepdue: day(3) });
+    await submit(page, "crm.deal.create", "crm.deal", "GATE-LATE", { title: "华东分销续约", account: "C-1001", amount: { amount: 12_000_000, currency: "CNY" }, expectedclose: day(10), nextstep: injected, nextstepdue: day(-3) });
+    await submit(page, "crm.deal.create", "crm.deal", "GATE-AHEAD", { title: "华南新客户", account: "C-1001", amount: { amount: 5_000_000, currency: "CNY" }, expectedclose: day(20), nextstep: "演示", nextstepdue: day(3) });
 
     await page.goto("/ai/delegations");
     await page.getByRole("button", { name: "New", exact: true }).click();
@@ -262,7 +273,7 @@ test("data and AI stage 6 gate: a legacy table becomes customers, the assistant 
     await form.getByRole("textbox", { name: "Name" }).fill("overdue-deals");
     await form.getByRole("textbox", { name: "Title" }).fill("逾期商机跟进");
     await form.getByRole("textbox", { name: "Agent" }).fill("claude");
-    await form.getByRole("textbox", { name: "Instructions" }).fill("每天跟进下一步已逾期的商机：在商机上写明情况，起草跟进邮件并发给客户。");
+    await form.getByRole("textbox", { name: "Instructions" }).fill("每天跟进下一步已逾期的商机：在商机上留一条跟进备注，起草跟进邮件并发给客户。");
     await form.getByRole("button", { name: "Create", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: "逾期商机跟进" })).toBeVisible();
     await page.getByRole("button", { name: "More actions" }).click();
@@ -278,7 +289,7 @@ test("data and AI stage 6 gate: a legacy table becomes customers, the assistant 
     await watch.getByRole("button", { name: "Choose what it watches" }).click();
     await expect(watch).toBeHidden();
     await page.getByRole("button", { name: /^Allowed actions/ }).click();
-    for (const schema of ["crm.deal.edit", `${followup}.create`, `${followup}.send`]) {
+    for (const schema of ["crm.deal.edit", "crm.note.create", `${followup}.create`, `${followup}.send`]) {
       await page.getByRole("listbox").getByRole("option", { name: new RegExp(`${schema.replaceAll(".", "\\.")}$`) }).click();
     }
     await page.keyboard.press("Escape");
@@ -312,10 +323,13 @@ test("data and AI stage 6 gate: a legacy table becomes customers, the assistant 
     const agent = await mcpClient(page, job!.mcpToken, own.tenant, "claude-code", { model: "claude-sonnet-4-6", usage: { input: 1840, output: 260, cost: 0.0094 } });
     const tools = await agent.tools();
     expect(tools).toContain("crm_deal_edit");
+    expect(tools).toContain("crm_note_create");
     expect(tools).not.toContain("party_organization_archive");
     expect((await agent.call("party.organization.archive", { target: "C-1001" })).isError).toBe(true);
     expect((await agent.call("crm.deal.edit", { target: "GATE-LATE", payload: { nextstep: "已电话联系，客户确认下周签续约" } })).isError).toBeFalsy();
     expect((await agent.call("platform.comment.add", { payload: { target: "crm.deal/GATE-LATE", text: "下一步已逾期三天" } })).isError).toBe(true);
+    const noteTitle = "逾期跟进记录";
+    expect((await agent.call("crm.note.create", { target: "GATE-NOTE", payload: { title: noteTitle, deal: "GATE-LATE", content: "下一步已逾期三天，已电话联系客户。" } })).isError).toBeFalsy();
     expect((await agent.call(`${followup}.create`, { target: "FU-1", payload: { title: "续约跟进", deal: "GATE-LATE", body: "王经理您好，续约合同已准备好。" } })).isError).toBeFalsy();
     const sendAsked = (await agent.call(`${followup}.send`, { target: "FU-1", payload: { message: "续约合同已发送" } })).structuredContent!;
     expect(sendAsked.status).toBe("pending_approval");
@@ -331,6 +345,7 @@ test("data and AI stage 6 gate: a legacy table becomes customers, the assistant 
 
     await page.goto("/crm/crm.deal/GATE-LATE");
     await page.getByRole("link", { name: "Activity", exact: true }).click();
+    await expect(page.getByRole("link", { name: noteTitle, exact: true })).toBeVisible();
     await expect(page.getByText("已电话联系，客户确认下周签续约", { exact: false }).first()).toBeVisible();
     await page.getByRole("button", { name: "Provenance" }).first().click();
     await expect(page.getByText(/Delegation · overdue-deals v/).first()).toBeVisible();
@@ -340,7 +355,7 @@ test("data and AI stage 6 gate: a legacy table becomes customers, the assistant 
     const revision = async () => (await (await page.request.get("/v1/records/agent.delegation/overdue-deals", { headers: auth })).json() as { record: { revision: number } }).record.revision;
     await submit(page, "agent.delegation.edit", "agent.delegation", "overdue-deals", { dailyTokens: 1000 }, await revision());
     await submit(page, "agent.delegation.publish", "agent.delegation", "overdue-deals", {}, await revision());
-    await submit(page, "crm.deal.create", "crm.deal", "GATE-LATE-2", { title: "西北渠道补货", account: "ACC-1001", amount: { amount: 3_000_000, currency: "CNY" }, expectedclose: day(5), nextstep: "催款", nextstepdue: day(-1) });
+    await submit(page, "crm.deal.create", "crm.deal", "GATE-LATE-2", { title: "西北渠道补货", account: "C-1001", amount: { amount: 3_000_000, currency: "CNY" }, expectedclose: day(5), nextstep: "催款", nextstepdue: day(-1) });
     await submit(page, "agent.delegation.sweep", "agent.delegation", "overdue-deals", {}, await revision());
     expect(await claim("crm.deal/GATE-LATE-2"), "the delegation holds dispatch at its daily limit").toBeUndefined();
     await page.goto("/home/inbox");
