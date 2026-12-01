@@ -103,11 +103,15 @@ func (d *Deployment) attachWorkspaceOnboarding(host *Host, registry *controlowne
 			return nil, fmt.Errorf("workspace %s journal is unavailable", t.ID)
 		}
 		var snapErr error
+		var listings []packages.ListingApplication
 		snap, refusal := readFromLane(t, ctx, func(view *Tenant) (persistence.WorkspaceExportSnapshot, *platform.Error) {
 			var out persistence.WorkspaceExportSnapshot
 			if out.Entries, snapErr = t.JournalEntries(ctx, 0); snapErr == nil {
 				out.RecordsDigest, out.BalancesDigest, snapErr = packages.ComputeProjectionDigests(view.Projection)
 				out.PackageState, out.Manifest = view.IdentityOwner.PackageState(), controlowner.WorkspaceManifest(view.IdentityOwner, d.specs, t.ID, host.Now())
+				var refusal *platform.Error
+				listings, _, refusal = platform.Find[packages.ListingApplication](view.automation(controlowner.PlatformApp, false), platform.Query{})
+				return out, refusal
 			}
 			return out, nil
 		})
@@ -118,7 +122,7 @@ func (d *Deployment) attachWorkspaceOnboarding(host *Host, registry *controlowne
 			return nil, snapErr
 		}
 		return persistence.RunWorkspaceExport(ctx, acceptedIdentity, t.ID, snap, func(ctx context.Context, st runtimeprotocol.PackageState) ([]runtimeprotocol.WorkspaceArtifactRef, map[string][]byte, error) {
-			return packages.CollectWorkspaceArtifacts(ctx, t.ID, st, cmp.Or(t.Files, files))
+			return packages.CollectWorkspaceArtifacts(ctx, t.ID, st, listings, cmp.Or(t.Files, files))
 		})
 	}
 	if d.Rebuild == nil && d.RebuildWithCapabilities == nil {

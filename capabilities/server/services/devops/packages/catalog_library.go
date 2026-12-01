@@ -177,7 +177,7 @@ func ResolveCatalogCandidates(raw string) ([]string, error) {
 	return []string{target.String()}, nil
 }
 
-type catalogDocument struct {
+type CatalogDocument struct {
 	Version  int                                   `json:"version"`
 	Title    string                                `json:"title,omitempty"`
 	Packages []runtimeprotocol.PackageCatalogEntry `json:"packages"`
@@ -201,7 +201,7 @@ func DecodeCatalog(raw []byte, baseURL string) (string, []runtimeprotocol.Packag
 	if len(raw) == 0 || len(raw) > MaxCatalogBytes {
 		return "", nil, fmt.Errorf("A library catalog must be non-empty and at most 2 MiB")
 	}
-	var doc catalogDocument
+	var doc CatalogDocument
 	if err := platform.DecodeJSON(raw, &doc, "library catalog"); err != nil {
 		return "", nil, err
 	}

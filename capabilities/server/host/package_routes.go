@@ -16,6 +16,7 @@ import (
 
 func (h *Host) routesPackages(rt *routes) {
 	h.routesPackageOwnership(rt)
+	h.routesPackageDirectory(rt)
 	rt.recordRead(transport.Route{Pattern: "GET /v1/packages/{id}/preparation", Summary: "Describe every application and target-environment prerequisite before creating or publishing a package", Answer: packages.PackagePreparation{}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) (packages.PackagePreparation, *platform.Error) {
 		value, err := t.PackagePreparation(r.Context(), m, r.PathValue("id"), r.URL.Query().Get("version"), h.Now())
 		value.TranslateProblems(func(problem string) string { return t.i18n.Say(t.Language(m, r), problem) })

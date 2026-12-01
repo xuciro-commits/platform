@@ -5,6 +5,7 @@ import (
 	runtimeprotocol "platformserver/kernel/protocol"
 	"platformserver/platform"
 	"platformserver/services/actions"
+	actioncatalog "platformserver/services/actions/catalog"
 	"platformserver/services/ai"
 	agentowner "platformserver/services/ai/delegation"
 	agentevaluation "platformserver/services/ai/evaluation"
@@ -44,7 +45,7 @@ func BuiltinApps(id string, org platform.OrgSeed, seats ...runtimeprotocol.Seat)
 func NewConsole(tenant string, seats ...runtimeprotocol.Seat) *controlowner.Console {
 	return controlowner.NewConsole(tenant, actions.NewAuthority, func(id string) controlowner.Owners {
 		actions := append(runtimeprotocol.AccessActions(), runtimeprotocol.ProjectActions()...)
-		actions = append(actions, packages.Actions()...)
+		actions = append(actions, packages.Actions(actioncatalog.EntityActions)...)
 		return controlowner.Owners{Policies: security.NewPolicies(), Packages: packages.New(id, platformserver.PublicationResolver()), Actions: actions}
 	}, seats...)
 }

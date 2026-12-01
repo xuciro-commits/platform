@@ -302,6 +302,7 @@ func tenantSettings() []platform.Setting {
 		{Name: SettingLogQuota, Title: "Daily log quota (MiB)", Type: "integer", Default: "5120", Description: "The maximum operational-log volume a tenant may write in a UTC day; lower-priority events are discarded first."},
 		{Name: SettingLogDebugUntil, Title: "Temporary debug until", Type: "text", Default: "", Description: "RFC 3339 instant no more than 30 minutes ahead; empty leaves debug off."},
 		{Name: SettingLogDebugReason, Title: "Temporary debug reason", Type: "text", Default: "", Description: "Why debug capture is temporarily widened; recorded for audit."},
+		{Name: runtimeprotocol.SettingPackageDirectory, Title: "Package directory", Type: "boolean", Default: "false", Description: "Accept listing applications here and serve approved versions to package libraries."},
 	}
 }
 

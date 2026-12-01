@@ -25,6 +25,7 @@ import (
 	runtimeprotocol "platformserver/kernel/protocol"
 	"platformserver/platform"
 	"platformserver/services/actions"
+	actioncatalog "platformserver/services/actions/catalog"
 	agents "platformserver/services/ai/delegation"
 	agentevaluation "platformserver/services/ai/evaluation"
 	automation "platformserver/services/automate/runtime"
@@ -121,7 +122,7 @@ func newMonitoringTenant(tb testing.TB) *invariantTenant {
 	services.NewTransactionExecutor = actions.NewRuntime
 	console := controlowner.NewConsole(id, actions.NewAuthority, func(id string) controlowner.Owners {
 		actions := append(runtimeprotocol.AccessActions(), runtimeprotocol.ProjectActions()...)
-		actions = append(actions, packages.Actions()...)
+		actions = append(actions, packages.Actions(actioncatalog.EntityActions)...)
 		return controlowner.Owners{Policies: security.NewPolicies(), Packages: packages.New(id, PublicationResolver()), Actions: actions}
 	}, runtimeprotocol.Seat{Subjects: []string{"admin"}, Member: platform.Member{ID: "admin", Roles: map[string]string{controlowner.PlatformApp: controlowner.Admin, build.ID: build.Builder, "probe": "runner", runtimeprotocol.FlowApp: automation.Admin, runtimeprotocol.AgentApp: runtimeprotocol.AgentAdmin}}},
 		runtimeprotocol.Seat{Subjects: []string{"builder"}, Member: platform.Member{ID: "builder", Roles: map[string]string{build.ID: build.Builder, "probe": "runner"}}},

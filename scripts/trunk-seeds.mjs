@@ -20,7 +20,7 @@ const SCENARIOS = {
   },
   delivery: {
     "package-extension": { tenants: ["acceptance"], acceptanceCrm: true },
-    "package-lifecycle": { tenants: ["acceptance", "blank"], seed: ["acceptance"] },
+    "package-lifecycle": { tenants: ["acceptance", "blank", "library"], seed: ["acceptance"] },
     official: { tenants: ["official"] },
     marketplace: { tenants: ["blank"] },
     "erp-marketplace": { tenants: ["blank"] },

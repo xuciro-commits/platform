@@ -19,6 +19,7 @@ import (
 	persistence "platformserver/kernel/store"
 	"platformserver/platform"
 	"platformserver/services/actions"
+	actioncatalog "platformserver/services/actions/catalog"
 	agentevaluation "platformserver/services/ai/evaluation"
 	devopsauthoring "platformserver/services/devops/authoring"
 	"platformserver/services/devops/packages"
@@ -76,7 +77,7 @@ func newInvariantTenantSetup(tb testing.TB, id string, apps []platform.Service, 
 	seat := runtimeprotocol.Seat{Subjects: []string{"builder"}, Member: platform.Member{ID: "builder", Roles: map[string]string{build.ID: build.Builder}}}
 	console := controlowner.NewConsole(id, actions.NewAuthority, func(id string) controlowner.Owners {
 		actions := append(runtimeprotocol.AccessActions(), runtimeprotocol.ProjectActions()...)
-		actions = append(actions, packages.Actions()...)
+		actions = append(actions, packages.Actions(actioncatalog.EntityActions)...)
 		return controlowner.Owners{Policies: security.NewPolicies(), Packages: packages.New(id, PublicationResolver()), Actions: actions}
 	}, append([]runtimeprotocol.Seat{seat}, seats...)...)
 	tenant, err := NewTenantWithCapabilities(id, services, append([]platform.Service{console, build.New(id, actions.NewAuthority, []publication.Hooks{ontology.ActionTypePublication()}, PublicationResolver(), ontology.ObjectPublication, objects.QueryPublication, functionauthoring.NewOwner, agentevaluation.NewOwner, devopsauthoring.TestPlanPublication, agentevaluation.EvaluationPublication, devopsauthoring.SampleSetPublication, build.ApplicationOwners{New: appsauthoring.NewOwner, ObjectPage: appsauthoring.CompileObjectPage, ListDetailPage: appsauthoring.ListDetailPage}, automationauthoring.New)}, apps...)...)

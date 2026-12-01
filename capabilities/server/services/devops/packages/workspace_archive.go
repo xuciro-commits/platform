@@ -117,7 +117,7 @@ func ComputeProjectionDigests(store *records.Store) (string, string, error) {
 	return recDigest, balDigest, nil
 }
 
-func CollectWorkspaceArtifacts(ctx context.Context, tenant string, state runtimeprotocol.PackageState, files platform.FileStore) ([]runtimeprotocol.WorkspaceArtifactRef, map[string][]byte, error) {
+func CollectWorkspaceArtifacts(ctx context.Context, tenant string, state runtimeprotocol.PackageState, listings []ListingApplication, files platform.FileStore) ([]runtimeprotocol.WorkspaceArtifactRef, map[string][]byte, error) {
 	refs := []runtimeprotocol.WorkspaceArtifactRef{}
 	blobs := map[string][]byte{}
 	readRequired := func(key, wantDigest string) error {
@@ -164,6 +164,11 @@ func CollectWorkspaceArtifacts(ctx context.Context, tenant string, state runtime
 	}
 	for _, digest := range slices.Sorted(maps.Keys(state.Sources)) {
 		if err := readRequired(OfferKey(tenant, digest), digest); err != nil {
+			return nil, nil, err
+		}
+	}
+	for _, listing := range listings {
+		if err := readRequired(listingArtifactKey(tenant, listing.Applicant, listing.Sha256), listing.Sha256); err != nil {
 			return nil, nil, err
 		}
 	}

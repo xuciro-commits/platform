@@ -145,6 +145,8 @@
 | Host operator | 宿主运营 | 管理全部租户的人：开通、暂停、套餐、告警 | 运营 |
 | Contribution slot | 贡献位 | 界面上允许别的包放入口的位置：记录页动作菜单、“管理 → 主数据” | frontend |
 | Marketplace | 市场 | 列出可安装的产品版本，按种类、行业与业务领域筛选 | 交付 |
+| Package directory | 产品包目录 | 提供获批的固定版本及制品，由目录工作区管理 | 交付 |
+| Package listing application | 上架申请 | 等待目录工作区决定是否上架的固定版本与原始文件 | 交付 |
 | Domain | 业务领域 | 市场的分类标签（销售、人事、库存），不是能力 | 交付 |
 | Runtime composition | 运行装配 | 部署选用哪个存储与 owner 模块、包按什么顺序装；不是租户的能力绑定 | architecture |
 | Action group | 动作组 | 一组可整体停用的动作（`Action.Capability`）；不是能力 | backend |

@@ -155,7 +155,7 @@ func (d *Console) InitialSeats() []runtimeprotocol.Seat {
 func NewConsole(tenant string, authorities platform.Authorities, newOwners func(string) Owners, seats ...runtimeprotocol.Seat) *Console {
 	d, owners := newBlankConsole(tenant, authorities, newOwners)
 	d.initialSeats = cloneSeats(seats)
-	d.authority = authorities(tenant, PlatformApp, ConsoleActions(owners.Actions), MemberType, ProfileType, platform.MarkingType, runtimeprotocol.RoleType, runtimeprotocol.PolicyType, runtimeprotocol.TeamType, TokenType, InviteLinkType, runtimeprotocol.ProjectType, AccessRequestType, runtimeprotocol.PackageType, CredentialType, ConnectorType, SettingType, WorkType, NotificationType, ProtocolType, EndpointType, EffectType, OperationType, TranslationType)
+	d.authority = authorities(tenant, PlatformApp, ConsoleActions(owners.Actions), MemberType, ProfileType, platform.MarkingType, runtimeprotocol.RoleType, runtimeprotocol.PolicyType, runtimeprotocol.TeamType, TokenType, InviteLinkType, runtimeprotocol.ProjectType, AccessRequestType, runtimeprotocol.PackageType, runtimeprotocol.PackageListingType, CredentialType, ConnectorType, SettingType, WorkType, NotificationType, ProtocolType, EndpointType, EffectType, OperationType, TranslationType)
 	for _, s := range seats {
 		m := s.Member
 		m.Tenant, m.Roles = tenant, maps.Clone(m.Roles)
@@ -316,6 +316,7 @@ func clone(m *platform.Member) platform.Member {
 
 func (d *Console) Manifest() platform.Manifest {
 	return platform.Manifest{ID: PlatformApp, Title: platform.BuiltinManifestTitle(PlatformApp), Version: "1", Actions: d.authority.Catalog(), Roles: []string{Admin, runtimeprotocol.Auditor, "confidential", "restricted"},
+		Entities:    []platform.RecordType{d.ConsolePackages.ListingType()},
 		Reads:       []string{"members", "member-directory", "tenant", "account", "audit", "deliveries", "work", "connectors", "settings", "notifications", "endpoints", "effects", "health", "personal-reads", "permissions", "access", "access-requests", "packages", "contributions", "credentials", "markings", "support-grants"},
 		ReadSources: map[string]string{"members": "record", "member-directory": "record", "tenant": "record", "account": "record", "audit": "record", "deliveries": "record", "connectors": "record", "settings": "record", "endpoints": "record", "health": "record", "personal-reads": "record", "permissions": "record", "access": "record", "access-requests": "record", "packages": "record", "credentials": "record", "contributions": "record", "markings": "record", "support-grants": "record"},
 		Everyone:    []string{"notifications", "member-directory", "tenant", "account", "markings", "access-requests"}, Inputs: map[string]bool{"heartbeat": false},
@@ -505,6 +506,11 @@ func (d *Console) detachMember(id string) {
 }
 
 func (d *Console) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*pb.ChangeRecord, *platform.Error) {
+	if s.GetTarget().GetType() == runtimeprotocol.PackageListingType {
+		if record, refusal, ok := d.authority.Generated(c, s, now, nil, d.ConsolePackages.ListingType()); ok {
+			return record, refusal
+		}
+	}
 	return d.authority.Receive(c, s, now, nil, func() (func(*pb.ChangeRecord), *platform.Error) {
 		declared, _ := d.authority.Catalog().Action(s.GetSchema().GetName())
 		if declared.Target == OperationType {
@@ -585,6 +591,9 @@ func (d *Console) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*p
 				d.acceptedState, d.acceptedDigest, d.acceptedValid = nil, "", false
 				apply(r)
 			}, err
+		}
+		if declared.Target == runtimeprotocol.PackageListingType {
+			return d.ConsolePackages.Prepare(c, s)
 		}
 		if declared.Target == runtimeprotocol.PackageType {
 			apply, err := d.ConsolePackages.Prepare(c, s)

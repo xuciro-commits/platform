@@ -6,8 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"platformserver/kernel/protocol"
@@ -15,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"platformserver/kernel/transport"
 	"platformserver/platform"
@@ -557,5 +560,140 @@ func TestInvariantK9PackageMarketLibrary(t *testing.T) {
 	}
 	if got := target.PackageOwner.PackageLibraries(); len(got) != 0 {
 		t.Fatalf("library not removed: %+v", got)
+	}
+}
+
+func TestInvariantK9PackageDirectoryReviewsFrozenVersions(t *testing.T) {
+	const listingType = "platform.packagelisting"
+	const listPath = "/v1/packages/listings"
+	const catalogPath = "/v1/package-catalogs/review/catalog.json"
+	seat := func(id string, admin bool) protocol.Seat {
+		m := platform.Member{ID: id}
+		if admin {
+			m.Roles = map[string]string{"platform": "admin"}
+		}
+		return protocol.Seat{Subjects: []string{id}, Member: m}
+	}
+	source := newInvariantTenant(t, "listing-source")
+	source.accept(t, "build.object.create", build.ObjectType, "OBJ1", invariantObject("item", "Item"))
+	candidateID := invariantPublishData(t, source, source.member(t), []build.JointDraftRef{{Kind: platform.AssetObject, ID: "OBJ1"}}, "directory")
+	candidate, err := PublicationResolver().ReadCandidate(candidateID, source.releases.Raw(candidateID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	descriptor := platform.PackageDescriptor{ID: "publisher-item", Version: "1.0.0", Namespace: "publisher-item", Title: "Publisher item",
+		Blueprint: &platform.PackageBlueprint{Roots: []platform.AssetRef{{App: build.ID, Kind: platform.AssetObject, Name: "invariantproject.item"}}, Assets: candidate.Assets}}
+	seats := []protocol.Seat{seat("publisher", true), seat("reviewer", true), seat("observer", false), seat("agent", true)}
+	seats[3].Member.Agent = true
+	directory := newInvariantTenant(t, "review", seats...)
+	buyer := newInvariantTenant(t, "buyer", seat("buyer-admin", true))
+	h := NewHost(func(token string) (string, bool) { return token, token != "" }, directory.Tenant, buyer.Tenant)
+	h.Now = func() time.Time { return invariantClock }
+	handler := h.Handler()
+	request := func(method, path, actor, tenant string, body any, status int) []byte {
+		t.Helper()
+		raw := platform.Raw(body)
+		r := httptest.NewRequest(method, path, bytes.NewReader(raw))
+		if actor != "" {
+			r.Header.Set("Authorization", "Bearer "+actor)
+			r.Header.Set(TenantHeader, tenant)
+		}
+		r.Header.Set("Idempotency-Key", fmt.Sprintf("listing:%x", sha256.Sum256(raw)))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Fatalf("%s %s as %s: HTTP %d, want %d: %s", method, path, actor, w.Code, status, w.Body.Bytes())
+		}
+		return w.Body.Bytes()
+	}
+	submit := func(actor, schema, typ, id string, payload any, code string) {
+		t.Helper()
+		m, _ := directory.Member(actor)
+		s := directory.submission(schema, typ, id, payload)
+		s.Authority, s.PrincipalId = "platform", m.ID
+		_, refusal := directory.Submit(m, s, invariantClock)
+		if code == "" && refusal != nil || code != "" && (refusal == nil || refusal.Error() != code) {
+			t.Fatalf("%s as %s: %v, want %q", schema, actor, refusal, code)
+		}
+	}
+	digest := func(raw []byte) string { return fmt.Sprintf("sha256:%x", sha256.Sum256(raw)) }
+	upload := func(d platform.PackageDescriptor, raw []byte, sha string, status int) {
+		t.Helper()
+		request("POST", listPath, "publisher", directory.ID, map[string]any{
+			"package": d.ID, "version": d.Version, "sha256": sha, "contentBase64": raw,
+		}, status)
+	}
+	catalog := func() []protocol.PackageCatalogEntry {
+		t.Helper()
+		raw := request("GET", catalogPath, "", "", nil, http.StatusOK)
+		_, entries, err := packages.DecodeCatalog(raw, "https://packages.example.com"+catalogPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return entries
+	}
+	request("GET", catalogPath, "", "", nil, http.StatusNotFound)
+	submit("reviewer", "platform.setting.set", "platform.setting", "platform/packageDirectory", map[string]string{"value": "true"}, "")
+	if entries := catalog(); len(entries) != 0 {
+		t.Fatalf("new directory: %+v", entries)
+	}
+	raw := platform.Raw(descriptor)
+	id := descriptor.ID + "@" + descriptor.Version
+	artifactPath := listPath + "/" + id + "/artifact"
+	publicPath := "/v1/package-catalogs/review/artifacts/" + id
+	upload(descriptor, raw, digest([]byte("different bytes")), http.StatusBadRequest)
+	upload(descriptor, raw, digest(raw), http.StatusOK)
+	upload(descriptor, raw, digest(raw), http.StatusOK)
+	changed := append(bytes.Clone(raw), '\n')
+	upload(descriptor, changed, digest(changed), http.StatusConflict)
+	filesAfterConflict, err := directory.files().Inventory(t.Context(), "packages/"+directory.ID+"/listings/", "", 10)
+	if err != nil || len(filesAfterConflict.Files) != 1 {
+		t.Fatalf("same-version replacement must leave only the original artifact: %+v, %v", filesAfterConflict.Files, err)
+	}
+	request("GET", publicPath, "", "", nil, http.StatusNotFound)
+	request("GET", artifactPath, "observer", directory.ID, nil, http.StatusNotFound)
+	request("GET", artifactPath, "buyer-admin", buyer.ID, nil, http.StatusNotFound)
+	if reviewed := request("GET", artifactPath, "reviewer", directory.ID, nil, http.StatusOK); !bytes.Equal(raw, reviewed) {
+		t.Fatal("reviewer must read the exact submitted bytes")
+	}
+	submit("publisher", listingType+".approve", listingType, id, map[string]string{}, "ERROR_CODE_POLICY_DENIED")
+	submit("observer", listingType+".approve", listingType, id, map[string]string{}, "ERROR_CODE_POLICY_DENIED")
+	submit("agent", listingType+".approve", listingType, id, map[string]string{}, "ERROR_CODE_POLICY_DENIED")
+	if entries := catalog(); len(entries) != 0 {
+		t.Fatalf("pending version is visible: %+v", entries)
+	}
+	submit("reviewer", listingType+".approve", listingType, id, map[string]string{}, "")
+	descriptor.Version = "1.1.0"
+	rejected := platform.Raw(descriptor)
+	rejectedID := descriptor.ID + "@" + descriptor.Version
+	upload(descriptor, rejected, digest(rejected), http.StatusOK)
+	submit("reviewer", listingType+".reject", listingType, rejectedID, map[string]string{"note": "Needs review"}, "")
+	submit("reviewer", listingType+".approve", listingType, rejectedID, map[string]string{}, "ERROR_CODE_CONFLICT")
+	request("GET", "/v1/package-catalogs/review/artifacts/"+rejectedID, "", "", nil, http.StatusNotFound)
+	entries := catalog()
+	if len(entries) != 1 || entries[0].Version != "1.0.0" || entries[0].Sha256 != digest(raw) || entries[0].URL != "https://packages.example.com"+publicPath {
+		t.Fatalf("directory must contain exactly the approved file: %+v", entries)
+	}
+	if published := request("GET", publicPath, "", "", nil, http.StatusOK); !bytes.Equal(raw, published) {
+		t.Fatal("directory must serve the exact approved bytes")
+	}
+	listings, _, refusal := platform.Find[packages.ListingApplication](directory.automation("platform", false), platform.Query{})
+	if refusal != nil {
+		t.Fatal(refusal)
+	}
+	refs, files, err := packages.CollectWorkspaceArtifacts(t.Context(), directory.ID, directory.IdentityOwner.PackageState(), listings, directory.files())
+	if err != nil || len(refs) != 2 {
+		t.Fatalf("workspace export must retain exactly the accepted submissions: %+v, %v", refs, err)
+	}
+	restored := directory.restore(t, directory.entries, seats...)
+	if err := packages.WriteWorkspaceArtifacts(t.Context(), restored.files(), files); err != nil {
+		t.Fatal(err)
+	}
+	handler = NewHost(nil, restored.Tenant).Handler()
+	if after := catalog(); !bytes.Equal(platform.Raw(after), platform.Raw(entries)) {
+		t.Fatalf("workspace replay changed the approved catalog: %+v", after)
+	}
+	if after := request("GET", publicPath, "", "", nil, http.StatusOK); !bytes.Equal(raw, after) {
+		t.Fatal("workspace replay changed the approved file")
 	}
 }

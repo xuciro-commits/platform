@@ -221,6 +221,7 @@ type PackageHost interface {
 type ConsolePackages interface {
 	LifecycleImpact(platform.Caller, string, []platform.ReleaseAsset) (platform.PackageLifecycleImpact, error)
 	BlueprintCatalog
+	ListingType() platform.RecordType
 	Attach(PackageHost)
 	BindPackageIndex(*PackageIndex)
 	BoundIndex() *PackageIndex
@@ -241,7 +242,11 @@ type ConsolePackages interface {
 	PackageSeed(string) ([]json.RawMessage, bool)
 }
 
-const PackageType = "platform.package"
+const (
+	PackageType             = "platform.package"
+	PackageListingType      = "platform.packagelisting"
+	SettingPackageDirectory = "packageDirectory"
+)
 
 type CompositeEdit struct {
 	ExpectedRevision *uint32         `json:"expectedRevision,omitempty"`

@@ -3,6 +3,35 @@ import { addToLibrary } from "./package-inputs";
 import { sha } from "./saas";
 import { signIn, open, property, metadata, submit } from "./support";
 
+async function frozenPackage(page: Page, project: string, title: string, itemTitle: string) {
+  const type = `${project}.item`;
+  const version = `${project}@0.1.0`;
+  await submit(page, "build.app.create", "build.app", project, { name: project, title }, 0);
+  await submit(page, "build.object.create", "build.object", type, { name: "item", project, title: itemTitle, plural: `${itemTitle}s`, display: "title", fields: [{ name: "title", title: "Title", type: "text", required: true, search: true }] }, 0);
+  await submit(page, "build.object.publish", "build.object", type, {}, 1);
+  await submit(page, "build.app.edit", "build.app", project, { pages: [type], groups: [{ title: "Workspace", pages: [type] }] }, 1);
+  await submit(page, "build.app.publish", "build.app", project, {}, 2);
+  await page.goto("/delivery/versions");
+  await page.getByRole("button", { name: "New", exact: true }).first().click();
+  const release = page.getByRole("dialog", { name: "Publish product version", exact: true });
+  await release.getByRole("combobox", { name: "Product" }).click();
+  await page.getByRole("option", { name: `${title} · Create product`, exact: true }).click();
+  await expect(release.getByRole("textbox", { name: "Version" })).toHaveValue("0.1.0");
+  await release.getByRole("button", { name: "Publish product version", exact: true }).click();
+  await expect(page).toHaveURL((url) => url.pathname.endsWith(`/${encodeURIComponent(version)}`));
+  const descriptor = await page.evaluate(async (version) => {
+    const { token, tenant } = JSON.parse(sessionStorage.getItem("platform:session")!) as { token: string; tenant: string };
+    const response = await fetch(`/v1/records/build.productversion/${encodeURIComponent(version)}`, {
+      headers: { authorization: `Bearer ${token}`, "platform-tenant": tenant },
+    });
+    if (!response.ok) throw new Error(`Cannot read the frozen version: HTTP ${response.status}`);
+    const read = await response.json() as { record: { descriptor: { id: string; version: string } } };
+    return read.record.descriptor;
+  }, version);
+  expect(descriptor).toMatchObject({ id: project, version: "0.1.0" });
+  return Buffer.from(JSON.stringify(descriptor));
+}
+
 test.describe.serial("package lifecycle", () => {
 test("delivery: install a contributed app and run its state transition", async ({ page }) => {
   await signIn(page);
@@ -163,32 +192,8 @@ test("delivery: shared records respect roles, survive retirement and reinstall",
 
 test("delivery: a builder publishes a version and installs it beside the source and in another workspace", async ({ page }) => {
   await signIn(page);
-  await submit(page, "build.app.create", "build.app", "releaseexample", { name: "releaseexample", title: "Release example" }, 0);
-  await submit(page, "build.object.create", "build.object", "releaseexample.item", { name: "item", project: "releaseexample", title: "Release item", plural: "Release items", display: "title", fields: [{ name: "title", title: "Title", type: "text", required: true, search: true }] }, 0);
-  await submit(page, "build.object.publish", "build.object", "releaseexample.item", {}, 1);
-  await submit(page, "build.app.edit", "build.app", "releaseexample", { pages: ["releaseexample.item"], groups: [{ title: "Workspace", pages: ["releaseexample.item"] }] }, 1);
-  await submit(page, "build.app.publish", "build.app", "releaseexample", {}, 2);
+  const packageFile = await frozenPackage(page, "releaseexample", "Release example", "Release item");
   await submit(page, "releaseexample.item.create", "releaseexample.item", "source-item", { title: "Source only" }, 0);
-  await page.goto("/delivery/versions");
-  await page.getByRole("button", { name: "New", exact: true }).first().click();
-  const release = page.getByRole("dialog", { name: "Publish product version", exact: true });
-  await release.getByRole("combobox", { name: "Product" }).click();
-  await page.getByRole("option", { name: "Release example · Create product", exact: true }).click();
-  await expect(release.getByRole("textbox", { name: "Version" })).toHaveValue("0.1.0");
-  await release.getByRole("button", { name: "Publish product version", exact: true }).click();
-  await expect(page).toHaveURL(/releaseexample%400\.1\.0$/);
-  const version = "releaseexample@0.1.0";
-  const descriptor = await page.evaluate(async (version) => {
-    const { token, tenant } = JSON.parse(sessionStorage.getItem("platform:session")!) as { token: string; tenant: string };
-    const response = await fetch(`/v1/records/build.productversion/${encodeURIComponent(version)}`, {
-      headers: { authorization: `Bearer ${token}`, "platform-tenant": tenant },
-    });
-    if (!response.ok) throw new Error(`Cannot read the frozen version: HTTP ${response.status}`);
-    const read = await response.json() as { record: { descriptor: { id: string; version: string } } };
-    return read.record.descriptor;
-  }, version);
-  expect(descriptor).toMatchObject({ id: "releaseexample", version: "0.1.0" });
-  const packageFile = Buffer.from(JSON.stringify(descriptor));
   await page.goto("/delivery/marketplace");
   await page.getByRole("listitem").filter({ hasText: "releaseexample · 0.1.0" }).getByRole("button", { name: "Install", exact: true }).click();
   const review = page.getByRole("dialog", { name: /Review and install/ });
@@ -244,5 +249,60 @@ test("delivery: a builder publishes a version and installs it beside the source 
   await page.goto("/ontology/objects/releaseexample.item");
   await expect(page.getByText("Source only", { exact: true })).toBeVisible();
   await expect(page.getByText("Recipient only", { exact: true })).toHaveCount(0);
+});
+
+test("delivery: a directory administrator reviews a frozen version for another workspace", async ({ page }) => {
+  await signIn(page, "builder-1 · acceptance");
+  const bytes = await frozenPackage(page, "directoryexample", "Directory example", "Directory item");
+  const digest = sha(bytes);
+  const id = encodeURIComponent("directoryexample@0.1.0");
+  const headers = () => page.evaluate(() => {
+    const { token, tenant } = JSON.parse(sessionStorage.getItem("platform:session")!) as { token: string; tenant: string };
+    return { Authorization: `Bearer ${token}`, "Platform-Tenant": tenant };
+  });
+  await signIn(page, "admin-1 · blank");
+  await submit(page, "platform.setting.set", "platform.setting", "platform/packageDirectory", { value: "true" });
+
+  await signIn(page, "user-1 · blank");
+  const upload = await page.request.post("/v1/packages/listings", {
+    headers: { ...(await headers()), "Idempotency-Key": "listing-directoryexample-0.1.0" },
+    data: { package: "directoryexample", version: "0.1.0", sha256: digest, contentBase64: bytes.toString("base64") },
+  });
+  expect(upload.status(), await upload.text()).toBe(200);
+  const catalogPath = "/v1/package-catalogs/blank/catalog.json";
+  const pendingCatalog = await page.request.get(catalogPath);
+  expect(await pendingCatalog.json()).toMatchObject({ version: 1, packages: [] });
+
+  await signIn(page, "admin-1 · blank");
+  const reviewed = await page.request.get(`/v1/packages/listings/${id}/artifact`, { headers: await headers() });
+  expect(reviewed.status()).toBe(200);
+  expect(await reviewed.body()).toEqual(bytes);
+  await page.goto(`/ontology/objects/platform.packagelisting/${id}`);
+  await expect(page.getByRole("heading", { name: "Directory example", exact: true })).toBeVisible();
+  await expect(property(page, "Version")).toHaveText("0.1.0");
+  await expect(property(page, "SHA-256")).toHaveText(digest);
+  await page.getByRole("button", { name: "Approve listing", exact: true }).click();
+  const approval = page.getByRole("dialog", { name: "Approve listing", exact: true });
+  await approval.getByRole("textbox", { name: "Review note" }).fill("The submitted version and digest match");
+  await approval.getByRole("button", { name: "Approve listing", exact: true }).click();
+  await expect(approval).toBeHidden();
+  await expect(page.getByText("Approved", { exact: true }).first()).toBeVisible();
+
+  await signIn(page, "admin-1 · library");
+  await open(page, "Delivery", "Marketplace");
+  await page.getByRole("button", { name: "More actions", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Manage library", exact: true }).click();
+  const library = page.getByRole("dialog", { name: "Manage library" });
+  await library.getByRole("textbox", { name: /Library URL/ }).fill(new URL(catalogPath, page.url()).href);
+  await library.getByRole("textbox", { name: /Library name/ }).fill("Reviewed products");
+  await library.getByRole("button", { name: "Add library", exact: true }).click();
+  await expect(library.getByText("1 packages", { exact: true })).toBeVisible({ timeout: 20_000 });
+  await library.getByRole("button", { name: "Close", exact: true }).last().click();
+  const listed = page.getByRole("listitem").filter({ hasText: "directoryexample · 0.1.0" });
+  await expect(listed).toContainText("Reviewed products");
+  await listed.getByRole("button", { name: "Install", exact: true }).click();
+  const inspect = page.getByRole("dialog", { name: /Install from URL or file/ });
+  await expect(inspect.getByText(digest, { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(inspect.getByRole("button", { name: "Add to library", exact: true })).toBeEnabled();
 });
 });

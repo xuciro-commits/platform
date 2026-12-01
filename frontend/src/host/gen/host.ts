@@ -1302,6 +1302,12 @@ export type CapabilityResult = {
   result?: unknown;
 };
 
+export type CatalogDocument = {
+  version: number;
+  title?: string;
+  packages: PackageCatalogEntry[];
+};
+
 export type CatalogLocale = {
   title?: string;
   description?: string;
@@ -3141,6 +3147,13 @@ export type Listener = {
   definitionVersion?: number;
   published?: string;
   definitionVersions?: string[];
+};
+
+export type ListingUpload = {
+  package: string;
+  version: string;
+  sha256: string;
+  contentBase64: string;
 };
 
 export type Literal = {

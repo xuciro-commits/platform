@@ -104,12 +104,14 @@ const (
 	platformCompatibility  = "1"
 )
 
-func Actions() []platform.Action {
+func Actions(entityActions func(platform.RecordType) []platform.Action) []platform.Action {
 	admin := []string{"admin"}
 	fields := []platform.Field{{Name: "id", Type: "string", Required: true, Description: "The package's ID"},
 		{Name: "version", Type: "string", Description: "The version; empty: the newest the index offers"},
 		{Name: "namespace", Type: "string", Description: "The API name of the managed project its types and actions take; empty: the package's own. An installed package keeps its name"}}
-	return []platform.Action{
+	return append(entityActions(listingRecordType()), []platform.Action{
+		{Schema: SchemaListingSubmit, Target: protocol.PackageListingType, Capability: "packages", Title: "Submit package for listing",
+			Description: "Submit a frozen version uploaded to this directory workspace.", Payload: []platform.Field{{Name: "sha256", Label: "SHA-256", Type: "string", Required: true}}, Roles: []string{platform.AnyMember}, New: true},
 		{Schema: SchemaPackageImport, Target: protocol.PackageType, Capability: "packages", Title: "Add reviewed package", Description: "Keep exactly the reviewed package in this tenant's available library; install separately.", Payload: []platform.Field{{Name: "id", Type: "string", Required: true}, {Name: "digest", Type: "string", Required: true}}, Roles: admin},
 		{Schema: SchemaPackageRemoveSource, Target: protocol.PackageType, Capability: "packages", Title: "Remove package source", Description: "Remove an uninstalled source from the library; installed artifacts and business history stay.", Payload: []platform.Field{{Name: "id", Type: "string", Required: true}, {Name: "digest", Type: "string", Required: true}}, Roles: admin},
 		{Schema: SchemaPackageLibraryAdd, Target: protocol.PackageType, Capability: "packages", Title: "Add package library", Description: "Register a remote catalog address so its package versions appear in this tenant's marketplace.", Payload: []platform.Field{{Name: "url", Type: "string", Required: true}, {Name: "title", Type: "string"}}, Roles: admin},
@@ -131,7 +133,7 @@ func Actions() []platform.Action {
 		{Schema: SchemaPackageClearDemo, Target: protocol.PackageType, Capability: "packages", Title: "Clear demo data",
 			Description: "Archive the sample records installed with this package so you can start with your own data.",
 			Payload:     []platform.Field{{Name: "id", Type: "string", Required: true, Description: "The package's ID"}}, Roles: admin},
-	}
+	}...)
 }
 
 func LoadPackageIndex(resolver publication.Resolver, dir string) (*protocol.PackageIndex, error) {
@@ -529,6 +531,9 @@ func latestRetained(retained []protocol.RetainedArtifact) (protocol.RetainedArti
 }
 
 func (d *Owner) decide(c platform.Caller, s *pb.Submission) (func(*pb.ChangeRecord), *platform.Error) {
+	if s.GetSchema().GetName() == SchemaListingSubmit {
+		return d.decideListingSubmission(c, s)
+	}
 	if s.GetSchema().GetName() == SchemaPackageImport || s.GetSchema().GetName() == SchemaPackageRemoveSource {
 		return d.decidePackageSource(c, s)
 	}
