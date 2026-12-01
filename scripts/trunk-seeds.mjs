@@ -19,8 +19,9 @@ const SCENARIOS = {
     agents: { tenants: ["crm", "acceptance"] },
   },
   delivery: {
+    "ecosystem-gate": { tenants: [], seed: [] },
     "package-extension": { tenants: ["acceptance"], acceptanceCrm: true },
-    "package-lifecycle": { tenants: ["acceptance", "blank", "library"], seed: ["acceptance"] },
+    "package-lifecycle": { tenants: ["acceptance", "blank"], seed: ["acceptance"] },
     official: { tenants: ["official"] },
     marketplace: { tenants: ["blank"] },
     "erp-marketplace": { tenants: ["blank"] },
