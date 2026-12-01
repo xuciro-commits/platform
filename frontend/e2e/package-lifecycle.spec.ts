@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { addToLibrary } from "./package-inputs";
+import { sha } from "./saas";
 import { signIn, open, property, metadata, submit } from "./support";
 
 test.describe.serial("package lifecycle", () => {
@@ -159,7 +161,7 @@ test("delivery: shared records respect roles, survive retirement and reinstall",
   await expect(property(page, "First shop order")).toHaveText("WO-1044");
 });
 
-test("delivery: a builder publishes a version and installs beside its source project under another name", async ({ page }) => {
+test("delivery: a builder publishes a version and installs it beside the source and in another workspace", async ({ page }) => {
   await signIn(page);
   await submit(page, "build.app.create", "build.app", "releaseexample", { name: "releaseexample", title: "Release example" }, 0);
   await submit(page, "build.object.create", "build.object", "releaseexample.item", { name: "item", project: "releaseexample", title: "Release item", plural: "Release items", display: "title", fields: [{ name: "title", title: "Title", type: "text", required: true, search: true }] }, 0);
@@ -175,6 +177,18 @@ test("delivery: a builder publishes a version and installs beside its source pro
   await expect(release.getByRole("textbox", { name: "Version" })).toHaveValue("0.1.0");
   await release.getByRole("button", { name: "Publish product version", exact: true }).click();
   await expect(page).toHaveURL(/releaseexample%400\.1\.0$/);
+  const version = "releaseexample@0.1.0";
+  const descriptor = await page.evaluate(async (version) => {
+    const { token, tenant } = JSON.parse(sessionStorage.getItem("platform:session")!) as { token: string; tenant: string };
+    const response = await fetch(`/v1/records/build.productversion/${encodeURIComponent(version)}`, {
+      headers: { authorization: `Bearer ${token}`, "platform-tenant": tenant },
+    });
+    if (!response.ok) throw new Error(`Cannot read the frozen version: HTTP ${response.status}`);
+    const read = await response.json() as { record: { descriptor: { id: string; version: string } } };
+    return read.record.descriptor;
+  }, version);
+  expect(descriptor).toMatchObject({ id: "releaseexample", version: "0.1.0" });
+  const packageFile = Buffer.from(JSON.stringify(descriptor));
   await page.goto("/delivery/marketplace");
   await page.getByRole("listitem").filter({ hasText: "releaseexample · 0.1.0" }).getByRole("button", { name: "Install", exact: true }).click();
   const review = page.getByRole("dialog", { name: /Review and install/ });
@@ -197,5 +211,38 @@ test("delivery: a builder publishes a version and installs beside its source pro
   await expect(page.getByText("Source only", { exact: true })).toHaveCount(0);
   await page.goto("/ontology/objects/releaseexample.item");
   await expect(page.getByText("Source only", { exact: true })).toBeVisible();
+
+  await signIn(page, "admin-1 · blank");
+  await submit(page, "platform.member.grant", "platform.member", "manager-1", { app: "platform", role: "admin" });
+  await signIn(page, "manager-1 · blank");
+  await page.goto("/delivery/marketplace");
+  await expect(page.getByRole("listitem").filter({ hasText: "releaseexample · 0.1.0" })).toHaveCount(0);
+  await page.getByRole("button", { name: "More actions", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Install from URL or file", exact: true }).click();
+  const wizard = page.getByRole("dialog", { name: /Install from URL or file/ });
+  const digest = sha(packageFile);
+  await wizard.locator('input[type="file"]').setInputFiles({ name: "releaseexample.json", mimeType: "application/json", buffer: packageFile });
+  await wizard.getByRole("textbox", { name: "Expected SHA-256", exact: true }).fill(digest);
+  await wizard.getByRole("button", { name: "Inspect package", exact: true }).click();
+  await expect(wizard.getByText("releaseexample · 0.1.0", { exact: true })).toBeVisible();
+  await expect(wizard.getByText(digest, { exact: true })).toBeVisible();
+  await addToLibrary(wizard);
+  await wizard.getByRole("button", { name: "Continue", exact: true }).click();
+  await wizard.getByRole("button", { name: "Install package", exact: true }).click();
+  await expect(wizard).toBeHidden({ timeout: 60_000 });
+  const recipientAccess = page.getByRole("dialog", { name: "Who can use it" });
+  await recipientAccess.getByRole("button", { name: "Grant access", exact: true }).click();
+  await expect(recipientAccess).toBeHidden();
+  await page.goto("/ontology/objects/releaseexample.item");
+  await expect(page.getByRole("heading", { name: "Release items", exact: true })).toBeVisible();
+  await expect(page.getByText("Source only", { exact: true })).toHaveCount(0);
+  await submit(page, "releaseexample.item.create", "releaseexample.item", "recipient-item", { title: "Recipient only" }, 0);
+  await page.reload();
+  await expect(page.getByText("Recipient only", { exact: true })).toBeVisible();
+
+  await signIn(page);
+  await page.goto("/ontology/objects/releaseexample.item");
+  await expect(page.getByText("Source only", { exact: true })).toBeVisible();
+  await expect(page.getByText("Recipient only", { exact: true })).toHaveCount(0);
 });
 });
