@@ -1,6 +1,8 @@
+import { createElement } from "react";
 import type { Api } from "../../host";
 import { t } from "../../i18n";
 import { listPage } from "../../pages/ListEntry";
+import { AddModelProviderDialog, EnableModelDialog } from "../../pages/ModelConfigurationDialogs";
 
 export default listPage<Api.Model[], Api.Model>({
   title: "Models",
@@ -15,9 +17,14 @@ export default listPage<Api.Model[], Api.Model>({
     { key: "daily", header: "Daily tokens", width: 140, kind: "number", text: (model) => (model.dailyTokens ? model.dailyTokens.toLocaleString() : t("No cap")), value: (model) => model.dailyTokens ?? 0 },
   ],
   groups: [{ key: "provider", label: "Provider", of: (model) => model.provider }],
+  createLabel: "Enable model",
+  creator: (props) => createElement(EnableModelDialog, props),
+  secondaryCreate: { schema: "ai.provider.add", label: "Add AI provider", creator: (props) => createElement(AddModelProviderDialog, props) },
   actions: {
+    create: "ai.model.enable",
     row: (model) => [
-      { schema: "ai.model.enable", fixed: model.revision == null ? undefined : { expectedRevision: model.revision } },
+      { schema: "ai.model.enable", initial: { access: model.access, dailyTokens: model.dailyTokens ?? 0 }, fixed: { expectedRevision: model.revision } },
+      { schema: "platform.setting.set", id: "ai/app-model", label: "Use for assistant", fixed: { value: `${model.provider}/${model.model}` } },
       { schema: "ai.model.disable" },
     ],
   },

@@ -364,5 +364,21 @@
   "Last used": "最近使用",
   "Set limit": "设定限额",
   "Issue token": "签发令牌",
-  "The member, agent or app the limit applies to": "限额适用的成员、智能体或应用"
+  "The member, agent or app the limit applies to": "限额适用的成员、智能体或应用",
+  "Add AI provider": "添加 AI 服务商",
+  "Add an AI provider to browse its models.": "添加 AI 服务商后可浏览模型目录。",
+  "Base URL": "基址",
+  "Choose a model": "选择模型",
+  "Credential reference": "凭据引用",
+  "Enable model": "启用模型",
+  "Include the API path, such as /v1.": "填写 API 路径，例如 /v1。",
+  "No more models to enable.": "没有可启用的其他模型。",
+  "Provider ID": "服务商 ID",
+  "Provider type": "服务商类型",
+  "Tokens the whole tenant may spend on it a day; 0: no cap": "工作区每日可用的令牌数。0 表示不限。",
+  "Use an existing credential name.": "填写已有凭据的名称。",
+  "Use for assistant": "设为助手默认模型",
+  "local": "本地模型服务器",
+  "compatible": "OpenAI 兼容 API",
+  "vendor": "内置服务商"
 }

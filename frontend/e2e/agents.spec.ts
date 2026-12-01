@@ -59,6 +59,11 @@ function script(messages: Message[]): Message {
 
 test.beforeAll(async () => {
   model = createServer((request, response) => {
+    if (request.method === "GET" && request.url === "/v1/models") {
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ data: [{ id: "catalog/assistant", name: "Scripted assistant", supported_parameters: ["tools"] }] }));
+      return;
+    }
     let body = "";
     request.on("data", (chunk) => (body += chunk));
     request.on("end", () => {
@@ -67,7 +72,7 @@ test.beforeAll(async () => {
       const message = wrong.length ? { role: "assistant", content: `Request problems: ${wrong.join("; ")}` } : script(request.messages);
       response.writeHead(200, { "Content-Type": "application/json" });
       response.end(JSON.stringify({
-        model: "assistant",
+        model: "catalog/assistant",
         choices: [{ finish_reason: message.tool_calls ? "tool_calls" : "stop", message }],
         usage: { prompt_tokens: 120, completion_tokens: 24 },
       }));
@@ -92,9 +97,28 @@ test("assistant: a member asks who won the most this month, gets a record link, 
   await submit(page, "crm.deal.create", "crm.deal", id, { title, account: "demo-account-1", amount: { amount: 99_000_000, currency: "USD" }, expectedclose: today, nextstep: "Kick-off", nextstepdue: today });
   await submit(page, "crm.deal.win", "crm.deal", id, { closedate: today });
   await submit(page, "platform.member.grant", "platform.member", "admin-1", { app: "ai", role: "admin" });
-  await submit(page, "ai.provider.add", "ai.provider", "script", { kind: "local", baseUrl: base, wire: "openai" });
-  await submit(page, "ai.model.enable", "ai.model", "script/assistant", { access: "everyone" });
-  await submit(page, "platform.setting.set", "platform.setting", "ai/app-model", { value: "script/assistant" });
+  await page.goto("/admin/models");
+  await page.getByRole("button", { name: "Add AI provider", exact: true }).click();
+  const provider = page.getByRole("dialog", { name: "Add AI provider", exact: true });
+  await provider.getByRole("textbox", { name: /^Provider ID/ }).fill("script");
+  await provider.getByRole("textbox", { name: /^Base URL/ }).fill(base);
+  await provider.getByRole("button", { name: "Add AI provider", exact: true }).click();
+  await expect(provider).toBeHidden();
+  await page.getByRole("button", { name: "Enable model", exact: true }).click();
+  const choose = page.getByRole("dialog", { name: "Choose a model", exact: true });
+  await choose.getByRole("combobox", { name: "Provider", exact: true }).click();
+  await page.getByRole("option", { name: "script", exact: true }).click();
+  await choose.getByRole("button", { name: /^Model\b/ }).click();
+  await page.getByRole("option", { name: /catalog\/assistant/ }).click();
+  await choose.getByRole("button", { name: "Continue", exact: true }).click();
+  const enable = page.getByRole("dialog", { name: "Enable model", exact: true });
+  await enable.getByRole("button", { name: "Enable model", exact: true }).click();
+  await expect(enable).toBeHidden();
+  await page.getByRole("row").filter({ hasText: "catalog/assistant" }).click();
+  await page.getByRole("button", { name: "Use for assistant", exact: true }).click();
+  const defaultModel = page.getByRole("alertdialog", { name: /^Use for assistant/ });
+  await defaultModel.getByRole("button", { name: "Use for assistant", exact: true }).click();
+  await expect(defaultModel).toBeHidden();
 
   await page.goto("/crm/dashboard");
   await page.getByRole("button", { name: "Assistant", exact: true }).first().click();
@@ -116,7 +140,7 @@ test("assistant: a member asks who won the most this month, gets a record link, 
   await page.getByRole("button", { name: "Provenance" }).click();
   await expect(page.getByText(/Assistant · assistant/)).toBeVisible();
   await expect(page.getByText("crm_deal_edit", { exact: true })).toBeVisible();
-  await expect(page.getByText("script/assistant", { exact: true })).toBeVisible();
+  await expect(page.getByText("script/catalog/assistant", { exact: true })).toBeVisible();
 });
 
 async function rpc(page: Page, headers: Record<string, string>, method: string, params: Record<string, unknown>) {

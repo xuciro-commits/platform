@@ -21,6 +21,7 @@ const rules = [
   [/^frontend\/e2e\/package-inputs\.ts$/, ["ecosystem-gate", "package-lifecycle", "marketplace", "package-upgrade", "party-upgrade", "package-library", "package-apps", "official"]],
   [/^frontend\/e2e\/package-release\.ts$/, ["ecosystem-gate", "package-lifecycle"]],
   [/^frontend\/src\/apps\/delivery\//, ["ecosystem-gate", "package-lifecycle", "package-extension", "marketplace", "package-upgrade", "party-upgrade", "package-library", "package-apps", "official"]],
+  [/^frontend\/src\/(apps\/admin\/models\.ts|pages\/ModelConfigurationDialogs\.tsx)$/, ["agents"]],
   [/^frontend\/src\/apps\/admin\//, ["rebac", "workspace"]],
   [/^frontend\/src\/apps\/(ontology|logic|apps)\//, ["builder", "records", "package-extension"]],
   [/^frontend\/src\/apps\/(home|ai)\//, ["workspace"]],
