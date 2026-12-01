@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      use_cloud_runner:
+        description: "Force GitHub-hosted ubuntu-latest instead of local macserver"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,17 +23,21 @@ env:
 
 jobs:
   server:
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'pull_request' || inputs.use_cloud_runner) && 'ubuntu-latest' || 'macserver' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - name: Setup Go (GitHub-hosted only)
+        if: runner.environment != 'self-hosted'
+        uses: actions/setup-go@v5
         with:
           go-version-file: capabilities/server/go.mod
           cache-dependency-path: |
             capabilities/server/go.sum
             capabilities/voice/go.sum
-      - uses: actions/setup-node@v4
+      - name: Setup Node (GitHub-hosted only)
+        if: runner.environment != 'self-hosted'
+        uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: make check
@@ -35,19 +45,25 @@ jobs:
       - run: make test-fast
       - name: Check Go vulnerabilities
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
+          if ! command -v govulncheck >/dev/null 2>&1; then
+            go install golang.org/x/vuln/cmd/govulncheck@latest
+          fi
           (cd capabilities/server && govulncheck ./...)
           (cd capabilities/voice && govulncheck ./...)
 
   frontend:
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'pull_request' || inputs.use_cloud_runner) && 'ubuntu-latest' || 'macserver' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - name: Setup pnpm (GitHub-hosted only)
+        if: runner.environment != 'self-hosted'
+        uses: pnpm/action-setup@v4
         with:
           package_json_file: frontend/package.json
-      - uses: actions/setup-node@v4
+      - name: Setup Node (GitHub-hosted only)
+        if: runner.environment != 'self-hosted'
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
