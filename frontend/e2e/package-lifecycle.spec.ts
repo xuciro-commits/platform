@@ -425,6 +425,7 @@ test("delivery: reviewed packages install and upgrade with the buyer's data and 
   await hostJSON(page, "/v1/protocols/" + contract + "/1/acknowledge/buyer-receipt", { title: "Parcel received" }, { "Idempotency-Key": "buyer-receipt" });
   const receiptPath = "/v1/records/" + receipt + "/buyer-receipt";
   expect(await hostJSON(page, receiptPath)).toMatchObject({ record: { title: "Parcel received" } });
+  const buyer = await hostJSON<{ tenantId: string }>(page, "/v1/me");
 
   await signIn(page, "admin-1 · library");
   const own = await createExtension("buyeraddon", "Buyer supplement", "Buyer note");
@@ -450,6 +451,61 @@ test("delivery: reviewed packages install and upgrade with the buyer's data and 
     const pendingUpgrade = await page.request.get(catalogPath).then((response) => response.json());
     expect(pendingUpgrade.packages).not.toContainEqual(expect.objectContaining({ id: app, version: v2 }));
     await signIn(page, "admin-1 · blank");
+    await test.step("record a simulated order for the approved version and reconcile both shares", async () => {
+      const project = "simulatedsales";
+      const order = project + ".order";
+      const listing = "platform.packagelisting";
+      const listingField = (kind: string, field: string) => ({ op: "path", kind, args: [{ kind: "reference", ref: "listing" }], path: [field] });
+      const approvedOnly = "Only approved listings can be ordered";
+      await submit(page, "platform.member.grant", "platform.member", "admin-1", { app: "build", role: "builder" });
+      await submit(page, "build.app.create", "build.app", project, { name: project, title: "Simulated sales" }, 0);
+      await submit(page, "build.object.create", "build.object", order, {
+        project, name: "order", title: "Simulated order", plural: "Simulated orders", display: "title",
+        fields: [
+          titleField,
+          { name: "buyer", title: "Buyer workspace", type: "text", required: true },
+          { name: "listing", title: "Reviewed listing", type: "reference", ref: listing, required: true },
+          { name: "version", title: "Purchased version", type: "text", readOnly: true },
+          { name: "sha256", title: "Purchased SHA-256", type: "text", readOnly: true },
+          { name: "publisher", title: "Publisher", type: "text", readOnly: true },
+          { name: "total", title: "Total (USD cents)", type: "integer", required: true },
+          { name: "platformshare", title: "Platform share (USD cents)", type: "integer", formulaExpr: {
+            op: "round", kind: "integer", args: [{ op: "/", kind: "decimal", args: [{ kind: "integer", ref: "total" }, { kind: "integer", lit: { value: 5 } }] }],
+          } },
+          { name: "publishershare", title: "Publisher share (USD cents)", type: "integer", formulaExpr: {
+            op: "-", kind: "integer", args: [{ kind: "integer", ref: "total" }, { kind: "integer", ref: "platformshare" }],
+          } },
+        ],
+        createTransaction: {
+          subject: order, message: approvedOnly,
+          guard: { op: "=", kind: "boolean", args: [listingField("text", "state"), { kind: "text", lit: { value: "approved" } }] },
+          steps: [{ name: "capturelisting", kind: "update", target: { type: order, id: "$subject" }, changes: [
+            { field: "version", expr: listingField("text", "version") },
+            { field: "sha256", expr: listingField("text", "sha256") },
+            { field: "publisher", expr: listingField("text", "applicant") },
+          ] }],
+        },
+      }, 0);
+      await submit(page, "build.object.publish", "build.object", order, {}, 1);
+
+      const orderId = "simulated-001";
+      const title = "Simulated order 001";
+      const approved = app + "@" + v1;
+      const amount = { title, buyer: buyer.tenantId, total: 12_508 };
+      await expect(submit(page, order + ".create", order, orderId, { ...amount, listing: app + "@" + v2 }, 0)).rejects.toThrow(approvedOnly);
+      await submit(page, order + ".create", order, orderId, { ...amount, listing: approved }, 0);
+      const view = await hostJSON<{ record: { publishershare: number; platformshare: number } }>(page, `/v1/records/${order}/${orderId}`);
+      expect(view.record).toMatchObject({ ...amount, listing: approved, version: v1, sha256: digest, publisher: "manager-1", publishershare: 10_006, platformshare: 2_502 });
+      expect(view.record.publishershare + view.record.platformshare).toBe(amount.total);
+
+      await page.goto(`/ontology/objects/${order}/${orderId}`);
+      await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+      await expect(property(page, "Purchased version")).toHaveText(v1);
+      await expect(property(page, "Publisher")).toHaveText("manager-1");
+      await expect(property(page, "Total (USD cents)")).toHaveText("12,508");
+      await expect(property(page, "Publisher share (USD cents)")).toHaveText("10,006");
+      await expect(property(page, "Platform share (USD cents)")).toHaveText("2,502");
+    });
     await approve(app, v2);
     await signIn(page, "admin-1 · library");
     await hostJSON(page, "/v1/packages/libraries/refresh", {});
