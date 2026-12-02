@@ -584,6 +584,8 @@
   "It reads the records you can read and changes data only after you confirm.": "它读你能读的记录；改数据要你先确认。",
   "Working on it": "正在处理",
   "This change runs only after you confirm it.": "你确认之后这项更改才会执行。",
+  "Change applied": "更改已执行",
+  "Waiting for approval": "等待批准",
   "Confirm": "确认",
   "Not now": "暂不",
   "Zoom in": "放大",

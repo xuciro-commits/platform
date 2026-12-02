@@ -103,8 +103,18 @@ type AssistantWrite struct {
 }
 
 type AssistantReply struct {
-	Messages []platform.Message `json:"messages"`
-	Pending  *AssistantWrite    `json:"pending,omitempty"`
+	Messages     []platform.Message     `json:"messages"`
+	Pending      *AssistantWrite        `json:"pending,omitempty"`
+	Confirmation *AssistantConfirmation `json:"confirmation,omitempty"`
+	Problem      string                 `json:"problem,omitempty"`
+}
+
+type AssistantConfirmation struct {
+	CallID   string `json:"callId"`
+	Status   string `json:"status,omitempty"`
+	ChangeID string `json:"changeId,omitempty"`
+	Link     string `json:"link,omitempty"`
+	Error    string `json:"error,omitempty"`
 }
 
 type Assistant struct {
@@ -122,14 +132,28 @@ func (a Assistant) Turn(ctx context.Context, m platform.Member, turn AssistantTu
 	_, tools, order := a.Tools.compile(caller)
 	messages := slices.DeleteFunc(slices.Clone(turn.Messages), func(message platform.Message) bool { return message.Role == "system" })
 	pending := unanswered(messages)
+	var confirmed *platform.Message
 	if turn.Confirm != "" {
 		call, ok := release(owner, turn.Confirm, a.Tools.Now())
 		i := slices.IndexFunc(pending, func(open platform.ToolCall) bool { return ok && open.ID == call.ID })
 		if i < 0 {
 			return AssistantReply{}, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "This change is no longer waiting for your confirmation")
 		}
-		messages = append(messages, a.run(ctx, caller, call))
+		result := a.run(ctx, caller, call)
+		confirmed = &result
+		messages = append(messages, result)
 		pending = slices.Delete(pending, i, i+1)
+	}
+	fail := func(err *platform.Error) (AssistantReply, *platform.Error) {
+		if confirmed == nil {
+			return AssistantReply{}, err
+		}
+		reply := AssistantReply{Messages: messages, Problem: err.Message}
+		confirmation := AssistantConfirmation{CallID: confirmed.ToolCallID}
+		if json.Unmarshal([]byte(confirmed.Content), &confirmation) == nil {
+			reply.Confirmation = &confirmation
+		}
+		return reply, nil
 	}
 	for _, call := range pending {
 		messages = append(messages, toolResult(call.ID, map[string]any{"status": "declined", "reason": "the member did not confirm this change"}))
@@ -142,10 +166,10 @@ func (a Assistant) Turn(ctx context.Context, m platform.Member, turn AssistantTu
 		request := platform.ChatRequest{Model: model, Tools: offered(messages, tools, order), Messages: append([]platform.Message{{Role: "system", Content: prompt}}, messages...)}
 		answer, refusal, failure := a.Runtime.Chat(caller, request, runtimeprotocol.AIStageRuntime, a.Tools.Now())
 		if refusal != nil {
-			return AssistantReply{}, refusal
+			return fail(refusal)
 		}
 		if failure != nil {
-			return AssistantReply{}, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "The model did not answer: {detail}", failure.Detail)
+			return fail(platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "The model did not answer: {detail}", failure.Detail))
 		}
 		messages = append(messages, platform.Message{Role: "assistant", Content: answer.Content, ToolCalls: answer.ToolCalls})
 		if len(answer.ToolCalls) == 0 {
@@ -171,7 +195,7 @@ func (a Assistant) Turn(ctx context.Context, m platform.Member, turn AssistantTu
 			return AssistantReply{Messages: messages, Pending: write}, nil
 		}
 	}
-	return AssistantReply{}, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "The assistant stopped after {count} steps without an answer; ask a narrower question", assistantRounds)
+	return fail(platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "The assistant stopped after {count} steps without an answer; ask a narrower question", assistantRounds))
 }
 
 func (a Assistant) run(ctx context.Context, caller platform.Member, call platform.ToolCall) platform.Message {

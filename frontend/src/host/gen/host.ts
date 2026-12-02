@@ -775,9 +775,19 @@ export type AssistantChange = {
   value: unknown;
 };
 
+export type AssistantConfirmation = {
+  callId: string;
+  status?: string;
+  changeId?: string;
+  link?: string;
+  error?: string;
+};
+
 export type AssistantReply = {
   messages: Message[];
   pending?: AssistantWrite;
+  confirmation?: AssistantConfirmation;
+  problem?: string;
 };
 
 export type AssistantTurn = {

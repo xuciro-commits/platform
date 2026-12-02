@@ -1,9 +1,11 @@
+import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { ChatComposer, ChatLayout, ChatMessage, ChatMessageBubble, ChatMessageList } from "@astryxdesign/core/Chat";
 import { Drawer, DrawerHeader } from "@astryxdesign/core/Drawer";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { HStack, Layout, LayoutContent, VStack } from "@astryxdesign/core/Layout";
+import { Link } from "@astryxdesign/core/Link";
 import { Markdown } from "@astryxdesign/core/Markdown";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Spinner } from "@astryxdesign/core/Spinner";
@@ -12,14 +14,12 @@ import { useState } from "react";
 import { type Api, reasonOf, request } from "../host";
 import { t } from "../i18n";
 import { usePath } from "../router";
+import { formatMoneyValue } from "../semantic";
 
 function shown(value: unknown): string {
   if (value == null) return "";
   if (Array.isArray(value)) return value.map(shown).join(", ");
-  if (typeof value === "object") {
-    const money = value as { amount?: unknown; currency?: unknown };
-    return money.amount != null ? [money.amount, money.currency].filter((part) => part != null).join(" ") : "…";
-  }
+  if (typeof value === "object") return formatMoneyValue(value)?.text ?? "…";
   return String(value);
 }
 
@@ -46,27 +46,48 @@ function Confirmation({ write, busy, onConfirm, onSkip }: { write: Api.Assistant
   );
 }
 
+function ConfirmationResult({ confirmation }: { confirmation: Api.AssistantConfirmation }) {
+  if (confirmation.status === "accepted" || confirmation.status === "pending_approval") {
+    const applied = confirmation.status === "accepted";
+    return <Banner status={applied ? "success" : "info"} title={applied ? t("Change applied") : t("Waiting for approval")} description={
+      confirmation.link ? <Link href={confirmation.link}>{confirmation.changeId}</Link> : confirmation.changeId
+    } />;
+  }
+  return confirmation.error ? <Banner status="error" title={t("Action failed")} description={confirmation.error} /> : null;
+}
+
 export function AssistantPanel({ isOpen, onOpenChange }: { isOpen: boolean; onOpenChange: (open: boolean) => void }) {
   const [messages, setMessages] = useState<Api.Message[]>([]);
+  const [confirmations, setConfirmations] = useState<Map<string, Api.AssistantConfirmation>>(() => new Map());
   const [pending, setPending] = useState<Api.AssistantWrite>();
+  const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState("");
+  const [status, setStatus] = useState<{ type: "error" | "warning"; message: string }>();
   const page = usePath();
   const turn = async (next: Api.Message[], confirm?: string) => {
     setBusy(true);
-    setFailure("");
+    setStatus(undefined);
     setMessages(next);
+    if (!confirm) setPending(undefined);
     try {
       const reply = await request<Api.AssistantReply>("/v1/ai/assistant", { body: { messages: next, confirm, page } });
       setMessages(reply.messages);
       setPending(reply.pending);
+      const confirmation = reply.confirmation;
+      if (confirmation) setConfirmations((current) => new Map(current).set(confirmation.callId, confirmation));
+      if (reply.problem) setStatus({ type: "warning", message: reply.problem });
     } catch (problem) {
-      setFailure(reasonOf(problem));
+      setMessages(messages);
+      setPending(pending);
+      if (!confirm) setDraft(draft);
+      setStatus({ type: "error", message: reasonOf(problem) });
     } finally {
       setBusy(false);
     }
   };
-  const said = messages.filter((message) => (message.role === "user" || message.role === "assistant") && message.content.trim());
+  const said = messages.filter((message) => message.role === "tool"
+    ? confirmations.has(message.toolCallId ?? "")
+    : (message.role === "user" || message.role === "assistant") && message.content.trim());
   return (
     <Drawer isOpen={isOpen} onOpenChange={onOpenChange} label={t("Assistant")} width={440} hasScrim={false}>
       <Layout
@@ -83,11 +104,10 @@ export function AssistantPanel({ isOpen, onOpenChange }: { isOpen: boolean; onOp
                   placeholder={t("Ask about your records")}
                   isDisabled={busy}
                   density="compact"
-                  status={failure ? { type: "error", message: failure } : undefined}
-                  onSubmit={(value) => {
-                    setPending(undefined);
-                    void turn([...messages, { role: "user", content: value }]);
-                  }}
+                  value={draft}
+                  onChange={setDraft}
+                  status={status}
+                  onSubmit={(value) => void turn([...messages, { role: "user", content: value }])}
                 />
               }
             >
@@ -95,7 +115,9 @@ export function AssistantPanel({ isOpen, onOpenChange }: { isOpen: boolean; onOp
               <ChatMessageList density="compact">
                 {said.map((message, index) => (
                   <ChatMessage key={index} sender={message.role === "user" ? "user" : "assistant"}>
-                    {message.role === "user" ? <ChatMessageBubble>{message.content}</ChatMessageBubble> : <Markdown density="compact">{message.content}</Markdown>}
+                    {message.role === "user" && <ChatMessageBubble>{message.content}</ChatMessageBubble>}
+                    {message.role === "assistant" && <Markdown density="compact">{message.content}</Markdown>}
+                    {message.role === "tool" && <ConfirmationResult confirmation={confirmations.get(message.toolCallId ?? "")!} />}
                   </ChatMessage>
                 ))}
                 {pending && (

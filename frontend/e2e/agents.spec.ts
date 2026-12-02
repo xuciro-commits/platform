@@ -6,13 +6,17 @@ import { signIn, submit } from "./support";
 type Call = { id: string; type: "function"; function: { name: string; arguments: string } };
 type Message = { role: string; content: string; tool_calls?: Call[]; tool_call_id?: string };
 type Deal = { id: string; title: string; link: string; amount: { amount: number; currency?: string } };
-type Result = { records?: Omit<Deal, "link">[]; links?: Record<string, string> };
+type Result = { records?: Omit<Deal, "link">[]; links?: Record<string, string>; status?: string; changeId?: string };
 
 const today = new Date().toISOString().slice(0, 10);
 const monthStart = `${today.slice(0, 8)}01`;
 const title = `助手验收大单 ${Date.now().toString(36)}`;
+const firstQuestion = "本月赢单金额最多的是谁";
+const changeQuestion = "把它的金额改成 120000";
+const followUp = "刚才的更改执行了吗";
 let model: Server;
 let base = "";
+let changeId = "";
 
 function deals(messages: Message[]): Deal[] {
   return messages.filter((message) => message.role === "tool").flatMap((message) => {
@@ -43,6 +47,10 @@ function problems({ messages, tools }: Request): string[] {
 function script(messages: Message[]): Message {
   const last = messages[messages.length - 1];
   const question = [...messages].reverse().find((message) => message.role === "user")?.content ?? "";
+  if (question === followUp) {
+    const accepted = messages.filter((message) => message.role === "tool").some((message) => (JSON.parse(message.content) as Result).changeId === changeId);
+    return { role: "assistant", content: accepted ? "收到了已执行的回执。" : "没有收到更改回执。" };
+  }
   const change = question.match(/改成 (\d+)/);
   if (change && last.role === "user") {
     const deal = deals(messages).at(-1)!;
@@ -58,6 +66,8 @@ function script(messages: Message[]): Message {
 }
 
 test.beforeAll(async () => {
+  let failFirstSend = true;
+  changeId = "";
   model = createServer((request, response) => {
     if (request.method === "GET" && request.url === "/v1/models") {
       response.writeHead(200, { "Content-Type": "application/json" });
@@ -69,6 +79,22 @@ test.beforeAll(async () => {
     request.on("end", () => {
       const request = JSON.parse(body) as Request;
       const wrong = problems(request);
+      const last = request.messages.at(-1)!;
+      if (!wrong.length && failFirstSend && last.role === "user" && last.content === firstQuestion) {
+        failFirstSend = false;
+        response.writeHead(400, { "Content-Type": "application/json" });
+        response.end(JSON.stringify({ error: { message: "Model unavailable for the first send" } }));
+        return;
+      }
+      if (!wrong.length && last.role === "tool") {
+        const result = JSON.parse(last.content) as Result;
+        if (result.status === "accepted" && result.changeId) {
+          changeId = result.changeId;
+          response.writeHead(400, { "Content-Type": "application/json" });
+          response.end(JSON.stringify({ error: { message: "Model unavailable after the change" } }));
+          return;
+        }
+      }
       const message = wrong.length ? { role: "assistant", content: `Request problems: ${wrong.join("; ")}` } : script(request.messages);
       response.writeHead(200, { "Content-Type": "application/json" });
       response.end(JSON.stringify({
@@ -122,16 +148,29 @@ test("assistant: a member asks who won the most this month, gets a record link, 
 
   await page.goto("/crm/dashboard");
   await page.getByRole("button", { name: "Assistant", exact: true }).first().click();
-  const assistant = await ask(page, "本月赢单金额最多的是谁");
+  const assistant = await ask(page, firstQuestion);
+  await expect(assistant.getByText(/Model unavailable for the first send/)).toBeVisible();
+  const draft = assistant.getByRole("textbox");
+  await expect(draft).toHaveText(firstQuestion);
+  await draft.press("Enter");
   const link = assistant.getByRole("link", { name: title });
   await expect(link).toBeVisible();
   await expect(link).toHaveAttribute("href", new RegExp(`/crm/crm\\.deal/${id}$`));
+  await expect(assistant.getByText(firstQuestion, { exact: true })).toHaveCount(1);
 
-  await ask(page, "把它的金额改成 120000");
+  await ask(page, changeQuestion);
   await expect(assistant.getByText("This change runs only after you confirm it.")).toBeVisible();
   await expect(assistant.getByRole("term").filter({ hasText: "Amount" })).toBeVisible();
+  await expect(assistant.getByText("$120,000.00 USD", { exact: true })).toBeVisible();
   await assistant.getByRole("button", { name: "Confirm", exact: true }).click();
-  await expect(assistant.getByText("已改好。")).toBeVisible();
+  await expect(assistant.getByText(/Model unavailable after the change/)).toBeVisible();
+  await expect(assistant.getByText("Change applied", { exact: true })).toBeVisible();
+  expect(changeId).not.toBe("");
+  await expect(assistant.getByText(changeId, { exact: true })).toBeVisible();
+  await expect(assistant.getByRole("button", { name: "Confirm", exact: true })).toBeHidden();
+  await ask(page, followUp);
+  await expect(assistant.getByText("收到了已执行的回执。")).toBeVisible();
+  await expect(assistant.getByText(changeId, { exact: true })).toBeVisible();
 
   await link.click();
   await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
