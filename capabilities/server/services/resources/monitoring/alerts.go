@@ -76,9 +76,16 @@ func (l *LaneHoldTracker) Record(holder string, held time.Duration, at time.Time
 			kept = append(kept, s)
 		}
 	}
-	kept = append(kept, laneSample{holder: holder, millis: ms, at: at})
-	if len(kept) > 256 {
-		kept = kept[len(kept)-256:]
+	// At most one peak per second of the retained fifteen-minute window.
+	if n := len(kept); n > 0 && kept[n-1].at.Truncate(time.Second).Equal(at.Truncate(time.Second)) {
+		if ms > kept[n-1].millis {
+			kept[n-1] = laneSample{holder: holder, millis: ms, at: at}
+		}
+	} else {
+		kept = append(kept, laneSample{holder: holder, millis: ms, at: at})
+	}
+	if len(kept) > 901 {
+		kept = kept[len(kept)-901:]
 	}
 	l.samples = kept
 }
@@ -333,6 +340,18 @@ func ReconcileAlertSubmissions(tenant string, store *records.Store, sig AlertSig
 		}
 		if _, stillFired := fired[id]; stillFired {
 			continue
+		}
+		// A brief quiet sample must not close a lane incident and immediately create
+		// another notice. Disabled rules still resolve immediately.
+		if cur.Kind == "lane_hold" {
+			ruleIndex := slices.IndexFunc(rules, func(r protocol.AlertRule) bool { return r.ID == id && r.Enabled })
+			if ruleIndex >= 0 {
+				quiet := max(2*time.Minute, time.Duration(rules[ruleIndex].WindowSeconds)*time.Second)
+				recent, _ := sig.Tracker.MaxSince(now.Add(-quiet), now)
+				if now.Sub(cur.OpenedAt) < quiet || recent > rules[ruleIndex].Threshold {
+					continue
+				}
+			}
 		}
 		resolveKey := fmt.Sprintf("alert-resolve:%s:%s:%d", tenant, id, now.UnixNano())
 		payload := map[string]any{

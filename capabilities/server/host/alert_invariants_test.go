@@ -132,6 +132,12 @@ func TestInvariantK64OperationalAlertsFireNotifyAndAutoClose(t *testing.T) {
 		t.Fatalf("expected >=4 unread alert notifications for admin-1, got %d (%+v)", unreadAlerts, notices)
 	}
 
+	currentNow = currentNow.Add(75 * time.Second)
+	live.SyncAlerts(currentNow)
+	brief := monitoring.CurrentOperationalAlerts(id, live.Projection)
+	if !slices.ContainsFunc(brief, func(a protocol.OperationalAlert) bool { return a.ID == "lane-hold" }) {
+		t.Fatal("lane incident closed during the recovery quiet window")
+	}
 	currentNow = currentNow.Add(10 * time.Minute)
 	okBackupBody, _ := json.Marshal(protocol.BackupRequest{Reason: "recovery backup"})
 	okBackupReq := httptest.NewRequest(http.MethodPost, "/v1/host/tenants/"+id+"/backup", bytes.NewReader(okBackupBody))

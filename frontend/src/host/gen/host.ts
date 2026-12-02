@@ -2735,6 +2735,61 @@ export type ImportWorkspaceAnswer = {
   credentialsExcluded: boolean;
 };
 
+export type InboxFollowUp = {
+  type: string;
+  id: string;
+  kind: string;
+  due: string;
+};
+
+export type InboxItemTask = {
+  id: string;
+  revision: number;
+  created: Stamp;
+  changed: Stamp;
+  archived?: boolean;
+  versionPins?: RecordVersionPin[];
+  title: string;
+  body?: string;
+  withheld?: boolean;
+  ref?: string;
+  app: string;
+  key?: string;
+  candidates: string[];
+  assignee?: string;
+  due?: string;
+  state: "open" | "done" | "canceled";
+  answers?: string[];
+  answer?: string;
+  answerTitles?: string[];
+};
+
+export type InboxListItem = {
+  id: string;
+  kind: string;
+  title: string;
+  body?: string;
+  ref?: string;
+  from: string;
+  at: string;
+  unread: boolean;
+  open: boolean;
+  task?: InboxItemTask;
+  note?: Notification;
+  record?: InboxFollowUp;
+  occurrences?: number;
+};
+
+export type InboxListPage = {
+  items: InboxListItem[];
+  nextCursor?: string;
+  unread: Record<string, number>;
+};
+
+export type InboxSummary = {
+  unread: number;
+};
+
 export type InboxTask = {
   id: string;
   revision: number;

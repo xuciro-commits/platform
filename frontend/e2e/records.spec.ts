@@ -1041,6 +1041,47 @@ test("list: chips filter on the host, a row opens its details and selection open
 
 
 
+test("inbox: cursor pages and bounded DOM for a large notification stream", async ({ page }) => {
+  await signIn(page);
+  const requested: number[] = [];
+  const oldReads: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path === "/v1/notifications" || path === "/v1/inbox" || path === "/v1/records/monitoring.alert/lane-hold") oldReads.push(path);
+  });
+  const total = 100_000;
+  await page.route("**/v1/inbox/items?*", async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const offset = Number(query.get("cursor") || 0);
+    const limit = Number(query.get("limit"));
+    requested.push(offset);
+    expect(limit).toBe(40);
+    const items = Array.from({ length: Math.min(limit, total - offset) }, (_, index) => {
+      const n = offset + index;
+      return { id: "scale-" + n, kind: "notification", title: "Notice " + n, body: "Example", from: "monitoring", at: new Date(2026, 0, 1, 0, 0, -n).toISOString(), unread: false, open: true, ...(n === 0 ? { ref: "monitoring.alert/lane-hold", occurrences: 1000 } : {}) };
+    });
+    await route.fulfill({ json: { items, nextCursor: offset + limit < total ? String(offset + limit) : undefined, unread: {} } });
+  });
+  await page.goto("/home/inbox");
+  const rows = page.locator("[data-inbox-row]");
+  await expect(rows.first()).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Item" }).getByText("Occurrences: 1000")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Alerts" })).toHaveAttribute("href", "/operations/alerts");
+  expect(requested).toEqual([0]);
+  expect(await rows.count()).toBeLessThanOrEqual(60);
+  const region = page.getByRole("region", { name: "Records", exact: true });
+  for (let offset = 40; offset <= 120; offset += 40) {
+    await region.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+    await expect.poll(() => requested.includes(offset)).toBe(true);
+    await expect.poll(() => rows.count()).toBeGreaterThan(0);
+    expect(await rows.count()).toBeLessThanOrEqual(60);
+  }
+  expect(oldReads).toEqual([]);
+  await page.setViewportSize({ width: 760, height: 780 });
+  await expect(rows.first()).toBeVisible();
+  expect(await rows.count()).toBeLessThanOrEqual(60);
+});
+
 test("inbox: a comment mention opens the referenced record from the Mentions tab", async ({ page, browser, baseURL }) => {
   const author = await browser.newPage({ baseURL });
   await signIn(author, "user-1 · acceptance");

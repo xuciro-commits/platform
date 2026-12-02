@@ -221,6 +221,15 @@ func (t *Tenant) SyncAlertsTick(now time.Time) {
 	}
 }
 
+func (t *Tenant) alertDispatch(now time.Time) monitoring.AlertDispatch {
+	return monitoring.AlertDispatch{Tenant: t.ID, Now: cmp.Or(now, Now()), Read: func(fn func(*records.Store)) {
+		_, _ = recordRead(t, context.Background(), func(v *Tenant) (struct{}, *platform.Error) { fn(v.Projection); return struct{}{}, nil })
+	}, Submit: func(c platform.Member, s *pb.Submission, at time.Time) *platform.Error {
+		_, e := t.submitBackground(c, s, at)
+		return e
+	}, Remember: t.AuditLog.Remember, Admins: func() []string { return (hostView{t: t}).Holding(controlowner.PlatformApp, controlowner.Admin) }}
+}
+
 func (t *Tenant) SyncAlerts(now time.Time) {
 	if t.readOrigin != nil || t.businessStopped() || t.quarantined() || t.Monitoring == nil {
 		return
@@ -228,51 +237,15 @@ func (t *Tenant) SyncAlerts(now time.Time) {
 	now = cmp.Or(now, Now())
 	t.FlushObservations()
 	lane := t.laneHealth(now, true)
-	freeBytes, _, freePct := monitoring.DiskUsage(".")
 	var summarize func(time.Time, time.Time) (protocol.ObservationSummary, error)
 	if t.Log() != nil {
 		summarize = func(from, to time.Time) (protocol.ObservationSummary, error) {
 			return t.Log().SummarizeObservations(t.ID, "", from, to)
 		}
 	}
-	var caller platform.Member
-	subs, _ := recordRead(t, context.Background(), func(view *Tenant) ([]*pb.Submission, *platform.Error) {
-		sig := monitoring.AlertSignals{
-			Tenant: t.ID, Now: now, CurrentHeldMillis: lane.HeldSeconds * 1000, CurrentHolder: lane.Holder,
-			Tracker: t.Monitoring.LaneTracker(), Summarize: summarize, Backup: monitoring.CurrentBackup(view.Projection),
-			DiskFreePercent: freePct, DiskFreeBytes: freeBytes,
-		}
-		var out []*pb.Submission
-		caller, out = monitoring.ReconcileAlertSubmissions(t.ID, view.Projection, sig, func() []string {
-			return (hostView{t: t}).Holding(controlowner.PlatformApp, controlowner.Admin)
-		})
-		return out, nil
-	})
-	for _, sub := range subs {
-		_, _ = t.submitBackground(caller, sub, now)
-	}
+	t.alertDispatch(now).Sync(monitoring.AlertSignals{Tenant: t.ID, Now: now, CurrentHeldMillis: lane.HeldSeconds * 1000, CurrentHolder: lane.Holder, Tracker: t.Monitoring.LaneTracker(), Summarize: summarize})
 }
 
 func (t *Tenant) setHostAlertRule(req protocol.AlertRuleRequest, subject string, now time.Time) ([]protocol.AlertRule, error) {
-	now = cmp.Or(now, Now())
-	var caller platform.Member
-	var sub *pb.Submission
-	var audit protocol.AuditEntry
-	var err error
-	_, _ = recordRead(t, context.Background(), func(v *Tenant) (struct{}, *platform.Error) {
-		caller, sub, audit, err = monitoring.PrepareHostAlertRule(t.ID, subject, v.Projection, req, now)
-		return struct{}{}, nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	if _, refusal := t.submitBackground(caller, sub, now); refusal != nil {
-		return nil, refusal
-	}
-	t.AuditLog.Remember(audit)
-	t.SyncAlerts(now)
-	rules, _ := recordRead(t, context.Background(), func(v *Tenant) ([]protocol.AlertRule, *platform.Error) {
-		return monitoring.CurrentAlertRules(v.Projection), nil
-	})
-	return rules, nil
+	return t.alertDispatch(now).SetRule(req, subject, t.SyncAlerts)
 }

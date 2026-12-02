@@ -16,7 +16,7 @@ import { Fragment, type ReactElement, type ReactNode, useState } from "react";
 import { type App, pathOf, type RailGroup } from "../apps";
 import { t } from "../i18n";
 import { AssistantPanel } from "../pages/AssistantPanel";
-import { useInbox } from "../pages/inbox";
+import { useInboxSummary } from "../pages/inbox";
 import { navigate } from "../router";
 import { motionStyles } from "../pages/motion";
 import { useCommandSearch } from "../commandScope";
@@ -38,7 +38,7 @@ function Tip({ label, keys, below, children }: { label: string; keys?: string; b
 export function AppRail({ current, compact, apps, collapsed, onExpand }: { current: App; compact?: boolean; apps: App[]; collapsed?: boolean; onExpand?: () => void }) {
   const searchScope = useCommandSearch();
   const { closeMobileNav } = useAppShellMobile();
-  const unread = useInbox().items.filter((item) => item.unread).length;
+  const unread = useInboxSummary();
   const search = (
     <Tip label={t("Search")} keys="mod+k" below={compact}>
       <IconButton label={t("Search")} variant="ghost" icon={<Icon icon={MagnifyingGlassIcon} />} onClick={() => {

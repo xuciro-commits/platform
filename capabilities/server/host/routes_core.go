@@ -19,6 +19,7 @@ import (
 
 func (h *Host) routesCore(rt *routes) {
 	mux := rt.mux
+	h.routesInbox(rt)
 	rt.handle(transport.Route{Pattern: "GET /v1/business-refusals", Summary: "Read the original record's durable refusal and correction evidence", Answer: protocol.BusinessRefusalPage{}, Query: []transport.Param{{Name: "type", Description: "original record type"}, {Name: "id", Description: "original record ID"}, {Name: "key", Description: "optional original request key"}, {Name: "offset", Description: "first result"}, {Name: "limit", Description: "at most 200 results"}}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) (protocol.BusinessRefusalPage, *platform.Error) {
 		q := r.URL.Query()
 		offset, _ := strconv.Atoi(q.Get("offset"))

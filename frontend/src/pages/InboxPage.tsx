@@ -1,4 +1,4 @@
-import { PersonLabel, TemporalValue } from "../semantic";
+import { PersonLabel, TemporalValue, usePersonDirectory } from "../semantic";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -24,13 +24,14 @@ import { ArrowLeftIcon, ArrowPathIcon, CheckIcon, EnvelopeIcon, XMarkIcon } from
 import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Api, reread, useRead, reasonOf, send } from "../host";
-import { t } from "../i18n";
+import { dateText, t, useFormatConfig } from "../i18n";
 import { PageTitle, useGutter } from "./frame";
 import { usePath } from "../router";
 import { useIsDark } from "../shell/appearance";
-import { type InboxItem, type InboxTab, inTab, inboxTabs, useInbox } from "./inbox";
-import { motionEases, motionStyles, motionTimings, prefersReducedMotion } from "./motion";
+import { type InboxItem, type InboxTab, inboxTabs, useInbox, useInboxSummary } from "./inbox";
+import { motionStyles } from "./motion";
 import { InboxQuestionSection } from "./InboxQuestionCard";
+import { useListWindow } from "./ListWindow";
 import { RelatedRecord } from "./InboxRelatedRecord";
 import { useRecordHref } from "../recordRoutes";
 import { AccessRequestDecisionCard } from "./rebac/AccessRequestDecisionCard";
@@ -154,7 +155,7 @@ function ReceivedCell({ item, reveal, act, isOverlaid }: { item: InboxItem; reve
       <StackItem size="fill">
         <HStack {...(isOverlaid || !can ? {} : reveal.getContentRevealProps({ isRevealInverted: true }))} xstyle={styles.clip} hAlign="end">
           <Text color="secondary" hasTabularNumbers justify="end" maxLines={1} hasTruncateTooltip={false} weight={item.unread ? "semibold" : "normal"}>
-            {item.at && <TemporalValue value={item.at} kind="datetime" mode="relative" size="xs" surface="cell" />}
+            {item.at && dateText(item.at, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
           </Text>
         </HStack>
       </StackItem>
@@ -242,6 +243,7 @@ function ItemPane({ item, act, onClose, isFullWidth, canMarkUnread }: { item: In
             <Token size="sm" label={kindOf(item)} />
             {task && <Token size="sm" color={task.state === "open" ? "blue" : "default"} label={t(task.state === "open" ? "Open" : task.state === "done" ? "Done" : "Canceled")} />}
           </HStack>
+          {(item.occurrences ?? 0) > 1 && <Text color="secondary">{t("Occurrences")}: {item.occurrences}</Text>}
           {item.body && (
             <VStack maxWidth={MESSAGE_MEASURE}>
               <Text>{item.body}</Text>
@@ -250,11 +252,11 @@ function ItemPane({ item, act, onClose, isFullWidth, canMarkUnread }: { item: In
           <MetadataList>
             {record && (
               <MetadataListItem label={t("Record")}>
-                <RelatedRecord reference={record} />
+                <RelatedRecord reference={record} withheld={item.note?.withheld || item.task?.withheld} />
               </MetadataListItem>
             )}
             <MetadataListItem label={t("From")}>
-              <PersonLabel name={item.from} />
+              {item.kind === "notification" ? <Text>{t(item.from)}</Text> : <PersonLabel name={item.from} />}
             </MetadataListItem>
             {task?.assignee && (
               <MetadataListItem label={t("Assignee")}>
@@ -305,18 +307,21 @@ function ItemPane({ item, act, onClose, isFullWidth, canMarkUnread }: { item: In
 export function InboxPage() {
   const asked = usePath().slice(base.length + 1) as InboxTab;
   const tab = inboxTabs.some((candidate) => candidate.value === asked) ? asked : "all";
-  const inbox = useInbox();
+  const inbox = useInbox(tab);
+  const unreadCount = useInboxSummary();
+  const directory = usePersonDirectory();
+  useFormatConfig();
+  const sender = (item: InboxItem) => item.kind === "notification" ? t(item.from) : directory.resolve(item.from, item.from)?.name ?? item.from;
   const gutter = useGutter();
   const dark = useIsDark();
   const { act, failure, hasUnreadAction } = useActions();
   const [chosenId, setChosenId] = useState<string | null | undefined>(undefined);
-  const visible = useMemo(() => inbox.items.filter((item) => inTab(item, tab)), [inbox.items, tab]);
-  const unread = useMemo(() => Object.fromEntries(inboxTabs.map(({ value }) => [value, inbox.items.filter((item) => item.unread && inTab(item, value)).length])), [inbox.items]);
+  const visible = inbox.items;
+  const unread = inbox.unread;
+  const { first, last, plugin: windowing } = useListWindow<InboxItem>({ count: visible.length, density: "balanced", scrollKey: "inbox-scroll:" + tab, ready: inbox.status, page: inbox.page });
   const reveal = useContainerReveal();
   const [surfaceRef, surfaceWidth] = useSurfaceWidth();
   const [listRef, listWidth] = useSurfaceWidth();
-  const rowTops = useRef<Map<string, number>>(new Map());
-  const visibleOrder = visible.map((item) => item.id).join(",");
   const isSingleSurface = 0 < surfaceWidth && surfaceWidth < SINGLE_SURFACE_BELOW;
   const isStacked = 0 < listWidth && listWidth < STACK_ROWS_BELOW;
   const isTouch = useMediaQuery("(hover: none)");
@@ -343,30 +348,6 @@ export function InboxPage() {
     resize(Math.round(surfaceWidth * PANE_DEFAULT_SHARE));
     placing.current = false;
   }, [surfaceWidth, resize]);
-
-  useLayoutEffect(() => {
-    const root = listRef.current;
-    if (!root) return;
-    const nodes = [...root.querySelectorAll<HTMLElement>("[data-inbox-row]")];
-    const nextTops = new Map<string, number>();
-    for (const node of nodes) {
-      const id = node.dataset.inboxRow;
-      if (!id) continue;
-      const top = node.getBoundingClientRect().top;
-      nextTops.set(id, top);
-      const previous = rowTops.current.get(id);
-      if (previous !== undefined && !prefersReducedMotion()) {
-        const delta = previous - top;
-        if (Math.abs(delta) > 1 && Math.abs(delta) < 320) {
-          node.animate(
-            [{ transform: `translate3d(0, ${delta}px, 0)` }, { transform: "none" }],
-            { duration: motionTimings.slot, easing: motionEases.slot },
-          );
-        }
-      }
-    }
-    rowTops.current = nextTops;
-  }, [visibleOrder, listRef]);
 
   const rowStatus = useTableRowStatus<InboxItem>({
     getStatus: useCallback((item: InboxItem) => (item.unread ? { color: "accent" as const, label: t("Unread") } : null), []),
@@ -413,7 +394,7 @@ export function InboxPage() {
           width: proportional(1, { minWidth: 160 }),
           renderCell: (item) => (
             <VStack gap={0.5}>
-              <Text maxLines={1} weight={item.unread ? "semibold" : "normal"}>{item.from}</Text>
+              <Text maxLines={1} weight={item.unread ? "semibold" : "normal"}>{sender(item)}</Text>
               <Text maxLines={1} color="secondary">{item.title}</Text>
             </VStack>
           ),
@@ -425,7 +406,7 @@ export function InboxPage() {
           key: "from",
           header: t("From"),
           width: pixel(170),
-          renderCell: (item) => <PersonLabel name={item.from} weight={item.unread ? "semibold" : "normal"} />,
+          renderCell: (item) => <Text maxLines={1} weight={item.unread ? "semibold" : "normal"}>{sender(item)}</Text>,
         },
         {
           key: "title",
@@ -452,7 +433,6 @@ export function InboxPage() {
         },
         received,
       ];
-  const unreadCount = inbox.items.filter((item) => item.unread).length;
 
   return (
     <Layout
@@ -491,7 +471,7 @@ export function InboxPage() {
         </LayoutHeader>
       }
       content={
-        <LayoutContent role="main" ref={listRef} padding={gutter} isScrollable>
+        <LayoutContent role="main" ref={listRef} padding={gutter} isScrollable={isPaneFullWidth}>
           {failure && <VStack xstyle={motionStyles.bannerEnter}><Banner status="error" title={t("Not done")} description={failure} /></VStack>}
           {inbox.status === "loading" && (
             <VStack gap={2}>
@@ -508,7 +488,7 @@ export function InboxPage() {
                 <EmptyState title={t("Nothing here")} description={t("Work assigned to you and notifications about your records arrive here.")} />
               </VStack>
             ) : (
-              <Table data={visible} columns={columns} idKey="id" plugins={{ rowStatus, rows }} density="balanced" dividers="none" hasHover textOverflow="truncate" />
+              <Table data={visible.slice(first, last)} columns={columns} idKey="id" rowIndexStart={first + 1} plugins={{ rowStatus, rows, windowing }} density="balanced" dividers="none" hasHover textOverflow="truncate" />
             ))}
         </LayoutContent>
       }

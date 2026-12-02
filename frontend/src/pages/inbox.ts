@@ -1,23 +1,7 @@
-import { type Api, type Read, useRead, useReads } from "../host";
-import { t } from "../i18n";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { type Api, useRead, useReads, useSession } from "../host";
 
-export type InboxItem = {
-  id: string;
-  kind: "task" | "notification" | "record";
-  title: string;
-  body?: string;
-  ref?: string;
-  from: string;
-  at: string;
-  unread: boolean;
-  open: boolean;
-  task?: Api.InboxTask;
-  note?: Api.Notification;
-  record?: { type: string; id: string; kind: string; due: string };
-};
-
-type Follow = { member: string; due: string; open?: Record<string, string[]> };
-
+export type InboxItem = Api.InboxListItem & Record<string, unknown>;
 export type InboxTab = "all" | "todo" | "mentions" | "notifications" | "closed";
 
 export const inboxTabs: { value: InboxTab; label: string }[] = [
@@ -28,99 +12,65 @@ export const inboxTabs: { value: InboxTab; label: string }[] = [
   { value: "closed", label: "Closed" },
 ];
 
-export function inTab(item: InboxItem, tab: InboxTab) {
-  if (tab === "all") return item.open;
-  if (tab === "todo") return item.kind !== "notification" && item.open;
-  if (tab === "mentions") return item.kind === "notification" && item.note?.category === "mention";
-  if (tab === "notifications") return item.kind === "notification";
-  return item.kind === "task" && !item.open;
+const pageSize = 40;
+const pagePath = (tab: InboxTab, cursor = "") => "/v1/inbox/items?" + new URLSearchParams({ tab, limit: String(pageSize), ...(cursor ? { cursor } : {}) });
+
+export function useInboxSummary() {
+  const read = useRead<Api.InboxSummary>("/v1/inbox/summary");
+  return read.status === "ready" ? read.data.unread : 0;
 }
 
-const taskKey = (id: string) => `task:${id}`;
-
-const today = (zone?: string) => {
-  const now = new Date();
-  try {
-    return new Intl.DateTimeFormat("en-CA", { timeZone: zone || undefined, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
-  } catch {
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  }
-};
-
-function useFollowUps(): { status: Read<unknown>["status"]; reason?: string; data: InboxItem[] } {
-  const me = useRead<Api.MeView>("/v1/me");
-  const types = useRead<Api.EntityInfo[]>("/v1/entities");
-  const declared = me.status === "ready" && types.status === "ready"
-    ? types.data.flatMap((entity) => {
-      const follow = (entity.view as { inbox?: Follow } | undefined)?.inbox;
-      return follow?.member && follow.due ? [{ entity, follow, who: me.data.principalId, zone: me.data.account.effective.timezone }] : [];
-    })
-    : [];
-  const pages = useReads<Api.RecordPage>(declared.map(({ entity, follow, who, zone }) => {
-    const domain = [[follow.member, "=", who], [follow.due, "<=", today(zone)], ...Object.entries(follow.open ?? {}).map(([field, values]) => [field, "in", values])];
-    return `/v1/records/${encodeURIComponent(entity.type)}?limit=100&domain=${encodeURIComponent(JSON.stringify(domain))}`;
-  }));
-  const failed = [me, types, pages].find((read) => read.status === "error" || read.status === "refused");
-  if (failed && (failed.status === "error" || failed.status === "refused")) return { status: failed.status, reason: failed.reason, data: [] };
-  if (pages.status !== "ready" || pages.data.length !== declared.length) return { status: "loading", data: [] };
-  const data = declared.flatMap(({ entity, follow }, index) => (pages.data[index].records as (Record<string, unknown> & { id: string; created?: { by?: string }; changed?: { at?: string } })[]).map((row): InboxItem => ({
-    id: `${entity.type}/${row.id}`,
-    kind: "record",
-    title: String(row[entity.display] ?? row.id),
-    ref: `${entity.type}/${row.id}`,
-    from: row.created?.by ?? entity.title,
-    at: row.changed?.at ?? "",
-    unread: false,
-    open: true,
-    record: { type: entity.type, id: row.id, kind: entity.title, due: String(row[follow.due] ?? "") },
-  })));
-  return { status: "ready", data };
-}
-
-export function useInbox() {
-  const offered = useRead<Api.InboxTask[]>("/v1/inbox");
-  const notes = useRead<Api.Notification[]>("/v1/notifications");
-  const tasks = useRead<Api.RecordPage>("/v1/records/work.task?limit=100");
-  const followed = useFollowUps();
-  const status = [offered, notes, tasks, followed].find((read) => read.status !== "ready")?.status ?? "ready";
-  const reason = [offered, notes, tasks, followed].flatMap((read) => (read.status === "error" || read.status === "refused" ? [read.reason ?? ""] : []))[0] ?? "";
-  if (offered.status !== "ready" || notes.status !== "ready" || tasks.status !== "ready" || followed.status !== "ready") return { status, reason, items: [] as InboxItem[] };
-  const byKey = new Map(notes.data.map((note) => [note.key ?? "", note]));
-  const open = new Map(offered.data.map((task) => [task.id, task]));
-  const closed = (tasks.data.records as Api.InboxTask[]).filter((task) => task.state !== "open" && !open.has(task.id));
-  const taskItems = [...open.values(), ...closed].map((task): InboxItem => {
-    const note = byKey.get(taskKey(task.id));
-    const withheld = Boolean((task as { withheld?: boolean }).withheld);
-    const title = task.title?.trim() || (withheld ? t("Restricted item") : task.ref || task.id);
-    return {
-      id: task.id,
-      kind: "task",
-      title,
-      body: task.body,
-      ref: task.ref,
-      from: task.created.by ?? task.app,
-      at: task.changed.at ?? note?.at ?? "",
-      unread: Boolean(note && !note.read),
-      open: task.state === "open",
-      task,
-      note,
-    };
-  });
-  const known = new Set(taskItems.map((item) => taskKey(item.id)));
-  const noteItems = notes.data
-    .filter((note) => !known.has(note.key ?? ""))
-    .map((note): InboxItem => ({
-      id: note.id,
-      kind: "notification",
-      title: note.title?.trim() || note.ref || note.id,
-      body: note.body,
-      ref: note.ref,
-      from: note.app,
-      at: note.at,
-      unread: !note.read,
-      open: true,
-      note,
-    }));
-  const items = [...followed.data, ...taskItems, ...noteItems].sort((a, b) => b.at.localeCompare(a.at));
-  return { status, reason, items };
+export function useInbox(tab: InboxTab) {
+  const session = useSession();
+  const [window, setWindow] = useState<{ session: typeof session; tab: InboxTab; cursors: string[]; wanted: number }>({ session, tab, cursors: [], wanted: 0 });
+  const same = window.session === session && window.tab === tab;
+  const cursors = same ? window.cursors : [];
+  const first = useRead<Api.InboxListPage>(pagePath(tab));
+  const tails = useReads<Api.InboxListPage>(cursors.map((cursor) => pagePath(tab, cursor)));
+  const [retained, setRetained] = useState<{ session: typeof session; tab: InboxTab; pages: Api.InboxListPage[]; cursors: string[] }>({ session, tab, pages: [], cursors: [] });
+  useEffect(() => {
+    if (!same) setWindow({ session, tab, cursors: [], wanted: 0 });
+  }, [same, session, tab]);
+  useEffect(() => {
+    if (tails.status === "ready") setRetained({ session, tab, pages: tails.data, cursors });
+  }, [tails, session, tab]);
+  const candidate = tails.status === "ready" ? tails.data : retained.session === session && retained.tab === tab && tails.status === "loading" ? retained.pages.slice(0, cursors.findIndex((cursor, i) => retained.cursors[i] !== cursor) < 0 ? retained.pages.length : cursors.findIndex((cursor, i) => retained.cursors[i] !== cursor)) : [];
+  const later = useMemo(() => {
+    const valid: Api.InboxListPage[] = [];
+    let expected = first.status === "ready" ? first.data.nextCursor : undefined;
+    for (let i = 0; i < candidate.length && expected && cursors[i] === expected; i++) {
+      valid.push(candidate[i]);
+      expected = candidate[i].nextCursor;
+    }
+    return valid;
+  }, [first, candidate, cursors]);
+  const items = useMemo(() => {
+    if (first.status !== "ready") return [];
+    const seen = new Set<string>();
+    const out: InboxItem[] = [];
+    for (const page of [first.data, ...later]) for (const item of page.items) {
+      const key = item.kind + ":" + item.id;
+      if (!seen.has(key)) { seen.add(key); out.push(item); }
+    }
+    return out;
+  }, [first, later]);
+  const cursor = (later.at(-1) ?? (first.status === "ready" ? first.data : undefined))?.nextCursor;
+  const loading = first.status === "loading" || tails.status === "loading";
+  useEffect(() => {
+    if (!same || loading || tails.status !== "ready" || first.status !== "ready") return;
+    if (later.length === cursors.length && (later.length >= window.wanted || !cursor)) return;
+    const prefix = cursors.slice(0, later.length);
+    if (cursor && prefix.length < window.wanted) prefix.push(cursor);
+    if (JSON.stringify(prefix) !== JSON.stringify(cursors)) setWindow({ session, tab, cursors: prefix, wanted: window.wanted });
+  }, [same, loading, tails.status, first.status, later.length, cursors, cursor, window.wanted, session, tab]);
+  const loadMore = useCallback(() => {
+    if (!cursor || loading) return;
+    setWindow((previous) => {
+      const old = previous.session === session && previous.tab === tab ? previous.cursors : [];
+      return old.includes(cursor) ? previous : { session, tab, cursors: [...old, cursor], wanted: old.length + 1 };
+    });
+  }, [session, tab, cursor, loading]);
+  const error = [first, tails].find((read) => read.status === "error" || read.status === "refused");
+  const unread = first.status === "ready" ? first.data.unread : {};
+  return { items, unread, status: error?.status ?? first.status, reason: error && "reason" in error ? error.reason : "", page: { hasMore: Boolean(cursor), loading, loadMore } };
 }
