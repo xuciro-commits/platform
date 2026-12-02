@@ -50,7 +50,7 @@ func (o *Owner) prepareProposal(c platform.Caller, r *pb.ChangeRecord, txn *plat
 	if c.Simulating() {
 		return fail("Proposal adoption does not execute in isolated trials")
 	}
-	if c.Agent && action.Approval != nil {
+	if !c.Replaying && c.IsAI() && action.Approval != nil {
 		return fail("A checkpointed proposal must be adopted through its human approval path")
 	}
 	var values map[string]json.RawMessage

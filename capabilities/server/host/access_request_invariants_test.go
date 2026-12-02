@@ -75,6 +75,17 @@ func TestInvariantAccessRequestAppliesGrantOnApproval(t *testing.T) {
 	if _, refusal := tn.Submit(requesterMember, self, invariantClock); refusal == nil {
 		t.Fatal("the requester approved their own request")
 	}
+	aiOwner := protocol.WithAICaller(ownerMember, &protocol.AICaller{Kind: "token", Name: "audit-pat"})
+	if aiReqs, refusal := tn.read(aiOwner, "access-requests"); refusal != nil || len(aiReqs.([]controlowner.AccessRequest)) != 1 || aiReqs.([]controlowner.AccessRequest)[0].CanDecide {
+		t.Fatalf("programmatic caller should not see CanDecide=true: %+v (%v)", aiReqs, refusal)
+	}
+	for _, decSchema := range []string{controlowner.SchemaAccessApprove, controlowner.SchemaAccessReject} {
+		aiSub := tn.submission(decSchema, controlowner.AccessRequestType, "REQ1", map[string]any{"comment": "auto"})
+		aiSub.Authority, aiSub.PrincipalId = "platform", "owner"
+		if _, refusal := tn.Submit(aiOwner, aiSub, invariantClock); refusal == nil || refusal.Code != pb.ErrorCode_ERROR_CODE_POLICY_DENIED {
+			t.Fatalf("programmatic caller %s should be refused with POLICY_DENIED, got %+v", decSchema, refusal)
+		}
+	}
 	submit("owner", "REQ1", controlowner.SchemaAccessApprove, map[string]any{"comment": "Approved for the shift"})
 	inbox, refusal = tn.read(ownerMember, "inbox")
 	if refusal != nil || slices.ContainsFunc(inbox.([]protocol.WorkTask), func(task protocol.WorkTask) bool {

@@ -27,5 +27,7 @@
   "Training export could not be saved": "无法保存训练导出制品",
   "A person approves or rejects a candidate with independent quality evidence.": "由人员依据独立的质量证据批准或拒绝候选。",
   "Choose which accepted fields may become training candidates, for how long, and by what quality rule.": "选择哪些已接受字段可成为训练候选、保留多久以及适用的质量规则。",
-  "Withdraw a candidate from every later export.": "将候选从之后的所有导出中撤回。"
+  "Withdraw a candidate from every later export.": "将候选从之后的所有导出中撤回。",
+  "A person configures AI providers, models and limits": "AI 供应商、模型与限额由人配置",
+  "A person configures AI training and reviews candidates": "AI 训练策略与候选样本由人配置和审阅"
 }

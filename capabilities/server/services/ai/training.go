@@ -40,6 +40,9 @@ func trainingActions() []platform.Action {
 }
 
 func (a *AI) trainingDecision(c platform.Caller, s *pb.Submission, now time.Time) (func(*pb.ChangeRecord), *platform.Error) {
+	if !c.Replaying && c.IsAI() {
+		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "A person configures AI training and reviews candidates")
+	}
 	id := s.GetTarget().GetId()
 	switch s.GetSchema().GetName() {
 	case trainingPolicySet:
@@ -68,7 +71,7 @@ func (a *AI) trainingDecision(c platform.Caller, s *pb.Submission, now time.Time
 				Approved        bool
 				QualityEvidence string
 			}
-			if json.Unmarshal(s.GetPayload(), &review) != nil || strings.TrimSpace(review.QualityEvidence) == "" || c.Agent {
+			if json.Unmarshal(s.GetPayload(), &review) != nil || strings.TrimSpace(review.QualityEvidence) == "" || c.IsAI() {
 				return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "A person must supply independent quality evidence")
 			}
 			if why := a.trainingProblem(c.Member, candidate, now, false); why != "" {
@@ -212,7 +215,7 @@ func (a *AI) trainingProblem(member platform.Member, candidate runtimeprotocol.A
 func (a *AI) TrainingExport(c platform.Caller, format string, now time.Time) (runtimeprotocol.AITrainingExport, *platform.Error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !c.Holds(ID, Admin) || c.Agent {
+	if !c.Holds(ID, Admin) || c.IsAI() {
 		return runtimeprotocol.AITrainingExport{}, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "Only a person with AI administration access can export training data")
 	}
 	if format != "sft" && format != "dpo" {

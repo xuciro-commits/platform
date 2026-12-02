@@ -101,8 +101,8 @@ func (e EffectControl) Approve(c platform.Caller, id string, now time.Time) (fun
 	if !found || x.State != "held" {
 		return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}
 	}
-	if c.Agent {
-		return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED}
+	if !c.Replaying && c.IsAI() {
+		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "A person approves held deliveries")
 	}
 	return func(r *pb.ChangeRecord) {
 		e.Outbox.Update(id, func(q *Queued) { q.State, q.Due = "pending", now })
@@ -138,7 +138,7 @@ func (e EffectControl) Resolve(c platform.Caller, id string, payload []byte, now
 		Outcome, Reason string
 		Answer          json.RawMessage
 	}
-	if !found || x.State != "unknown" || x.Sending || c.Agent || json.Unmarshal(payload, &input) != nil || !slices.Contains([]string{"delivered", "rejected"}, input.Outcome) || strings.TrimSpace(input.Reason) == "" || len(input.Reason) > 4096 || len(input.Answer) > 64<<10 {
+	if !found || x.State != "unknown" || x.Sending || (!c.Replaying && c.IsAI()) || json.Unmarshal(payload, &input) != nil || !slices.Contains([]string{"delivered", "rejected"}, input.Outcome) || strings.TrimSpace(input.Reason) == "" || len(input.Reason) > 4096 || len(input.Answer) > 64<<10 {
 		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "An unknown delivery needs a human result and bounded evidence")
 	}
 	return func(*pb.ChangeRecord) {
@@ -155,7 +155,7 @@ func (e EffectControl) Retry(c platform.Caller, id string, now time.Time) (func(
 	if refusal != nil {
 		return nil, refusal
 	}
-	unknownConnector := found && x.Event == protocol.CapabilityCallEvent && x.State == "unknown" && !c.Agent
+	unknownConnector := found && x.Event == protocol.CapabilityCallEvent && x.State == "unknown" && (c.Replaying || !c.IsAI())
 	if !found || x.Sending || (x.State != "failed" && x.State != "rejected" && !unknownConnector) {
 		return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}
 	}

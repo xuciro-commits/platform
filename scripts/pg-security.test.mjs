@@ -135,6 +135,30 @@ test("个人令牌是程序调用者：装包与删工作区只给人，撤下�
   const remove = await request(program, "/v1/workspace/delete", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
   assert.equal(remove.status, 403);
   assert.match(await remove.text(), /A person deletes the workspace/);
+  const b = seat("audit-b"), bTokenId = key();
+  await submit(b, "platform.member.grant", "platform.member", "admin-1", { app: "ai", role: "admin" });
+  await submit(b, "platform.token.issue", "platform.token", bTokenId, { label: "Audit AI script" });
+  const bProgram = { tenant: "audit-b", subject: (await json(b, "/v1/tokens/" + bTokenId + "/secret")).secret };
+  const addProvider = await rawSubmission(bProgram, "ai", "ai.provider.add", "ai.provider", key(), {
+    kind: "local", baseUrl: "http://127.0.0.1:11434/v1",
+  });
+  assert.equal(addProvider.status, 403);
+  assert.match(await addProvider.text(), /A person configures AI providers, models and limits/);
+  const setPolicy = await rawSubmission(bProgram, "ai", "ai.training-policy.set", "ai.training-policy", key(), {
+    enabled: true, fields: ["note"], trainingAllowed: true, providerAllowed: true, retainDays: 30,
+  });
+  assert.equal(setPolicy.status, 403);
+  assert.match(await setPolicy.text(), /A person configures AI training and reviews candidates/);
+  const exportTraining = await request(bProgram, "/v1/ai/training/export?format=sft");
+  assert.equal(exportTraining.status, 403);
+  assert.match(await exportTraining.text(), /Only a person with AI administration access can export training data/);
+  const reqId = key();
+  await submit({ tenant: "audit-a", subject: "user" }, "platform.access.request", "platform.access-request", reqId, {
+    scope: "role", app: "platform", role: "auditor", reason: "Security audit check",
+  });
+  const approveAccess = await rawSubmission(program, "platform", "platform.access.approve", "platform.access-request", reqId, { comment: "auto" }, { expectedRevision: 1 });
+  assert.equal(approveAccess.status, 403);
+  assert.match(await approveAccess.text(), /A person decides access requests/);
   assert.equal((await json(a, "/v1/me")).principalId, "admin-1");
   const type = await createProject(a, app);
   const revision = async () => (await json(a, "/v1/records/build.app/" + app)).record.revision;

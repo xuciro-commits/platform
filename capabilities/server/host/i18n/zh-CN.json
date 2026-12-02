@@ -3115,5 +3115,9 @@
   "This workspace does not host a package directory": "此工作区未启用产品包目录",
   "Upload the package with its SHA-256 before submitting it": "提交前请上传产品包及其 SHA-256",
   "The package ID and version must match the submitted file": "包标识与版本必须与提交文件一致",
-  "Listing decisions require a different human workspace administrator": "须由申请人之外的人工工作区管理员审核"
+  "Listing decisions require a different human workspace administrator": "须由申请人之外的人工工作区管理员审核",
+  "A person approves held deliveries": "暂扣的外发投递由人批准",
+  "A person decides access requests": "访问申请由人审批",
+  "A person configures AI providers, models and limits": "AI 供应商、模型与限额由人配置",
+  "A person configures AI training and reviews candidates": "AI 训练策略与候选样本由人配置和审阅"
 }

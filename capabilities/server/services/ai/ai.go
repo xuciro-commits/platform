@@ -186,6 +186,9 @@ func (a *AI) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*pb.Cha
 		if s.GetSchema().GetName() == trainingPolicySet || s.GetSchema().GetName() == trainingReview || s.GetSchema().GetName() == trainingRevoke {
 			return a.trainingDecision(c, s, now)
 		}
+		if !c.Replaying && c.IsAI() {
+			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "A person configures AI providers, models and limits")
+		}
 		var p struct {
 			Kind, Vendor, BaseURL, Secret, Access string
 			DailyTokens, PerMinute                int

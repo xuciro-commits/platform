@@ -323,11 +323,6 @@
         "roles": {
           "platform": "admin"
         }
-      },
-      {
-        "id": "user-1",
-        "subjects": ["user"],
-        "roles": {}
       }
     ]
   },

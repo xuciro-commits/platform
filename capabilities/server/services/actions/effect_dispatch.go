@@ -112,7 +112,7 @@ func (p AppEffectPlan) Plan(c platform.Caller, kind, key, entity string, data an
 		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "The effect application cannot be bound")
 	}
 	agent, run := "", ""
-	if c.Agent {
+	if c.IsAI() {
 		agent, run = c.ID, p.Run
 	}
 	body, err := json.Marshal(map[string]any{"type": c.App + "/" + kind, "timestamp": now, "data": data})
@@ -123,7 +123,7 @@ func (p AppEffectPlan) Plan(c platform.Caller, kind, key, entity string, data an
 		return p.Exists(id) || slices.ContainsFunc(staged, func(x platform.Effect) bool { return x.ID == id })
 	}
 	return AppEffects(p.Endpoints, platform.Effect{Applications: applications, App: c.App, Key: key, Target: entity, At: now, Agent: agent, Run: run, Due: now, Body: string(body)},
-		p.Tenant, kind, c.Agent && emits[i].Irreversible, c.Agent, exists), nil
+		p.Tenant, kind, c.IsAI() && emits[i].Irreversible, c.IsAI(), exists), nil
 }
 
 func HeldNotices(app platform.Service, kind, entity, agent string, planned []platform.Effect, ref string) []platform.Notification {

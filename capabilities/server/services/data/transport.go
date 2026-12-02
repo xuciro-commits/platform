@@ -381,7 +381,7 @@ func (t Transport) CheckDispatchRead(run platform.DispatchRun, at time.Time) *pl
 }
 
 func (t Transport) RetargetDispatch(c platform.Caller, run platform.DispatchRun, target string, at time.Time) (json.RawMessage, json.RawMessage, *platform.Error) {
-	if !c.Staging() || c.App != App || c.Agent || !c.Holds(App, run.Definition.ReviewerRole) || target == "" {
+	if !c.Staging() || c.App != App || (!c.Replaying && c.IsAI()) || !c.Holds(App, run.Definition.ReviewerRole) || target == "" {
 		return nil, nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "Dispatch retargeting requires its original owner")
 	}
 	typ, id, _ := strings.Cut(run.Subject, "/")

@@ -371,7 +371,7 @@ func (o *Owner) UpdateConfirmation(c platform.Caller, s *pb.Submission, at time.
 		}
 		manual := s.GetSchema().GetName() == confirmationReview
 		if manual {
-			if c.Agent || !c.Holds(App, run.Definition.ReviewerRole) || strings.TrimSpace(in.Reason) == "" {
+			if (!c.Replaying && c.IsAI()) || !c.Holds(App, run.Definition.ReviewerRole) || strings.TrimSpace(in.Reason) == "" {
 				return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "The confirmation needs its current reviewer and evidence")
 			}
 			typ, id, _ := strings.Cut(run.Subject, "/")

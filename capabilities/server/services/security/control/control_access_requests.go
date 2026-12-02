@@ -77,13 +77,13 @@ func (d *Console) AccessRequests(c platform.Caller) []AccessRequest {
 	all := c.Holds(PlatformApp, Admin) || c.Holds(PlatformApp, protocol.Auditor)
 	out := []AccessRequest{}
 	for _, request := range d.accessRequests {
-		canDecide := request.State == "pending" && request.Requester != c.ID && slices.Contains(d.accessApprovers(request), c.ID)
-		if !all && request.Requester != c.ID && !canDecide {
+		eligible := request.State == "pending" && request.Requester != c.ID && slices.Contains(d.accessApprovers(request), c.ID)
+		if !all && request.Requester != c.ID && !eligible {
 			continue
 		}
 		copy := *request
 		copy.Approvers = slices.Clone(request.Approvers)
-		copy.CanDecide = canDecide
+		copy.CanDecide = eligible && !c.IsAI()
 		out = append(out, copy)
 	}
 	slices.SortFunc(out, func(a, b AccessRequest) int {
@@ -229,6 +229,9 @@ func (d *Console) decideAccessRequest(c platform.Caller, s *pb.Submission, now t
 				d.accessRequests[id] = &next
 			}
 			return apply, d.accessRequestClosed(c, next, now, request.Approvers), nil
+		}
+		if !c.Replaying && c.IsAI() {
+			return nil, nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "A person decides access requests")
 		}
 		if request.Requester == c.ID || !slices.Contains(d.accessApprovers(request), c.ID) {
 			return nil, nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "Only a current eligible approver may decide this request")

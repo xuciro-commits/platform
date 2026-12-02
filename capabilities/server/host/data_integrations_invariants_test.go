@@ -203,6 +203,13 @@ func TestInvariantK1DataIntegrationsAcceptSettleCompensateAndReplay(t *testing.T
 	}
 	confirmation := run[0]
 	answer(runtimeprotocol.ConfirmationAnswerSchema, runtimeprotocol.ConfirmationType, confirmation.ID, "unknown")
+	aiReviewer := runtimeprotocol.WithAICaller(live.member(t), &runtimeprotocol.AICaller{Kind: "token", Name: "audit-pat"})
+	aiConfReview := live.submission(runtimeprotocol.ConfirmationType+".review", runtimeprotocol.ConfirmationType, confirmation.ID, map[string]any{
+		"party": "carrier", "outcome": "accepted", "reason": "Automated script attempt",
+	})
+	if _, refusal := live.Submit(aiReviewer, aiConfReview, invariantClock); refusal == nil || refusal.Code != pb.ErrorCode_ERROR_CODE_POLICY_DENIED {
+		t.Fatalf("programmatic caller confirmation review must be refused with POLICY_DENIED, got %+v", refusal)
+	}
 	live.accept(t, runtimeprotocol.ConfirmationType+".review", runtimeprotocol.ConfirmationType, confirmation.ID, map[string]any{
 		"party": "carrier", "outcome": "accepted", "reason": "The provider receipt was reconciled",
 	})
@@ -316,6 +323,12 @@ func TestInvariantK1DataIntegrationsAcceptSettleCompensateAndReplay(t *testing.T
 	retried := dispatchFor("invariantproject.record/J")
 	retryFailure := effectFor(build.ID+"/dispatch", retried.Subject)
 	settleEffect(retryFailure, platform.Outcome{Effect: retryFailure.ID, Result: "unknown", Detail: "No delivery answer arrived"}, invariantClock.Add(4*time.Second))
+	aiDispReview := live.submission(runtimeprotocol.DispatchType+".review", runtimeprotocol.DispatchType, retried.ID, map[string]any{
+		"outcome": "retry", "reason": "Automated script retry",
+	})
+	if _, refusal := live.Submit(aiReviewer, aiDispReview, invariantClock); refusal == nil || refusal.Code != pb.ErrorCode_ERROR_CODE_POLICY_DENIED {
+		t.Fatalf("programmatic caller dispatch review must be refused with POLICY_DENIED, got %+v", refusal)
+	}
 	live.accept(t, runtimeprotocol.DispatchType+".review", runtimeprotocol.DispatchType, retried.ID, map[string]any{
 		"outcome": "retry", "reason": "Resend the idempotent command",
 	})
