@@ -12,6 +12,8 @@ import urllib.request
 import urllib.parse
 
 ROOT = Path(__file__).resolve().parents[2]
+# Native and Docker development share this policy; explicit opt-in remains available.
+os.environ.setdefault('PLATFORM_WAL_ARCHIVE_MODE', 'off')
 STATE = ROOT / '.build/dev/environment.json'
 LOGS = STATE.parent
 COMPOSE = ['docker', 'compose', '--env-file', 'deploy/local/.env', '-f', 'deploy/local/compose.yaml']

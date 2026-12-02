@@ -1,6 +1,7 @@
 SHELL := bash
 .DEFAULT_GOAL := help
 GO ?= go
+CHECK_CROSS ?= 0
 PNPM ?= pnpm
 AIR ?= $(shell command -v air 2>/dev/null || printf '%s/bin/air' "$$($(GO) env GOPATH)")
 AIR_VERSION ?= v1.67.4
@@ -15,6 +16,11 @@ PACKAGE_INPUTS := node "$(CURDIR)/scripts/package-fixtures.mjs" --
 PACKAGE_INPUTS_LAZY := node "$(CURDIR)/scripts/package-fixtures.mjs" --lazy --
 PACKAGE_INPUTS_FOR_RUN = $(if $(strip $(RUN)),$(PACKAGE_INPUTS_LAZY),$(PACKAGE_INPUTS))
 export GOPROXY
+
+# Daily development needs crash recovery, not unbounded PITR archives.
+PLATFORM_WAL_ARCHIVE_MODE ?= off
+infra: export PLATFORM_WAL_ARCHIVE_MODE
+local docker local-update: export PLATFORM_WAL_ARCHIVE_MODE
 
 .PHONY: _check _check-contract _check-frontend _test-pg _verify help hooks bootstrap setup local docker infra infra-down build-compute dev dev-light host lite build bundle contract local-update packages fast check check-frontend verify verify-sql load-sql frontend-host frontend-dev trunk trunk-special trunk-changed test test-fast test-runner test-pg test-security-pg test-voice
 
@@ -32,7 +38,7 @@ help:
 	printf "  %s%-18s%s %s\n" "$$C" "infra-down" "$$R" "停止本地 Docker 容器并保留数据"; \
 	printf "\n%s检查与验收%s\n" "$$B" "$$R"; \
 	printf "  %s%-18s%s %s\n" "$$C" "fast" "$$R" "只核对暂存变更的空白与 Go 格式"; \
-	printf "  %s%-18s%s %s\n" "$$C" "check" "$$R" "后端与仓库全检（Go 编译/边界/远程包输入/契约/文档）"; \
+	printf "  %s%-18s%s %s\n" "$$C" "check" "$$R" "后端与仓库全检（本机编译/边界/契约；CHECK_CROSS=1 加 Windows）"; \
 	printf "  %s%-18s%s %s\n" "$$C" "check-frontend" "$$R" "新前端静态门禁、类型检查与生产构建"; \
 	printf "  %s%-18s%s %s  %s%s%s\n" "$$C" "test-fast" "$$R" "秒级核心不变量验收（Small <=1s + 内核子包）" "$$D" "RUN=K13 可缩窄" "$$R"; \
 	printf "  %s%-18s%s %s  %s%s%s\n" "$$C" "test" "$$R" "服务端测试（6 分片并行，含非宿主包）" "$$D" "RUN=K13 只跑指定编号" "$$R"; \
@@ -140,7 +146,7 @@ check:
 
 _check:
 	@printf '\n\033[1mEIDOS · 后端与仓库全检\033[0m\n'
-	@$(STEP) "[1/8]" "Go 编译、vet 与代码格式" 'cd capabilities/server && $(TIMED) "Server Go 编译" $(GO) build ./... && $(TIMED) "Windows 交叉编译" env CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build ./cmd/platform-server ./cmd/pkg && $(TIMED) "Server go vet" $(GO) vet ./... && test -z "$$(gofmt -l .)" && cd ../voice && $(TIMED) "Voice Go 编译" $(GO) build ./... && $(TIMED) "Voice go vet" $(GO) vet ./... && test -z "$$(gofmt -l .)"'
+	@$(STEP) "[1/8]" "Go 编译、vet 与代码格式" 'cd capabilities/server && $(TIMED) "Server Go 编译" $(GO) build ./... && $(if $(filter 1,$(CHECK_CROSS)),$(TIMED) "Windows 交叉编译" env CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build ./cmd/platform-server ./cmd/pkg && ,)$(TIMED) "Server go vet" $(GO) vet ./... && test -z "$$(gofmt -l .)" && cd ../voice && $(TIMED) "Voice Go 编译" $(GO) build ./... && $(TIMED) "Voice go vet" $(GO) vet ./... && test -z "$$(gofmt -l .)"'
 	@$(STEP) "[2/8]" "模块边界与代码形状棘轮" 'node scripts/check-boundaries.mjs'
 	@$(STEP) "[3/8]" "远程包输入及验收包校验" 'node scripts/package-fixtures.mjs --check'
 	@$(STEP) "[4/8]" "宿主契约零漂移校验" '$(MAKE) -s _check-contract'

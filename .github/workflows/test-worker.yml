@@ -64,7 +64,7 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
-      - run: make check
+      - run: make check CHECK_CROSS=1
       - run: make test-runner
       - run: make test-fast
       - name: Check Go vulnerabilities

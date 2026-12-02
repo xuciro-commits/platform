@@ -57,7 +57,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: make check
+      - run: make check CHECK_CROSS=1
       - run: make test-runner
       - run: make test-fast
       - name: Check Go vulnerabilities

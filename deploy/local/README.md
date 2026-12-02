@@ -51,7 +51,10 @@ Rauthy 的验证邮件通过部署环境的 `SMTP_URL`（主机名）、`SMTP_PO
 
 ## 物理备份与时间点恢复
 
+日常研发命令 `make local`、`make docker`、`make infra` 和 `make local-update` 默认关闭连续 WAL 归档（事务 WAL 和崩溃恢复仍启用）；需要验证 PITR 时显式设置 `PLATFORM_WAL_ARCHIVE_MODE=on`，或使用独立 `pitr-drill.sh` 演练。直接运行部署 Compose 不改变原有归档默认值。
+
 `compose.yaml` 默认开启 PostgreSQL `wal_level=replica`、`archive_mode=on` 与 `archive_timeout=60`，连续归档写入独立数据卷 `${PLATFORM_DATA_NAMESPACE}_pgwal`（挂载于 `/var/lib/postgresql/wal-archive`）。
+Compose 入口在启动时修复归档卷根目录的属主与权限；若归档报错、`pg_wal` 持续增长，应先修复归档并确保目标有足够空间，禁止直接删除 WAL 文件。归档卷须按已验证备份的恢复窗口独立管理保留期。
 
 - 全量物理备份加日志切分：`deploy/local/pg-backup.sh <备份目录>`（生成 `base/base.tar.gz`、`base/pg_wal.tar.gz`、`wal/` 与带 SHA256 校验的 `manifest.json`）；增量同步归档日志用 `deploy/local/pg-backup.sh --sync-wal <备份目录>`。
 - 按指定 UTC 时间点恢复：`deploy/local/pg-restore-pitr.sh <备份目录> <目标容器> "<YYYY-MM-DD HH:MM:SS.ffffff+00>"`，先逐文件校验 `manifest.json` 的 SHA256，再解压基础备份并回放 WAL 至目标时间点后自动提升（`promote`）。
