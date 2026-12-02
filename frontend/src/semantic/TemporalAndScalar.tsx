@@ -59,13 +59,15 @@ export function TemporalValue({
   size = "sm",
   surface = "detail",
   color,
+  weight,
 }: {
   value: unknown;
   kind?: "date" | "datetime";
-  mode?: "relative" | "auto" | "absolute";
+  mode?: "relative" | "auto" | "absolute" | "compact";
   size?: SemanticSize;
   surface?: SemanticSurface;
   color?: "primary" | "secondary";
+  weight?: "normal" | "semibold";
 }) {
   useFormatConfig();
   if (value == null || value === "") return null;
@@ -98,9 +100,16 @@ export function TemporalValue({
     );
   }
 
-  const absolute = dateText(raw);
+  const now = new Date();
+  const dayOptions = { year: "numeric", month: "numeric", day: "numeric" } as const;
+  const day = (date: string | Date) => dateText(date, { ...dayOptions, timeZone: zone || undefined });
+  const sameDay = day(raw) === day(now);
+  const sameYear = dateText(raw, { year: "numeric", timeZone: zone || undefined }) === dateText(now, { year: "numeric", timeZone: zone || undefined });
+  const absolute = effectiveMode === "compact"
+    ? dateText(raw, sameDay ? { hour: "numeric", minute: "2-digit" } : { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }), timeZone: zone || undefined })
+    : dateText(raw);
   return (
-    <Text type={textTypeOf(size)} color={effectiveColor} hasTabularNumbers maxLines={1}>
+    <Text type={textTypeOf(size)} color={effectiveColor} weight={weight} hasTabularNumbers maxLines={1}>
       {absolute}
     </Text>
   );

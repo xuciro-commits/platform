@@ -857,6 +857,7 @@ test("inbox: work assigned on a record is finished from the inbox", async ({ pag
   await page.getByRole("row", { name: /Call the plant manager/ }).click();
   const pane = page.getByRole("complementary", { name: "Item" });
   await expect(pane.getByRole("heading", { name: "Call the plant manager" })).toBeVisible();
+  await expect(page.getByRole("row", { name: /Call the plant manager/ }).locator(".astryx-avatar")).toHaveCount(1);
   await expect(pane.getByRole("link", { name: "备件框架协议" })).toBeVisible();
   await pane.getByRole("button", { name: "Done", exact: true }).click();
   await page.getByRole("link", { name: /Closed/ }).click();
@@ -939,11 +940,25 @@ test("inbox: work assigned on a record is finished from the inbox", async ({ pag
   await page.goto("/home/inbox");
   const askRow = page.getByRole("row", { name: /Send customer notice/ });
   await expect(askRow).toBeVisible();
-  await askRow.click();
+  await expect(askRow).toContainText("claude-code");
+  const questionTask = await askRow.getAttribute("data-inbox-row");
+  expect(questionTask).toMatch(/^question:/);
+  // Simulate a question outside the loaded page, using the real authorized
+  // detail read rather than a mocked approval or action.
+  await page.route("**/v1/inbox/items?*", async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    if (query.has("item")) return route.continue();
+    const response = await route.fetch();
+    const result = await response.json() as Api.InboxListPage;
+    await route.fulfill({ response, json: { ...result, items: result.items.filter((item) => item.id !== questionTask) } });
+  });
+  await page.goto("/home/inbox?question=" + encodeURIComponent(questionTask!.slice("question:".length)));
+
   await expect(pane.getByText("Question", { exact: true })).toBeVisible();
   await expect(pane.getByText("Sends an outbound notice to the customer.", { exact: true })).toBeVisible();
   await expect(pane.getByText("Confirm delivery window", { exact: true })).toBeVisible();
   await pane.getByRole("button", { name: "Approve", exact: true }).click();
+  await page.unroute("**/v1/inbox/items?*");
 
   await page.getByRole("link", { name: /Closed/ }).click();
   await expect(page.getByRole("row", { name: /Send customer notice/ })).toBeVisible();
@@ -954,6 +969,49 @@ test("inbox: work assigned on a record is finished from the inbox", async ({ pag
   expect(afterRec.values?.sentmessage).toBe("Confirm delivery window");
 });
 
+
+test("inbox: business approval uses the authorized approval action, not task completion", async ({ page, browser, baseURL }) => {
+  await signIn(page);
+  const suffix = Date.now().toString(36);
+  const name = "review" + suffix;
+  const type = "sales." + name;
+  const objectId = "REVIEW-" + suffix;
+  const title = "Review purchase request";
+  await submit(page, "build.object.create", "build.object", objectId, {
+    project: "sales", name, title: "Purchase request", plural: "Purchase requests", display: "title",
+    fields: [{ name: "title", title: "Title", type: "text", required: true, search: true }],
+    states: [{ name: "draft", title: "Draft" }, { name: "pending", title: "Pending" }, { name: "approved", title: "Approved" }],
+    access: [{ role: "user", read: "all", create: true, edit: true, archive: true }],
+    actionTypes: [{ ref: { app: "build", kind: "action", name: type + ".submit" } }],
+  });
+  await submit(page, "build.actiontype.create", "build.actiontype", objectId + "-action", {
+    project: "sales", name: type + ".submit", object: type,
+    definition: { name: "submit", title, from: ["draft"],
+      approval: { pending: "pending", levels: [{ title: "Builder", role: "builder" }] },
+      transaction: { subject: type, steps: [{ name: "approve", kind: "update", target: { type, id: "$subject" }, changes: [{ field: "state", expr: { kind: "choice", lit: { value: "approved" } } }] }] },
+    },
+  });
+  await submit(page, "build.actiontype.publish", "build.actiontype", objectId + "-action", {});
+  await submit(page, "build.object.publish", "build.object", objectId, {});
+  const requester = await browser.newPage({ baseURL });
+  try {
+    await signIn(requester, "user-1 · acceptance");
+    await submit(requester, type + ".create", type, "REQUEST-1", { title: "Purchase request for equipment" });
+    await submit(requester, type + ".submit", type, "REQUEST-1", {});
+    await page.goto("/home/inbox/todo");
+    const row = page.getByRole("row", { name: /Review purchase request/ });
+    await expect(row).toBeVisible();
+    await row.click();
+    const pane = page.getByRole("complementary", { name: "Item" });
+    await expect(pane.getByRole("button", { name: "Done", exact: true })).toHaveCount(0);
+    await expect(pane.getByRole("button", { name: "Reject", exact: true })).toBeVisible();
+    await pane.getByRole("button", { name: "Approve", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(row).toHaveCount(0);
+    await requester.goto("/ontology/objects/" + type + "/REQUEST-1");
+    await expect(requester.getByText("Approved", { exact: true }).first()).toBeVisible();
+  } finally { await requester.close(); }
+});
 
 test("record fields: rendering, focus, accessible date and aligned labels", async ({ page }) => {
   await signIn(page);
@@ -1110,6 +1168,8 @@ test("inbox: a comment mention opens the referenced record from the Mentions tab
   await page.getByRole("link", { name: /^Mentions \d+ unread$/ }).click();
   const mention = page.getByRole("row", { name: /Please review the spare parts agreement/ });
   await expect(mention).toBeVisible();
+  await expect(mention).toContainText("田雪");
+  await expect(mention.locator(".astryx-avatar")).toHaveCount(1);
   await mention.click();
   await expect(page.getByText(message, { exact: true })).toBeVisible();
   const link = page.getByRole("link", { name: "备件框架协议", exact: true });

@@ -30,6 +30,7 @@ export {
   EntityAvatar,
   MemberLabel,
   PersonAvatar,
+  ResolvedPersonAvatar,
   type PersonItem,
   PersonLabel,
   PersonStack,

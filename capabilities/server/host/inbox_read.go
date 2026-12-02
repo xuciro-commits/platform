@@ -20,7 +20,7 @@ func (h *Host) routesInbox(rt *routes) {
 		}
 		return work.UnreadSummary(t.Notices.ForMember(m.ID)), nil
 	}))
-	rt.recordRead(transport.Route{Pattern: "GET /v1/inbox/items", Summary: "Unified authorized inbox, newest first; read operational notices grouped", Answer: work.InboxListPage{}, Query: []transport.Param{{Name: "tab", Description: "all, todo, mentions, notifications or closed"}, {Name: "limit", Description: "1-100, default 40"}, {Name: "cursor", Description: "opaque cursor from the previous page"}}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) (work.InboxListPage, *platform.Error) {
+	rt.recordRead(transport.Route{Pattern: "GET /v1/inbox/items", Summary: "Unified authorized inbox, newest first; read operational notices grouped", Answer: work.InboxListPage{}, Query: []transport.Param{{Name: "tab", Description: "all, todo, mentions, notifications or closed"}, {Name: "limit", Description: "1-100, default 40"}, {Name: "cursor", Description: "opaque cursor from the previous page"}, {Name: "item", Description: "exact authorized kind:id; independent of page and tab"}}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) (work.InboxListPage, *platform.Error) {
 		m = t.authorizationMember(m)
 		now, lang := h.Now(), t.Language(m, r)
 		return (work.InboxSources{Member: m.ID, Today: now.In(t.IdentityProfile.Location(m.ID)).Format(time.DateOnly), Read: func(name string) (any, *platform.Error) { return t.read(m, name) }, Entities: func() []platform.RecordTypeInfo { return t.Entities(m) }, Say: func(s string) string { return t.i18n.Say(lang, s) }, Records: func(typ string, q platform.Query) (work.InboxRecords, *platform.Error) {

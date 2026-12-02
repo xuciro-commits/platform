@@ -56,6 +56,14 @@ func TestInboxHTTPMemberScopeAndSummary(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	var single work.InboxListPage
+	if err := json.Unmarshal(get("/v1/inbox/items?item=notification:n-1"), &single); err != nil || len(single.Items) != 1 || single.Items[0].ID != "n-1" {
+		t.Fatalf("direct read: %+v %v", single, err)
+	}
+	denied := observationRequest(t, handler, tenant, observationToken(tenant, "builder"), "/v1/inbox/items?item=notification:n-102", nil)
+	if denied.Code != http.StatusNotFound {
+		t.Fatalf("foreign direct item: %d", denied.Code)
+	}
 	if len(seen) != 101 {
 		t.Fatalf("got %d notices", len(seen))
 	}

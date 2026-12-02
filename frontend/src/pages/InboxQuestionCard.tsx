@@ -5,6 +5,7 @@ import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList"
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Text } from "@astryxdesign/core/Text";
 import { useToast } from "@astryxdesign/core/Toast";
+import { SemanticValue, StatusValue } from "../semantic";
 import { Token } from "@astryxdesign/core/Token";
 import { useState } from "react";
 import { type Api, reasonOf, reread, send, useRead } from "../host";
@@ -26,31 +27,16 @@ type QuestionValues = {
   caller?: { kind?: string; name?: string; tool?: string; model?: string };
 };
 
-function formatParamValue(value: unknown): string {
-  if (value === null || value === undefined) return "—";
-  if (typeof value === "boolean") return value ? t("Yes") : t("No");
-  if (typeof value === "number" || typeof value === "string") return String(value);
-  if (Array.isArray(value)) return value.map((entry) => formatParamValue(entry)).join(", ");
-  if (typeof value === "object") {
-    const obj = value as Record<string, unknown>;
-    if (typeof obj.amount === "number" && typeof obj.currency === "string") {
-      return `${(obj.amount / 100).toLocaleString()} ${obj.currency}`;
-    }
-    return Object.entries(obj)
-      .map(([k, v]) => `${k}: ${formatParamValue(v)}`)
-      .join(", ");
-  }
-  return String(value);
-}
-
-function parseParameters(raw: string | undefined, fields: Api.Field[] | undefined): { label: string; value: string }[] {
-  if (!raw) return [];
+function parseParameters(raw: string | undefined, fields: Api.Field[] | undefined): { field: Api.FieldInfo; value: unknown }[] {
+  if (!raw || !fields) return [];
   try {
-    const parsed = JSON.parse(raw) as unknown;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return [];
-    return Object.entries(parsed as Record<string, unknown>).map(([key, val]) => {
-      const matched = fields?.find((field) => field.name === key);
-      return { label: matched?.label || matched?.description || key, value: formatParamValue(val) };
+    return fields.flatMap((parameter) => {
+      if (!(parameter.name in parsed)) return [];
+      const type = parameter.type === "string" ? (parameter.ref ? "reference" : parameter.choices?.length ? "choice" : "text") : parameter.type === "member[]" ? "member" : parameter.type === "string[]" ? "tags" : parameter.type;
+      const field = { name: parameter.name, title: parameter.label || parameter.description || parameter.name, type: type as Api.FieldInfo["type"], choices: parameter.choices, ref: parameter.ref, refType: parameter.refType };
+      return [{ field, value: parsed[parameter.name] }];
     });
   } catch {
     return [];
@@ -137,7 +123,7 @@ export function InboxQuestionSection({ questionId }: { questionId: string }) {
         )}
         {state !== "open" && (
           <MetadataListItem label={t("Status")}>
-            <Token size="sm" color={badge.color} label={t(badge.label)} />
+            <StatusValue appearance="pill" tone={badge.color} label={t(badge.label)} />
           </MetadataListItem>
         )}
         {values.answer && (
@@ -151,12 +137,12 @@ export function InboxQuestionSection({ questionId }: { questionId: string }) {
           </MetadataListItem>
         )}
         {params.map((param) => (
-          <MetadataListItem key={param.label} label={param.label}>
-            <Text type="body">{param.value}</Text>
+          <MetadataListItem key={param.field.name} label={param.field.title}>
+            <SemanticValue field={param.field} value={param.value} interactive={false} />
           </MetadataListItem>
         ))}
       </MetadataList>
-      {state === "open" && answerAction && (
+      {state === "open" && answerAction && questionRead.data.actions?.some((action) => action.schema === answerAction.schema && action.allowed) && (
         <HStack gap={2} wrap="wrap">
           {options.map((option, index) => (
             <Button

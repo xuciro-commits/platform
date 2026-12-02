@@ -1,4 +1,4 @@
-import { PersonLabel, TemporalValue, usePersonDirectory } from "../semantic";
+import { PersonLabel, TemporalValue, StatusValue, EntityAvatar, ResolvedPersonAvatar, usePersonDirectory } from "../semantic";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -6,7 +6,7 @@ import { Card } from "@astryxdesign/core/Card";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { useContainerReveal, useMediaQuery } from "@astryxdesign/core/hooks";
 import type { UseContainerRevealReturn } from "@astryxdesign/core/hooks";
-import { Icon } from "@astryxdesign/core/Icon";
+import { Icon, type IconType } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { HStack, Layout, LayoutContent, LayoutHeader, LayoutPanel, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
@@ -20,16 +20,18 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { Token } from "@astryxdesign/core/Token";
 import { Toolbar } from "@astryxdesign/core/Toolbar";
 import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
-import { ArrowLeftIcon, ArrowPathIcon, CheckIcon, EnvelopeIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { ArrowLeftIcon, ArrowPathIcon, BellIcon, CheckIcon, EnvelopeIcon, SparklesIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Api, reread, useRead, reasonOf, send } from "../host";
-import { dateText, t, useFormatConfig } from "../i18n";
+import { t } from "../i18n";
 import { PageTitle, useGutter } from "./frame";
-import { usePath } from "../router";
+import { usePath, useSearch, navigate } from "../router";
 import { useIsDark } from "../shell/appearance";
 import { type InboxItem, type InboxTab, inboxTabs, useInbox, useInboxSummary } from "./inbox";
+import { iconOf } from "./icons";
 import { motionStyles } from "./motion";
+import { InboxApprovalSection } from "./InboxApprovalSection";
 import { InboxQuestionSection } from "./InboxQuestionCard";
 import { useListWindow } from "./ListWindow";
 import { RelatedRecord } from "./InboxRelatedRecord";
@@ -137,7 +139,7 @@ function useActions() {
 
 function ReceivedCell({ item, reveal, act, isOverlaid }: { item: InboxItem; reveal: UseContainerRevealReturn; act: Act; isOverlaid: boolean }) {
   const label = item.kind === "task" ? t("Done") : t("Mark as read");
-  const can = item.kind === "task" ? item.open && !item.task?.answers?.length && !item.task?.ref?.startsWith("work.question/") : item.kind === "notification" && item.unread;
+  const can = item.kind === "task" ? item.open && !item.task?.answers?.length && !requiresDecision(item) : item.kind === "notification" && item.unread;
   return (
     <HStack gap={1} vAlign="center" hAlign="end" height={28}>
       {can && (
@@ -154,16 +156,24 @@ function ReceivedCell({ item, reveal, act, isOverlaid }: { item: InboxItem; reve
       )}
       <StackItem size="fill">
         <HStack {...(isOverlaid || !can ? {} : reveal.getContentRevealProps({ isRevealInverted: true }))} xstyle={styles.clip} hAlign="end">
-          <Text color="secondary" hasTabularNumbers justify="end" maxLines={1} hasTruncateTooltip={false} weight={item.unread ? "semibold" : "normal"}>
-            {item.at && dateText(item.at, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
-          </Text>
+          <TemporalValue value={item.at} mode="compact" surface="cell" size="sm" weight={item.unread ? "semibold" : "normal"} />
         </HStack>
       </StackItem>
     </HStack>
   );
 }
 
-const kindOf = (item: InboxItem) => t(item.record?.kind ?? (item.task?.ref?.startsWith("work.question/") ? "Question" : item.kind === "task" ? "Task" : "Notification"));
+const intentLabels: Record<string, string> = { question: "Question", approval: "Approval", access: "Access request", alert: "Alert", mention: "Mention", "task-result": "Task result" };
+const kindOf = (item: InboxItem) => t(item.record?.kind ?? intentLabels[item.intent] ?? (item.kind === "task" ? "Task" : "Notification"));
+const requiresDecision = (item: InboxItem) => item.intent === "question" || item.intent === "approval" || item.intent === "access" || Boolean(item.task?.ref?.startsWith("work.question/") || item.task?.ref?.startsWith("work.approval/") || item.task?.ref === "read:access-requests");
+
+type Identity = { name: string; app: string; icon?: IconType; person?: { id: string; name: string; avatar?: string; agent?: boolean } };
+
+function InboxIdentity({ identity }: { identity: Identity }) {
+  if (identity.person) return <ResolvedPersonAvatar {...identity.person} size="sm" />;
+  if (identity.icon) return <Icon icon={identity.icon} size="md" label={identity.name} />;
+  return <EntityAvatar name={identity.name} size="sm" />;
+}
 
 function InboxAccessRequestSection({ requestId }: { requestId: string }) {
   const requests = useRead<Api.AccessRequest[]>("/v1/access-requests");
@@ -187,7 +197,7 @@ function InboxAccessRequestSection({ requestId }: { requestId: string }) {
   );
 }
 
-function ItemPane({ item, act, onClose, isFullWidth, canMarkUnread }: { item: InboxItem; act: Act; onClose: () => void; isFullWidth: boolean; canMarkUnread: boolean }) {
+function ItemPane({ item, identity, act, onClose, isFullWidth, canMarkUnread }: { item: InboxItem; identity: Identity; act: Act; onClose: () => void; isFullWidth: boolean; canMarkUnread: boolean }) {
   const marked = useRef(new Set<string>());
   useEffect(() => {
     if (!item.unread || marked.current.has(item.id)) return;
@@ -213,7 +223,8 @@ function ItemPane({ item, act, onClose, isFullWidth, canMarkUnread }: { item: In
   );
   const accessRequestId = task?.ref === "read:access-requests" && task.key?.startsWith("access:") ? task.key.slice(7) : undefined;
   const questionId = task?.ref?.startsWith("work.question/") ? task.ref.slice("work.question/".length) : undefined;
-  const record = item.ref && !item.ref.startsWith("work.task/") && !item.ref.startsWith("work.question/") && !item.ref.startsWith("read:") ? item.ref : undefined;
+  const approvalId = task?.ref?.startsWith("work.approval/") ? task.ref.slice("work.approval/".length) : undefined;
+  const record = !approvalId && item.ref && !item.ref.startsWith("work.task/") && !item.ref.startsWith("work.question/") && !item.ref.startsWith("read:") ? item.ref : undefined;
   const recordHref = useRecordHref(true);
   return (
     <VStack key={item.id} height="100%" xstyle={motionStyles.tabEnter}>
@@ -240,8 +251,20 @@ function ItemPane({ item, act, onClose, isFullWidth, canMarkUnread }: { item: In
             </Heading>
           )}
           <HStack gap={2} vAlign="center">
+            <InboxIdentity identity={identity} />
+            <StackItem size="fill">
+              <VStack gap={0.5}>
+                <Text weight="semibold">{identity.name}</Text>
+                <HStack gap={2} vAlign="center">
+                  {identity.name !== identity.app && <Text type="supporting" color="secondary">{identity.app}</Text>}
+                  <TemporalValue value={item.at} size="sm" surface="detail" color="secondary" />
+                </HStack>
+              </VStack>
+            </StackItem>
+          </HStack>
+          <HStack gap={2} vAlign="center">
             <Token size="sm" label={kindOf(item)} />
-            {task && <Token size="sm" color={task.state === "open" ? "blue" : "default"} label={t(task.state === "open" ? "Open" : task.state === "done" ? "Done" : "Canceled")} />}
+            {task && <StatusValue appearance="pill" tone={task.state === "open" ? "info" : task.state === "done" ? "success" : "neutral"} label={t(task.state === "open" ? "Open" : task.state === "done" ? "Done" : "Canceled")} />}
           </HStack>
           {(item.occurrences ?? 0) > 1 && <Text color="secondary">{t("Occurrences")}: {item.occurrences}</Text>}
           {item.body && (
@@ -249,15 +272,13 @@ function ItemPane({ item, act, onClose, isFullWidth, canMarkUnread }: { item: In
               <Text>{item.body}</Text>
             </VStack>
           )}
+          {item.contextBody && item.contextBody !== item.body && <VStack gap={1} maxWidth={MESSAGE_MEASURE}><Text weight="semibold">{t("Task details")}</Text><Text>{item.contextBody}</Text></VStack>}
           <MetadataList>
             {record && (
               <MetadataListItem label={t("Record")}>
                 <RelatedRecord reference={record} withheld={item.note?.withheld || item.task?.withheld} />
               </MetadataListItem>
             )}
-            <MetadataListItem label={t("From")}>
-              {item.kind === "notification" ? <Text>{t(item.from)}</Text> : <PersonLabel name={item.from} />}
-            </MetadataListItem>
             {task?.assignee && (
               <MetadataListItem label={t("Assignee")}>
                 <PersonLabel name={task.assignee} />
@@ -286,7 +307,8 @@ function ItemPane({ item, act, onClose, isFullWidth, canMarkUnread }: { item: In
           )}
           {accessRequestId && <InboxAccessRequestSection requestId={accessRequestId} />}
           {questionId && <InboxQuestionSection questionId={questionId} />}
-          {task?.state === "open" && !accessRequestId && !questionId && (
+          {approvalId && <InboxApprovalSection id={approvalId} />}
+          {task?.state === "open" && !requiresDecision(item) && (
             <HStack gap={2} wrap="wrap">
               {task.answers?.length ? (
                 task.answers.map((answer, index) => (
@@ -310,8 +332,27 @@ export function InboxPage() {
   const inbox = useInbox(tab);
   const unreadCount = useInboxSummary();
   const directory = usePersonDirectory();
-  useFormatConfig();
-  const sender = (item: InboxItem) => item.kind === "notification" ? t(item.from) : directory.resolve(item.from, item.from)?.name ?? item.from;
+  const apps = useRead<Api.AppInfo[]>("/v1/apps");
+  const applications = useRead<Api.ApplicationView[]>("/v1/applications");
+  const identityOf = useMemo(() => {
+    const appNames = new Map((apps.status === "ready" ? apps.data : []).map((app) => [app.id, app.title]));
+    const views = new Map((applications.status === "ready" ? applications.data : []).flatMap((app) => [[app.app, app] as const, [app.name, app] as const]));
+    const identities = new Map<string, Identity>();
+    return (item: InboxItem): Identity => {
+      const appId = item.sourceApp || item.task?.app || item.note?.app || item.from;
+      const key = JSON.stringify([appId, item.actorMember, item.actorKind, item.actorName]);
+      const cached = identities.get(key);
+      if (cached) return cached;
+      const app = appNames.get(appId) ?? t(appId);
+      const person = item.actorMember ? directory.resolve(item.actorMember) : undefined;
+      const view = views.get(appId);
+      const identity: Identity = item.actorKind === "ai"
+        ? { name: item.actorName || t("AI"), app, icon: SparklesIcon }
+        : { name: person?.name ?? app, app, person, icon: view?.icon ? iconOf(view.icon, BellIcon) : !view ? BellIcon : undefined };
+      identities.set(key, identity);
+      return identity;
+    };
+  }, [directory, apps, applications]);
   const gutter = useGutter();
   const dark = useIsDark();
   const { act, failure, hasUnreadAction } = useActions();
@@ -325,10 +366,12 @@ export function InboxPage() {
   const isSingleSurface = 0 < surfaceWidth && surfaceWidth < SINGLE_SURFACE_BELOW;
   const isStacked = 0 < listWidth && listWidth < STACK_ROWS_BELOW;
   const isTouch = useMediaQuery("(hover: none)");
-  const askedQuestion = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("question") : null;
+  const askedQuestion = new URLSearchParams(useSearch()).get("question");
   const askedItemId = askedQuestion ? visible.find((item) => item.task?.ref === "work.question/" + askedQuestion)?.id : undefined;
-  const openId = chosenId === null ? null : chosenId !== undefined && visible.some((item) => item.id === chosenId) ? chosenId : askedItemId ?? (isSingleSurface ? null : (visible[0]?.id ?? null));
-  const opened = visible.find((item) => item.id === openId) ?? null;
+  const direct = useRead<Api.InboxListPage>(askedQuestion && chosenId === undefined && !askedItemId ? "/v1/inbox/items?" + new URLSearchParams({ item: "task:question:" + askedQuestion }) : null);
+  const directItem = direct.status === "ready" ? direct.data.items[0] : undefined;
+  const openId = chosenId === null ? null : chosenId !== undefined && visible.some((item) => item.id === chosenId) ? chosenId : askedItemId ?? (askedQuestion ? directItem?.id ?? null : isSingleSurface ? null : (visible[0]?.id ?? null));
+  const opened = visible.find((item) => item.id === openId) ?? (directItem?.id === openId ? directItem : null);
   const isPaneFullWidth = isSingleSurface && opened != null;
 
   const moved = useRef(false);
@@ -393,10 +436,15 @@ export function InboxPage() {
           header: t("Item"),
           width: proportional(1, { minWidth: 160 }),
           renderCell: (item) => (
-            <VStack gap={0.5}>
-              <Text maxLines={1} weight={item.unread ? "semibold" : "normal"}>{sender(item)}</Text>
-              <Text maxLines={1} color="secondary">{item.title}</Text>
-            </VStack>
+            <HStack gap={2} vAlign="center">
+              <InboxIdentity identity={identityOf(item)} />
+              <StackItem size="fill">
+                <VStack gap={0.5}>
+                  <Text maxLines={1} weight={item.unread ? "semibold" : "normal"}>{item.title}</Text>
+                  <Text maxLines={1} color="secondary">{identityOf(item).name}{item.body ? " · " + item.body : ""}</Text>
+                </VStack>
+              </StackItem>
+            </HStack>
           ),
         },
         received,
@@ -406,7 +454,7 @@ export function InboxPage() {
           key: "from",
           header: t("From"),
           width: pixel(170),
-          renderCell: (item) => <Text maxLines={1} weight={item.unread ? "semibold" : "normal"}>{sender(item)}</Text>,
+          renderCell: (item) => <HStack gap={2} vAlign="center"><InboxIdentity identity={identityOf(item)} /><Text maxLines={1}>{identityOf(item).name}</Text></HStack>,
         },
         {
           key: "title",
@@ -479,9 +527,10 @@ export function InboxPage() {
             </VStack>
           )}
           {(inbox.status === "error" || inbox.status === "refused") && <Banner status="error" title={t("The inbox could not be loaded")} description={inbox.reason || t("Reload the page to try again.")} />}
+          {askedQuestion && chosenId === undefined && (direct.status === "refused" || direct.status === "error") && <Banner status="error" title={t("Question could not be loaded")} description={direct.reason || t("Reload the page to try again.")} />}
           {inbox.status === "ready" &&
             (isPaneFullWidth && opened ? (
-              <ItemPane item={opened} act={act} onClose={() => setChosenId(null)} isFullWidth canMarkUnread={hasUnreadAction} />
+              <ItemPane item={opened} identity={identityOf(opened)} act={act} onClose={() => { setChosenId(null); if (askedQuestion) void navigate(base, null, true); }} isFullWidth canMarkUnread={hasUnreadAction} />
             ) : visible.length === 0 ? (
               <VStack padding={6} hAlign="center" gap={3} xstyle={motionStyles.fadeEnter}>
                 <Card variant="transparent" padding={0} xstyle={styles.emptyArtwork(dark)} />
@@ -497,7 +546,7 @@ export function InboxPage() {
           <>
             <ResizeHandle direction="horizontal" isReversed hasDivider pillPlacement="end" resizable={pane.props} label={t("Resize the reading pane")} />
             <LayoutPanel resizable={pane.props} padding={0} role="complementary" label={t("Item")}>
-              <ItemPane item={opened} act={act} onClose={() => setChosenId(null)} isFullWidth={false} canMarkUnread={hasUnreadAction} />
+              <ItemPane item={opened} identity={identityOf(opened)} act={act} onClose={() => { setChosenId(null); if (askedQuestion) void navigate(base, null, true); }} isFullWidth={false} canMarkUnread={hasUnreadAction} />
             </LayoutPanel>
           </>
         )

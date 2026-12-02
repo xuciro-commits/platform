@@ -35,6 +35,12 @@ type InboxListItem struct {
 	Body        string                 `json:"body,omitempty"`
 	Ref         string                 `json:"ref,omitempty"`
 	From        string                 `json:"from"`
+	SourceApp   string                 `json:"sourceApp"`
+	ActorKind   string                 `json:"actorKind,omitempty"`
+	ActorName   string                 `json:"actorName,omitempty"`
+	ActorMember string                 `json:"actorMember,omitempty"`
+	Intent      string                 `json:"intent"`
+	ContextBody string                 `json:"contextBody,omitempty"`
 	At          time.Time              `json:"at"`
 	Unread      bool                   `json:"unread"`
 	Open        bool                   `json:"open"`
@@ -125,7 +131,10 @@ func inboxNotices(notes []platform.Notification, known map[string]bool) []InboxL
 		if known[n.Key] {
 			continue
 		}
-		item := InboxListItem{ID: n.ID, Kind: "notification", Title: cmp.Or(strings.TrimSpace(n.Title), n.Ref, n.ID), Body: n.Body, Ref: n.Ref, From: n.App, At: n.At, Unread: !n.Read, Open: true, Note: &n}
+		item := InboxListItem{ID: n.ID, Kind: "notification", Title: cmp.Or(strings.TrimSpace(n.Title), n.Ref, n.ID), Body: n.Body, Ref: n.Ref, From: n.App, SourceApp: n.App, Intent: n.Category, At: n.At, Unread: !n.Read, Open: true, Note: &n}
+		if n.App == "monitoring" {
+			item.Intent = "alert"
+		}
 		if n.Read && n.App == "monitoring" && strings.HasPrefix(n.Ref, "monitoring.alert/") {
 			if i, ok := groups[n.Ref]; ok {
 				previous := out[i]
@@ -217,7 +226,19 @@ func (s InboxSources) items() ([]InboxListItem, *platform.Error) {
 			continue
 		}
 		known[key] = true
-		item := InboxListItem{ID: task.ID, Kind: "task", Title: cmp.Or(strings.TrimSpace(task.Title), task.Ref, task.ID), Body: task.Body, Ref: task.Ref, From: cmp.Or(task.Created.By, task.App), At: task.Changed.At, Open: task.State == "open", Task: &task}
+		item := InboxListItem{ID: task.ID, Kind: "task", Title: cmp.Or(strings.TrimSpace(task.Title), task.Ref, task.ID), Body: task.Body, Ref: task.Ref, From: cmp.Or(task.Created.By, task.App), SourceApp: task.App, Intent: "task", At: task.Changed.At, Open: task.State == "open", Task: &task}
+		switch {
+		case strings.HasPrefix(task.Ref, QuestionType+"/"):
+			item.Intent = "question"
+		case strings.HasPrefix(task.Ref, ApprovalType+"/"):
+			item.Intent = "approval"
+		case task.Ref == "read:access-requests":
+			item.Intent = "access"
+		default:
+			if !task.Withheld && task.Created.By != "" && !strings.HasPrefix(task.Created.By, "app:") {
+				item.ActorMember = task.Created.By
+			}
+		}
 		if task.Withheld && strings.TrimSpace(task.Title) == "" {
 			item.Title = s.Say("Restricted item")
 		}
@@ -230,7 +251,26 @@ func (s InboxSources) items() ([]InboxListItem, *platform.Error) {
 		}
 		items = append(items, item)
 	}
-	items = append(items, inboxNotices(notes, known)...)
+	notices := inboxNotices(notes, known)
+	// Restore task context only from already-authorized records. Never infer a
+	// sender from the text or use the recipient as the actor.
+	taskByID := map[string]InboxItemTask{}
+	for _, task := range tasks {
+		taskByID[task.ID] = task
+	}
+	for i := range notices {
+		n := &notices[i]
+		if n.Note != nil && !n.Note.Withheld && strings.HasPrefix(n.Note.Key, "task-closed:") {
+			if task, ok := taskByID[strings.TrimPrefix(n.Note.Key, "task-closed:")]; ok && !task.Withheld {
+				n.ContextBody = task.Body
+				n.Intent = "task-result"
+				if task.Changed.At.Equal(n.At) && task.Changed.By != "" && !strings.HasPrefix(task.Changed.By, "app:") {
+					n.ActorMember = task.Changed.By
+				}
+			}
+		}
+	}
+	items = append(items, notices...)
 	// Follow-ups are declared by types, never by application-specific inbox code.
 	for _, entity := range s.Entities() {
 		var view struct {
@@ -275,7 +315,7 @@ func (s InboxSources) items() ([]InboxListItem, *platform.Error) {
 				if v := values[follow.Due]; v != nil {
 					due = fmt.Sprint(v)
 				}
-				items = append(items, InboxListItem{ID: entity.Type + "/" + head.ID, Kind: "record", Title: title, Ref: entity.Type + "/" + head.ID, From: cmp.Or(head.Created.By, entity.Title), At: head.Changed.At, Open: true, Record: &InboxFollowUp{Type: entity.Type, ID: head.ID, Kind: entity.Title, Due: due}})
+				items = append(items, InboxListItem{ID: entity.Type + "/" + head.ID, Kind: "record", Title: title, Ref: entity.Type + "/" + head.ID, From: cmp.Or(head.Created.By, entity.Title), SourceApp: entity.App, Intent: "follow-up", At: head.Changed.At, Open: true, Record: &InboxFollowUp{Type: entity.Type, ID: head.ID, Kind: entity.Title, Due: due}})
 			}
 			offset += len(page.Records)
 			if offset >= page.Total || len(page.Records) == 0 {
@@ -321,7 +361,22 @@ func (s InboxSources) Page(q url.Values) (InboxListPage, *platform.Error) {
 	if err != nil {
 		return InboxListPage{}, err
 	}
-	out := inboxPage(items, tab, cursor, limit)
+	var out InboxListPage
+	if key := q.Get("item"); key != "" {
+		out = InboxListPage{Items: []InboxListItem{}, Unread: map[string]int{}}
+		for _, item := range items {
+			if inboxKey(item) == key {
+				out.Items = append(out.Items, item)
+				break
+			}
+		}
+		if len(out.Items) == 0 {
+			return out, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}
+		}
+	} else {
+		out = inboxPage(items, tab, cursor, limit)
+	}
+	s.enrichActors(out.Items)
 	for i := range out.Items {
 		item := &out.Items[i]
 		if item.Kind == "notification" || item.Kind == "task" {

@@ -1,4 +1,9 @@
 {
+  "Approval": "审批",
+  "Access request": "权限申请",
+  "Mention": "提及",
+  "Task result": "任务结果",
+  "Task details": "任务详情",
   "Occurrences": "发生次数",
   "A CSV file or an Excel workbook; the first row names the columns.": "CSV 文件或 Excel 工作簿；第一行是列名。",
   "Advanced search": "高级查询",

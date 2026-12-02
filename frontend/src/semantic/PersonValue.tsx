@@ -134,17 +134,14 @@ export function PersonAvatar({
 }) {
   const directory = useAvatarDirectory();
   const resolved = avatar ?? directory.of(id, name);
-  const src = useAvatarUrl(resolved, id || name);
-  return (
-    <Avatar
-      name={name}
-      src={src}
-      size={toAvatarSize(size)}
-      shape={agent ? "rounded" : "circle"}
-      tooltip={tooltip}
-      aria-hidden={!tooltip}
-    />
-  );
+  return <ResolvedPersonAvatar name={name} id={id} avatar={resolved} agent={agent} size={size} tooltip={tooltip} />;
+}
+
+export function ResolvedPersonAvatar({ name, id, avatar, agent, size = "sm", tooltip = false }: {
+  name: string; id?: string; avatar?: string; agent?: boolean; size?: SemanticSize | AvatarPropSize; tooltip?: boolean | string;
+}) {
+  const src = useAvatarUrl(avatar, id || name);
+  return <Avatar name={name} src={src} size={toAvatarSize(size)} shape={agent ? "rounded" : "circle"} tooltip={tooltip} aria-hidden={!tooltip} />;
 }
 
 export function EntityAvatar({

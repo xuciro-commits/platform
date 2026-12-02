@@ -2771,6 +2771,12 @@ export type InboxListItem = {
   body?: string;
   ref?: string;
   from: string;
+  sourceApp: string;
+  actorKind?: string;
+  actorName?: string;
+  actorMember?: string;
+  intent: string;
+  contextBody?: string;
   at: string;
   unread: boolean;
   open: boolean;

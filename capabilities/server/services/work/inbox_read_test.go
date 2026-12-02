@@ -45,3 +45,33 @@ func TestInboxCursorAndGrouping(t *testing.T) {
 		t.Fatalf("unexpected groups: %+v", grouped)
 	}
 }
+
+func TestInboxActorProjection(t *testing.T) {
+	items := []InboxListItem{
+		{ID: "mention", Ref: "x/1", Kind: "notification", Note: &platform.Notification{Category: protocol.NotificationMention, Key: "mention:c1"}},
+		{ID: "private", Ref: "x/2", Kind: "notification", Note: &platform.Notification{Category: protocol.NotificationMention, Key: "mention:c2", Withheld: true}},
+		{ID: "question:q", Ref: QuestionType + "/q", Intent: "question", Task: &InboxItemTask{}},
+		{ID: "approval", Ref: ApprovalType + "/a", Intent: "approval", Task: &InboxItemTask{}},
+		{ID: "legacy", Ref: "x/3", Kind: "notification", Note: &platform.Notification{Title: "alice mentioned you"}},
+	}
+	calls := map[string]int{}
+	source := InboxSources{Records: func(typ string, q platform.Query) (InboxRecords, *platform.Error) {
+		calls[typ]++
+		switch typ {
+		case protocol.CommentType:
+			return InboxRecords{Records: []any{protocol.RecordComment{Record: platform.Record{ID: "c1"}, Target: "x/1", By: "member-a"}, protocol.RecordComment{Record: platform.Record{ID: "c2"}, Target: "x/2", By: "private"}}}, nil
+		case QuestionType:
+			return InboxRecords{Records: []any{protocol.AgentQuestion{Record: platform.Record{ID: "q"}, Caller: &protocol.AICaller{Kind: "mcp", Name: "Agent"}}}}, nil
+		case ApprovalType:
+			return InboxRecords{Records: []any{protocol.ApprovalRequest{Record: platform.Record{ID: "a"}, Requester: "member-b"}}}, nil
+		}
+		return InboxRecords{}, nil
+	}}
+	source.enrichActors(items)
+	if items[0].ActorMember != "member-a" || items[1].ActorMember != "" || items[2].ActorKind != "ai" || items[2].ActorName != "Agent" || items[3].ActorMember != "member-b" || items[4].ActorMember != "" {
+		t.Fatalf("invalid actor projection: %+v", items)
+	}
+	if calls[protocol.CommentType] != 1 || calls[QuestionType] != 1 || calls[ApprovalType] != 1 {
+		t.Fatalf("unbounded source reads: %v", calls)
+	}
+}
