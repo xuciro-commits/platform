@@ -5,6 +5,8 @@ import (
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,7 +15,59 @@ import (
 	"platformserver/platform"
 )
 
-const NoticesKept = 2000
+const (
+	NoticesKept             = 2000
+	MemberNoticesGuaranteed = 32
+)
+
+func passiveCategory(cat string) bool {
+	return cat == "" || cat == protocol.NotificationSystem
+}
+
+func evictNoticeIndex(notices []platform.Notification) int {
+	counts := make(map[string]int, 64)
+	for _, n := range notices {
+		counts[n.Member]++
+	}
+	for i, n := range notices {
+		if counts[n.Member] > MemberNoticesGuaranteed && n.Read {
+			return i
+		}
+	}
+	for i, n := range notices {
+		if counts[n.Member] > MemberNoticesGuaranteed && passiveCategory(n.Category) {
+			return i
+		}
+	}
+	for i, n := range notices {
+		if counts[n.Member] > MemberNoticesGuaranteed {
+			return i
+		}
+	}
+	for i, n := range notices {
+		if n.Read {
+			return i
+		}
+	}
+	for i, n := range notices {
+		if passiveCategory(n.Category) {
+			return i
+		}
+	}
+	return 0
+}
+
+func trimNotices(notices []platform.Notification) []platform.Notification {
+	if len(notices) <= NoticesKept {
+		return notices
+	}
+	out := slices.Clone(notices)
+	for len(out) > NoticesKept {
+		idx := evictNoticeIndex(out)
+		out = slices.Delete(out, idx, idx+1)
+	}
+	return out
+}
 
 type NoticeBoard struct {
 	mu  sync.Mutex
@@ -50,10 +104,7 @@ func (b *NoticeBoard) Post(n platform.Notification, member string) (platform.Not
 	b.seq++
 	b.ver++
 	n.ID, n.Member = fmt.Sprintf("n-%d", b.seq), member
-	b.all = append(b.all, n)
-	if len(b.all) > NoticesKept {
-		b.all = b.all[len(b.all)-NoticesKept:]
-	}
+	b.all = trimNotices(append(b.all, n))
 	return n, true
 }
 
@@ -123,15 +174,22 @@ func (b *NoticeBoard) Apply(n *acceptedformat.Notices) (int, []platform.Effect) 
 }
 
 type NoticeDraft struct {
-	notices   []platform.Notification
-	base, seq int
-	before    string
-	effects   []platform.Effect
+	priorIDs map[string]bool
+	readIDs  []string
+	notices  []platform.Notification
+	base     int
+	seq      int
+	before   string
+	effects  []platform.Effect
 }
 
 func (b *NoticeBoard) Draft() *NoticeDraft {
 	all, seq := b.State()
-	return &NoticeDraft{notices: all, base: seq, seq: seq}
+	prior := make(map[string]bool, len(all))
+	for _, n := range all {
+		prior[n.ID] = !n.Read
+	}
+	return &NoticeDraft{priorIDs: prior, notices: all, base: seq, seq: seq}
 }
 
 func (d *NoticeDraft) touch() {
@@ -144,8 +202,22 @@ func (d *NoticeDraft) Changed() bool { return d.before != "" }
 
 func (d *NoticeDraft) Clone() *NoticeDraft {
 	fork := *d
-	fork.notices, fork.effects = slices.Clone(d.notices), slices.Clone(d.effects)
+	fork.notices = slices.Clone(d.notices)
+	fork.effects = slices.Clone(d.effects)
+	fork.readIDs = slices.Clone(d.readIDs)
+	if d.priorIDs != nil {
+		fork.priorIDs = make(map[string]bool, len(d.priorIDs))
+		for k, v := range d.priorIDs {
+			fork.priorIDs[k] = v
+		}
+	}
 	return &fork
+}
+
+func (d *NoticeDraft) recordRead(id string) {
+	if d.priorIDs[id] && !slices.Contains(d.readIDs, id) {
+		d.readIDs = append(d.readIDs, id)
+	}
 }
 
 func (d *NoticeDraft) Add(n platform.Notification, read bool) (platform.Notification, bool) {
@@ -158,13 +230,17 @@ func (d *NoticeDraft) Add(n platform.Notification, read bool) (platform.Notifica
 	d.seq++
 	n.ID, n.Read = fmt.Sprintf("n-%d", d.seq), read
 	d.notices = append(d.notices, n)
-	if len(d.notices) > NoticesKept {
-		d.notices = d.notices[len(d.notices)-NoticesKept:]
-	}
 	return n, true
 }
 
-func (d *NoticeDraft) Mail(effects ...platform.Effect) { d.effects = append(d.effects, effects...) }
+func (d *NoticeDraft) Mail(effects ...platform.Effect) {
+	for _, x := range effects {
+		if x.ID != "" && slices.ContainsFunc(d.effects, func(cur platform.Effect) bool { return cur.ID == x.ID }) {
+			continue
+		}
+		d.effects = append(d.effects, x)
+	}
+}
 
 func (d *NoticeDraft) Owner(id string) (string, bool) {
 	i := slices.IndexFunc(d.notices, func(x platform.Notification) bool { return x.ID == id })
@@ -177,6 +253,9 @@ func (d *NoticeDraft) Owner(id string) (string, bool) {
 func (d *NoticeDraft) MarkRead(id string) {
 	if i := slices.IndexFunc(d.notices, func(x platform.Notification) bool { return x.ID == id }); i >= 0 {
 		d.touch()
+		if !d.notices[i].Read {
+			d.recordRead(id)
+		}
 		d.notices[i].Read = true
 	}
 }
@@ -185,6 +264,7 @@ func (d *NoticeDraft) Seen(app string, keys []string) {
 	for i, n := range d.notices {
 		if n.App == app && slices.Contains(keys, n.Key) && !n.Read {
 			d.touch()
+			d.recordRead(n.ID)
 			d.notices[i].Read = true
 		}
 	}
@@ -194,8 +274,38 @@ func (d *NoticeDraft) Saved() *acceptedformat.Notices {
 	if !d.Changed() {
 		return nil
 	}
-	return &acceptedformat.Notices{Base: d.base, Seq: d.seq, Before: d.before,
-		Notices: slices.Clone(d.notices), Effects: slices.Clone(d.effects)}
+	trimmed := trimNotices(d.notices)
+	kept := make(map[string]bool, len(trimmed))
+	for _, x := range trimmed {
+		kept[x.ID] = true
+	}
+	var evictedReads []string
+	for _, id := range d.readIDs {
+		if !kept[id] {
+			evictedReads = append(evictedReads, id)
+		}
+	}
+	slices.Sort(evictedReads)
+	return &acceptedformat.Notices{
+		Base:    d.base,
+		Seq:     d.seq,
+		Before:  d.before,
+		ReadIDs: evictedReads,
+		Notices: trimmed,
+		Effects: slices.Clone(d.effects),
+	}
+}
+
+func parseNoticeSeq(id string) (int, bool) {
+	raw, ok := strings.CutPrefix(id, "n-")
+	if !ok || raw == "" {
+		return 0, false
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n <= 0 || fmt.Sprintf("n-%d", n) != id {
+		return 0, false
+	}
+	return n, true
 }
 
 func (b *NoticeBoard) Check(n *acceptedformat.Notices) error {
@@ -212,6 +322,8 @@ func (b *NoticeBoard) Check(n *acceptedformat.Notices) error {
 	for _, x := range current {
 		prior[x.ID] = x
 	}
+	var addedNotices []platform.Notification
+	prevNewSeq := n.Base
 	for _, x := range n.Notices {
 		if x.ID == "" || x.App == "" || x.Member == "" || x.At.IsZero() || ids[x.ID] {
 			return fmt.Errorf("notification result has an invalid notification")
@@ -222,41 +334,48 @@ func (b *NoticeBoard) Check(n *acceptedformat.Notices) error {
 			if p != x || prior[x.ID].Read && !x.Read {
 				return fmt.Errorf("notification result rewrites an existing notice")
 			}
+		} else {
+			num, ok := parseNoticeSeq(x.ID)
+			if !ok || num <= prevNewSeq || num > n.Seq {
+				return fmt.Errorf("notification result numbering differs")
+			}
+			prevNewSeq = num
+			addedNotices = append(addedNotices, x)
 		}
 	}
-	expected := current
+	readEvicted := map[string]bool{}
+	for i, id := range n.ReadIDs {
+		p, ok := prior[id]
+		if !ok || p.Read || ids[id] || readEvicted[id] || (i > 0 && n.ReadIDs[i-1] >= id) {
+			return fmt.Errorf("notification result has invalid evicted read state")
+		}
+		readEvicted[id] = true
+	}
+	allocated := n.Seq - n.Base
+	if len(addedNotices) > allocated {
+		return fmt.Errorf("notification result omits an allocated notice")
+	}
+	if len(current)+allocated <= NoticesKept && (len(addedNotices) != allocated || len(n.ReadIDs) != 0) {
+		return fmt.Errorf("notification result omits an allocated notice")
+	}
+	expected := slices.Clone(current)
 	for i, x := range expected {
-		if found := slices.IndexFunc(n.Notices, func(n platform.Notification) bool { return n.ID == x.ID }); found >= 0 {
+		if readEvicted[x.ID] {
+			expected[i].Read = true
+		} else if found := slices.IndexFunc(n.Notices, func(cand platform.Notification) bool { return cand.ID == x.ID }); found >= 0 {
 			expected[i].Read = n.Notices[found].Read
 		}
 	}
-	added := 0
-	for _, x := range n.Notices {
-		if _, known := prior[x.ID]; !known {
-			added++
-			want := n.Base + added
-			if n.Seq-n.Base > NoticesKept {
-				want = n.Seq - NoticesKept + added
-			}
-			if x.ID != fmt.Sprintf("n-%d", want) {
-				return fmt.Errorf("notification result numbering differs")
-			}
-			expected = append(expected, x)
-		}
-	}
-	if added != min(n.Seq-n.Base, NoticesKept) {
-		return fmt.Errorf("notification result omits an allocated notice")
-	}
-	if len(expected) > NoticesKept {
-		expected = expected[len(expected)-NoticesKept:]
-	}
+	expected = trimNotices(append(expected, addedNotices...))
 	if !reflect.DeepEqual(expected, n.Notices) {
 		return fmt.Errorf("notification result omits or reorders existing notices")
 	}
+	effectIDs := map[string]bool{}
 	for _, effect := range n.Effects {
-		if effect.ID == "" || effect.Endpoint == "" || effect.State != "pending" || effect.At.IsZero() {
+		if effect.ID == "" || effect.Endpoint == "" || effect.State != "pending" || effect.At.IsZero() || effectIDs[effect.ID] {
 			return fmt.Errorf("notification result has an invalid mail intent")
 		}
+		effectIDs[effect.ID] = true
 	}
 	return nil
 }

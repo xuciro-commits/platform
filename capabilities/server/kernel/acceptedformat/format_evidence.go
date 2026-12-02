@@ -64,6 +64,7 @@ type Notices struct {
 	Base    int                     `json:"base"`
 	Seq     int                     `json:"seq"`
 	Before  string                  `json:"before"`
+	ReadIDs []string                `json:"readIds,omitempty"`
 	Notices []platform.Notification `json:"notices"`
 	Effects []platform.Effect       `json:"effects,omitempty"`
 }
