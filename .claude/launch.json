@@ -4,8 +4,21 @@
     {
       "name": "frontend",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["--dir", "frontend", "dev"],
+      "runtimeArgs": [
+        "--dir",
+        "frontend",
+        "dev"
+      ],
       "port": 8496
+    },
+    {
+      "name": "frontend-host",
+      "runtimeExecutable": "make",
+      "runtimeArgs": [
+        "frontend-host"
+      ],
+      "port": 18511,
+      "url": "http://127.0.0.1:18511"
     }
   ]
 }
