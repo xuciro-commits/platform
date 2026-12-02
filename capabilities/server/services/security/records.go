@@ -1,6 +1,7 @@
 package security
 
 import (
+	pb "platformkernel/gen/platform/kernel/v1alpha1"
 	"platformserver/kernel/protocol"
 	"platformserver/kernel/records"
 	"platformserver/platform"
@@ -42,6 +43,18 @@ func (a Authorizer) Member(m platform.Member) platform.Member {
 	grants := slices.DeleteFunc(slices.Clone(current.Grants), func(grant platform.Grant) bool { return !m.Holds(grant.App, grant.Role) })
 	m.Roles, m.Grants, m.Status = roles, grants, current.Status
 	return m
+}
+
+func (a Authorizer) WorkspaceExportClearance(store *records.Store, m platform.Member) *platform.Error {
+	current, _ := a.sources.LookupMember(m.ID)
+	for _, typ := range store.SortedTypes() {
+		for _, field := range typ.Info().Fields {
+			if field.Markings != nil && (field.Markings.Level == "restricted" || !field.ClearedFor(current)) {
+				return &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED, Message: "Field markings prevent a complete workspace export"}
+			}
+		}
+	}
+	return nil
 }
 
 func passGate(reason string) platform.AuthorizationGate {
@@ -177,7 +190,7 @@ func (a Authorizer) Authorize(store *records.Store, c platform.Caller, q platfor
 			if !known && q.Action != "" {
 				continue
 			}
-			allowed := known && field.ReadsAny(c.RolesIn(et.Info().Type), c.Rules()) && !(c.AIContext && field.AIInput != nil && !*field.AIInput)
+			allowed := known && field.ReadableFor(c.Member, c.RolesIn(et.Info().Type), c.Rules())
 			if et.Info().Type == protocol.KnowledgeDocumentType && q.Kind == "derive" {
 				allowed = a.sources.KnowledgeReadable(store, c.Member, q.Record, name)
 			}
@@ -189,6 +202,10 @@ func (a Authorizer) Authorize(store *records.Store, c platform.Caller, q platfor
 				if c.Automation && c.App == et.Info().App && !(c.AIContext && field.AIInput != nil && !*field.AIInput) {
 					allowed = true
 				}
+				allowed = allowed && field.ClearedFor(c.Member)
+			}
+			if q.Kind == "export" && field.Markings != nil && field.Markings.Level == "restricted" {
+				allowed = false
 			}
 			if !allowed {
 				if slices.Contains([]string{"read", "derive", "export"}, q.Kind) {

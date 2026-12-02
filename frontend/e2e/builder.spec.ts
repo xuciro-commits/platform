@@ -253,6 +253,7 @@ test("gate: a builder creates a type with fields, states and a transition, publi
   await createType.getByRole("button", { name: "Create", exact: true }).click();
   await expect(createType).toBeHidden();
   await expect(page.getByRole("heading", { level: 1, name: "Gate item", exact: true })).toBeVisible();
+  const definitionURL = page.url();
   const press = async (name: string) => {
     const button = page.getByRole("button", { name, exact: true });
     await expect(button).toBeEnabled();
@@ -299,6 +300,32 @@ test("gate: a builder creates a type with fields, states and a transition, publi
   const confirm = page.getByRole("alertdialog");
   await confirm.getByRole("button", { name: "Activate gate item", exact: true }).click();
   await expect(page.getByText("Active", { exact: true }).first()).toBeVisible();
+  await edit(page, "Quantity");
+  const quantityInput = page.getByRole("spinbutton", { name: "Quantity", exact: true });
+  await quantityInput.fill("743");
+  await quantityInput.press("Enter");
+  await expect(property(page, "Quantity")).toContainText("743");
+  const recordURL = page.url();
+
+  await page.goto(definitionURL);
+  const quantity = page.getByRole("row", { name: /quantity/i });
+  await quantity.getByRole("button", { name: /Row actions/ }).click();
+  await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+  const field = page.getByRole("dialog", { name: "Edit row" });
+  await field.getByRole("combobox", { name: /^Classification/ }).click();
+  await page.getByRole("option", { name: "confidential", exact: true }).click();
+  await field.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(quantity.getByRole("cell", { name: "confidential", exact: true })).toBeVisible();
+  await press("Publish");
+  await publish.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(publish).toBeHidden();
+
+  await page.goto(recordURL);
+  await expect(page.getByText("Quantity", { exact: true })).toBeVisible();
+  await expect(page.getByText("Cannot view", { exact: true })).toBeVisible();
+  await submit(page, "platform.marking.save", "platform.marking", "confidential", { title: "Confidential", members: ["admin-1"] });
+  await page.reload();
+  await expect(property(page, "Quantity")).toContainText("743");
 });
 
 });

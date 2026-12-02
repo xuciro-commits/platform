@@ -22,12 +22,12 @@ import { ParameterInput } from "./ParameterInput";
 import { enterable } from "./fieldRules";
 import { present, shown } from "./values";
 
-type DefinitionRow = Values & { name?: string; title?: string; role?: string; from?: string[]; transaction?: Api.BusinessTxn };
+type DefinitionRow = Values & { name?: string; title?: string; role?: string; from?: string[]; markings?: Api.MarkingSet; transaction?: Api.BusinessTxn };
 type Slot = "fields" | "states" | "actions" | "access";
 const fromStates = "from";
 const slots: Slot[] = ["fields", "states", "actions", "access"];
 const metadata = {
-  fields: { title: "Fields", add: "Add field", show: ["name", "title", "type", "group"], edit: ["name", "title", "type", "choices", "ref", "required", "search", "group", "aside", "when", "default", "formula"] },
+  fields: { title: "Fields", add: "Add field", show: ["name", "title", "type", "group", "markings"], edit: ["name", "title", "type", "choices", "ref", "required", "search", "group", "aside", "when", "default", "formula"] },
   states: { title: "States", add: "Add state", show: ["name", "title", "tone"], edit: ["name", "title", "tone", "description"] },
   actions: { title: "Transitions", add: "Add transition", show: ["name", "title", fromStates, "to"], edit: ["name", "title", fromStates, "to", "description"] },
   access: { title: "Access", add: "Add access rule", show: ["role", "read", "create", "edit", "archive"], edit: ["role", "read", "create", "edit", "archive"] },
@@ -107,6 +107,8 @@ function DefinitionTable({ slot, field, rows, fields: objectFields, states, acce
   const busy = saving || refreshing;
   const [creatingTransition, setCreatingTransition] = useState(false);
   const [creatingAction, setCreatingAction] = useState(false);
+  const markingRead = useRead<Api.Marking[]>(slot === "fields" ? "/v1/markings" : null);
+  const compartments = markingRead.status === "ready" ? markingRead.data.filter((marking) => !marking.classification) : [];
   const actionDomain = encodeURIComponent(JSON.stringify([["object", "=", subject]]));
   const linkedActions = useRead<Api.RecordPage>(slot === "actions" && bound ? `/v1/records/build.actiontype?domain=${actionDomain}&limit=200` : null);
   const linkedRows: DefinitionRow[] = slot === "actions" && bound && linkedActions.status === "ready"
@@ -126,7 +128,7 @@ function DefinitionTable({ slot, field, rows, fields: objectFields, states, acce
     { name: fromStates, title: "From states", type: "text", required: true },
     { name: "description", title: "Description", type: "text" },
   ] as Api.FieldInfo[] : [];
-  const label = (name: string) => name === "to" ? t("To state") : name === fromStates ? t("From states") : t(columns.find((column) => column.name === name)?.title ?? name);
+  const label = (name: string) => name === "to" ? t("To state") : name === fromStates ? t("From states") : name === "markings" ? t("Markings") : t(columns.find((column) => column.name === name)?.title ?? name);
   const canWrite = Boolean(save && !bound);
   const canMove = slot === "fields" && canWrite && !busy;
   const applying = async (next: DefinitionRow[]) => {
@@ -153,6 +155,11 @@ function DefinitionTable({ slot, field, rows, fields: objectFields, states, acce
   const show = (row: DefinitionRow, name: string) => {
     if (name === "to") return targetOf(row) ?? "";
     if (name === "type" || name === "tone" || name === "read") return t(shown(row[name]));
+    if (name === "markings") {
+      const level = row.markings?.level;
+      const labels = (row.markings?.compartments ?? []).map((id) => compartments.find((marking) => marking.id === id)?.title ?? id);
+      return [...(level && level !== "internal" ? [t(level)] : []), ...labels].join(", ");
+    }
     const column = columns.find((item) => item.name === name);
     return column ? present(column, row[name]) : shown(row[name]);
   };
@@ -223,7 +230,7 @@ function DefinitionTable({ slot, field, rows, fields: objectFields, states, acce
         />
       )}
       {editing && slot !== "access" && (
-        <DefinitionForm slot={slot} row={editing.row} field={field} fields={objectFields} states={states} entities={entities} subject={subject}
+        <DefinitionForm slot={slot} row={editing.row} field={field} fields={objectFields} states={states} entities={entities} subject={subject} compartments={compartments}
           title={editing.index < 0 ? t(schema.add) : t("Edit row")} busy={busy} failure={failure} label={label}
           close={() => !busy && setEditing(undefined)}
           save={(row) => {
@@ -274,8 +281,9 @@ function DefinitionTable({ slot, field, rows, fields: objectFields, states, acce
   );
 }
 
-function DefinitionForm({ slot, row, field, fields, states, entities, subject, title, busy, failure, label, close, save }: {
+function DefinitionForm({ slot, row, field, fields, states, entities, subject, compartments, title, busy, failure, label, close, save }: {
   slot: Exclude<Slot, "access">; row: DefinitionRow; field: Api.FieldInfo; fields: DefinitionRow[]; states: DefinitionRow[]; entities: Api.EntityInfo[]; subject: string;
+  compartments: Api.Marking[];
   title: string; busy: boolean; failure: string; label: (name: string) => string; close: () => void; save: (row: DefinitionRow) => void;
 }) {
   const [values, setValues] = useState(row);
@@ -304,6 +312,7 @@ function DefinitionForm({ slot, row, field, fields, states, entities, subject, t
   const apply = () => {
     const next = { ...values };
     if (slot === "fields" && next.type !== "reference") delete next.ref;
+    if (next.markings && (!next.markings.level || next.markings.level === "internal") && !next.markings.compartments?.length) delete next.markings;
     if (slot === "actions" && to !== targetOf(row)) {
       next.transaction = {
         ...row.transaction,
@@ -342,6 +351,19 @@ function DefinitionForm({ slot, row, field, fields, states, entities, subject, t
                 options={(name === "formula" ? expressions?.operands : expressions?.defaults) ?? []} issues={expressions?.issues ?? []}
                 onChange={(value) => set(name, value)} />
             ))}
+            {slot === "fields" && (
+              <>
+                <Selector label={t("Classification")} value={values.markings?.level ?? "internal"}
+                  options={["internal", "confidential", "restricted"].map((value) => ({ value, label: t(value) }))}
+                  onChange={(level) => set("markings", { ...values.markings, level })} />
+                {compartments.length > 0 && (
+                  <MultiSelector label={t("Compartment markings")} value={values.markings?.compartments ?? []} hasSearch
+                    options={compartments.filter((marking) => !marking.archived || values.markings?.compartments?.includes(marking.id))
+                      .map((marking) => ({ value: marking.id, label: marking.title }))}
+                    onChange={(next) => set("markings", { ...values.markings, compartments: next })} />
+                )}
+              </>
+            )}
             {slot === "actions" && (
               <>
                 <MultiSelector label={label(fromStates)} options={stateOptions} value={values.from ?? []} onChange={(value) => set(fromStates, value)} />

@@ -12,7 +12,7 @@ import (
 func LiveField(c platform.Caller, info platform.RecordTypeInfo, field platform.FieldInfo, record any, lookup func(string) (platform.RecordTypeInfo, bool), at time.Time) (platform.ExprValue, []string) {
 	kind := platform.RuleFieldKind(field.Type)
 	value := platform.ExprValue{Kind: kind, Status: "withheld"}
-	if !field.ReadsAny(c.RolesIn(info.Type), c.Rules()) {
+	if !field.ReadableFor(c.Member, c.RolesIn(info.Type), c.Rules()) {
 		return value, nil
 	}
 	expr, ok := info.LiveRules[field.Name]

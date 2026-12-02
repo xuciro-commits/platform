@@ -51,7 +51,7 @@ type Host struct {
 	Templates           func() []runtimeprotocol.TenantTemplate
 	CreateTenant        func(runtimeprotocol.CreateTenantRequest, string) (*Tenant, error)
 	CreateWorkspace     func(context.Context, runtimeprotocol.CreateWorkspaceRequest, string) (runtimeprotocol.CreateWorkspaceAnswer, bool, error)
-	ExportWorkspace     func(context.Context, *Tenant) ([]byte, error)
+	ExportWorkspace     func(context.Context, *Tenant, platform.Member) ([]byte, error)
 	ImportWorkspace     func(context.Context, []byte, string) (runtimeprotocol.ImportWorkspaceAnswer, error)
 	OnWorkspaceStep     func(string) error
 	PackageIndex        *runtimeprotocol.PackageIndex

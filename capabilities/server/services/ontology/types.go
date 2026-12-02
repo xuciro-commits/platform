@@ -75,6 +75,7 @@ type LedgerDepletion struct {
 }
 
 type Field struct {
+	Markings    *platform.MarkingSet   `json:"markings,omitempty" type:"json" field:"aside" title:"Markings"`
 	AIInput     *bool                  `json:"aiInput,omitempty" title:"AI context" help:"Allow AI context"`
 	SourceType  string                 `json:"sourceType,omitempty" choices:"record,user-input,external-input,generated" title:"Text source" help:"Text source type"`
 	Property    *platform.AssetBinding `json:"property,omitempty" type:"json" field:"aside"`

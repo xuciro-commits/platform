@@ -420,6 +420,15 @@ func ValidateObjectInstallation(c platform.Caller, record Object, env ObjectInst
 	previous, _ := publication.Read[Object](current.Published)
 	changed, compatible := false, false
 	if previous.Name != "" {
+		if !c.Replaying {
+			nextMarkings := derivedFieldMarkings(record.Fields)
+			for name, before := range derivedFieldMarkings(previous.Fields) {
+				after := nextMarkings[name]
+				if !after.Includes(before) {
+					return fmt.Errorf("Published field markings cannot be weakened")
+				}
+			}
+		}
 		prior, next := previous, record
 		prior.View, next.View = nil, nil
 		prior.Ask, next.Ask = nil, nil

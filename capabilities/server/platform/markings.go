@@ -37,6 +37,10 @@ func (s MarkingSet) Cleared(m Member) bool {
 	return MarkingCleared(m, s.Level) && !slices.ContainsFunc(s.Compartments, func(id string) bool { return !slices.Contains(m.Markings, id) })
 }
 
+func (s MarkingSet) Includes(prior MarkingSet) bool {
+	return MarkingRank(s.Level) >= MarkingRank(prior.Level) && !slices.ContainsFunc(prior.Compartments, func(id string) bool { return !slices.Contains(s.Compartments, id) })
+}
+
 func (s MarkingSet) Without(markings []string) MarkingSet {
 	if slices.Contains(markings, s.Level) {
 		s.Level = "internal"

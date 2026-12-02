@@ -264,7 +264,7 @@ func RuleContext(c platform.Caller, expr platform.Expr, spec platform.RuleReadSp
 	}
 	for _, field := range info.Fields {
 		value := platform.ExprValue{Kind: platform.RuleFieldKind(field.Type), Status: "missing"}
-		if !field.ReadsAny(c.RolesIn(info.Type), c.Rules()) {
+		if !field.ReadableFor(c.Member, c.RolesIn(info.Type), c.Rules()) {
 			value.Status = "withheld"
 		} else if raw, ok := values[field.Name]; ok {
 			value.Status = "value"
@@ -536,7 +536,7 @@ func RuleContext(c platform.Caller, expr platform.Expr, spec platform.RuleReadSp
 					continue
 				}
 				v := platform.ExprValue{Kind: platform.RuleFieldKind(field.Type), Status: "missing"}
-				if !field.ReadsAny(c.RolesIn(object.Type), c.Rules()) {
+				if !field.ReadableFor(c.Member, c.RolesIn(object.Type), c.Rules()) {
 					v.Status = "withheld"
 					collection.Withheld = true
 				} else if field.Provenance == "live" {

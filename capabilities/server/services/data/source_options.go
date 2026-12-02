@@ -65,7 +65,7 @@ func (o *Owner) ReadOptions(c platform.Caller, name string, inputs json.RawMessa
 		info, ok := o.lookupEntity(in.Object)
 		roles := c.Member.RolesIn(in.Object)
 		for _, field := range info.Fields {
-			if ok && !field.ReadOnly && !field.Supplemental && !field.Internal && field.Type != "lines" && field.ReadsAny(roles) && field.WritesAny(roles) {
+			if ok && !field.ReadOnly && !field.Supplemental && !field.Internal && field.Type != "lines" && field.ReadableFor(c.Member, roles) && field.WritesAny(roles) {
 				out = append(out, Option{Value: field.Name, Label: field.Title})
 			}
 		}

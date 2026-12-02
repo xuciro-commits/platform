@@ -167,7 +167,7 @@ func (projection DefinitionProjection) Page(def platform.Definition) (platform.D
 			}
 			edit.Fields = slices.DeleteFunc(slices.Clone(edit.Fields), func(name string) bool {
 				field, ok := info.Field(name)
-				return !ok || field.ReadOnly || !field.WritesAny(m.RolesIn(info.Type))
+				return !ok || field.ReadOnly || !field.ClearedFor(m) || !field.WritesAny(m.RolesIn(info.Type))
 			})
 			if len(edit.Fields) == 0 {
 				continue
@@ -187,7 +187,7 @@ func (projection DefinitionProjection) Page(def platform.Definition) (platform.D
 			source, ok := entities[function.Object]
 			if !ok || slices.ContainsFunc(function.Fields, func(name string) bool {
 				field, ok := source.Field(name)
-				return !ok || !field.ReadsAny(m.RolesIn(source.Type))
+				return !ok || !field.ReadableFor(m, m.RolesIn(source.Type))
 			}) {
 				continue
 			}

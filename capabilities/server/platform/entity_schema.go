@@ -26,6 +26,12 @@ func (f FieldInfo) ReadsAny(roles []string, engines ...RuleEngine) bool {
 	return propertyPolicyOf("read", f, engines...).allows(roles)
 }
 
+func (f FieldInfo) ClearedFor(m Member) bool { return f.Markings == nil || f.Markings.Cleared(m) }
+
+func (f FieldInfo) ReadableFor(m Member, roles []string, engines ...RuleEngine) bool {
+	return f.ClearedFor(m) && f.ReadsAny(roles, engines...) && !(m.AIContext && f.AIInput != nil && !*f.AIInput)
+}
+
 func (f FieldInfo) WritesAny(roles []string, engines ...RuleEngine) bool {
 	if len(roles) == 0 {
 		roles = []string{""}

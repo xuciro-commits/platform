@@ -43,12 +43,12 @@ func signedInAs(directory ScopeDirectory, members []string, day platform.Date) [
 func FieldView(m platform.Member, source platform.RecordTypeInfo) (view platform.RecordTypeInfo, hidden []platform.FieldInfo) {
 	roles := m.RolesIn(source.Type)
 	readable := func(f platform.FieldInfo) bool {
-		if !f.ReadsAny(roles) || m.AIContext && f.AIInput != nil && !*f.AIInput {
+		if !f.ReadableFor(m, roles) {
 			return false
 		}
 		if f.AliasOf != "" {
 			target, found := source.Field(f.AliasOf)
-			return found && target.ReadsAny(roles) && !(m.AIContext && target.AIInput != nil && !*target.AIInput)
+			return found && target.ReadableFor(m, roles)
 		}
 		return true
 	}

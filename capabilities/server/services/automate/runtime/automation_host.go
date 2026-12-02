@@ -172,7 +172,7 @@ func ReadRecordPath(c platform.Caller, typ, id string, path []string, now time.T
 		if slices.Contains(withheld, name) {
 			return nil, nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "Live field is withheld")
 		}
-		if !known || !declared || !field.ReadsAny(c.RolesIn(info.Type), c.Rules()) {
+		if !known || !declared || !field.ReadableFor(c.Member, c.RolesIn(info.Type), c.Rules()) {
 			return nil, nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "Record input is unavailable to this member")
 		}
 		permission := c.Authorize(platform.AuthzRequest{Principal: c.ID, Tenant: c.Tenant, Kind: "read", Type: typ, Record: id, Fields: []string{name}}, now)

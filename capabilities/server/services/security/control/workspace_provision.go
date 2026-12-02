@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	pb "platformkernel/gen/platform/kernel/v1alpha1"
 	"platformserver/kernel/protocol"
 	"platformserver/platform"
 )
@@ -280,18 +281,26 @@ func MayImportWorkspace(hostAdmin, selfService bool, owner IdentityOwner, subjec
 
 var ErrWorkspaceForbidden = errors.New("You must be an active administrator of the workspace to import it")
 
-func ServeWorkspaceExport[T any](w http.ResponseWriter, r *http.Request, tenant string, live T, export func(context.Context, T) ([]byte, error)) {
+func ServeWorkspaceExport[T any](w http.ResponseWriter, r *http.Request, tenant string, live T, m platform.Member, export func(context.Context, T, platform.Member) ([]byte, error)) {
 	if export == nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusNotImplemented)
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": "This host does not export workspaces"})
 		return
 	}
-	raw, err := export(r.Context(), live)
+	raw, err := export(r.Context(), live, m)
 	if err != nil {
+		status, message := http.StatusConflict, err.Error()
+		var refusal *platform.Error
+		if errors.As(err, &refusal) {
+			message = cmp.Or(refusal.Message, message)
+			if refusal.Code == pb.ErrorCode_ERROR_CODE_POLICY_DENIED {
+				status = http.StatusForbidden
+			}
+		}
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusConflict)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
 		return
 	}
 	w.Header().Set("Content-Type", "application/gzip")

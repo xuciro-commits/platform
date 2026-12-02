@@ -43,7 +43,7 @@ func CheckStoredFormulas(o Object, lookup func(string) (platform.RecordTypeInfo,
 				return refuse("window")
 			}
 			if e.Ref != "" {
-				if name, ok := strings.CutPrefix(e.Ref, "item."); ok {
+				if name, ok := cutElementField(e); ok {
 					if strings.Contains(name, ".") {
 						return refuse(e.Ref)
 					}
@@ -123,4 +123,11 @@ func CheckStoredFormulas(o Object, lookup func(string) (platform.RecordTypeInfo,
 		}
 	}
 	return nil
+}
+
+func cutElementField(e platform.Expr) (string, bool) {
+	if name, ok := strings.CutPrefix(e.Ref, "item."); ok {
+		return name, true
+	}
+	return "", false
 }

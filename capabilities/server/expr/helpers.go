@@ -2,7 +2,7 @@ package expr
 
 import "slices"
 
-func Refs(expression Expr) []string {
+func (expression Expr) Refs() []string {
 	var out []string
 	var visit func(Expr)
 	visit = func(current Expr) {

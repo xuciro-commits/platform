@@ -31,13 +31,18 @@ func TestInvariantK49LiveDerivedReadsCurrentSources(t *testing.T) {
 		map[string]any{"op": "=", "kind": "boolean", "args": []any{path, map[string]any{"kind": "choice", "lit": map[string]any{"value": "active"}}}},
 		map[string]any{"kind": "integer", "lit": map[string]any{"value": 0}}, map[string]any{"kind": "integer", "lit": map[string]any{"value": 1}},
 	}}}
-	sets := []platform.RecordSet{{Name: "lines", Object: line, Direction: "inverse", From: "lines", Limit: 200, Order: []platform.RecordSetSort{{Expr: platform.ExprReference("text", "id")}}}}
+	sets := []platform.RecordSet{{Name: "lines", Object: line, Direction: "inverse", From: "lines", Limit: 200, Order: []platform.RecordSetSort{{Expr: platform.ExprReference("integer", "rank")}}}}
 	reads := &platform.RuleReadSpec{Collections: map[string]platform.RuleCollection{"lines": {App: build.ID, Object: line, Set: "lines", Policy: "complete"}}}
 	access := []ontology.Access{{Role: "reader", Read: "all"}}
 	declare("SOURCE", "source", []map[string]any{{"name": "status", "title": "Status", "type": "choice", "choices": "active,inactive", "required": true}}, map[string]any{"access": []ontology.Access{{Role: "reader", Read: "none"}}})
 	publish("SOURCE")
 	declare("ROOT", "root", []map[string]any{{"name": "invalid", "title": "Invalid", "type": "integer", "live": agg}, {"name": "note", "title": "Note", "type": "text"}}, map[string]any{"sets": sets, "reads": reads, "access": access})
-	declare("LINE", "line", []map[string]any{{"name": "root", "title": "Root", "type": "reference", "ref": root, "inverse": "lines", "required": true}, {"name": "source", "title": "Source", "type": "reference", "ref": source}}, map[string]any{"access": access})
+	lineFields := []map[string]any{
+		{"name": "root", "title": "Root", "type": "reference", "ref": root, "inverse": "lines", "required": true},
+		{"name": "source", "title": "Source", "type": "reference", "ref": source},
+		{"name": "rank", "title": "Rank", "type": "integer"},
+	}
+	declare("LINE", "line", lineFields, map[string]any{"access": access})
 	publish("LINE")
 	zero := platform.Expr{Kind: "integer", Lit: &platform.ExprLiteral{Value: platform.Raw(0)}}
 	guard := platform.Expr{Op: "=", Kind: "boolean", Args: []platform.Expr{platform.ExprReference("integer", "invalid"), zero}}
@@ -101,6 +106,11 @@ func TestInvariantK49LiveDerivedReadsCurrentSources(t *testing.T) {
 	fresh := live.restore(t, live.entries, seats...)
 	if v, _ := read(fresh, fresh.member(t)); v["invalid"] != float64(1) {
 		t.Fatalf("replay live: %v", v)
+	}
+	lineFields[2]["markings"] = map[string]any{"level": "confidential"}
+	live.accept(t, "build.object.edit", build.ObjectType, "LINE", map[string]any{"fields": lineFields})
+	if _, refusal := live.Submit(live.member(t), live.submission("build.object.publish", build.ObjectType, "LINE", nil), invariantClock); refusal == nil || !strings.Contains(refusal.Message, "invariantproject.root.invalid needs its source markings") {
+		t.Fatalf("a derived field must cover its collection's sort markings: %v", refusal)
 	}
 	for _, q := range []platform.Query{{Sort: []string{"invalid"}}, {Domain: platform.Raw([][]any{{"invalid", "=", 1}})}} {
 		if _, refusal := live.Records(t.Context(), live.member(t), root, q, invariantClock); refusal == nil {

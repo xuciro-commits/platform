@@ -29,7 +29,7 @@ func (t *Owner) liveValue(store *records.Store, c platform.Caller, info platform
 			ID string `json:"id"`
 		}
 		_ = json.Unmarshal(platform.Raw(record), &header)
-		if field.ReadsAny(c.RolesIn(info.Type), c.Rules()) {
+		if field.ReadableFor(c.Member, c.RolesIn(info.Type), c.Rules()) {
 			d := c.Authorize(platform.AuthzRequest{Principal: c.ID, Tenant: c.Tenant, Kind: "read", Type: info.Type, Record: header.ID, Fields: []string{field.Name}}, at)
 			if d.Allow && len(d.Withheld) == 0 {
 				if reversed, err := store.LedgerReversed(info.Type, header.ID); err == nil {

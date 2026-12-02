@@ -251,6 +251,7 @@ func (s Scope) LevelFor(roles []string, authorization AuthorizationEngine) strin
 }
 
 type FieldInfo struct {
+	Markings     *MarkingSet       `json:"markings,omitempty"`
 	AIInput      *bool             `json:"aiInput,omitempty"`
 	SourceType   string            `json:"sourceType,omitempty" enum:"record,user-input,external-input,generated"`
 	Constraints  *InputConstraints `json:"constraints,omitempty"`

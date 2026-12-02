@@ -199,7 +199,7 @@ func (a *Service) ReadWith(c platform.Caller, name string, inputs json.RawMessag
 		return out, nil
 	}
 	for _, field := range info.Fields {
-		if (field.Type == "date" || field.Type == "datetime") && !field.Internal && field.ReadsAny(roles) {
+		if (field.Type == "date" || field.Type == "datetime") && !field.Internal && field.ReadableFor(c.Member, roles) {
 			out = append(out, option{Value: field.Name, Label: cmp.Or(field.Title, field.Name)})
 		}
 	}

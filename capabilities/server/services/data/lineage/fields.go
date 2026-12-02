@@ -2,7 +2,6 @@ package lineage
 
 import (
 	"fmt"
-	ruleexpr "platformserver/expr"
 	"platformserver/services/ontology"
 	"slices"
 	"strings"
@@ -152,7 +151,7 @@ func Fields(g Graph, in Input) ([]FieldNode, []FieldEdge) {
 				state := fieldState{certainty: "derived"}
 				used := map[string]bool{}
 				if step.FormulaExpr != nil {
-					for _, ref := range ruleexpr.Refs(*step.FormulaExpr) {
+					for _, ref := range step.FormulaExpr.Refs() {
 						used[fieldRef(ref)] = true
 					}
 				} else if fields, err := platform.FormulaFields(step.Formula); err == nil {

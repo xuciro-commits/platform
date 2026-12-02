@@ -227,6 +227,11 @@ func describeFields(e Entity, t reflect.Type, from int, typeOf func(reflect.Type
 			f.AIInput = &allowed
 		}
 		f.AliasOf = sf.Tag.Get("alias")
+		if raw := sf.Tag.Get("markings"); raw != "" {
+			if err := json.Unmarshal([]byte(raw), &f.Markings); err != nil {
+				return nil, fmt.Errorf("%s.%s markings: %w", e.Type, name, err)
+			}
+		}
 		if f.SourceType != "" && !slices.Contains([]string{"record", "user-input", "external-input", "generated"}, f.SourceType) {
 			return nil, fmt.Errorf("field %s has an unknown source type", name)
 		}

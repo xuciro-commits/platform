@@ -182,7 +182,7 @@ func checkQueries(p platform.Page, inputScope string) error {
 			}
 		}
 		if q.Filter != nil {
-			for _, ref := range ruleexpr.Refs(*q.Filter) {
+			for _, ref := range q.Filter.Refs() {
 				name, ok := strings.CutPrefix(ref, "root.")
 				if !ok {
 					continue

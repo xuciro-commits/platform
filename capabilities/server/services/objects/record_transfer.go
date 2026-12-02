@@ -193,7 +193,7 @@ func NewExport(info platform.RecordTypeInfo) *Export {
 	e.w = csv.NewWriter(&e.buf)
 	header := []string{"id"}
 	for _, f := range info.Fields {
-		if f.Type != "lines" {
+		if f.Type != "lines" && (f.Markings == nil || f.Markings.Level != "restricted") {
 			e.fields, header = append(e.fields, f), append(header, f.Name)
 		}
 	}

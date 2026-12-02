@@ -2376,6 +2376,7 @@ export type FieldFormat = {
 };
 
 export type FieldInfo = {
+  markings?: MarkingSet;
   aiInput?: boolean;
   sourceType?: "record" | "user-input" | "external-input" | "generated";
   constraints?: InputConstraints;
@@ -3282,6 +3283,11 @@ export type Marking = {
   declassifierTeams?: string[];
 };
 
+export type MarkingSet = {
+  level?: string;
+  compartments?: string[];
+};
+
 export type MeTenant = {
   id: string;
   name?: string;
@@ -4006,6 +4012,7 @@ export type OnboardingPackageReviewRequest = {
 };
 
 export type OntologyField = {
+  markings?: MarkingSet;
   aiInput?: boolean;
   sourceType?: "record" | "user-input" | "external-input" | "generated";
   property?: AssetBinding;

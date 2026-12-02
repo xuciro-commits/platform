@@ -77,7 +77,7 @@ func columns(info platform.RecordTypeInfo) []column {
 		return slices.ContainsFunc(info.Fields, func(f platform.FieldInfo) bool { return ident(f.Name) == c.name })
 	})
 	for _, f := range info.Fields {
-		if len(f.Read) > 0 {
+		if len(f.Read) > 0 || f.Markings != nil {
 			continue
 		}
 		read := func(project func(reflect.Value) any) func(reflect.Value) any {
@@ -215,6 +215,22 @@ func (p *SQLProjection) refresh(ctx context.Context) error {
 				return err
 			}
 		}
+		var marked []string
+		for _, field := range info.Fields {
+			if field.Markings != nil {
+				marked = append(marked, field.Name)
+			}
+		}
+		if len(marked) > 0 {
+			if _, err := tx.Exec(ctx, fmt.Sprintf(`update %s set fields = coalesce((
+				select jsonb_agg(delta order by ord) from jsonb_array_elements(fields) with ordinality as entries(delta, ord)
+				where delta->>'field' <> all($1::text[])), '[]'::jsonb)
+				where exists (select from jsonb_array_elements(case when jsonb_typeof(fields) = 'array' then fields else '[]'::jsonb end)
+				as entries(delta) where delta->>'field' = any($1::text[]))`,
+				q(p.schema, table+"_changes")), marked); err != nil {
+				return err
+			}
+		}
 		existing, err := tx.Query(ctx, fmt.Sprintf(`select record_id, max(seq)+1 from %s group by record_id`, q(p.schema, table+"_changes")))
 		if err != nil {
 			return err
@@ -318,7 +334,9 @@ func (p *SQLProjection) readRows(s *Store, typ string, ids map[string]bool) (row
 	s.Lock()
 	defer s.Unlock()
 	et := s.Type(typ)
-	cols := columns(et.Info())
+	info := et.Info()
+	cols := columns(info)
+	marked := slices.DeleteFunc(slices.Clone(info.Fields), func(field platform.FieldInfo) bool { return field.Markings == nil })
 	ends = map[string]int{}
 	take := func(id string, r *Row) {
 		if r == nil {
@@ -329,7 +347,7 @@ func (p *SQLProjection) readRows(s *Store, typ string, ids map[string]bool) (row
 			row[i] = c.value(r.Value)
 		}
 		rows = append(rows, row)
-		for offset, h := range r.HistoryAfter(written[id]) {
+		for offset, h := range MaskHistory(r.HistoryAfter(written[id]), marked) {
 			seq := written[id] + offset
 			fields, _ := json.Marshal(h.Fields)
 			changes = append(changes, []any{id, seq, h.Change, h.Schema, h.By, h.At, fields})

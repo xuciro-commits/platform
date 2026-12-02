@@ -12,6 +12,7 @@ import (
 	"platformserver/kernel/records"
 	"platformserver/platform"
 	ontology "platformserver/services/ontology"
+	"platformserver/services/resources/publication"
 )
 
 func recordKind(kind platform.AssetKind) bool {
@@ -151,10 +152,46 @@ func (b *Build) validateObjectInstallation(c platform.Caller, record ontology.Ob
 			return err
 		}
 	}
+	if !c.Replaying {
+		if err := b.checkFieldMarkingConsumers(c, record); err != nil {
+			return err
+		}
+	}
 	return ontology.ValidateObjectInstallation(c, record, ontology.ObjectInstallationEnvironment{
 		Host: b.host, Entity: Entity, CheckProcesses: b.automation.CheckObjectDefinition,
 		Pages: b.objectInstallationPages, Actions: objectActions, JointMode: func() bool { return b.jointMode },
 	})
+}
+
+func (b *Build) checkFieldMarkingConsumers(c platform.Caller, record ontology.Object) error {
+	info, err := records.Describe(ID, Entity(record), func(reflect.Type) string { return "" })
+	if err != nil {
+		return err
+	}
+	lookup := func(typ string) (platform.RecordTypeInfo, bool) {
+		if typ == record.Type() {
+			return info, true
+		}
+		return b.lookupEntity(typ)
+	}
+	if err := ontology.CheckDerivedFieldMarkings(record, lookup); err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(info.Fields, func(field platform.FieldInfo) bool { return field.Markings != nil }) {
+		return nil
+	}
+	objects, err := readDefinitionInventory[ontology.Object](b.host.Automation(c, ID))
+	if err != nil {
+		return err
+	}
+	for _, object := range objects {
+		if prior, ok := publication.Read[ontology.Object](object.Published); ok && prior.Type() != record.Type() {
+			if err := ontology.CheckDerivedFieldMarkings(prior, lookup); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (b *Build) objectInstallationPages(record ontology.Object) ([]platform.Page, string, error) {

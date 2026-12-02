@@ -73,25 +73,12 @@ func FormulaOrder(fields []Field) ([]Field, error) {
 		}
 		visiting[name] = true
 		if f.FormulaExpr != nil {
-			var refs func(platform.Expr) error
-			refs = func(e platform.Expr) error {
-				if _, ok := byName[e.Ref]; ok {
-					if err := walk(e.Ref); err != nil {
+			for _, name := range f.FormulaExpr.Refs() {
+				if _, ok := byName[name]; ok {
+					if err := walk(name); err != nil {
 						return err
 					}
 				}
-				for _, a := range e.Args {
-					if err := refs(a); err != nil {
-						return err
-					}
-				}
-				if e.In != nil {
-					return refs(*e.In)
-				}
-				return nil
-			}
-			if err := refs(*f.FormulaExpr); err != nil {
-				return err
 			}
 		}
 		delete(visiting, name)

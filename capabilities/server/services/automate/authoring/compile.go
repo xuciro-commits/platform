@@ -11,7 +11,6 @@ import (
 	"time"
 
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
-	ruleexpr "platformserver/expr"
 	"platformserver/platform"
 )
 
@@ -92,7 +91,7 @@ func CompileProcess(p protocol.Process, execution ProcessExecution) platform.Flo
 		}
 		predicate := func(c platform.Caller, r *platform.Run) (bool, *platform.Error) {
 			raw := json.RawMessage("{}")
-			if slices.ContainsFunc(ruleexpr.Refs(*s.Condition), func(ref string) bool { return ref == "subject" || strings.HasPrefix(ref, "subject.") }) {
+			if slices.ContainsFunc(s.Condition.Refs(), func(ref string) bool { return ref == "subject" || strings.HasPrefix(ref, "subject.") }) {
 				var err *platform.Error
 				raw, err = subject(c, r)
 				if err != nil {

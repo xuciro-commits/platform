@@ -15,7 +15,7 @@ func Guarded(marking string) bool {
 func UnguardedFields(info platform.RecordTypeInfo, columns []string) []string {
 	var open []string
 	for _, field := range info.Fields {
-		if len(field.Read) == 0 && (columns == nil || slices.Contains(columns, field.Name)) {
+		if len(field.Read) == 0 && field.Markings == nil && (columns == nil || slices.Contains(columns, field.Name)) {
 			open = append(open, field.Name)
 		}
 	}

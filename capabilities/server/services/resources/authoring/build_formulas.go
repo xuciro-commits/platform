@@ -209,7 +209,7 @@ func ownUnlessSeen(c platform.Caller, o ontology.Object, record any) {
 }
 
 func derivedContext(c platform.Caller, e platform.Expr, s platform.RuleReadSpec, lookup func(string) (platform.RecordTypeInfo, bool), record any, now time.Time) (platform.ExprContext, error) {
-	reader := platform.ActingCaller(c, platform.Member{ID: "app:" + ID, Tenant: c.Tenant}, ID, true)
+	reader := platform.ActingCaller(c, platform.Member{ID: "app:" + ID, Tenant: c.Tenant, Markings: c.Markings, AIContext: c.AIContext}, ID, true)
 	ctx, err := ruleprotocol.RuleContext(reader, e, s, lookup, record, nil, now)
 	if err != nil {
 		return ctx, err

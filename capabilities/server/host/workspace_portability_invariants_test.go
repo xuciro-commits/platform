@@ -211,13 +211,20 @@ func TestInvariantWorkspacePortableExportImportAndManifestTamper(t *testing.T) {
 
 	submitA("platform", controlowner.SchemaGrant, controlowner.MemberType, adminA.ID, map[string]any{"app": "build", "role": "builder"})
 	submitA("build", runtimeprotocol.AppType+".create", runtimeprotocol.AppType, "BOOKS", map[string]any{"name": "books", "title": "Books"})
+	fields := []map[string]any{
+		{"name": "title", "title": "Title", "type": "text", "required": true},
+		{"name": "internalnote", "title": "Internal note", "type": "text"},
+	}
 	submitA("build", "build.object.create", build.ObjectType, "CUST", map[string]any{
 		"project": "BOOKS", "name": "accountnote", "title": "Account note",
-		"fields": []map[string]any{{"name": "title", "title": "Title", "type": "text", "required": true}},
+		"fields": fields,
 	})
 	submitA("build", "build.object.publish", build.ObjectType, "CUST", map[string]any{})
-	submitA("build", "books.accountnote.create", "books.accountnote", "N1", map[string]any{"title": "Initial note"})
+	submitA("build", "books.accountnote.create", "books.accountnote", "N1", map[string]any{"title": "Initial note", "internalnote": "Confidential customer note"})
 	submitA("build", "books.accountnote.edit", "books.accountnote", "N1", map[string]any{"title": "Revised note v2"})
+	fields[1]["markings"] = map[string]any{"level": "confidential"}
+	submitA("build", "build.object.edit", build.ObjectType, "CUST", map[string]any{"fields": fields})
+	submitA("build", "build.object.publish", build.ObjectType, "CUST", nil)
 
 	submitA("build", "build.object.create", build.ObjectType, "LEDGER", map[string]any{
 		"project": "BOOKS", "name": "posting", "title": "Posting", "ledger": true,
@@ -295,6 +302,12 @@ func TestInvariantWorkspacePortableExportImportAndManifestTamper(t *testing.T) {
 	expReq := httptest.NewRequest(http.MethodGet, "/v1/workspace/export", nil)
 	expReq.Header.Set("Authorization", "Bearer "+tokenFounderA)
 	expReq.Header.Set("Platform-Tenant", "portable-ws")
+	denied := httptest.NewRecorder()
+	handlerA.ServeHTTP(denied, expReq.Clone(t.Context()))
+	if denied.Code != http.StatusForbidden || !strings.Contains(denied.Body.String(), "工作区含有当前无法导出的受保护字段") {
+		t.Fatalf("an administrator without clearance could export the protected history: %d %s", denied.Code, denied.Body.String())
+	}
+	submitA("platform", platform.SchemaMarkingSave, platform.MarkingType, "confidential", map[string]any{"title": "Confidential", "members": []string{adminA.ID}})
 	expRec := httptest.NewRecorder()
 	handlerA.ServeHTTP(expRec, expReq)
 	if expRec.Code != http.StatusOK {

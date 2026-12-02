@@ -35,7 +35,7 @@ func conditionBinding(ref string) (platform.Binding, error) {
 
 func conditionBindings(expression platform.Expr) ([]platform.Binding, error) {
 	var out []platform.Binding
-	for _, ref := range ruleexpr.Refs(expression) {
+	for _, ref := range expression.Refs() {
 		binding, err := conditionBinding(ref)
 		if err != nil {
 			return nil, err
@@ -65,7 +65,7 @@ func compileCondition(expression platform.Expr, engines ...platform.RuleEngine) 
 		return nil, fmt.Errorf("a workflow condition compares workflow values only; it cannot read the clock, the caller or collections")
 	}
 	schema := ruleexpr.Schema{Refs: map[string]ruleexpr.Type{}}
-	for _, ref := range ruleexpr.Refs(expression) {
+	for _, ref := range expression.Refs() {
 		if _, err := conditionBinding(ref); err != nil {
 			return nil, err
 		}

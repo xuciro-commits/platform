@@ -56,8 +56,12 @@ func GoName(name string) string {
 func CompileObjectShape(o Object, app, builderRole string) platform.RecordType {
 	fields := []reflect.StructField{{Name: "Record", Type: reflect.TypeFor[platform.Record](), Anonymous: true,
 		Tag: reflect.StructTag(fmt.Sprintf(`entity:"%s"`, o.Type()))}}
+	markings := derivedFieldMarkings(o.Fields)
 	for _, f := range o.Fields {
 		tag := fmt.Sprintf(`json:"%s,omitempty" title:"%s"`, f.Name, f.Title)
+		if required, ok := markings[f.Name]; ok {
+			tag += fmt.Sprintf(` markings:%q`, platform.Raw(required))
+		}
 		if f.Group != "" {
 			tag += fmt.Sprintf(` group:%q`, f.Group)
 		}
@@ -192,6 +196,47 @@ func CompileObjectShape(o Object, app, builderRole string) platform.RecordType {
 		}
 	}
 	return platform.RecordType{Ledger: LedgerOf(o), DataSources: slices.Clone(o.DataSources), LocalRules: localRules, LiveRules: liveRules, LiveReads: o.Reads, Type: o.Type(), Title: o.Title, Plural: o.Plural, Description: o.Description, Icon: o.Icon, Color: o.Color, Format: FieldFormats(o.Fields), ValueTypeBindings: ValueTypeBindings(o.Fields), PropertyBindings: PropertyBindings(o.Fields), Model: model, Display: display, Naming: o.Naming, ObjectView: o.ObjectView, View: slices.Clone(o.View), Constraints: append(slices.Clone(o.Constraints), OneOfConstraints(o.Fields)...), Sets: o.Sets, Versioning: o.Versioning, VersionPins: o.VersionPins, Implements: slices.Clone(o.Implements), Extends: o.Extends, ExtensionSource: o.ExtensionSource, Derived: derived, Withheld: withheld, EnterpriseUse: o.EnterpriseUse}
+}
+
+func derivedFieldMarkings(fields []Field) map[string]platform.MarkingSet {
+	markings := map[string]platform.MarkingSet{}
+	for _, field := range fields {
+		if field.Markings != nil && field.Markings.Guarded() {
+			markings[field.Name] = *field.Markings
+		}
+	}
+	if len(markings) == 0 {
+		return nil
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, field := range fields {
+			refs := []string{field.AliasOf}
+			if field.Formula != "" {
+				if formula, err := FormulaExpr(fields, field); err == nil {
+					refs = append(refs, formula.Refs()...)
+				}
+			}
+			for _, rule := range []*platform.Expr{field.FormulaExpr, field.Live, field.From} {
+				if rule != nil {
+					refs = append(refs, rule.Refs()...)
+				}
+			}
+			prior := markings[field.Name]
+			required := prior
+			for _, ref := range refs {
+				source := markings[ref]
+				if platform.MarkingRank(source.Level) > platform.MarkingRank(required.Level) {
+					required.Level = source.Level
+				}
+				required.Compartments = platform.JoinCompartments(required.Compartments, source.Compartments)
+			}
+			if required.Level != prior.Level || !slices.Equal(required.Compartments, prior.Compartments) {
+				markings[field.Name], changed = required, true
+			}
+		}
+	}
+	return markings
 }
 
 func goType(kind string) reflect.Type {

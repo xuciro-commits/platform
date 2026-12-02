@@ -98,7 +98,7 @@ func (d *Deployment) attachWorkspaceOnboarding(host *Host, registry *controlowne
 	}
 	provisioner := controlowner.NewWorkspaceProvisioner(receiptPath)
 	host.PackageIndex, host.OnboardingFiles = d.packageIndex, files
-	host.ExportWorkspace = func(ctx context.Context, t *Tenant) ([]byte, error) {
+	host.ExportWorkspace = func(ctx context.Context, t *Tenant, m platform.Member) ([]byte, error) {
 		if t.JournalEntries == nil {
 			return nil, fmt.Errorf("workspace %s journal is unavailable", t.ID)
 		}
@@ -106,17 +106,19 @@ func (d *Deployment) attachWorkspaceOnboarding(host *Host, registry *controlowne
 		var listings []packages.ListingApplication
 		snap, refusal := readFromLane(t, ctx, func(view *Tenant) (persistence.WorkspaceExportSnapshot, *platform.Error) {
 			var out persistence.WorkspaceExportSnapshot
-			if out.Entries, snapErr = t.JournalEntries(ctx, 0); snapErr == nil {
+			refusal := view.authorizer().WorkspaceExportClearance(view.Projection, m)
+			if refusal == nil {
+				out.Entries, snapErr = t.JournalEntries(ctx, 0)
+			}
+			if refusal == nil && snapErr == nil {
 				out.RecordsDigest, out.BalancesDigest, snapErr = packages.ComputeProjectionDigests(view.Projection)
 				out.PackageState, out.Manifest = view.IdentityOwner.PackageState(), controlowner.WorkspaceManifest(view.IdentityOwner, d.specs, t.ID, host.Now())
-				var refusal *platform.Error
 				listings, _, refusal = platform.Find[packages.ListingApplication](view.automation(controlowner.PlatformApp, false), platform.Query{})
-				return out, refusal
 			}
-			return out, nil
+			return out, refusal
 		})
 		if refusal != nil {
-			return nil, fmt.Errorf("%s", cmp.Or(refusal.Message, refusal.Error()))
+			return nil, t.i18n.Said(refusal, t.Language(m, nil))
 		}
 		if snapErr != nil {
 			return nil, snapErr
@@ -243,8 +245,8 @@ func (d *Deployment) attachWorkspaceOnboarding(host *Host, registry *controlowne
 }
 
 func (h *Host) routesOnboarding(rt *routes) {
-	rt.authorized(transport.Route{Pattern: "GET /v1/workspace/export", Summary: "Export this workspace's accepted journal, referenced package artifacts and SHA-256 manifest without credentials"}, controlowner.PlatformApp, []string{controlowner.Admin}, func(w http.ResponseWriter, r *http.Request, _ platform.Member, t *Tenant) {
-		controlowner.ServeWorkspaceExport(w, r, t.ID, t, h.ExportWorkspace)
+	rt.authorized(transport.Route{Pattern: "GET /v1/workspace/export", Summary: "Export this workspace's accepted journal, referenced package artifacts and SHA-256 manifest without credentials"}, controlowner.PlatformApp, []string{controlowner.Admin}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
+		controlowner.ServeWorkspaceExport(w, r, t.ID, t, m, h.ExportWorkspace)
 	})
 	rt.authorized(transport.Route{Pattern: "POST /v1/workspace/delete", Summary: "Delete this workspace into a 30-day grace period; sign-in and writes stop while data is kept", Body: runtimeprotocol.WorkspaceDeleteRequest{}, Answer: runtimeprotocol.WorkspaceLifecycleAnswer{}}, controlowner.PlatformApp, []string{controlowner.Admin}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
 		controlowner.ServeWorkspaceDelete(w, r, t.ID, m, h.Now(), t.applyLifecycle, t.console.GraceWindow)

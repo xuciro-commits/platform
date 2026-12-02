@@ -115,11 +115,15 @@ func RecordSources(info platform.RecordTypeInfo, v reflect.Value) []Source {
 	var out []Source
 	rec := v.FieldByName("Record").Interface().(platform.Record)
 	title := rec.ID
-	if f, ok := info.Field(info.Display); ok && len(f.Read) == 0 {
+	if f, ok := info.Field(info.Display); ok && len(f.Read) == 0 && f.Markings == nil {
 		title = fmt.Sprint(v.FieldByIndex(f.Index).Interface())
 	}
 	for _, f := range info.Fields {
-		if text := fmt.Sprint(v.FieldByIndex(f.Index).Interface()); f.Knowledge && len(f.Read) == 0 && strings.TrimSpace(text) != "" {
+		if f.Knowledge && len(f.Read) == 0 && f.Markings == nil {
+			text := fmt.Sprint(v.FieldByIndex(f.Index).Interface())
+			if strings.TrimSpace(text) == "" {
+				continue
+			}
 			out = append(out, Source{Key: info.Type + "/" + rec.ID + "#" + f.Name, Title: info.Title + " " + title + ": " + f.Title,
 				Text: text, Revision: fingerprint(title, text), Scope: info.Type + "/" + rec.ID, Apps: []string{info.App}})
 		}

@@ -67,6 +67,10 @@ func CheckFields(fields []Field, known func(string) bool, states ...State) error
 			return fmt.Errorf("the field %q needs a direct read alias without a formula", f.Name)
 		}
 		seen[f.Name] = true
+		if f.Markings != nil && (f.Markings.Level != "" && !slices.Contains(platform.Markings, f.Markings.Level) ||
+			slices.ContainsFunc(f.Markings.Compartments, func(id string) bool { return id == "" || slices.Contains(platform.Markings, id) })) {
+			return fmt.Errorf("field %s has an invalid marking", f.Name)
+		}
 		if err := CheckEnterpriseReference(f.Type, f.Ref, f.Stereotype, f.Stereotypes); err != nil {
 			return err
 		}
