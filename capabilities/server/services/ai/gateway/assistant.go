@@ -120,6 +120,8 @@ type AssistantConfirmation struct {
 type Assistant struct {
 	Runtime Runtime
 	Tools   Tools
+	Say     func(string) string
+	Said    func(*platform.Error) string
 }
 
 func (a Assistant) Turn(ctx context.Context, m platform.Member, turn AssistantTurn) (AssistantReply, *platform.Error) {
@@ -148,9 +150,16 @@ func (a Assistant) Turn(ctx context.Context, m platform.Member, turn AssistantTu
 		if confirmed == nil {
 			return AssistantReply{}, err
 		}
-		reply := AssistantReply{Messages: messages, Problem: err.Message}
+		problem := err.Message
+		if a.Said != nil {
+			problem = a.Said(err)
+		}
+		reply := AssistantReply{Messages: messages, Problem: problem}
 		confirmation := AssistantConfirmation{CallID: confirmed.ToolCallID}
 		if json.Unmarshal([]byte(confirmed.Content), &confirmation) == nil {
+			if a.Say != nil && confirmation.Error != "" {
+				confirmation.Error = a.Say(confirmation.Error)
+			}
 			reply.Confirmation = &confirmation
 		}
 		return reply, nil
