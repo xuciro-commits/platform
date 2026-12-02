@@ -21,7 +21,6 @@ P 级按当前交付重排。P0 是有复现的交付阻断，本轮为空。P1 
 
 ### P1 开放应用接入
 
-- ERPNext 包裹规格样包从文件装入空租户。验收小数尺寸、重量的一位小数规则、正数校验和刷新读回。
 - 后续包按 [platform-packages](https://github.com/xuciro-commits/platform-packages) 的 sources 逐个接入，通用问题回填 `open-app-intake` Skill。
 
 ### P2 有明确验收条件的改进

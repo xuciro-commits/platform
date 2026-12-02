@@ -233,7 +233,7 @@
 声明式跨包请求用 request.deferred（key、optional、reply）；契约 readSchemas 供集合聚合可选跨包读取（未绑定为空集）；提供方 inFlight 投影待投递与暂停（paused）请求；文本字段 refType 建立多态溯源。
 正式包从不可变 Release 下载并核对 SHA-256；未发布候选及验收包从仓库根 `package-fixtures.lock.json` 固定的外部包库提交现场构建。正式宿主不默认加载验收包；Release 制品按 SHA-256、锁定源码按提交缓存在 `.build/package-cache`，现场构建的制品每次重建、进程结束即清理；嵌套验收共用同一次输入，发布制品不可原地重建。
 
-官方包库的 `scripts/frappe-read.mjs` 生成 ERPNext 与 HRMS 对象草稿并记录来源。`Link` 显式绑定同包类型，`Text Editor` 声明为长文本，`Table` 按选定列生成有序父子集合。`Check` 的字面默认值 `"0"` 与 `"1"` 转成布尔字段的创建默认值。
+官方包库的 `scripts/frappe-read.mjs` 生成 ERPNext 与 HRMS 对象草稿并记录来源：`Link` 绑定同包类型，`Text Editor` 转长文本，`Table` 生成有序父子集合，`Check` 字面 `"0"`/`"1"` 转布尔默认值，`Float` 转 `decimal` 并按字面 `precision` 生成 `round` 约束。
 
 - 只读来源定义，从不执行其代码；控制器、脚本、报表、打印格式不转，行为用动作与函数重建。
 - 许可随来源走：Framework、frappe-ui、Studio、Builder 为 MIT；ERPNext、HRMS、Lending、Webshop、Education 为 GPLv3；CRM、Helpdesk、LMS、Insights、Drive、Gameplan 为 AGPLv3。
