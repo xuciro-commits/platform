@@ -217,6 +217,10 @@ func (r Client) LatestTableCursor(s Source, c Connection) (string, error) {
 func (r Client) ReadTable(s Source, c Connection, columns ...string) ([]map[string]any, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
+	return r.readTable(ctx, s, c, ValueSourceRows+1, columns, len(columns) > 0)
+}
+
+func (r Client) readTable(ctx context.Context, s Source, c Connection, limit int, columns []string, boundBytes bool) ([]map[string]any, error) {
 	conn, err := r.openPostgres(ctx, c)
 	if err != nil {
 		return nil, err
@@ -248,7 +252,7 @@ func (r Client) ReadTable(s Source, c Connection, columns ...string) ([]map[stri
 	if s.Since != "" {
 		query += " order by " + pgx.Identifier{s.Since}.Sanitize()
 	}
-	query += " limit 5001"
+	query += " limit " + strconv.Itoa(limit)
 	rows, err := conn.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("the query failed: %v", err)
@@ -266,7 +270,7 @@ func (r Client) ReadTable(s Source, c Connection, columns ...string) ([]map[stri
 		for i, f := range fields {
 			row[f.Name] = plain(values[i])
 		}
-		if len(columns) > 0 {
+		if boundBytes {
 			projectedBytes += len(platform.Raw(row))
 			if projectedBytes > SourceBody {
 				return nil, fmt.Errorf("the projected table rows exceed the source byte budget")

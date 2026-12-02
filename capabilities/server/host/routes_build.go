@@ -176,6 +176,11 @@ func (h *Host) routesBuild(rt *routes) {
 	rt.authorized(transport.Route{Pattern: "POST /v1/pipelines/preview", Summary: "Try the current pipeline draft on authorized dataset samples without publishing or writing output", Body: dataowner.PipelinePreviewRequest{}, Answer: dataowner.PipelinePreview{}}, build.ID, []string{build.Builder, build.Integrator}, transport.Bounded(1<<20, "The pipeline trial must be a valid bounded JSON object", func(_ *http.Request, m platform.Member, t *Tenant, request dataowner.PipelinePreviewRequest) (dataowner.PipelinePreview, *platform.Error) {
 		return t.PreviewPipeline(m, request, h.Now())
 	}))
+	rt.authorized(transport.Route{Pattern: "GET /v1/sources/{id}/preview", Summary: "Read up to 20 rows from a configured source table", Answer: dataowner.SourcePreview{}}, build.ID, []string{build.Builder, build.Integrator}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
+		w.Header().Set("Cache-Control", "no-store")
+		answer, refusal := t.previewSource(r.Context(), m, r.PathValue("id"), h.Now())
+		transport.Answer(w, answer, t.i18n.Said(refusal, t.Language(m, r)))
+	})
 	rt.handle(transport.Route{Pattern: "POST /v1/simulate", Summary: "Try an authorized action as yourself in a private decision; only a builder may choose another member", Query: []transport.Param{{Name: "as", Description: "the member it is tried as; empty: yourself; another member requires a builder"}, {Name: "branch", Description: "a branch id: the action is tried in that branch's staged world, where resources that exist only on the branch can be tried; requires a builder"}}, Body: []byte{}, Answer: trialowner.Simulation{}}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
 		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 		s := &pb.Submission{}

@@ -5875,6 +5875,10 @@ export type SourceField = {
   convert?: string;
 };
 
+export type SourcePreview = {
+  rows: Record<string, unknown>[];
+};
+
 export type SourcePull = {
   execution?: IntegrationExecution;
   definitionVersion?: string;

@@ -90,6 +90,11 @@ test("data: a legacy PostgreSQL table becomes customers, and an external change 
     await pick(page, "To", to, page.getByRole("button", { name: /^To / }).nth(index));
   }
   await page.reload();
+  await page.getByRole("link", { name: "Preview", exact: true }).click();
+  const preview = page.getByRole("table", { name: "Preview rows" });
+  await expect(preview.getByRole("row")).toHaveCount(4);
+  await expect(preview.getByText("东华精密", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Details", exact: true }).click();
   await act(page, "Publish");
   await act(page, "Pull now");
   await pulled(page, "3 read · 3 created · 0 updated · 0 failed · 0 archived");
@@ -111,6 +116,22 @@ test("data: a legacy PostgreSQL table becomes customers, and an external change 
   await expect(page.getByRole("img", { name: "旧客户 → Customer" })).toBeAttached();
   await page.getByRole("link", { name: "旧 CRM 数据库" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "旧 CRM 数据库" })).toBeVisible();
+
+  legacySQL("insert into crm.customers (code, company_name, city, contact_name, headcount, relationship) select 'P-' || lpad(i::text, 2, '0'), 'Preview ' || i, '苏州', 'Sample', 1, 'prospect' from generate_series(1, 25) i");
+  await open(page, "Data", "Sources");
+  await page.getByRole("link", { name: "旧客户" }).first().click();
+  await page.getByRole("link", { name: "Preview", exact: true }).click();
+  await expect(preview.getByRole("row")).toHaveCount(21);
+  await expect(preview.getByText("无锡", { exact: true })).toBeVisible();
+  await expect(preview.getByText("Preview 25", { exact: true })).toHaveCount(0);
+  const sourceID = new URL(page.url()).pathname.split("/").at(-2)!;
+  await signIn(page, "user-1");
+  const denied = await page.evaluate(async (id) => {
+    const session = JSON.parse(sessionStorage.getItem("platform:session")!);
+    const response = await fetch(`/v1/sources/${id}/preview`, { headers: { Authorization: `Bearer ${session.token}`, "Platform-Tenant": session.tenant } });
+    return response.status;
+  }, sourceID);
+  expect(denied).toBe(403);
 });
 
 test("data: a dataset's versions show their rows, and a pipeline previews and runs from one version to the next", async ({ page }) => {

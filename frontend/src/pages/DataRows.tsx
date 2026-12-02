@@ -13,8 +13,8 @@ import { t } from "../i18n";
 import type { Values } from "./describe";
 
 type Row = Record<string, unknown>;
+type TableRow = { id: number; row: Row };
 const shownRows = 100;
-const index = "__row";
 
 function cell(value: unknown): string {
   if (value == null) return "";
@@ -27,14 +27,14 @@ export function DataRows({ label, rows, total }: { label: string; rows: Row[]; t
   const columns = useMemo(() => {
     const keys: string[] = [];
     for (const row of rows.slice(0, shownRows)) for (const key of Object.keys(row)) if (!keys.includes(key)) keys.push(key);
-    return keys.map((key) => ({ key, header: key, renderCell: (row: Row) => <Text type="body">{cell(row[key])}</Text> }));
+    return keys.map((key) => ({ key, header: key, renderCell: ({ row }: TableRow) => <Text type="body">{cell(row[key])}</Text> }));
   }, [rows]);
-  const data = useMemo(() => rows.slice(0, shownRows).map((row, position) => ({ ...row, [index]: position })), [rows]);
+  const data = useMemo(() => rows.slice(0, shownRows).map((row, id) => ({ id, row })), [rows]);
   const count = total ?? rows.length;
   if (!rows.length) return <EmptyState headingLevel={3} title={t("No rows")} description={t("Nothing has been read into this yet.")} />;
   return (
     <VStack gap={2}>
-      <Table aria-label={label} data={data} columns={columns} idKey={index} density="compact" dividers="rows" />
+      <Table aria-label={label} data={data} columns={columns} idKey="id" density="compact" dividers="rows" />
       <Text type="supporting" color="secondary">
         {(count > data.length ? t("Showing {shown} of {total} rows") : t("{total} rows"))
           .replace("{shown}", formatTenantNumber(data.length)).replace("{total}", formatTenantNumber(count))}
@@ -71,6 +71,14 @@ export function DatasetRows({ id }: { id: string }) {
       <DataRows label={t("Rows of version {n}").replace("{n}", String(current.version))} rows={Array.isArray(current.data) ? current.data : []} total={current.rows} />
     </VStack>
   );
+}
+
+export function SourcePreview({ id }: { id: string }) {
+  const sample = useRead<Api.SourcePreview>(`/v1/sources/${encodeURIComponent(id)}/preview`);
+  if (sample.status === "loading") return <Skeleton height={120} />;
+  if (sample.status !== "ready") return <Banner status="error" title={t("The preview did not run")} description={t(sample.reason)} />;
+  if (!sample.data.rows.length) return <EmptyState headingLevel={3} title={t("No rows")} />;
+  return <DataRows label={t("Preview rows")} rows={sample.data.rows} />;
 }
 
 export function PipelinePreview({ record }: { record: Values }) {

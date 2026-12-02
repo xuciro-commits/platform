@@ -31,6 +31,9 @@ type PipelinePreview struct {
 
 func (o *Owner) PreviewPipeline(caller platform.Caller, request PipelinePreviewRequest, at time.Time, rules platform.RuleEngine, authorize func(sources []string) *platform.Error) (PipelinePreview, *platform.Error) {
 	out := PipelinePreview{Rows: []map[string]any{}, Quarantine: []protocol.QuarantinedRow{}}
+	if problem := authorize(nil); problem != nil {
+		return out, problem
+	}
 	p := request.Pipeline
 	raw, err := json.Marshal(p)
 	if err != nil || len(raw) > 1<<20 || len(p.Steps) > 64 || len(p.Expectations) > 64 {
