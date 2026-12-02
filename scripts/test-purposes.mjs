@@ -206,6 +206,7 @@ EmbeddedWebCoexistsWithPrefixRoutes|内嵌或静态前端与无方法前缀路�
 WorkspaceSelfManageMembersAndLastAdmin|工作区成员角色与邀请自管及最后管理员禁止自我移除停用降级或经团队失权
 WorkspacePortableExportImportAndManifestTamper|工作区导出已接受日志与引用包制品及SHA256清单且不含凭据、跨宿主导入逐字节比对记录历史与余额摘要一致并拒绝篡改清单
 WorkspaceDeleteGracePeriodAndRestore|工作区删除进入30天宽限期禁止登录与写入且保留数据、期内管理员或宿主运营可恢复、超期拒绝恢复
+DomainEqualityAndSetPushdown|Domain 等值与集合条件剥离文本视图后缀后正确下推至 SQL 状态过滤与候选索引
 AssistantConfirmedWriteSurvivesModelFailure|助手确认写入执行后遇模型异常仍返回已提交回执与本地化错误，下一轮不误标为拒绝
 `.trim().split("\n").map(line => line.split("|")));
 

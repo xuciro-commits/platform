@@ -558,6 +558,7 @@ func stateFilter(info platform.RecordTypeInfo, e ruleexpr.Expr) (persistence.Sta
 			field, list = e.Args[0].Ref, true
 		}
 	}
+	field = strings.TrimSuffix(field, "#text")
 	if field == "" || strings.Contains(field, "#") || literal.Lit == nil {
 		return persistence.StateFilter{}, false
 	}
@@ -566,6 +567,9 @@ func stateFilter(info platform.RecordTypeInfo, e ruleexpr.Expr) (persistence.Sta
 		f, ok = platform.FieldInfo{Name: "id", Type: "text", Index: []int{0}}, true
 	}
 	if !ok || len(f.Index) == 0 || f.AliasOf != "" || f.Property != nil {
+		return persistence.StateFilter{}, false
+	}
+	if field != "id" && info.Go != nil && info.Go.FieldByIndex(f.Index).Type.Kind() != reflect.String {
 		return persistence.StateFilter{}, false
 	}
 	isList := f.Type == "references" || f.Type == "tags"

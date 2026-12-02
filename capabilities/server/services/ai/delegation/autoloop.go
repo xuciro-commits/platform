@@ -16,6 +16,8 @@ import (
 	"platformserver/platform"
 )
 
+var claimableJobsDomain = json.RawMessage(`[["state","in",["claimed","queued"]]]`)
+
 type autoloopInboundEvent struct {
 	ID      string  `json:"id"`
 	Type    string  `json:"type"`
@@ -218,7 +220,7 @@ func (a *Service) ServeAutoloop(w http.ResponseWriter, r *http.Request, now func
 			a.reading(read, func(s *Service, c platform.Caller) {
 				cancelList = s.cancelledRuns(c, runningParam)
 				if hasCap {
-					jobs, _, _ = platform.Find[DelegationJob](c, platform.Query{Sort: []string{"id"}})
+					jobs, _, _ = platform.Find[DelegationJob](c, platform.Query{Domain: claimableJobsDomain, Sort: []string{"id"}})
 				}
 			})
 			if !hasCap {
@@ -391,21 +393,20 @@ func (a *Service) ServeAutoloop(w http.ResponseWriter, r *http.Request, now func
 			writeAutoloopErr(w, http.StatusBadRequest, "event requires id and type")
 			return
 		}
-		var existingEvents []DelegationEvent
-		a.reading(read, func(_ *Service, c platform.Caller) {
-			existingEvents, _, _ = platform.Find[DelegationEvent](c, platform.Query{})
-		})
-		for _, prior := range existingEvents {
-			if prior.ExternalID == ev.ID && prior.Source == "autoloop" {
-				out := map[string]any{"event": prior.Seq, "duplicate": true, "routed": nonNilStrings(prior.Routed), "paused": nonNilStrings(prior.Paused)}
-				if prior.HopBlocked {
-					out["hopBlocked"] = true
-				}
-				writeAutoloopJSON(w, http.StatusOK, out)
-				return
-			}
-		}
 		evRecID := eventRecordID(a.tenant, ev.ID)
+		var prior DelegationEvent
+		var exists bool
+		a.reading(read, func(_ *Service, c platform.Caller) {
+			prior, exists = platform.Get[DelegationEvent](c, evRecID)
+		})
+		if exists {
+			out := map[string]any{"event": prior.Seq, "duplicate": true, "routed": nonNilStrings(prior.Routed), "paused": nonNilStrings(prior.Paused)}
+			if prior.HopBlocked {
+				out["hopBlocked"] = true
+			}
+			writeAutoloopJSON(w, http.StatusOK, out)
+			return
+		}
 		sub := &pb.Submission{
 			TenantId:       a.tenant,
 			PrincipalId:    serviceActor.ID,
@@ -666,8 +667,14 @@ func (a *Service) receiveReceipt(c platform.Caller, s *pb.Submission, now time.T
 				}
 			}
 
+			nextSeq := 0
 			for idx, emitted := range p.Receipt.Events {
-				seq := a.nextEventSeq(ac)
+				if nextSeq == 0 {
+					nextSeq = a.nextEventSeq(ac)
+				} else {
+					nextSeq++
+				}
+				seq := nextSeq
 				ev := DelegationEvent{
 					Record:     platform.Record{ID: fmt.Sprintf("ev-%d", seq)},
 					Seq:        seq,

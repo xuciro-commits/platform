@@ -171,10 +171,7 @@ func membership(e ruleexpr.Expr) (string, []string, bool) {
 		if len(e.Args) != 2 || e.Args[1].Lit == nil {
 			return "", nil, false
 		}
-		field := e.Args[0].Ref
-		if field == "id#text" {
-			field = "id"
-		}
+		field := strings.TrimSuffix(e.Args[0].Ref, "#text")
 		if field == "" || strings.Contains(field, "#") {
 			return "", nil, false
 		}
