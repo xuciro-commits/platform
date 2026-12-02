@@ -85,7 +85,7 @@
 | 前端检查 | `make check-frontend`（CI；本地按需） |
 | 秒级不变量 | `make test-fast`：只跑 Small 档（`<=1s`）宿主不变量与内核子包（`<10s`） |
 | 内核不变量 | `make test RUN=K13` 定点跑相关编号；不给 `RUN` 则 6 分片并行跑全部内存不变量 |
-| 主干验收 | `make trunk SPEC=crm`：常驻 PG 测试池，按 SPEC 或 LAYER 创建所需场景租户；`make trunk-changed` 按改动映射运行 |
+| 主干验收 | `make trunk SPEC=crm`：每次使用临时 PostgreSQL，按 SPEC 或 LAYER 准备场景并在结束后回收；`make trunk-changed` 按改动映射运行 |
 | 发版验收 | `make verify`：依次执行全量 `make test-pg` 与严格 `make trunk`，不再跑内存全量；`make load-sql` 等专项按需 |
 | 宿主类型与契约 | `make contract`（改了宿主类型之后） |
 | 产品包 | `make packages`（只读校验外部验收夹具并装进内存租户检查；不修改独立包库）；试跑动作用 `pkg try` |

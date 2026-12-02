@@ -6,6 +6,13 @@ services:
       context: ../..
       dockerfile: deploy/local/Dockerfile.postgres
     image: platform-postgres:18-vector
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        install -d -m 0700 -o postgres -g postgres /var/lib/postgresql/wal-archive
+        exec docker-entrypoint.sh "$$@"
+      - postgres-entrypoint
     command:
       - postgres
       - -c
@@ -17,7 +24,11 @@ services:
       - -c
       - archive_timeout=${PLATFORM_WAL_ARCHIVE_TIMEOUT:-60}
       - -c
-      - archive_command=test ! -f /var/lib/postgresql/wal-archive/%f && cp %p /var/lib/postgresql/wal-archive/%f
+      - >-
+        archive_command=if test -f /var/lib/postgresql/wal-archive/%f;
+        then cmp -s %p /var/lib/postgresql/wal-archive/%f;
+        else cp %p /var/lib/postgresql/wal-archive/%f.tmp &&
+        mv /var/lib/postgresql/wal-archive/%f.tmp /var/lib/postgresql/wal-archive/%f; fi
     environment:
       POSTGRES_DB: ${PLATFORM_DATABASE_NAME:?run make bootstrap}
       POSTGRES_USER: platform

@@ -1,8 +1,9 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { availableParallelism } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { measure, note } from "./timing.mjs";
@@ -10,18 +11,9 @@ import { layers, seedPlan, securityAPIPlan, countOption, specSelectors, playwrig
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const build = join(root, ".build");
-const cache = join(build, "trunk-baselines");
-const hash = (...values) => {
-  const h = createHash("sha256");
-  for (const value of values) { h.update(value); h.update("\0"); }
-  return h.digest("hex");
-};
-const owner = hash(root).slice(0, 10);
 const nonce = randomBytes(10).toString("hex");
 const tokenKey = process.env.PLATFORM_PERSONAL_TOKEN_KEY || randomBytes(32).toString("hex");
 const image = "platform-postgres:18-vector";
-const poolTune = "fast-v1";
-const label = "io.platform.test-pool";
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const run = (file, args, cwd = root) => execFileSync(file, args, { cwd, encoding: "utf8", timeout: 180_000, stdio: ["ignore", "pipe", "inherit"] }).trim();
 const docker = (...args) => run("docker", args);
@@ -70,38 +62,49 @@ async function freePorts(count) {
   return ports;
 }
 
-async function pool() {
-  const imageID = docker("image", "inspect", "--format", "{{.Id}}", image);
-  const name = "platform-test-pool-" + hash(imageID, poolTune).slice(0, 12);
-  const inspect = () => {
-    try { return JSON.parse(execFileSync("docker", ["inspect", name], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }))[0]; }
-    catch { return undefined; }
-  };
-  if (!inspect()) {
-    try {
-      docker("run", "-d", "--name", name, "--label", label + "=1", "-e", "POSTGRES_HOST_AUTH_METHOD=trust",
-        "-p", "127.0.0.1::5432", imageID,
-        "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off",
-        "-c", "shared_buffers=256MB", "-c", "max_connections=200");
-    } catch (err) { if (!inspect()) throw err; }
+async function withPostgres(fn) {
+  const name = "platform-test-run-" + nonce;
+  // EOF ends the container even if the test runner is killed before its cleanup executes.
+  const entrypoint = `exec 3<&0
+docker-entrypoint.sh "$@" &
+postgres=$!
+(cat <&3 >/dev/null; kill -INT "$postgres" 2>/dev/null) &
+wait "$postgres"`;
+  const child = spawn("docker", ["run", "--rm", "-i", "--pull=never", "--name", name, "--label", "io.platform.test-run=1",
+    "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "-p", "127.0.0.1::5432", "--entrypoint", "sh", image,
+    "-ec", entrypoint, "postgres-entrypoint", "postgres", "-c", "fsync=off", "-c", "synchronous_commit=off",
+    "-c", "full_page_writes=off", "-c", "shared_buffers=256MB", "-c", "max_connections=200"],
+  { stdio: ["pipe", "ignore", "inherit"], detached: true });
+  const done = once(child, "close");
+  done.catch(() => {});
+  child.stdin.on("error", () => {});
+  try {
+    const pg = await measure("启动独立 PostgreSQL", async () => {
+      const deadline = Date.now() + 60_000;
+      while (!stopped && child.pid && child.exitCode === null && child.signalCode === null && Date.now() < deadline) {
+        try {
+          execFileSync("docker", ["exec", name, "pg_isready", "-U", "postgres", "-d", "postgres", "-h", "127.0.0.1"], { stdio: "ignore", timeout: 5000 });
+          const port = docker("port", name, "5432/tcp").match(/^127\.0\.0\.1:(\d+)$/)?.[1];
+          if (port) return { name, url: db => "postgres://postgres@127.0.0.1:" + port + "/" + db + "?sslmode=disable" };
+        } catch {}
+        await sleep(250);
+      }
+      throw Error("Test PostgreSQL did not become ready");
+    });
+    return await fn(pg);
+  } finally {
+    await measure("回收测试容器和数据卷", async () => {
+      child.stdin.end();
+      const timeout = setTimeout(() => {
+        try { execFileSync("docker", ["rm", "-fv", name], { stdio: "ignore", timeout: 5000 }); } catch {}
+        child.kill("SIGKILL");
+      }, 10_000);
+      try {
+        const [code] = await done;
+        if (code !== 0) throw Error("Test PostgreSQL container exited " + code);
+      } finally { clearTimeout(timeout); }
+    });
   }
-  const info = inspect();
-  if (!info || info.Config.Labels?.[label] !== "1" || info.Image !== imageID) {
-    throw Error("Refusing to use a container not owned by the test pool");
-  }
-  if (!info.State.Running) docker("start", name);
-  const bindings = inspect()?.NetworkSettings.Ports?.["5432/tcp"];
-  if (!bindings?.length || bindings.some(binding => binding.HostIp !== "127.0.0.1")) throw Error("Test pool must bind only to loopback");
-  const deadline = Date.now() + 60_000;
-  while (!stopped && Date.now() < deadline) {
-    try {
-      execFileSync("docker", ["exec", name, "pg_isready", "-U", "postgres", "-d", "postgres", "-h", "127.0.0.1"], { stdio: "ignore", timeout: 5000 });
-      const port = docker("port", name, "5432/tcp").match(/^127\.0\.0\.1:(\d+)$/)?.[1];
-      if (port) return { name, id: info.Id, url: db => "postgres://postgres@127.0.0.1:" + port + "/" + db + "?sslmode=disable" };
-    } catch {}
-    await sleep(250);
-  }
-  throw Error("PostgreSQL test pool did not become ready");
 }
 
 const legacySeed = `create schema crm;
@@ -111,7 +114,6 @@ insert into crm.customers (code, company_name, city, contact_name, headcount, re
 const sql = (pg, query, db = "postgres") => docker("exec", pg.name, "psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", db, "-Atc", query);
 const createDB = (pg, db, template) => measure(template ? "克隆基准数据库" : "创建独立数据库", () => docker("exec", pg.name, "createdb", "-U", "postgres", ...(template ? ["-T", template] : []), db));
 const dropDB = (pg, db) => docker("exec", pg.name, "dropdb", "-U", "postgres", "--if-exists", "--force", db);
-const existsDB = (pg, db) => sql(pg, "select count(*) from pg_database where datname='" + db + "'") === "1";
 
 function tenantFile(work, plan) {
   const tenants = ["frontend-tenants.json", "frontend-security-tenants.json"].flatMap(name => JSON.parse(readFileSync(join(root, "scripts", name), "utf8")));
@@ -151,43 +153,6 @@ async function seed(work, bin, pg, db, port, plan) {
     await ready(proc, port);
   } finally { await measure("停止种子宿主", () => stop(proc)); }
 }
-async function withCacheLock(fn) {
-  mkdirSync(cache, { recursive: true, mode: 0o700 });
-  const lock = join(cache, "lock");
-  const deadline = performance.now() + 360_000;
-  while (true) {
-    if (stopped) throw Error("Interrupted");
-    try { mkdirSync(lock); break; } catch (err) {
-      if (err.code !== "EEXIST" || performance.now() >= deadline) throw Error("Trunk cache busy; check active runs before removing " + lock);
-    }
-    await sleep(250);
-  }
-  try { return await fn(); } finally { rmSync(lock, { recursive: true, force: true }); }
-}
-async function withBaselineLock(key, fn) {
-  const lock = join(cache, "lock-" + key);
-  await measure("等待场景基准锁 " + key.slice(0, 8), async () => {
-    const deadline = performance.now() + 360_000;
-    while (true) {
-      if (stopped) throw Error("Interrupted");
-      const acquired = await withCacheLock(() => {
-        try { mkdirSync(lock); return true; } catch (err) {
-          if (err.code !== "EEXIST") throw err;
-          return false;
-        }
-      });
-      if (acquired) return;
-      if (performance.now() >= deadline) throw Error("Trunk baseline busy; check active runs before removing " + lock);
-      await sleep(250);
-    }
-  });
-  try { return await fn(); } finally { rmSync(lock, { recursive: true, force: true }); }
-}
-function treeDigest(dir) {
-  const entries = readdirSync(dir, { recursive: true, withFileTypes: true }).filter(e => e.isFile())
-    .map(e => join(e.parentPath, e.name)).sort();
-  return hash(...entries.flatMap(file => [file.slice(dir.length), readFileSync(file)]));
-}
 function buildServerBinary() {
   mkdirSync(join(build, "trunk"), { recursive: true });
   const bin = join(build, "trunk", "platform-server-" + nonce);
@@ -195,63 +160,38 @@ function buildServerBinary() {
   measure("编译本次宿主（各 spec 共用）", () => run(process.env.GO || "go", ["build", "-trimpath", "-o", bin, "./cmd/platform-server"], join(root, "capabilities/server")));
   return bin;
 }
-async function cloneBaseline(pg, work, bin, db, port, plan) {
-  const inputs = readFileSync(join(process.env.PLATFORM_TEST_PACKAGES_DIR, "inputs.json"));
-  const seedFiles = ["frontend-seed.mjs", "frontend-seed.json", "frontend-tenants.json", "frontend-security-tenants.json", "demo-roster.mjs", "trunk-seeds.mjs"];
-  const schemaFiles = ["capabilities/server/kernel/store/migration.go", "capabilities/server/kernel/protocol/schema.go"];
-  const keyParts = [
-    pg.id,
-    inputs,
-    JSON.stringify([plan.tenants, plan.seed, plan.acceptanceCrm]),
-    ...seedFiles.map(name => readFileSync(join(root, "scripts", name))),
-    ...schemaFiles.map(rel => readFileSync(join(root, rel))),
-  ];
-  if (process.env.TRUNK_CACHE_BINARY === "1") keyParts.push(readFileSync(bin));
-  const key = hash(...keyParts).slice(0, 28);
-  const base = "trunk_base_" + owner + "_" + key;
-  const dir = join(cache, key);
-  await withBaselineLock(key, async () => {
-    const marker = join(dir, "ready.json");
-    let valid = false;
-    if (existsSync(marker) && existsSync(join(dir, "files")) && existsSync(join(dir, "tenants.json")) && existsDB(pg, base)) {
-      const meta = JSON.parse(readFileSync(marker, "utf8"));
-      valid = meta.pg === pg.id && meta.files === treeDigest(join(dir, "files")) &&
-        sql(pg, "select datallowconn from pg_database where datname='" + base + "'") === "f";
-    }
-    if (!valid) {
-      note("基准缓存未命中 " + key);
-      if (existsDB(pg, base)) dropDB(pg, base);
-      rmSync(dir, { recursive: true, force: true });
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
+async function cloneBaseline(pg, baselines, work, bin, db, port, plan, key) {
+  if (!baselines.plans.get(key)) {
+    baselines.plans.set(key, measure("构建本次场景基准", async () => {
+      const base = "trunk_base_" + randomBytes(6).toString("hex");
+      const dir = join(baselines.dir, base);
+      mkdirSync(dir, { mode: 0o700 });
       createDB(pg, base);
-      try {
-        await measure("构建初始基准", () => seed(dir, bin, pg, base, port, plan));
-        sql(pg, "alter database " + base + " with allow_connections false");
-        writeFileSync(marker, JSON.stringify({ pg: pg.id, files: treeDigest(join(dir, "files")) }), { mode: 0o600 });
-        console.log("trunk: created baseline " + key);
-      } catch (err) { dropDB(pg, base); rmSync(dir, { recursive: true, force: true }); throw err; }
-    } else note("基准缓存命中 " + key);
-    createDB(pg, db, base);
-    measure("克隆文件与租户配置", () => {
-      cpSync(join(dir, "files"), join(work, "files"), { recursive: true });
-      cpSync(join(dir, "tenants.json"), join(work, "tenants.json"));
-    });
+      await seed(dir, bin, pg, base, port, plan);
+      sql(pg, "alter database " + base + " with allow_connections false");
+      return { base, dir };
+    }));
+  }
+  const { base, dir } = await baselines.plans.get(key);
+  createDB(pg, db, base);
+  measure("克隆文件与租户配置", () => {
+    cpSync(join(dir, "files"), join(work, "files"), { recursive: true });
+    cpSync(join(dir, "tenants.json"), join(work, "tenants.json"));
   });
 }
 
-async function runBrowserSpec(pg, bin, baseArgs, spec, jsonOut) {
+async function runBrowserSpec(pg, bin, baseArgs, { spec, plan, key }, jsonOut, baselines) {
   const runNonce = randomBytes(6).toString("hex");
   const db = "trunk_run_" + runNonce;
   const restore = spec === "official" ? "trunk_restore_" + runNonce : "";
   const legacy = spec === "data" || spec === "data-ai-gate" ? "trunk_legacy_" + runNonce : "";
   const work = mkdtempSync(join(build, "trunk-run-"));
-  const plan = seedPlan([spec + ".spec.ts"], false);
   const started = performance.now();
   let success = false;
   try {
     const [seedPort, hostPort, controlPort, pagePort, modelPort] = await measure(spec + " · 分配隔离端口", () => freePorts(5));
     await measure(spec + " · 数据库与文件准备", async () => {
-      if (plan.cache && process.env.TRUNK_FRESH !== "1") await cloneBaseline(pg, work, bin, db, seedPort, plan);
+      if (baselines.plans.has(key)) await cloneBaseline(pg, baselines, work, bin, db, seedPort, plan, key);
       else { createDB(pg, db); await seed(work, bin, pg, db, seedPort, plan); }
     });
     if (restore) createDB(pg, restore);
@@ -293,9 +233,7 @@ async function runBrowserSpec(pg, bin, baseArgs, spec, jsonOut) {
     success = !stopped;
   } finally {
     measure(spec + " · 清理隔离数据库", () => {
-      if (restore && existsDB(pg, restore)) dropDB(pg, restore);
-      if (legacy && existsDB(pg, legacy)) dropDB(pg, legacy);
-      if (existsDB(pg, db)) dropDB(pg, db);
+      for (const database of [restore, legacy, db]) if (database) dropDB(pg, database);
     });
     if (success && process.env.TRUNK_KEEP_EVIDENCE !== "1") rmSync(work, { recursive: true, force: true });
     else console.error("trunk evidence retained at " + work);
@@ -342,23 +280,14 @@ if (mode === "--browser" && args.includes("--list")) {
   await measure("收集浏览器用例（不启动宿主）", () => checked(args[0], playwrightSelectors(args.slice(1)), process.env, join(root, "frontend")));
   process.exit(0);
 }
-if (!["--browser", "--host", "--backend", "--security", "--clean"].includes(mode)) throw Error("Specify --browser, --host, --backend, --security or --clean");
+if (!["--browser", "--host", "--backend", "--security"].includes(mode)) throw Error("Specify --browser, --host, --backend or --security");
 const plan = mode === "--browser" ? seedPlan(args, false) : null;
 const jobs = plan ? Math.min(countOption("TRUNK_JOBS", Math.min(plan.specs.length, 3), Object.values(layers).flat().length), plan.specs.length) : 0;
 const pattern = args[0] ?? "";
 const shardCount = mode === "--backend" ? countOption("PLATFORM_PG_SHARDS", pattern ? 1 : Math.min(availableParallelism(), 4), 6) : 0;
-const pg = await measure("检查 PostgreSQL 测试池", pool);
-if (mode === "--clean") {
-  await withCacheLock(async () => {
-    const active = readdirSync(cache).filter(name => /^lock-[a-f0-9]{28}$/.test(name));
-    if (active.length) throw Error("Trunk baselines are in use; confirm no active runs before cleanup: " + active.join(", "));
-    const names = sql(pg, "select datname from pg_database where datname like 'trunk_base_" + owner + "_%'").split("\n");
-    for (const name of names) if (new RegExp("^trunk_base_" + owner + "_[a-f0-9]{28}$").test(name)) dropDB(pg, name);
-    for (const name of readdirSync(cache)) if (/^[a-f0-9]{28}$/.test(name)) rmSync(join(cache, name), { recursive: true, force: true });
-  });
-} else if (mode === "--backend") {
-  const dbs = Array.from({ length: shardCount }, (_, idx) => `trunk_bench_${nonce}_s${idx}`);
-  try {
+await withPostgres(async pg => {
+  if (mode === "--backend") {
+    const dbs = Array.from({ length: shardCount }, (_, idx) => `trunk_bench_${nonce}_s${idx}`);
     for (const db of dbs) createDB(pg, db);
     const urls = dbs.map(db => pg.url(db));
     await checked(process.execPath, [join(root, "scripts/check-invariants.mjs"), pattern, "--require-no-skip"], {
@@ -366,47 +295,57 @@ if (mode === "--clean") {
       PLATFORM_BENCH_DATABASE: urls[0],
       PLATFORM_BENCH_DATABASES: urls.join(","),
     });
-  } finally {
-    for (const db of dbs) if (existsDB(pg, db)) dropDB(pg, db);
+    return;
   }
-} else if (mode === "--browser") {
-  mkdirSync(build, { recursive: true });
-  const bin = buildServerBinary();
-  const jsonTarget = process.env.PLAYWRIGHT_JSON_OUTPUT_FILE || "";
-  const partFiles = [];
-  const queue = [...plan.specs];
-  const failures = [];
-  if (jsonTarget) rmSync(jsonTarget, { force: true });
-  note("调度 " + plan.specs.length + " 个 spec / " + jobs + " 路独立宿主");
-  await Promise.all(Array.from({ length: jobs }, async () => {
-    while (queue.length > 0 && !stopped) {
-      const spec = queue.shift();
-      const partOut = jsonTarget ? join(build, "trunk", `part-${spec}-${nonce}.json`) : "";
-      if (partOut) partFiles.push(partOut);
-      try {
-        await runBrowserSpec(pg, bin, args, spec, partOut);
-        if (partOut && !existsSync(partOut)) throw Error("Missing Playwright report");
-      } catch (err) {
-        failures.push(`${spec}: ${err.message}`);
+  if (mode === "--browser") {
+    const bin = buildServerBinary();
+    const jsonTarget = process.env.PLAYWRIGHT_JSON_OUTPUT_FILE || "";
+    const partFiles = [];
+    const queue = plan.specs.map(spec => {
+      const scenario = seedPlan([spec + ".spec.ts"], false);
+      const key = scenario.cache && process.env.TRUNK_FRESH !== "1"
+        ? JSON.stringify([scenario.tenants, scenario.seed, scenario.acceptanceCrm]) : "";
+      return { spec, plan: scenario, key };
+    });
+    const shared = queue.filter(entry => entry.key && queue.some(other => other !== entry && other.key === entry.key));
+    const baselines = {
+      plans: new Map(shared.map(entry => [entry.key, null])),
+      dir: shared.length ? mkdtempSync(join(tmpdir(), "platform-trunk-baselines-")) : "",
+    };
+    const failures = [];
+    try {
+      if (jsonTarget) rmSync(jsonTarget, { force: true });
+      note("调度 " + plan.specs.length + " 个 spec / " + jobs + " 路独立宿主");
+      await Promise.all(Array.from({ length: jobs }, async () => {
+        while (queue.length > 0 && !stopped) {
+          const entry = queue.shift();
+          const partOut = jsonTarget ? join(build, "trunk", `part-${entry.spec}-${nonce}.json`) : "";
+          if (partOut) partFiles.push(partOut);
+          try {
+            await runBrowserSpec(pg, bin, args, entry, partOut, baselines);
+            if (partOut && !existsSync(partOut)) throw Error("Missing Playwright report");
+          } catch (err) {
+            failures.push(`${entry.spec}: ${err.message}`);
+          }
+        }
+      }));
+      if (jsonTarget && partFiles.length === plan.specs.length && partFiles.every(existsSync)) {
+        measure("合并浏览器验收报告", () => mergePlaywrightJSON(partFiles, jsonTarget));
       }
-    }
-  }));
-  if (jsonTarget && partFiles.length === plan.specs.length && partFiles.every(existsSync)) {
-    measure("合并浏览器验收报告", () => mergePlaywrightJSON(partFiles, jsonTarget));
+      if (stopped || queue.length || failures.length) throw Error("Trunk failures:\n" + failures.join("\n"));
+      if (jsonTarget && !existsSync(jsonTarget)) throw Error("Incomplete Playwright reports");
+    } finally { if (baselines.dir) rmSync(baselines.dir, { recursive: true, force: true }); }
+    return;
   }
-  if (stopped || queue.length || failures.length) throw Error("Trunk failures:\n" + failures.join("\n"));
-  if (jsonTarget && !existsSync(jsonTarget)) throw Error("Incomplete Playwright reports");
-} else {
   const db = "trunk_run_" + nonce;
-  mkdirSync(build, { recursive: true });
   const bin = buildServerBinary();
   const work = mkdtempSync(join(build, "trunk-run-"));
   let success = false;
   try {
     const [seedPort, hostPort] = await freePorts(2);
     const plan = mode === "--security" ? securityAPIPlan : seedPlan(args, true);
-    if (plan.cache && process.env.TRUNK_FRESH !== "1") await cloneBaseline(pg, work, bin, db, seedPort, plan);
-    else { createDB(pg, db); await seed(work, bin, pg, db, seedPort, plan); }
+    createDB(pg, db);
+    await seed(work, bin, pg, db, seedPort, plan);
     if (mode === "--security") {
       const proc = start(bin, hostArgs(work, pg, db, hostPort), { ...process.env, PLATFORM_PACKAGES_DIR: "", PLATFORM_PERSONAL_TOKEN_KEY: tokenKey }, join(root, "capabilities/server"));
       try {
@@ -431,8 +370,7 @@ if (mode === "--clean") {
     success = !stopped || mode === "--host";
   } finally {
     interrupt("SIGTERM");
-    if (existsDB(pg, db)) dropDB(pg, db);
     if (success && process.env.TRUNK_KEEP_EVIDENCE !== "1") rmSync(work, { recursive: true, force: true });
     else console.error("trunk evidence retained at " + work);
   }
-}
+});

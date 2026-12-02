@@ -16,7 +16,7 @@ PACKAGE_INPUTS_LAZY := node "$(CURDIR)/scripts/package-fixtures.mjs" --lazy --
 PACKAGE_INPUTS_FOR_RUN = $(if $(strip $(RUN)),$(PACKAGE_INPUTS_LAZY),$(PACKAGE_INPUTS))
 export GOPROXY
 
-.PHONY: _check _check-contract _check-frontend _test-pg _verify help hooks bootstrap setup local docker infra infra-down build-compute dev dev-light host lite build bundle contract local-update packages fast check check-frontend verify verify-sql load-sql frontend-host frontend-dev trunk trunk-special trunk-changed trunk-cache-clean test test-fast test-runner test-pg test-security-pg test-voice
+.PHONY: _check _check-contract _check-frontend _test-pg _verify help hooks bootstrap setup local docker infra infra-down build-compute dev dev-light host lite build bundle contract local-update packages fast check check-frontend verify verify-sql load-sql frontend-host frontend-dev trunk trunk-special trunk-changed test test-fast test-runner test-pg test-security-pg test-voice
 
 help:
 	@bash -c '\
@@ -185,9 +185,6 @@ _test-pg:
 test-security-pg:
 	@GO="$(GO)" $(TIMED) test-security-pg node scripts/trunk-postgres.mjs --security
 
-trunk-cache-clean:
-	@$(TIMED) trunk-cache-clean node scripts/trunk-postgres.mjs --clean
-
 trunk-changed:
 	@set -e; specs="$$(node scripts/trunk-affected.mjs $(BASE))"; \
 	if [ -z "$$specs" ]; then echo "没有影响主干用例的改动"; \
@@ -213,7 +210,7 @@ _verify:
 	mkdir -p .build/trunk
 	rm -f .build/trunk/playwright-results.json
 	$(MAKE) test-pg RUN=
-	TRUNK_CACHE_BINARY=1 PLAYWRIGHT_JSON_OUTPUT_FILE="$(CURDIR)/.build/trunk/playwright-results.json" $(MAKE) trunk SPEC= LAYER= HEADED= TRUNK_ARGS='--workers=1 --reporter=list,json --forbid-only --fail-on-flaky-tests'
+	PLAYWRIGHT_JSON_OUTPUT_FILE="$(CURDIR)/.build/trunk/playwright-results.json" $(MAKE) trunk SPEC= LAYER= HEADED= TRUNK_ARGS='--workers=1 --reporter=list,json --forbid-only --fail-on-flaky-tests'
 	node -e 'const {stats} = require("./.build/trunk/playwright-results.json"); if (!stats.expected || stats.skipped !== 0 || stats.unexpected !== 0 || stats.flaky !== 0) process.exit(1)'
 
 verify-sql:
