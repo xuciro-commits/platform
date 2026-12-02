@@ -28,10 +28,12 @@ import { SettingsDialog, type SettingsPanelId } from "./settings/SettingsDialog"
 let openPanel: SettingsPanelId | null = null;
 const panelListeners = new Set<() => void>();
 
-function setOpenPanel(next: SettingsPanelId | null) {
+export function openSettingsPanel(next: SettingsPanelId | null) {
   openPanel = next;
   panelListeners.forEach((notify) => notify());
 }
+
+const setOpenPanel = openSettingsPanel;
 
 function subscribePanel(notify: () => void) {
   panelListeners.add(notify);

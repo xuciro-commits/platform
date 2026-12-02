@@ -3119,5 +3119,11 @@
   "A person approves held deliveries": "暂扣的外发投递由人批准",
   "A person decides access requests": "访问申请由人审批",
   "A person configures AI providers, models and limits": "AI 供应商、模型与限额由人配置",
-  "A person configures AI training and reviews candidates": "AI 训练策略与候选样本由人配置和审阅"
+  "A person configures AI training and reviews candidates": "AI 训练策略与候选样本由人配置和审阅",
+  "Inbox state": "收件箱状态",
+  "Triage inbox": "分诊收件箱事项",
+  "Mark inbox items read or unread, archive or restore them, snooze them until a time, mark all notifications read, or mute passive categories.": "将收件箱事项标为已读或未读、归档或恢复、设置稍后提醒、全部标为已读或静音被动通知类别。",
+  "Reopen": "重新打开",
+  "Reopen a completed or canceled work item.": "重新打开已完成或已取消的工作项。",
+  "Unread notifications digest": "未读通知摘要"
 }

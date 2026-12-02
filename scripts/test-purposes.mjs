@@ -212,6 +212,11 @@ AssistantConfirmedWriteSurvivesModelFailure|助手确认写入执行后遇模型
 InboxHTTPMemberScopeAndSummary|收件箱摘要、游标分页和指定条目读取只覆盖当前成员
 InboxCursorAndGrouping|收件箱按游标稳定分页并聚合已读同源通知
 InboxActorProjection|收件箱区分成员、应用和智能体并投影发起者身份
+InboxEnterpriseTriageShardingAndSearch|收件箱六分片路由、个人分诊水位归档稍后提醒类别静音与搜索过滤
+NoticeBoardPerMemberQuotaProtectsUnread|内核通知板按成员保底配额防止高频噪音挤占其他成员未读消息
+NoticeDraftConfluenceAcrossRandomInterleavings|通知草稿保底淘汰与已读转移在随机多成员批次下与检验器逐字节汇合
+PlanMailNoticeCoalescesWindowAndPreservesInstantAndInvitations|每小时与每日邮件摘要按窗口合并单条待发效果并保留即时与邀请直发及全已读跳过发信
+K1NotificationQuotaAndDigestSurviveReplay|内核通知板成员保底配额与未读汇总邮件投递及全已读跳过在真实 SMTP 与日志重放下逐字节一致
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };

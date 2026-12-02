@@ -192,12 +192,20 @@ func AsMonitoringAlerts(alerts []protocol.OperationalAlert) []MonitoringAlert {
 	out := make([]MonitoringAlert, 0, len(alerts))
 	for _, a := range alerts {
 		out = append(out, MonitoringAlert{
-			ID:      "ops:" + a.ID,
-			Title:   a.Title,
-			Object:  AlertType + "/" + a.ID,
-			Repeat:  false,
-			Message: a.Message,
-			Role:    "platform:admin",
+			ID:        "ops:" + a.ID,
+			Source:    "incident",
+			Kind:      a.Kind,
+			Severity:  a.Severity,
+			State:     "open",
+			Title:     a.Title,
+			Object:    AlertType + "/" + a.ID,
+			Repeat:    false,
+			Message:   a.Message,
+			Role:      "platform:admin",
+			Value:     a.Value,
+			Threshold: a.Threshold,
+			Unit:      a.Unit,
+			OpenedAt:  a.OpenedAt,
 		})
 	}
 	return out

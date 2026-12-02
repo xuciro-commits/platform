@@ -114,9 +114,10 @@ func New(tenant string, authorities platform.Authorities) *Work {
 		platform.Action{Schema: SchemaUndelegate, Target: DelegationType, Capability: "delegation", Title: "End delegation",
 			Description: "End one of your delegations.", Payload: []platform.Field{}, Roles: []string{platform.AnyMember}})
 	actions = append(actions, viewActions()...)
+	actions = append(actions, inboxTriageActions()...)
 	actions = append(actions, w.policyActions()...)
 	w.authorities = authorities
-	w.authority = authorities(tenant, ID, platform.NewCatalog(actions...), ApprovalType, QuestionType, TaskType, ViewType, ViewPreferenceType, DelegationType, PolicyType)
+	w.authority = authorities(tenant, ID, platform.NewCatalog(actions...), ApprovalType, QuestionType, TaskType, ViewType, ViewPreferenceType, InboxStateType, DelegationType, PolicyType)
 	return w
 }
 
@@ -176,10 +177,15 @@ func (w *Work) entities() []platform.RecordType {
 						Effects: []func(platform.Caller, *pb.ChangeRecord, any, time.Time){func(c platform.Caller, _ *pb.ChangeRecord, record any, _ time.Time) {
 							w.closed(c, record.(*WorkTask).ID)
 						}}},
+					{Name: "reopen", Title: "Reopen", Roles: everyone, Capability: "tasks",
+						Description: "Reopen a completed or canceled work item.",
+						Criteria:    platform.ActionCriteria{State: &platform.FieldCondition{Field: "state", In: []string{"done", "canceled"}}},
+						Rules:       []platform.ActionRule{{Function: w.reopenTask}, {Edit: &platform.PropertyRule{Field: "state", Allowed: []string{"open"}}}}},
 				}}},
 		w.questionEntity(),
 		policyEntity(),
 		savedViewEntity(),
+		inboxStateEntity(),
 		{Type: ViewPreferenceType, Title: "Saved view preference", Model: runtimeprotocol.SavedViewPreference{},
 			Scope: platform.Scope{Default: platform.ScopeOwn, Owner: "member", Participants: func(record any) []string { return []string{record.(runtimeprotocol.SavedViewPreference).Member} }}},
 		{Type: DelegationType, Title: "Delegation", Model: Delegation{}, Description: "A member's approvals and tasks handed to another for some days; the delegate decides for them, and the request says so.",
@@ -221,6 +227,8 @@ func (w *Work) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*pb.C
 			return w.view(c, s, now)
 		case SchemaViewPreference:
 			return w.viewPreference(c, s, now)
+		case SchemaInboxTriage:
+			return w.triageInbox(c, s, now)
 		case SchemaPolicySave, SchemaPolicyRemove:
 			return w.policy(c, s)
 		case SchemaQuestionRequest:
@@ -492,6 +500,17 @@ func (w *Work) completer(c platform.Caller, record any, payload json.RawMessage,
 		return &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED}
 	}
 	t.Assignee = c.ID
+	return nil
+}
+
+func (w *Work) reopenTask(c platform.Caller, record any, _ json.RawMessage, _ time.Time) *platform.Error {
+	t := record.(*WorkTask)
+	if strings.HasPrefix(t.Ref, ApprovalType+"/") || strings.HasPrefix(t.Ref, QuestionType+"/") || t.Ref == "read:access-requests" {
+		return platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "Approval work items close with their approval request")
+	}
+	if t.Assignee != c.ID && t.Created.By != c.ID && !slices.Contains(t.Candidates, c.ID) {
+		return &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED}
+	}
 	return nil
 }
 

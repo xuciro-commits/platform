@@ -47,7 +47,15 @@ func New(tenant string, authorities platform.Authorities) *Monitoring {
 		{Schema: SchemaViewRemove, Target: ViewType, Capability: "views", Title: "Remove monitoring view", Description: "Remove one of your saved monitoring filters.", Roles: roles, Payload: []platform.Field{}},
 		{Schema: SchemaQuotaSet, Target: QuotaType, Capability: "quota", Automation: true, Title: "Assign workspace quota", Description: "Assign a quota plan and soft or hard limits to this workspace.", Payload: []platform.Field{}},
 		{Schema: SchemaBackupRecord, Target: BackupType, Capability: "backup", Automation: true, Title: "Record workspace backup", Description: "Record the latest workspace backup status.", Payload: []platform.Field{}},
-		{Schema: SchemaAlertRuleSet, Target: AlertRuleType, Capability: "alerts", Automation: true, Roles: []string{"admin"}, Title: "Configure alert rule", Description: "Configure an operational alert threshold and window.", Payload: []platform.Field{}},
+		{Schema: SchemaAlertRuleSet, Target: AlertRuleType, Capability: "alerts", Roles: []string{platform.AnyMember}, Title: "Configure alert rule", Description: "Configure an operational alert threshold and window.",
+			Payload: []platform.Field{
+				{Name: "kind", Type: "string", Required: true, Description: "lane_hold, error_rate, backup_failed or disk_free"},
+				{Name: "title", Type: "string", Description: "Rule display title"},
+				{Name: "threshold", Type: "number", Required: true, Description: "Trigger threshold"},
+				{Name: "unit", Type: "string", Description: "ms, percent or status"},
+				{Name: "windowSeconds", Type: "integer", Description: "Evaluation window in seconds"},
+				{Name: "enabled", Type: "boolean", Description: "Whether the rule is active"},
+			}},
 		{Schema: SchemaAlertSync, Target: AlertType, Capability: "alerts", Automation: true, Title: "Synchronize operational alert", Description: "Open or resolve an operational alert when signals change.", Payload: []platform.Field{}},
 	}
 	return &Monitoring{authority: authorities(tenant, ID, platform.NewCatalog(actions...), ViewType, QuotaType, BackupType, AlertRuleType, AlertType), projector: &UsageProjector{}, laneTracker: &LaneHoldTracker{}}

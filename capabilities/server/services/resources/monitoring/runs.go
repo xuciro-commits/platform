@@ -46,12 +46,20 @@ type MonitoringRetryTarget struct {
 }
 
 type MonitoringAlert struct {
-	ID      string `json:"id"`
-	Title   string `json:"title"`
-	Object  string `json:"object,omitempty"`
-	Repeat  bool   `json:"repeat"`
-	Message string `json:"message"`
-	Role    string `json:"role"`
+	ID        string    `json:"id"`
+	Source    string    `json:"source,omitempty" enum:"incident,automation"`
+	Kind      string    `json:"kind,omitempty"`
+	Severity  string    `json:"severity,omitempty" enum:"critical,warning,info"`
+	State     string    `json:"state,omitempty" enum:"open,active"`
+	Title     string    `json:"title"`
+	Object    string    `json:"object,omitempty"`
+	Repeat    bool      `json:"repeat"`
+	Message   string    `json:"message"`
+	Role      string    `json:"role"`
+	Value     float64   `json:"value,omitempty"`
+	Threshold float64   `json:"threshold,omitempty"`
+	Unit      string    `json:"unit,omitempty"`
+	OpenedAt  time.Time `json:"openedAt,omitzero"`
 }
 
 type MonitoringCoverage struct {

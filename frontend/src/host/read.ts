@@ -151,7 +151,7 @@ function watchScope(path: string | null, body?: unknown): WatchScope {
   if (metaPaths.has(clean)) return { kind: "meta" };
   if (clean.startsWith("/v1/actions/") && clean.endsWith("/check")) return { kind: "meta" };
   if (clean === "/v1/words") return { kind: "keys", keys: ["scope:owner:platform", "type:platform.translation"] };
-  if (clean === "/v1/inbox/summary" || clean === "/v1/notifications") return { kind: "keys", keys: ["scope:notifications"] };
+  if (clean === "/v1/inbox/summary" || clean === "/v1/notifications") return { kind: "keys", keys: ["scope:notifications", "scope:owner:work", "type:work.inboxstate"] };
   if (clean === "/v1/inbox" || clean === "/v1/requests") return { kind: "keys", keys: ["scope:owner:work", "type:work.task"] };
   if (clean === "/v1/flows") return { kind: "keys", keys: ["scope:owner:flow"] };
   if (clean === "/v1/agents" || clean === "/v1/runs" || clean === "/v1/memories") return { kind: "keys", keys: ["scope:owner:agent"] };

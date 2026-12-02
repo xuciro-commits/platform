@@ -12,6 +12,7 @@ import (
 	"platformserver/services/actions"
 	dataowner "platformserver/services/data"
 	build "platformserver/services/resources/authoring"
+	"platformserver/services/work"
 )
 
 func (t *Tenant) PullSources(now time.Time) {
@@ -62,7 +63,9 @@ func (t *Tenant) sender() func(*http.Request, bool) (*http.Response, error) {
 }
 
 func (t *Tenant) transport() actions.Transport {
-	return actions.Transport{Credentials: t, Send: t.sender()}
+	return actions.Transport{Credentials: t, Send: t.sender(), Say: t.i18n.Say, Unread: func(m string, apps []string, s, d, at time.Time, ir bool) []platform.Notification {
+		return work.UnreadDigest(t.Projection, m, t.Notices.ForMember(m), apps, s, d, at, ir)
+	}}
 }
 
 func (t *Tenant) dataClient() dataowner.Client {

@@ -851,7 +851,11 @@ test("inbox: work assigned on a record is finished from the inbox", async ({ pag
   await expect(assign).toHaveCount(0);
 
   await page.getByRole("button", { name: "Notifications", exact: true }).click();
-  await page.getByRole("menuitem", { name: /Inbox/ }).click();
+  const bellPopover = page.getByRole("dialog", { name: "Notifications" });
+  await expect(bellPopover).toBeVisible();
+  await bellPopover.getByRole("radio", { name: "To do", exact: true }).click();
+  await expect(bellPopover.getByText("Call the plant manager")).toBeVisible();
+  await bellPopover.getByRole("button", { name: "Inbox", exact: true }).click();
   await expect(page).toHaveURL(/\/home\/inbox/);
   await page.getByRole("link", { name: /To do/ }).click();
   await page.getByRole("row", { name: /Call the plant manager/ }).click();
@@ -862,6 +866,8 @@ test("inbox: work assigned on a record is finished from the inbox", async ({ pag
   await pane.getByRole("button", { name: "Done", exact: true }).click();
   await page.getByRole("link", { name: /Closed/ }).click();
   await expect(page.getByRole("row", { name: /Call the plant manager/ })).toBeVisible();
+  await page.getByRole("row", { name: /Call the plant manager/ }).click();
+  await expect(pane.getByRole("button", { name: "Reopen", exact: true })).toBeVisible();
 
   const suffix = Date.now().toString(36);
   const askObj = `asknotice${suffix}`;

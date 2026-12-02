@@ -13,8 +13,11 @@ import (
 
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
 	"platformserver/kernel/protocol"
+	"platformserver/kernel/records"
 	"platformserver/platform"
 )
+
+var inboxTabNames = []string{"all", "todo", "mentions", "notifications", "alerts", "closed"}
 
 type InboxFollowUp struct {
 	Type string `json:"type"`
@@ -29,29 +32,33 @@ type InboxItemTask struct {
 }
 
 type InboxListItem struct {
-	ID          string                 `json:"id"`
-	Kind        string                 `json:"kind"`
-	Title       string                 `json:"title"`
-	Body        string                 `json:"body,omitempty"`
-	Ref         string                 `json:"ref,omitempty"`
-	From        string                 `json:"from"`
-	SourceApp   string                 `json:"sourceApp"`
-	ActorKind   string                 `json:"actorKind,omitempty"`
-	ActorName   string                 `json:"actorName,omitempty"`
-	ActorMember string                 `json:"actorMember,omitempty"`
-	Intent      string                 `json:"intent"`
-	ContextBody string                 `json:"contextBody,omitempty"`
-	At          time.Time              `json:"at"`
-	Unread      bool                   `json:"unread"`
-	Open        bool                   `json:"open"`
-	Task        *InboxItemTask         `json:"task,omitempty"`
-	Note        *platform.Notification `json:"note,omitempty"`
-	Record      *InboxFollowUp         `json:"record,omitempty"`
-	Occurrences int                    `json:"occurrences,omitempty"`
+	ID           string                 `json:"id"`
+	Kind         string                 `json:"kind"`
+	Title        string                 `json:"title"`
+	Body         string                 `json:"body,omitempty"`
+	Ref          string                 `json:"ref,omitempty"`
+	From         string                 `json:"from"`
+	SourceApp    string                 `json:"sourceApp"`
+	ActorKind    string                 `json:"actorKind,omitempty"`
+	ActorName    string                 `json:"actorName,omitempty"`
+	ActorMember  string                 `json:"actorMember,omitempty"`
+	Intent       string                 `json:"intent"`
+	ContextBody  string                 `json:"contextBody,omitempty"`
+	At           time.Time              `json:"at"`
+	Unread       bool                   `json:"unread"`
+	Open         bool                   `json:"open"`
+	Archived     bool                   `json:"archived,omitempty"`
+	SnoozedUntil *time.Time             `json:"snoozedUntil,omitempty"`
+	Task         *InboxItemTask         `json:"task,omitempty"`
+	Note         *platform.Notification `json:"note,omitempty"`
+	Record       *InboxFollowUp         `json:"record,omitempty"`
+	Occurrences  int                    `json:"occurrences,omitempty"`
 }
 
 type InboxSummary struct {
-	Unread int `json:"unread"`
+	Unread int      `json:"unread"`
+	Alerts int      `json:"alerts,omitempty"`
+	Muted  []string `json:"muted,omitempty"`
 }
 
 type InboxListPage struct {
@@ -77,24 +84,51 @@ func inboxCompare(a, b InboxListItem) int {
 func inboxTab(item InboxListItem, tab string) bool {
 	switch tab {
 	case "all":
-		return item.Open
+		return !item.Archived && item.SnoozedUntil == nil && item.Open
 	case "todo":
-		return item.Kind != "notification" && item.Open
+		return item.Kind != "notification" && item.Open && !item.Archived && item.SnoozedUntil == nil
 	case "mentions":
-		return item.Kind == "notification" && item.Note != nil && item.Note.Category == protocol.NotificationMention
+		return item.Kind == "notification" && !item.Archived && item.SnoozedUntil == nil && item.Note != nil && item.Note.Category == protocol.NotificationMention
 	case "notifications":
-		return item.Kind == "notification"
+		return item.Kind == "notification" && !item.Archived && item.SnoozedUntil == nil && item.Intent != "alert"
+	case "alerts":
+		return item.Kind == "notification" && !item.Archived && item.SnoozedUntil == nil && item.Intent == "alert"
 	case "closed":
-		return item.Kind == "task" && !item.Open
+		return item.SnoozedUntil != nil || item.Archived || (item.Kind == "task" && !item.Open)
+	}
+	return false
+}
+
+func inboxMatchesFilter(item InboxListItem, unreadOnly bool, needle string, say func(string) string) bool {
+	if unreadOnly && !item.Unread {
+		return false
+	}
+	if needle == "" {
+		return true
+	}
+	title := item.Title
+	body := item.Body
+	if say != nil && (item.Kind == "notification" || item.Kind == "task") {
+		title = say(title)
+		body = say(body)
+	}
+	for _, field := range []string{title, body, item.Ref, item.From, item.SourceApp, item.ActorName, item.Intent} {
+		if field != "" && strings.Contains(strings.ToLower(field), needle) {
+			return true
+		}
 	}
 	return false
 }
 
 func inboxPage(items []InboxListItem, tab string, cursor inboxCursor, limit int) InboxListPage {
+	return inboxFilteredPage(items, tab, cursor, limit, false, "", nil)
+}
+
+func inboxFilteredPage(items []InboxListItem, tab string, cursor inboxCursor, limit int, unreadOnly bool, needle string, say func(string) string) InboxListPage {
 	slices.SortFunc(items, inboxCompare)
 	out := InboxListPage{Items: []InboxListItem{}, Unread: map[string]int{}}
 	for _, item := range items {
-		if !inboxTab(item, tab) {
+		if !inboxTab(item, tab) || !inboxMatchesFilter(item, unreadOnly, needle, say) {
 			continue
 		}
 		if cursor.Key != "" && (item.At.After(cursor.At) || (item.At.Equal(cursor.At) && inboxKey(item) >= cursor.Key)) {
@@ -108,12 +142,11 @@ func inboxPage(items []InboxListItem, tab string, cursor inboxCursor, limit int)
 		}
 		out.Items = append(out.Items, item)
 	}
-	// Counts must cover the complete set, not just the current cursor window.
 	for _, item := range items {
 		if !item.Unread {
 			continue
 		}
-		for _, name := range []string{"all", "todo", "mentions", "notifications", "closed"} {
+		for _, name := range inboxTabNames {
 			if inboxTab(item, name) {
 				out.Unread[name]++
 			}
@@ -131,10 +164,8 @@ func inboxNotices(notes []platform.Notification, known map[string]bool) []InboxL
 		if known[n.Key] {
 			continue
 		}
-		item := InboxListItem{ID: n.ID, Kind: "notification", Title: cmp.Or(strings.TrimSpace(n.Title), n.Ref, n.ID), Body: n.Body, Ref: n.Ref, From: n.App, SourceApp: n.App, Intent: n.Category, At: n.At, Unread: !n.Read, Open: true, Note: &n}
-		if n.App == "monitoring" {
-			item.Intent = "alert"
-		}
+		intent := noticeIntentOf(n)
+		item := InboxListItem{ID: n.ID, Kind: "notification", Title: cmp.Or(strings.TrimSpace(n.Title), n.Ref, n.ID), Body: n.Body, Ref: n.Ref, From: n.App, SourceApp: n.App, Intent: intent, At: n.At, Unread: !n.Read, Open: true, Note: &n}
 		if n.Read && n.App == "monitoring" && strings.HasPrefix(n.Ref, "monitoring.alert/") {
 			if i, ok := groups[n.Ref]; ok {
 				previous := out[i]
@@ -172,13 +203,69 @@ type InboxRecords struct {
 }
 type InboxSources struct {
 	Member, Today string
+	Now           time.Time
+	Store         *records.Store
 	Read          func(string) (any, *platform.Error)
 	Records       func(string, platform.Query) (InboxRecords, *platform.Error)
 	Entities      func() []platform.RecordTypeInfo
 	Say           func(string) string
 }
 
-func (s InboxSources) items() ([]InboxListItem, *platform.Error) {
+func (s InboxSources) closedTasks(notes []platform.Notification, state InboxState, fullClosed bool) ([]InboxItemTask, *platform.Error) {
+	if fullClosed {
+		var out []InboxItemTask
+		domain := platform.Raw([]any{[]any{"state", "!=", "open"}})
+		for offset := 0; ; {
+			page, err := s.Records("work.task", platform.Query{Domain: domain, Offset: offset, Limit: 500})
+			if err != nil {
+				return nil, err
+			}
+			more, err := inboxDecode[[]InboxItemTask](page.Records)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, more...)
+			offset += len(page.Records)
+			if offset >= page.Total || len(page.Records) == 0 {
+				break
+			}
+		}
+		return out, nil
+	}
+	wanted := []string{}
+	for _, n := range notes {
+		if id, ok := strings.CutPrefix(n.Key, "task-closed:"); ok && id != "" {
+			wanted = append(wanted, id)
+		}
+	}
+	for _, entry := range state.Items {
+		if id, ok := strings.CutPrefix(entry.Key, "task:"); ok && id != "" {
+			wanted = append(wanted, id)
+		}
+	}
+	slices.Sort(wanted)
+	wanted = slices.Compact(wanted)
+	if len(wanted) == 0 {
+		return nil, nil
+	}
+	var out []InboxItemTask
+	for start := 0; start < len(wanted); start += 200 {
+		batch := wanted[start:min(start+200, len(wanted))]
+		domain := platform.Raw([]any{[]any{"id", "in", batch}})
+		page, err := s.Records("work.task", platform.Query{Domain: domain, Limit: len(batch)})
+		if err != nil {
+			return nil, err
+		}
+		more, err := inboxDecode[[]InboxItemTask](page.Records)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, more...)
+	}
+	return out, nil
+}
+
+func (s InboxSources) items(fullClosed bool) ([]InboxListItem, *platform.Error) {
 	raw, refusal := s.Read("notifications")
 	if refusal != nil {
 		return nil, refusal
@@ -195,23 +282,12 @@ func (s InboxSources) items() ([]InboxListItem, *platform.Error) {
 	if refusal != nil {
 		return nil, refusal
 	}
-	// Use the same authorized record-selection path as the record list.
-	domain := platform.Raw([]any{[]any{"state", "!=", "open"}})
-	for offset := 0; ; {
-		page, err := s.Records("work.task", platform.Query{Domain: domain, Offset: offset, Limit: 500})
-		if err != nil {
-			return nil, err
-		}
-		more, err := inboxDecode[[]InboxItemTask](page.Records)
-		if err != nil {
-			return nil, err
-		}
-		tasks = append(tasks, more...)
-		offset += len(page.Records)
-		if offset >= page.Total || len(page.Records) == 0 {
-			break
-		}
+	triageState, hasTriage := inboxStateFromStore(s.Store, s.Member)
+	closedTasks, refusal := s.closedTasks(notes, triageState, fullClosed)
+	if refusal != nil {
+		return nil, refusal
 	}
+	tasks = append(tasks, closedTasks...)
 	byKey := map[string]platform.Notification{}
 	for _, note := range notes {
 		if _, ok := byKey[note.Key]; !ok {
@@ -252,8 +328,6 @@ func (s InboxSources) items() ([]InboxListItem, *platform.Error) {
 		items = append(items, item)
 	}
 	notices := inboxNotices(notes, known)
-	// Restore task context only from already-authorized records. Never infer a
-	// sender from the text or use the recipient as the actor.
 	taskByID := map[string]InboxItemTask{}
 	for _, task := range tasks {
 		taskByID[task.ID] = task
@@ -271,7 +345,6 @@ func (s InboxSources) items() ([]InboxListItem, *platform.Error) {
 		}
 	}
 	items = append(items, notices...)
-	// Follow-ups are declared by types, never by application-specific inbox code.
 	for _, entity := range s.Entities() {
 		var view struct {
 			Inbox struct {
@@ -323,6 +396,10 @@ func (s InboxSources) items() ([]InboxListItem, *platform.Error) {
 			}
 		}
 	}
+	triageByKey := inboxStateMap(triageState)
+	for i := range items {
+		applyItemTriage(&items[i], triageState, triageByKey, hasTriage, s.Now)
+	}
 	return items, nil
 }
 
@@ -341,7 +418,7 @@ func (s InboxSources) Page(q url.Values) (InboxListPage, *platform.Error) {
 	limit := 40
 	var cursor inboxCursor
 	bad := &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
-	if !slices.Contains([]string{"all", "todo", "mentions", "notifications", "closed"}, tab) {
+	if !slices.Contains(inboxTabNames, tab) {
 		return InboxListPage{}, bad
 	}
 	if q.Has("limit") {
@@ -357,15 +434,19 @@ func (s InboxSources) Page(q url.Values) (InboxListPage, *platform.Error) {
 			return InboxListPage{}, bad
 		}
 	}
-	items, err := s.items()
+	unreadOnly := q.Get("unread") == "1" || q.Get("unread") == "true"
+	needle := strings.ToLower(strings.TrimSpace(q.Get("q")))
+	targetKey := q.Get("item")
+	fullClosed := tab == "closed" || strings.HasPrefix(targetKey, "task:")
+	items, err := s.items(fullClosed)
 	if err != nil {
 		return InboxListPage{}, err
 	}
 	var out InboxListPage
-	if key := q.Get("item"); key != "" {
+	if targetKey != "" {
 		out = InboxListPage{Items: []InboxListItem{}, Unread: map[string]int{}}
 		for _, item := range items {
-			if inboxKey(item) == key {
+			if inboxKey(item) == targetKey {
 				out.Items = append(out.Items, item)
 				break
 			}
@@ -374,7 +455,7 @@ func (s InboxSources) Page(q url.Values) (InboxListPage, *platform.Error) {
 			return out, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}
 		}
 	} else {
-		out = inboxPage(items, tab, cursor, limit)
+		out = inboxFilteredPage(items, tab, cursor, limit, unreadOnly, needle, s.Say)
 	}
 	s.enrichActors(out.Items)
 	for i := range out.Items {

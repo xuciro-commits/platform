@@ -2780,6 +2780,8 @@ export type InboxListItem = {
   at: string;
   unread: boolean;
   open: boolean;
+  archived?: boolean;
+  snoozedUntil?: string;
   task?: InboxItemTask;
   note?: Notification;
   record?: InboxFollowUp;
@@ -2794,6 +2796,8 @@ export type InboxListPage = {
 
 export type InboxSummary = {
   unread: number;
+  alerts?: number;
+  muted?: string[];
 };
 
 export type InboxTask = {
@@ -3521,11 +3525,19 @@ export type ModelViewBinding = {
 
 export type MonitoringAlert = {
   id: string;
+  source?: "incident" | "automation";
+  kind?: string;
+  severity?: "critical" | "warning" | "info";
+  state?: "open" | "active";
   title: string;
   object?: string;
   repeat: boolean;
   message: string;
   role: string;
+  value?: number;
+  threshold?: number;
+  unit?: string;
+  openedAt?: string;
 };
 
 export type MonitoringCoverage = {

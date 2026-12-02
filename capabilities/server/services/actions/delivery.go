@@ -43,6 +43,8 @@ type Credentials interface {
 type Transport struct {
 	Credentials Credentials
 	Send        func(req *http.Request, allowPrivate bool) (*http.Response, error)
+	Say         func(lang, s string) string
+	Unread      func(member string, apps []string, since, due, now time.Time, ignoreBoardRead bool) []platform.Notification
 }
 
 type Endpoint struct {
@@ -150,10 +152,14 @@ func (d Transport) Mail(ep Endpoint, x platform.Effect, now time.Time) platform.
 		}
 		ep = configured
 	}
-	var m Letter
 	u, err := url.Parse(ep.URL)
-	if err != nil || u.Scheme != "smtp" || json.Unmarshal([]byte(x.Body), &m) != nil {
+	m, skip, letterErr := resolveMailLetter(ep, x.Body, d.Say, d.Unread, now)
+	if err != nil || u.Scheme != "smtp" || letterErr != nil {
 		out.Result, out.Detail = "rejected", "not an smtp:// endpoint or not a mail"
+		return out
+	}
+	if skip {
+		out.Result, out.Detail = "delivered", "digest skipped: all notifications read"
 		return out
 	}
 	if addr, err := mail.ParseAddress(m.To); err != nil || addr.Address != m.To {
