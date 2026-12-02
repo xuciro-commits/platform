@@ -641,6 +641,21 @@ func TestInvariantK9PackageDirectoryReviewsFrozenVersions(t *testing.T) {
 	id := descriptor.ID + "@" + descriptor.Version
 	artifactPath := listPath + "/" + id + "/artifact"
 	publicPath := "/v1/package-catalogs/review/artifacts/" + id
+	for _, rejectedUpload := range []struct {
+		pkg, ver string
+		bytes    []byte
+	}{
+		{"junk-pkg", "1.0.0", []byte("not a valid package json")},
+		{"invalid-pkg", "not-semver", platform.Raw(map[string]any{"id": "invalid-pkg", "version": "not-semver"})},
+		{"wrong-id", "9.9.9", raw},
+	} {
+		request("POST", listPath, "observer", directory.ID, map[string]any{
+			"package": rejectedUpload.pkg, "version": rejectedUpload.ver, "sha256": digest(rejectedUpload.bytes), "contentBase64": rejectedUpload.bytes,
+		}, http.StatusBadRequest)
+	}
+	if orphans, err := directory.files().Inventory(t.Context(), "packages/"+directory.ID+"/listings/", "", 10); err != nil || len(orphans.Files) != 0 {
+		t.Fatalf("rejected listing uploads must not store orphan artifacts: %+v, %v", orphans.Files, err)
+	}
 	upload(descriptor, raw, digest([]byte("different bytes")), http.StatusBadRequest)
 	upload(descriptor, raw, digest(raw), http.StatusOK)
 	upload(descriptor, raw, digest(raw), http.StatusOK)

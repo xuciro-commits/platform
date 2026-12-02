@@ -33,7 +33,7 @@ func (h *Host) routesPackageDirectory(rt *routes) {
 			Reply(w, nil, t.i18n.Said(refusal, lang))
 			return
 		}
-		s, refusal := upload.Stage(r.Context(), m, t.files(), strings.TrimSpace(r.Header.Get("Idempotency-Key")), prior)
+		s, refusal := upload.Stage(r.Context(), m, t.files(), strings.TrimSpace(r.Header.Get("Idempotency-Key")), prior, PublicationResolver().WithDependencies)
 		if refusal != nil {
 			Reply(w, nil, t.i18n.Said(refusal, lang))
 			return

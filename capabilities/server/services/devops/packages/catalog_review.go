@@ -88,7 +88,21 @@ func (l ListingApplication) ReadArtifact(ctx context.Context, tenant string, fil
 	return raw, nil
 }
 
-func (u ListingUpload) Stage(ctx context.Context, c platform.Member, files platform.FileStore, key string, prior ListingApplication) (*pb.Submission, *platform.Error) {
+func validateListingContent(id string, raw []byte, withDeps func(platform.ReleaseAsset) (platform.ReleaseAsset, error)) (platform.PackageDescriptor, *platform.Error) {
+	descriptor, err := DecodeContent(raw)
+	if err == nil {
+		err = packagedesc.Validate(descriptor, withDeps)
+	}
+	if err != nil {
+		return platform.PackageDescriptor{}, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "{reason}", err.Error())
+	}
+	if id != descriptor.ID+"@"+descriptor.Version {
+		return platform.PackageDescriptor{}, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "The package ID and version must match the submitted file")
+	}
+	return descriptor, nil
+}
+
+func (u ListingUpload) Stage(ctx context.Context, c platform.Member, files platform.FileStore, key string, prior ListingApplication, withDeps func(platform.ReleaseAsset) (platform.ReleaseAsset, error)) (*pb.Submission, *platform.Error) {
 	if u.Package == "" || u.Version == "" || key == "" {
 		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Provide the package ID, version and Idempotency-Key")
 	}
@@ -99,12 +113,17 @@ func (u ListingUpload) Stage(ctx context.Context, c platform.Member, files platf
 	if err != nil || digest != fmt.Sprintf("sha256:%x", sha256.Sum256(u.ContentBase64)) {
 		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "The package SHA-256 checksum does not match the expected digest")
 	}
-	if prior.ID == "" {
+	if prior.ID != "" {
+		if prior.Sha256 != digest || prior.Applicant != c.ID {
+			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, listingVersionHeld)
+		}
+	} else {
+		if _, refusal := validateListingContent(u.ListingID(), u.ContentBase64, withDeps); refusal != nil {
+			return nil, refusal
+		}
 		if err := files.Put(ctx, listingArtifactKey(c.Tenant, c.ID, digest), u.ContentBase64, "application/json"); err != nil {
 			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "The submitted package could not be stored")
 		}
-	} else if prior.Sha256 != digest || prior.Applicant != c.ID {
-		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, listingVersionHeld)
 	}
 	return &pb.Submission{TenantId: c.Tenant, PrincipalId: c.ID, Authority: "platform", IdempotencyKey: key,
 		Target: &pb.EntityRef{Type: protocol.PackageListingType, Id: u.ListingID()},
@@ -138,15 +157,9 @@ func (d *Owner) decideListingSubmission(c platform.Caller, s *pb.Submission) (fu
 	if err != nil || digest != fmt.Sprintf("sha256:%x", sha256.Sum256(raw)) {
 		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Upload the package with its SHA-256 before submitting it")
 	}
-	descriptor, err := DecodeContent(raw)
-	if err == nil {
-		err = packagedesc.Validate(descriptor, d.resolver.WithDependencies)
-	}
-	if err != nil {
-		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "{reason}", err.Error())
-	}
-	if id != descriptor.ID+"@"+descriptor.Version {
-		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "The package ID and version must match the submitted file")
+	descriptor, refusal := validateListingContent(id, raw, d.resolver.WithDependencies)
+	if refusal != nil {
+		return nil, refusal
 	}
 	kind := packagedesc.KindInputOf(descriptor)
 	listing := ListingApplication{Record: platform.Record{ID: id}, Title: cmp.Or(strings.TrimSpace(descriptor.Title), descriptor.ID),
