@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"testing"
+	"time"
 
+	pb "platformkernel/gen/platform/kernel/v1alpha1"
 	"platformserver/kernel/protocol"
 	"platformserver/platform"
 	"platformserver/services/devops/packages"
@@ -26,14 +29,30 @@ func TestInvariantK42PackageDataFillsInBatchesAndOutlivesDemoData(t *testing.T) 
 	if err := json.Unmarshal(raw, &offer); err != nil {
 		t.Fatal(err)
 	}
+	for i, asset := range offer.Blueprint.Assets {
+		if asset.Ref.Kind != platform.AssetObject || asset.Ref.Name != typ {
+			continue
+		}
+		var object map[string]json.RawMessage
+		var fields []ontology.Field
+		if json.Unmarshal(asset.Body, &object) != nil || json.Unmarshal(object["fields"], &fields) != nil {
+			t.Fatal("provider object fields")
+		}
+		object["fields"] = platform.Raw(append(fields, ontology.Field{Name: "related", Title: "Related", Type: "reference", Ref: typ}))
+		offer.Blueprint.Assets[i].Body = platform.Raw(object)
+	}
 	chunk := func(from, to int) json.RawMessage {
 		rows := []map[string]any{}
 		for i := from; i <= to; i++ {
-			rows = append(rows, map[string]any{"id": fmt.Sprintf("data-%d", i), "number": fmt.Sprintf("D-%d", i), "product": "sample", "quantity": 1, "unitcost": 1})
+			row := map[string]any{"id": fmt.Sprintf("data-%d", i), "number": fmt.Sprintf("D-%d", i), "product": "sample", "quantity": 1, "unitcost": 1}
+			if i == 900 {
+				row["related"] = "user-order-1"
+			}
+			rows = append(rows, row)
 		}
 		return platform.Raw(map[string]any{"kind": "data", "type": typ, "rows": rows})
 	}
-	demo := platform.Raw(map[string]any{"type": typ, "id": "demo-order-1", "values": map[string]any{"number": "DEMO-1", "product": "sample", "quantity": 2, "unitcost": 5}})
+	demo := platform.Raw(map[string]any{"type": typ, "id": "demo-order-1", "values": map[string]any{"number": "DEMO-1", "product": "sample", "quantity": 2, "unitcost": 5, "related": "data-900"}})
 	offer.Blueprint.Seed = []json.RawMessage{demo, chunk(1, 300), chunk(301, 600), chunk(601, 900)}
 	member, _ := live.Member("admin")
 	apply := func(schema, version string, descriptor platform.PackageDescriptor) {
@@ -76,14 +95,34 @@ func TestInvariantK42PackageDataFillsInBatchesAndOutlivesDemoData(t *testing.T) 
 	}
 
 	apply(packages.SchemaPackageInstall, "0.1.6", func() platform.PackageDescriptor { offer.Version = "0.1.6"; return offer }())
+	present(live, "data-1", "data-300", "data-301", "data-600")
+	for _, id := range []string{"demo-order-1", "data-601", "data-900"} {
+		if _, ok := field(live, id, "id"); ok {
+			t.Fatalf("row %s appeared before the failed data batch was retried", id)
+		}
+	}
+	if !slices.ContainsFunc(live.Deliveries(), func(delivery protocol.Delivery) bool {
+		return delivery.Subscriber == build.ID && delivery.Target == typ+"/data-600" && delivery.Outcome == pb.ErrorCode_ERROR_CODE_INVALID_REFERENCE.String()
+	}) {
+		t.Fatalf("expected the data initialization refusal in deliveries: %+v", live.Deliveries())
+	}
+	beforeRetry, _ := field(live, "data-600", "revision")
+	live.accept(t, typ+".create", typ, "user-order-1", map[string]any{"number": "USER-1", "product": "user data", "quantity": 1, "unitcost": 1})
+	live.Work(invariantClock.Add(2 * time.Second))
 	present(live, "demo-order-1", "data-1", "data-300", "data-301", "data-600", "data-900")
+	if related, _ := field(live, "demo-order-1", "related"); related != "data-900" {
+		t.Fatalf("the demo must reference the initialized data, got %v", related)
+	}
+	if after, _ := field(live, "data-600", "revision"); after != beforeRetry {
+		t.Fatalf("the retry must preserve an accepted batch, revision %v -> %v", beforeRetry, after)
+	}
 
 	live.accept(t, typ+".edit", typ, "data-2", map[string]any{"product": "edited"})
 	apply(packages.SchemaPackageClearDemo, "", offer)
 	if archived, _ := field(live, "demo-order-1", "archived"); archived != true {
 		t.Fatal("clearing demo data archives the demo record")
 	}
-	present(live, "data-1", "data-900")
+	present(live, "data-1", "data-900", "user-order-1")
 
 	offer.Version = "0.1.7"
 	offer.Blueprint.Seed = []json.RawMessage{demo, chunk(1, 300), chunk(301, 600), chunk(601, 950)}

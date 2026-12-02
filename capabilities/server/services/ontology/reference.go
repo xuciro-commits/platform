@@ -28,11 +28,15 @@ func PeopleSeeded(e platform.Event) (string, string, bool) {
 	return pkg, installer, seeded && found && by && s.GetSchema().GetName() == "enterprise.element.add" && protocol.Continues(s.GetIdempotencyKey())
 }
 
-func DataContinues(e platform.Event) (string, bool) {
+func DataContinues(e platform.Event) (pkg string, install, ok bool) {
 	key := e.Record.GetSubmission().GetIdempotencyKey()
-	rest, data := strings.CutPrefix(key, "data:")
-	pkg, _, found := strings.Cut(rest, ":")
-	return pkg, data && found && protocol.Continues(key)
+	kind, rest, _ := strings.Cut(key, ":")
+	if e.App != AppID || (kind != "data" && kind != "data-install") || !protocol.Continues(key) {
+		return "", false, false
+	}
+	pkg, _, ok = strings.Cut(rest, ":")
+	ok = ok && pkg != ""
+	return pkg, ok && kind == "data-install", ok
 }
 
 func ReferenceContinues(e platform.Event) bool {
@@ -140,44 +144,45 @@ func FillReference(c platform.Caller, lang, continuationTag string, model func(s
 	return more, nil
 }
 
-func FillSeed(c platform.Caller, pkgID string, seeds []json.RawMessage, demo bool, now time.Time, model func(string) (reflect.Type, bool), submit func(*pb.Submission) *platform.Error) *platform.Error {
-	for _, raw := range seeds {
-		var seed struct{ Kind, Type, ID string }
-		if json.Unmarshal(raw, &seed) == nil && seed.Kind == "" && seed.Type == "enterprise.element" {
-			if _, live := c.Element(seed.ID, now); !live {
-				demo = false
-			}
-		}
+func FillSeed(c platform.Caller, pkgID string, seeds []json.RawMessage, install bool, now time.Time, model func(string) (reflect.Type, bool), submit func(*pb.Submission) *platform.Error) *platform.Error {
+	type seedRecord struct {
+		Kind   string                       `json:"kind"`
+		Type   string                       `json:"type"`
+		ID     string                       `json:"id"`
+		Values json.RawMessage              `json:"values"`
+		Rows   []map[string]json.RawMessage `json:"rows"`
+		Then   []struct {
+			Action string          `json:"action"`
+			With   json.RawMessage `json:"with"`
+		} `json:"then"`
 	}
-	filled := false
+	var demos []seedRecord
+	waitingForPeople := false
 	for _, raw := range seeds {
-		var seed struct {
-			Kind   string                       `json:"kind"`
-			Type   string                       `json:"type"`
-			ID     string                       `json:"id"`
-			Values json.RawMessage              `json:"values"`
-			Rows   []map[string]json.RawMessage `json:"rows"`
-			Then   []struct {
-				Action string          `json:"action"`
-				With   json.RawMessage `json:"with"`
-			} `json:"then"`
-		}
+		var seed seedRecord
 		if json.Unmarshal(raw, &seed) != nil || seed.Type == "" {
 			continue
 		}
 		if seed.Kind == "data" {
-			if filled {
-				continue
-			}
-			var refusal *platform.Error
-			if filled, refusal = fillData(c, pkgID, seed.Type, seed.Rows, model, submit); refusal != nil {
+			if filled, refusal := fillData(c, pkgID, seed.Type, seed.Rows, install, model, submit); filled || refusal != nil {
 				return refusal
 			}
 			continue
 		}
-		if !demo || seed.ID == "" || seed.Kind == "cleared" {
+		if !install || seed.ID == "" || seed.Kind == "cleared" {
 			continue
 		}
+		if seed.Type == "enterprise.element" {
+			_, live := c.Element(seed.ID, now)
+			waitingForPeople = waitingForPeople || !live
+			continue
+		}
+		demos = append(demos, seed)
+	}
+	if waitingForPeople {
+		return nil
+	}
+	for _, seed := range demos {
 		target, installed := model(seed.Type)
 		if !installed {
 			continue
@@ -203,7 +208,7 @@ func FillSeed(c platform.Caller, pkgID string, seeds []json.RawMessage, demo boo
 	return nil
 }
 
-func fillData(c platform.Caller, pkgID, typ string, rows []map[string]json.RawMessage, model func(string) (reflect.Type, bool), submit func(*pb.Submission) *platform.Error) (bool, *platform.Error) {
+func fillData(c platform.Caller, pkgID, typ string, rows []map[string]json.RawMessage, install bool, model func(string) (reflect.Type, bool), submit func(*pb.Submission) *platform.Error) (bool, *platform.Error) {
 	target, installed := model(typ)
 	if !installed {
 		return false, nil
@@ -229,7 +234,11 @@ func fillData(c platform.Caller, pkgID, typ string, rows []map[string]json.RawMe
 	if len(pending) == 0 {
 		return false, nil
 	}
-	pending[len(pending)-1].IdempotencyKey += protocol.ContinuationSuffix
+	last := pending[len(pending)-1]
+	if install {
+		last.IdempotencyKey = "data-install:" + strings.TrimPrefix(last.IdempotencyKey, "data:")
+	}
+	last.IdempotencyKey += protocol.ContinuationSuffix
 	for _, s := range pending {
 		if refusal := submit(s); refusal != nil {
 			return true, refusal
