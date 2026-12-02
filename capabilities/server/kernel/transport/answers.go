@@ -210,3 +210,17 @@ func ApplicationRunFilterOf(query url.Values) (protocol.ApplicationRunFilter, *p
 	}
 	return filter, nil
 }
+
+func AnswerNamedRead(w http.ResponseWriter, r *http.Request, app platform.Service, read func(json.RawMessage) (any, *platform.Error), translate func(string, any) any) {
+	name := r.PathValue("read")
+	inputs, refusal := NamedReadInputs(app, name, r.URL.Query())
+	if refusal != nil {
+		Answer(w, nil, refusal)
+		return
+	}
+	out, refusal := read(inputs)
+	if refusal == nil {
+		out = translate(name, out)
+	}
+	Answer(w, out, refusal)
+}

@@ -133,15 +133,5 @@ func bearer(r *http.Request) string {
 	return strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 }
 func (t *Tenant) namedRead(w http.ResponseWriter, r *http.Request, m platform.Member, app string, read func(app string, inputs json.RawMessage) (any, *platform.Error)) {
-	name := r.PathValue("read")
-	inputs, refusal := transport.NamedReadInputs(t.App(app), name, r.URL.Query())
-	if refusal != nil {
-		Reply(w, nil, refusal)
-		return
-	}
-	out, refusal := read(app, inputs)
-	if refusal == nil {
-		out = t.i18n.ForRead(name, out, t.Language(m, r))
-	}
-	transport.Answer(w, out, refusal)
+	transport.AnswerNamedRead(w, r, t.App(app), func(inputs json.RawMessage) (any, *platform.Error) { return read(app, inputs) }, func(name string, out any) any { return t.i18n.ForRead(name, out, t.Language(m, r)) })
 }
