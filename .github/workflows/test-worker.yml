@@ -1,0 +1,81 @@
+name: test worker
+run-name: test ${{ inputs.target }} ${{ inputs.request }}
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        required: true
+        type: choice
+        options: [local, cloud]
+      sha:
+        required: true
+        type: string
+      request:
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: platform-test-worker
+  cancel-in-progress: true
+env:
+  GOPROXY: https://proxy.golang.org,direct
+jobs:
+  validation:
+    if: ${{ github.ref == 'refs/heads/main' && (inputs.target == 'local' || inputs.target == 'cloud') }}
+    runs-on: ${{ fromJSON(inputs.target == 'local' && '["self-hosted","macOS","ARM64","macserver"]' || '["ubuntu-latest"]') }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact trusted source
+        env:
+          EXPECTED_SHA: ${{ inputs.sha }}
+        run: |
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$EXPECTED_SHA" HEAD
+          git checkout --detach "$EXPECTED_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Test routing
+        run: node --test scripts/runner-routing.test.mjs
+      - name: Setup Go (GitHub-hosted only)
+        if: runner.environment != 'self-hosted'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: capabilities/server/go.mod
+          cache-dependency-path: |
+            capabilities/server/go.sum
+            capabilities/voice/go.sum
+      - name: Setup pnpm (GitHub-hosted only)
+        if: runner.environment != 'self-hosted'
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+      - name: Setup Node (GitHub-hosted only)
+        if: runner.environment != 'self-hosted'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: make check
+      - run: make test-runner
+      - run: make test-fast
+      - name: Check Go vulnerabilities
+        run: |
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          if ! command -v govulncheck >/dev/null 2>&1; then
+            go install golang.org/x/vuln/cmd/govulncheck@latest
+          fi
+          (cd capabilities/server && govulncheck ./...)
+          (cd capabilities/voice && govulncheck ./...)
+
+      - run: pnpm --dir frontend install --frozen-lockfile
+      - run: make check-frontend
+      - run: pnpm --dir frontend audit --audit-level=high
