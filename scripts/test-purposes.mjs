@@ -209,6 +209,7 @@ WorkspaceDeleteGracePeriodAndRestore|工作区删除进入30天宽限期禁止�
 ProgrammaticCallerHoldsAndCannotApproveEffects|程序调用者触发的不可逆副作用自动暂扣且禁止自行放行、对账结案或未知状态重试
 DomainEqualityAndSetPushdown|Domain 等值与集合条件剥离文本视图后缀后正确下推至 SQL 状态过滤与候选索引
 AssistantConfirmedWriteSurvivesModelFailure|助手确认写入执行后遇模型异常仍返回已提交回执与本地化错误，下一轮不误标为拒绝
+InboxHTTPMemberScopeAndSummary|收件箱摘要、游标分页和指定条目读取只覆盖当前成员
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };
