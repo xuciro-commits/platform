@@ -160,6 +160,13 @@ function buildServerBinary() {
   measure("编译本次宿主（各 spec 共用）", () => run(process.env.GO || "go", ["build", "-trimpath", "-o", bin, "./cmd/platform-server"], join(root, "capabilities/server")));
   return bin;
 }
+function buildFrontendBundle() {
+  mkdirSync(join(build, "trunk"), { recursive: true });
+  const webDist = join(build, "trunk", "web-" + nonce);
+  process.once("exit", () => rmSync(webDist, { recursive: true, force: true }));
+  measure("编译本次前端静态产物（各 spec 共用）", () => run(process.env.PNPM || "pnpm", ["exec", "vite", "build", "--outDir", webDist, "--emptyOutDir"], join(root, "frontend")));
+  return webDist;
+}
 async function cloneBaseline(pg, baselines, work, bin, db, port, plan, key) {
   if (!baselines.plans.get(key)) {
     baselines.plans.set(key, measure("构建本次场景基准", async () => {
@@ -180,7 +187,7 @@ async function cloneBaseline(pg, baselines, work, bin, db, port, plan, key) {
   });
 }
 
-async function runBrowserSpec(pg, bin, baseArgs, { spec, plan, key }, jsonOut, baselines) {
+async function runBrowserSpec(pg, bin, webDist, baseArgs, { spec, plan, key }, jsonOut, baselines) {
   const runNonce = randomBytes(6).toString("hex");
   const db = "trunk_run_" + runNonce;
   const restore = spec === "official" ? "trunk_restore_" + runNonce : "";
@@ -210,6 +217,7 @@ async function runBrowserSpec(pg, bin, baseArgs, { spec, plan, key }, jsonOut, b
       PLATFORM_PACKAGES_DIR: "",
       PLATFORM_PERSONAL_TOKEN_KEY: tokenKey,
       PLATFORM_TRUNK_BIN: bin,
+      PLATFORM_TRUNK_WEB_DIST: webDist,
       PLATFORM_TIMING_SCOPE: spec,
       TRUNK_DATABASE: pg.url(db),
       TRUNK_RESTORE_DATABASE: restore ? pg.url(restore) : "",
@@ -299,6 +307,7 @@ await withPostgres(async pg => {
   }
   if (mode === "--browser") {
     const bin = buildServerBinary();
+    const webDist = buildFrontendBundle();
     const jsonTarget = process.env.PLAYWRIGHT_JSON_OUTPUT_FILE || "";
     const partFiles = [];
     const queue = orderSpecsByWeight(plan.specs).map(spec => {
@@ -322,7 +331,7 @@ await withPostgres(async pg => {
           const partOut = jsonTarget ? join(build, "trunk", `part-${entry.spec}-${nonce}.json`) : "";
           if (partOut) partFiles.push(partOut);
           try {
-            await runBrowserSpec(pg, bin, args, entry, partOut, baselines);
+            await runBrowserSpec(pg, bin, webDist, args, entry, partOut, baselines);
             if (partOut && !existsSync(partOut)) throw Error("Missing Playwright report");
           } catch (err) {
             failures.push(`${entry.spec}: ${err.message}`);

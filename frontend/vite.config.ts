@@ -39,23 +39,33 @@ function acyclicSource(): Plugin {
 }
 
 export default defineConfig(({ mode }) => {
-  const host = loadEnv(mode, ".", "PLATFORM_").PLATFORM_HOST ?? "http://127.0.0.1:18495";
+  const env = loadEnv(mode, ".", "PLATFORM_");
+  const host = env.PLATFORM_HOST ?? "http://127.0.0.1:18495";
   const started = mode === "trunk" ? begin("Vite 前端启动") : undefined;
+  const proxy = Object.fromEntries(["/auth", "/v1", "/healthz", "/mcp", "/autoloop"].map((path) => [path, host]));
+  const portSuffix = env.PLATFORM_TRUNK_PAGE_PORT ? `-${env.PLATFORM_TRUNK_PAGE_PORT}` : "";
   const startup: Plugin = {
     name: "platform-trunk-startup",
-    apply: "serve",
     configureServer(server) {
+      server.httpServer?.once("listening", () => started?.());
+    },
+    configurePreviewServer(server) {
       server.httpServer?.once("listening", () => started?.());
     },
   };
   return {
     plugins: [stylex.vite(), react(), acyclicSource(), ...(started ? [startup] : [])],
     clearScreen: false,
-    cacheDir: `node_modules/.vite/${mode}`,
+    cacheDir: `node_modules/.vite/${mode}${portSuffix}`,
     server: {
       port: 8496,
       strictPort: true,
-      proxy: Object.fromEntries(["/auth", "/v1", "/healthz", "/mcp", "/autoloop"].map((path) => [path, host])),
+      proxy,
+    },
+    preview: {
+      port: 8496,
+      strictPort: true,
+      proxy,
     },
     build: { target: "safari17", outDir: "dist" },
   };

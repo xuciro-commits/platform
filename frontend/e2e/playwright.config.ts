@@ -178,7 +178,7 @@ export default defineConfig({
       },
     },
     {
-      command: `pnpm exec vite --mode trunk --port ${pagePort} --strictPort`,
+      command: process.env.PLATFORM_TRUNK_WEB_DIST ? `pnpm exec vite preview --mode trunk --outDir "${process.env.PLATFORM_TRUNK_WEB_DIST}" --port ${pagePort} --strictPort --host localhost` : `pnpm exec vite --mode trunk --port ${pagePort} --strictPort`,
       cwd: `${root}frontend`,
       url: page,
       timeout: 360_000,

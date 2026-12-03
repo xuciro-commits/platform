@@ -110,6 +110,6 @@ export function orderSpecsByWeight(specs) {
 export function defaultTrunkJobs(specCount, cores = availableParallelism(), memBytes = totalmem()) {
   if (specCount <= 0) return 0;
   const memGiB = memBytes / (1024 ** 3);
-  const cap = Math.max(3, Math.min(6, Math.floor(cores / 2), Math.floor(memGiB / 5)));
+  const cap = Math.max(3, Math.min(5, Math.floor(cores / 2), Math.floor(memGiB / 6)));
   return Math.max(1, Math.min(specCount, cap));
 }
