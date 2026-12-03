@@ -343,28 +343,29 @@ func (j *Postgres) VerifyStateSnapshot(ctx context.Context, tenant string, snaps
 	if actual != position {
 		return fmt.Errorf("tenant %s SQL checkpoint tail position changed", tenant)
 	}
+	// Only the accepted tail needs writable state. The immutable prefix remains in
+	// the checkpoint tables and is compared directly, including untouched keys.
 	for _, query := range []string{
-		`create temporary table expected_records on commit drop as select type,id,image,query,history_count,history_head from runtime_snapshot_records where tenant=$1 and snapshot_seq=$2`,
-		`create temporary table expected_unique on commit drop as select type,id,rule,key from runtime_snapshot_unique where tenant=$1 and snapshot_seq=$2`,
-		`create temporary table expected_values on commit drop as select owner,key,image,query from runtime_snapshot_values where tenant=$1 and snapshot_seq=$2`,
-		`create temporary table expected_changes on commit drop as select c.app,c.id,c.key,c.num,c.image from runtime_changes c join runtime_snapshot_changes p on p.tenant=c.tenant and p.app=c.app and c.num<=p.num where p.tenant=$1 and p.snapshot_seq=$2`,
+		`create temporary table expected_records (type text,id text,image bytea,query jsonb,history_count integer,history_head text,primary key(type,id)) on commit drop`,
+		`create temporary table expected_unique_owners (type text,id text,primary key(type,id)) on commit drop`,
+		`create temporary table expected_unique (type text,id text,rule text,key text,primary key(type,id,rule)) on commit drop`,
+		`create temporary table expected_values (owner text,key text,image bytea,query jsonb,primary key(owner,key)) on commit drop`,
+		`create temporary table expected_changes (app text,id text,key text,num integer,image bytea,primary key(app,id),unique(app,num)) on commit drop`,
 	} {
-		if _, err = tx.Exec(ctx, query, tenant, snapshot); err != nil {
-			return err
-		}
-	}
-	for _, query := range []string{`create unique index on expected_records(type,id)`, `create unique index on expected_values(owner,key)`, `create unique index on expected_changes(app,id)`} {
 		if _, err = tx.Exec(ctx, query); err != nil {
 			return err
 		}
 	}
 	for _, delta := range deltas {
 		for _, r := range delta.Records {
-			if err = verifyTailRecord(ctx, tx, tenant, r); err != nil {
+			if err = verifyTailRecord(ctx, tx, tenant, snapshot, r); err != nil {
 				return err
 			}
 		}
 		for _, replacement := range delta.Replacements {
+			if err = seedExpectedRecord(ctx, tx, tenant, snapshot, replacement.Type, replacement.ID); err != nil {
+				return err
+			}
 			var image []byte
 			if err = tx.QueryRow(ctx, `select image from expected_records where type=$1 and id=$2`, replacement.Type, replacement.ID).Scan(&image); err != nil {
 				return err
@@ -378,6 +379,9 @@ func (j *Postgres) VerifyStateSnapshot(ctx context.Context, tenant string, snaps
 			}
 		}
 		for _, r := range delta.Unique {
+			if _, err = tx.Exec(ctx, `insert into expected_unique_owners values($1,$2) on conflict do nothing`, r.Type, r.ID); err != nil {
+				return err
+			}
 			if _, err = tx.Exec(ctx, `delete from expected_unique where type=$1 and id=$2`, r.Type, r.ID); err != nil {
 				return err
 			}
@@ -399,6 +403,9 @@ func (j *Postgres) VerifyStateSnapshot(ctx context.Context, tenant string, snaps
 			}
 		}
 		for _, update := range delta.ValueUpdates {
+			if _, err = tx.Exec(ctx, `insert into expected_values select owner,key,image,query from runtime_snapshot_values where tenant=$1 and snapshot_seq=$2 and owner=$3 and key=$4 and not exists(select 1 from expected_values where owner=$3 and key=$4)`, tenant, snapshot, update.Owner, update.Key); err != nil {
+				return err
+			}
 			var image []byte
 			if err = tx.QueryRow(ctx, `select image from expected_values where owner=$1 and key=$2`, update.Owner, update.Key).Scan(&image); err != nil {
 				return err
@@ -422,7 +429,7 @@ func (j *Postgres) VerifyStateSnapshot(ctx context.Context, tenant string, snaps
 				return fmt.Errorf("SQL checkpoint tail receipt differs: %s/%s", c.App, c.ID)
 			}
 			var next int
-			if err = tx.QueryRow(ctx, `select coalesce(max(num),0)+1 from expected_changes where app=$1`, c.App).Scan(&next); err != nil {
+			if err = tx.QueryRow(ctx, `select coalesce((select max(num) from expected_changes where app=$1),(select num from runtime_snapshot_changes where tenant=$2 and snapshot_seq=$3 and app=$1),0)+1`, c.App, tenant, snapshot).Scan(&next); err != nil {
 				return err
 			}
 			if next != num || c.Index > 0 && c.Index != num {
@@ -433,24 +440,55 @@ func (j *Postgres) VerifyStateSnapshot(ctx context.Context, tenant string, snaps
 			}
 		}
 	}
-	for _, query := range []string{
-		`select exists((select type,id,image,query,history_count,history_head from runtime_records where tenant=$1 except select * from expected_records) union all (select * from expected_records except select type,id,image,query,history_count,history_head from runtime_records where tenant=$1))`,
-		`select exists((select type,id,rule,key from runtime_unique where tenant=$1 except select * from expected_unique) union all (select * from expected_unique except select type,id,rule,key from runtime_unique where tenant=$1))`,
-		`select exists((select owner,key,image,query from runtime_values where tenant=$1 except select * from expected_values) union all (select * from expected_values except select owner,key,image,query from runtime_values where tenant=$1))`,
-		`select exists((select app,id,key,num,image from runtime_changes where tenant=$1 except select * from expected_changes) union all (select * from expected_changes except select app,id,key,num,image from runtime_changes where tenant=$1))`,
+	for _, check := range []struct{ table, expected, keys, equal string }{
+		{"runtime_records", `select type,id,image,query,history_count,history_head from expected_records union all
+			select s.type,s.id,s.image,s.query,s.history_count,s.history_head from runtime_snapshot_records s where s.tenant=$1 and s.snapshot_seq=$2 and not exists(select 1 from expected_records e where e.type=s.type and e.id=s.id)`,
+			`r.type=e.type and r.id=e.id`, `r.image=e.image and r.query=e.query and r.history_count=e.history_count and r.history_head=e.history_head`},
+		{"runtime_unique", `select type,id,rule,key from expected_unique union all
+			select s.type,s.id,s.rule,s.key from runtime_snapshot_unique s where s.tenant=$1 and s.snapshot_seq=$2 and not exists(select 1 from expected_unique_owners e where e.type=s.type and e.id=s.id)`,
+			`r.type=e.type and r.id=e.id and r.rule=e.rule`, `r.key=e.key`},
+		{"runtime_values", `select owner,key,image,query from expected_values union all
+			select s.owner,s.key,s.image,s.query from runtime_snapshot_values s where s.tenant=$1 and s.snapshot_seq=$2 and not exists(select 1 from expected_values e where e.owner=s.owner and e.key=s.key)`,
+			`r.owner=e.owner and r.key=e.key`, `r.image=e.image and r.query=e.query`},
+		{"runtime_changes", `select app,id,key,num,image from expected_changes union all
+			select c.app,c.id,c.key,c.num,c.image from runtime_changes c join runtime_snapshot_changes p on p.tenant=c.tenant and p.app=c.app and c.num<=p.num where p.tenant=$1 and p.snapshot_seq=$2`,
+			`r.app=e.app and r.id=e.id`, `r.key=e.key and r.num=e.num and r.image=e.image`},
 	} {
-		var different bool
-		if err = tx.QueryRow(ctx, query, tenant).Scan(&different); err != nil {
+		if err = verifyExpectedRows(ctx, tx, tenant, snapshot, check.table, check.expected, check.keys, check.equal); err != nil {
 			return err
-		}
-		if different {
-			return fmt.Errorf("tenant %s current SQL state differs from checkpoint and accepted tail", tenant)
 		}
 	}
 	return tx.Commit(ctx)
 }
 
-func verifyTailRecord(ctx context.Context, tx pgx.Tx, tenant string, r StateRecord) error {
+// Expected keys are unique, so an exact match for every expected row plus an
+// equal count also rejects extra rows. LATERAL OFFSET 0 keeps the comparison
+// on indexed key lookups instead of hashing or sorting historical payloads.
+func verifyExpectedRows(ctx context.Context, tx pgx.Tx, tenant string, snapshot int64, table, expected, keys, equal string) error {
+	query := `with expected as not materialized (` + expected + `)
+		select (select count(*) from expected) <> (select count(*) from ` + table + ` where tenant=$1)
+		or exists(select 1 from expected e left join lateral (
+			select (` + equal + `) as matches from ` + table + ` r where r.tenant=$1 and ` + keys + ` offset 0
+		) a on true where a.matches is distinct from true)`
+	var different bool
+	if err := tx.QueryRow(ctx, query, tenant, snapshot).Scan(&different); err != nil {
+		return err
+	}
+	if different {
+		return fmt.Errorf("tenant %s current SQL state differs from checkpoint and accepted tail: %s", tenant, table)
+	}
+	return nil
+}
+
+func seedExpectedRecord(ctx context.Context, tx pgx.Tx, tenant string, snapshot int64, typ, id string) error {
+	_, err := tx.Exec(ctx, `insert into expected_records select type,id,image,query,history_count,history_head from runtime_snapshot_records where tenant=$1 and snapshot_seq=$2 and type=$3 and id=$4 and not exists(select 1 from expected_records where type=$3 and id=$4)`, tenant, snapshot, typ, id)
+	return err
+}
+
+func verifyTailRecord(ctx context.Context, tx pgx.Tx, tenant string, snapshot int64, r StateRecord) error {
+	if err := seedExpectedRecord(ctx, tx, tenant, snapshot, r.Type, r.ID); err != nil {
+		return err
+	}
 	var count int
 	var head string
 	err := tx.QueryRow(ctx, `select history_count,history_head from expected_records where type=$1 and id=$2`, r.Type, r.ID).Scan(&count, &head)
