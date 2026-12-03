@@ -19,8 +19,7 @@ export GOPROXY
 
 # Daily development needs crash recovery, not unbounded PITR archives.
 PLATFORM_WAL_ARCHIVE_MODE ?= off
-infra: export PLATFORM_WAL_ARCHIVE_MODE
-local docker local-update: export PLATFORM_WAL_ARCHIVE_MODE
+infra local docker local-update: export PLATFORM_WAL_ARCHIVE_MODE := $(PLATFORM_WAL_ARCHIVE_MODE)
 
 .PHONY: _check _check-contract _check-frontend _test-pg _verify help hooks bootstrap setup local docker infra infra-down build-compute dev dev-light host lite build bundle contract local-update packages fast check check-frontend verify verify-sql load-sql frontend-host frontend-dev trunk trunk-special trunk-changed test test-fast test-runner test-pg test-security-pg test-voice
 
