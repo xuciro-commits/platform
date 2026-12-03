@@ -23,14 +23,14 @@ export async function packageWizard(page: Page, name: string, file = false) {
   const wizard = page.getByRole("dialog", { name: /Install from URL or file/ });
   const entry = await selectPackage(wizard, name, file);
   await wizard.getByRole("button", { name: "Inspect package", exact: true }).click();
-  await expect(wizard.getByText(`${entry.id} · ${entry.version}`, { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(wizard.getByText(`${entry.id} · ${entry.version}`, { exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(wizard.getByText(entry.sha256, { exact: true })).toBeVisible();
   return wizard;
 }
 
 export async function addToLibrary(wizard: Locator) {
   const addBtn = wizard.getByRole("button", { name: /^(Add to library|Install dependencies and continue)$/ });
-  await expect(addBtn).toBeEnabled({ timeout: 30_000 });
+  await expect(addBtn).toBeEnabled({ timeout: 60_000 });
   await addBtn.click();
   await expect(wizard.getByRole("button", { name: "Continue", exact: true })).toBeEnabled({ timeout: 120_000 });
 }

@@ -13,7 +13,7 @@ test("publisher tenant: a master data package installs under Admin → Master da
   const wizard = page.getByRole("dialog", { name: /Install from URL or file/ });
   const release = await selectPackage(wizard, "uom");
   await wizard.getByRole("button", { name: "Inspect package", exact: true }).click();
-  await expect(wizard.getByText("uom · 0.1.1", { exact: true })).toBeVisible();
+  await expect(wizard.getByText("uom · 0.1.1", { exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(wizard.getByText(release.url, { exact: true }).first()).toBeVisible();
   await wizard.getByRole("button", { name: "Add to library", exact: true }).click();
   await wizard.getByRole("button", { name: "Continue", exact: true }).click({ timeout: 20_000 });

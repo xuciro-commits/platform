@@ -217,7 +217,7 @@ async function runBrowserSpec(pg, bin, webDist, baseArgs, { spec, plan, key }, j
       PLATFORM_PACKAGES_DIR: "",
       PLATFORM_PERSONAL_TOKEN_KEY: tokenKey,
       PLATFORM_TRUNK_BIN: bin,
-      PLATFORM_TRUNK_WEB_DIST: webDist,
+      PLATFORM_TRUNK_WEB_DIST: spec === "tenant-security" ? "" : webDist,
       PLATFORM_TIMING_SCOPE: spec,
       TRUNK_DATABASE: pg.url(db),
       TRUNK_RESTORE_DATABASE: restore ? pg.url(restore) : "",
@@ -307,7 +307,7 @@ await withPostgres(async pg => {
   }
   if (mode === "--browser") {
     const bin = buildServerBinary();
-    const webDist = buildFrontendBundle();
+    const webDist = plan.specs.every(name => name === "tenant-security") ? "" : buildFrontendBundle();
     const jsonTarget = process.env.PLAYWRIGHT_JSON_OUTPUT_FILE || "";
     const partFiles = [];
     const queue = orderSpecsByWeight(plan.specs).map(spec => {

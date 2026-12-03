@@ -342,7 +342,7 @@ func FetchLibraryCatalog(ctx context.Context, tenant string, lib runtimeprotocol
 				lastErr = parseErr
 				continue
 			}
-			attemptCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			attemptCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 			resp, doErr := Download(attemptCtx, address, allowPrivate, send)
 			if errors.Is(doErr, ErrUnreachable) {
 				cancel()

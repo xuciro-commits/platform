@@ -206,22 +206,42 @@ func Inspect(ctx context.Context, resolver publication.Resolver, tenant string, 
 		if err != nil {
 			return preview, err
 		}
-		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		response, err := Download(ctx, address, allowPrivate, send)
-		if errors.Is(err, ErrUnreachable) {
-			return preview, fmt.Errorf("The package could not be downloaded; check its address and try again")
+		var downloadErr error
+		for attempt := 0; attempt < 2; attempt++ {
+			attemptCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+			response, doErr := Download(attemptCtx, address, allowPrivate, send)
+			if errors.Is(doErr, ErrUnreachable) {
+				cancel()
+				downloadErr = fmt.Errorf("The package could not be downloaded; check its address and try again")
+				if ctx.Err() != nil {
+					break
+				}
+				continue
+			}
+			if doErr != nil {
+				cancel()
+				return preview, doErr
+			}
+			if response.StatusCode != http.StatusOK {
+				response.Body.Close()
+				cancel()
+				return preview, fmt.Errorf("The package source answered HTTP %d", response.StatusCode)
+			}
+			body, readErr := io.ReadAll(io.LimitReader(response.Body, MaxPackageImportBytes+1))
+			response.Body.Close()
+			cancel()
+			if readErr == nil {
+				content = body
+				downloadErr = nil
+				break
+			}
+			downloadErr = fmt.Errorf("The package download could not be read")
+			if ctx.Err() != nil {
+				break
+			}
 		}
-		if err != nil {
-			return preview, err
-		}
-		defer response.Body.Close()
-		if response.StatusCode != http.StatusOK {
-			return preview, fmt.Errorf("The package source answered HTTP %d", response.StatusCode)
-		}
-		content, err = io.ReadAll(io.LimitReader(response.Body, MaxPackageImportBytes+1))
-		if err != nil {
-			return preview, fmt.Errorf("The package download could not be read")
+		if downloadErr != nil {
+			return preview, downloadErr
 		}
 		address.RawQuery, address.ForceQuery = "", false
 		origin = address.String()

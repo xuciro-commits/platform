@@ -44,6 +44,12 @@ func GuardedHTTPClient(req *http.Request, allowPrivate bool) *http.Client {
 	if connectorTrunkClient != nil && req.URL.User == nil && req.URL.Scheme+"://"+req.URL.Host == connectorTrunkOrigin {
 		return connectorTrunkClient
 	}
+	timeout := 10 * time.Second
+	if deadline, ok := req.Context().Deadline(); ok {
+		if remaining := time.Until(deadline); remaining > timeout {
+			timeout = remaining
+		}
+	}
 	dialer := guardedDialerWithLoopback(allowPrivate, allowPrivate && protocol.IsLoopbackPackage(req.Context()))
-	return &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{DialContext: dialer.DialContext, Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return &http.Client{Timeout: timeout, Transport: &http.Transport{DialContext: dialer.DialContext, Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
