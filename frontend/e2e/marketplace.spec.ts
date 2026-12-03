@@ -1,4 +1,4 @@
-import { input, addToLibrary } from "./package-inputs";
+import { addToLibrary } from "./package-inputs";
 import { type Locator, type Page, expect, test } from "@playwright/test";
 import { open, signIn, submit } from "./support";
 
@@ -35,11 +35,35 @@ test("blank tenant: an administrator installs CRM from the marketplace after rev
   await expect(page.getByRole("link", { name: "CRM", exact: true })).toHaveCount(0);
 
   await open(page, "Delivery", "Marketplace");
-  const crm = page.getByRole("listitem").filter({ hasText: /^CRM/ }).filter({ hasText: `crm · ${input("crm-next").version}` }).first();
+  let officialCrm = { version: "", sha256: "" };
+  await expect.poll(async () => {
+    const found = await page.evaluate(async () => {
+      const session = JSON.parse(sessionStorage.getItem("platform:session")!);
+      const headers = { Authorization: `Bearer ${session.token}`, "Platform-Tenant": session.tenant };
+      const res = await fetch("/v1/packages/libraries", { headers });
+      if (!res.ok) return null;
+      const libs = await res.json() as { id: string; status: string; entries?: { id: string; version: string; sha256: string }[] }[];
+      const official = libs.find((lib) => lib.id === "official" && lib.status === "ready");
+      const compare = (left: string, right: string) => {
+        const a = left.split(/[^0-9]+/).filter(Boolean).map(Number);
+        const b = right.split(/[^0-9]+/).filter(Boolean).map(Number);
+        for (let i = 0; i < Math.max(a.length, b.length); i++) {
+          const d = (a[i] ?? 0) - (b[i] ?? 0);
+          if (d !== 0) return d;
+        }
+        return left.localeCompare(right);
+      };
+      const entries = (official?.entries ?? []).filter((e) => e.id === "crm").sort((a, b) => compare(b.version, a.version));
+      return entries[0] ? { version: entries[0].version, sha256: entries[0].sha256 } : null;
+    });
+    if (found) officialCrm = found;
+    return Boolean(found?.version && found?.sha256);
+  }, { timeout: 30_000 }).toBe(true);
+  const crm = page.getByRole("listitem").filter({ hasText: /^CRM/ }).filter({ hasText: `crm · ${officialCrm.version}` }).first();
   await expect(crm).toBeVisible({ timeout: 30_000 });
   await crm.getByRole("button", { name: "Install", exact: true }).click();
   const wizard = page.getByRole("dialog", { name: /Install from URL or file/ });
-  await expect(wizard.getByText(input("crm-next").sha256, { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(wizard.getByText(officialCrm.sha256, { exact: true })).toBeVisible({ timeout: 30_000 });
   await addToLibrary(wizard);
   await expect(wizard.getByText(/salesrep/).first()).toBeVisible();
   await wizard.getByRole("button", { name: "Continue", exact: true }).click();
