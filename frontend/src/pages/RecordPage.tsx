@@ -241,7 +241,7 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
       instances={instances}
       allowed={read.status === "ready" ? read.data.actions : undefined}
       contributed={contributedActions}
-      refreshing={definitionRefreshing}
+      refreshing={definitionRefreshing || editor.refreshing}
       publishProblem={definition && stateProblem(definition)}
       printHref={`${base}/print`}
       onFailure={setRefusal}

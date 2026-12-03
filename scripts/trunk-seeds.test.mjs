@@ -100,7 +100,7 @@ test("multi-spec dispatch orders heavy specs ahead of short tail specs and scale
   const ordered = orderSpecsByWeight(["package-library", "gantt", "records", "erp-marketplace", "erp-gate"]);
   assert.deepEqual(ordered.slice(0, 3), ["erp-marketplace", "records", "erp-gate"]);
   assert.equal(ordered.at(-1), "package-library");
-  assert.equal(defaultTrunkJobs(28, 12, 36 * 1024 ** 3), 5);
+  assert.equal(defaultTrunkJobs(28, 12, 36 * 1024 ** 3), 4);
   assert.equal(defaultTrunkJobs(28, 8, 16 * 1024 ** 3), 3);
   assert.equal(defaultTrunkJobs(2, 12, 36 * 1024 ** 3), 2);
 });

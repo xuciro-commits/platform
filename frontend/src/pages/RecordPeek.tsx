@@ -146,6 +146,7 @@ function RecordPeekFields({ described, detail, id, values, kept, refs, restricte
         revision={kept.revision}
         title={title}
         allowed={allowed}
+        refreshing={editor.refreshing}
         onFailure={onFailure}
       />
       {heading.length > 0 && (

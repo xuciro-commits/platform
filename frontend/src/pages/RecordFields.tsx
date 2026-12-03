@@ -26,6 +26,7 @@ type Conflict = { name: string; before: unknown; mine: unknown; saved: unknown; 
 export type Editor = {
   values: Values;
   stale?: boolean;
+  refreshing?: boolean;
   conflict?: Conflict;
   resolve: (keep: "mine" | "saved") => void;
   status: Record<string, InputStatus>;
@@ -49,6 +50,8 @@ export function useEditor(described: Described, id: string, values: Values, revi
   const [drafts, setDrafts] = useState<Values>({});
   const [status, setStatus] = useState<Record<string, InputStatus>>({});
   const [conflict, setConflict] = useState<Conflict>();
+  const recordKey = `${described.type}/${id}`;
+  const [accepted, setAccepted] = useState<{ key: string; revision: number }>({ key: "", revision: 0 });
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
   const [leave, setLeave] = useState<Editor["leave"]>();
   const refused = useRef(new Set<string>());
@@ -82,8 +85,9 @@ export function useEditor(described: Described, id: string, values: Values, revi
     if (!canWrite) return;
     try {
       const patch = { ...together, [name]: value };
-      const accepted = writeRecord ? await writeRecord(patch, latest.current) : await send(edit!, id, patch, latest.current);
-      latest.current = accepted.revision;
+      const written = writeRecord ? await writeRecord(patch, latest.current) : await send(edit!, id, patch, latest.current);
+      latest.current = written.revision;
+      setAccepted((previous) => ({ key: recordKey, revision: previous.key === recordKey ? Math.max(previous.revision, written.revision) : written.revision }));
       const savedFields = [name, ...Object.keys(together)];
       for (const field of savedFields) {
         refused.current.delete(field);
@@ -192,9 +196,11 @@ export function useEditor(described: Described, id: string, values: Values, revi
     });
   }), []);
 
+  const acceptedRevision = accepted.key === recordKey ? accepted.revision : 0;
   return {
     values: { ...values, ...drafts },
     stale,
+    refreshing: Boolean(saving.size) || revision !== Math.max(revision, acceptedRevision),
     leave,
     status,
     saving,

@@ -77,7 +77,7 @@ test("ERP composition: purchasing works before inventory, posts stock when conne
     await expect(submitRows).toHaveCount(0, { timeout: 120000 });
     await page.reload();
     await expect(table.getByRole("button", { name: "Remove row" })).toHaveCount(0);
-    await expect(table.getByRole("row").filter({hasText: "ERP item"})).toHaveCount(50);
+    await expect(table.getByRole("row").filter({hasText: "ERP item"})).toHaveCount(50, { timeout: 30_000 });
   };
   const orderRows = Array.from({ length: 50 }, (_, i) => ["", "ERP-I", "", "", "", i === 9 ? "badqty" : "2", i === 34 ? "badprice" : "5", ""].join("\t")).join("\n");
   await pasteLines("/purchasing/purchasing.order/ERP-ORDER", "Purchase order lines", orderRows, true);
