@@ -41,12 +41,12 @@ export type SettingsDefinition<Answer> = {
 
 const icons: Record<string, IconComponent> = { boolean: PowerIcon, choice: ListBulletIcon, integer: HashtagIcon };
 
-function Control({ setting, onCommit }: { setting: SettingItem; onCommit: (value: string) => void }) {
-  if (setting.type === "boolean") return <Switch label={setting.title} isLabelHidden value={setting.value === "true"} onChange={(on) => onCommit(String(on))} />;
+function Control({ setting, onCommit, isDisabled }: { setting: SettingItem; onCommit: (value: string) => void; isDisabled?: boolean }) {
+  if (setting.type === "boolean") return <Switch label={setting.title} isLabelHidden value={setting.value === "true"} isDisabled={isDisabled} onChange={(on) => onCommit(String(on))} />;
   if (setting.choices?.length) {
-    return <Selector label={setting.title} isLabelHidden size="sm" width={controlWidth} value={setting.value} options={setting.choices.map((choice) => ({ value: choice, label: t(choice) }))} onChange={onCommit} />;
+    return <Selector label={setting.title} isLabelHidden size="sm" width={controlWidth} value={setting.value} isDisabled={isDisabled} options={setting.choices.map((choice) => ({ value: choice, label: t(choice) }))} onChange={onCommit} />;
   }
-  return <TextSetting label={setting.title} value={setting.value} onCommit={onCommit} />;
+  return <TextSetting label={setting.title} value={setting.value} isDisabled={isDisabled} onCommit={onCommit} />;
 }
 
 export function settingsPage<Answer>(definition: SettingsDefinition<Answer>) {
@@ -160,7 +160,7 @@ export function settingsPage<Answer>(definition: SettingsDefinition<Answer>) {
                 title={setting.title}
                 description={setting.description || undefined}
                 icon={icons[setting.type] ?? PencilSquareIcon}
-                control={<Control setting={setting} onCommit={commit(setting.name)} />}
+                control={<Control setting={setting} isDisabled={!action} onCommit={commit(setting.name)} />}
               />
             ))}
           </SettingsCard>
