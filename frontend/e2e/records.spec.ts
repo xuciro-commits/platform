@@ -121,7 +121,7 @@ test("submit: an answer lost on the way is retried and accepted once", async ({ 
   await expectRevision(page, 2);
   expect(dropped).toBe(true);
 
-  await page.unroute("**/v1/submissions");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
   await page.reload();
   await expect(property(page, "Next step")).toHaveText("Book the site visit");
   await expectRevision(page, 2);
@@ -964,7 +964,8 @@ test("inbox: work assigned on a record is finished from the inbox", async ({ pag
   await expect(pane.getByText("Sends an outbound notice to the customer.", { exact: true })).toBeVisible();
   await expect(pane.getByText("Confirm delivery window", { exact: true })).toBeVisible();
   await pane.getByRole("button", { name: "Approve", exact: true }).click();
-  await page.unroute("**/v1/inbox/items?*");
+  await expect(page.getByText("Question approved.", { exact: true }).first()).toBeVisible();
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 
   await page.getByRole("link", { name: /Closed/ }).click();
   await expect(page.getByRole("row", { name: /Send customer notice/ })).toBeVisible();
