@@ -96,6 +96,7 @@ func TestPostgresSnapshotTailChecksCompleteState(t *testing.T) {
 		{"unchanged record", `update runtime_records set query='{"bad":true}' where tenant=$1 and type='object' and id='unchanged'`, `update runtime_records set query='{}' where tenant=$1 and type='object' and id='unchanged'`},
 		{"removed unique rule", `insert into runtime_unique(tenant,type,id,rule,key,key_hash,seq) select tenant,type,id,rule,key,key_hash,seq from runtime_snapshot_unique where tenant=$1 and snapshot_seq=1 and type='object' and id='r'`, `delete from runtime_unique where tenant=$1 and type='object' and id='r'`},
 		{"tail receipt", `update runtime_changes set image=convert_to('{"bad":true}','UTF8') where tenant=$1 and app='app' and id='third'`, `update runtime_changes set image=convert_to('{}','UTF8') where tenant=$1 and app='app' and id='third'`},
+		{"deleted snapshot receipt", `delete from runtime_changes where tenant=$1 and app='app' and id='first'`, `insert into runtime_changes(tenant,app,id,key,num,image) values($1,'app','first','k1',1,convert_to('{}','UTF8'))`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := j.pool.Exec(ctx, tc.change, tenant); err != nil {

@@ -346,11 +346,11 @@ func (j *Postgres) VerifyStateSnapshot(ctx context.Context, tenant string, snaps
 	// Only the accepted tail needs writable state. The immutable prefix remains in
 	// the checkpoint tables and is compared directly, including untouched keys.
 	for _, query := range []string{
-		`create temporary table expected_records (type text,id text,image bytea,query jsonb,history_count integer,history_head text,primary key(type,id)) on commit drop`,
-		`create temporary table expected_unique_owners (type text,id text,primary key(type,id)) on commit drop`,
-		`create temporary table expected_unique (type text,id text,rule text,key text,primary key(type,id,rule)) on commit drop`,
-		`create temporary table expected_values (owner text,key text,image bytea,query jsonb,primary key(owner,key)) on commit drop`,
-		`create temporary table expected_changes (app text,id text,key text,num integer,image bytea,primary key(app,id),unique(app,num)) on commit drop`,
+		`create temporary table expected_records (type text not null,id text not null,image bytea not null,query jsonb not null,history_count integer not null,history_head text not null,primary key(type,id)) on commit drop`,
+		`create temporary table expected_unique_owners (type text not null,id text not null,primary key(type,id)) on commit drop`,
+		`create temporary table expected_unique (type text not null,id text not null,rule text not null,key text not null,primary key(type,id,rule)) on commit drop`,
+		`create temporary table expected_values (owner text not null,key text not null,image bytea not null,query jsonb not null,primary key(owner,key)) on commit drop`,
+		`create temporary table expected_changes (app text not null,id text not null,key text not null,num integer not null,image bytea not null,primary key(app,id),unique(app,num)) on commit drop`,
 	} {
 		if _, err = tx.Exec(ctx, query); err != nil {
 			return err
@@ -440,19 +440,26 @@ func (j *Postgres) VerifyStateSnapshot(ctx context.Context, tenant string, snaps
 			}
 		}
 	}
+	var missingSnapshotChanges bool
+	if err = tx.QueryRow(ctx, `select exists(select 1 from runtime_snapshot_changes p where p.tenant=$1 and p.snapshot_seq=$2 and (select count(*) from runtime_changes c where c.tenant=p.tenant and c.app=p.app and c.num>0 and c.num<=p.num)<>p.num)`, tenant, snapshot).Scan(&missingSnapshotChanges); err != nil {
+		return err
+	}
+	if missingSnapshotChanges {
+		return fmt.Errorf("tenant %s current SQL state differs from checkpoint and accepted tail: runtime_changes", tenant)
+	}
 	for _, check := range []struct{ table, expected, keys, equal string }{
 		{"runtime_records", `select type,id,image,query,history_count,history_head from expected_records union all
 			select s.type,s.id,s.image,s.query,s.history_count,s.history_head from runtime_snapshot_records s where s.tenant=$1 and s.snapshot_seq=$2 and not exists(select 1 from expected_records e where e.type=s.type and e.id=s.id)`,
-			`r.type=e.type and r.id=e.id`, `r.image=e.image and r.query=e.query and r.history_count=e.history_count and r.history_head=e.history_head`},
+			`r.type=e.type and r.id=e.id`, `(r.image,r.query,r.history_count,r.history_head) is not distinct from (e.image,e.query,e.history_count,e.history_head)`},
 		{"runtime_unique", `select type,id,rule,key from expected_unique union all
 			select s.type,s.id,s.rule,s.key from runtime_snapshot_unique s where s.tenant=$1 and s.snapshot_seq=$2 and not exists(select 1 from expected_unique_owners e where e.type=s.type and e.id=s.id)`,
-			`r.type=e.type and r.id=e.id and r.rule=e.rule`, `r.key=e.key`},
+			`r.type=e.type and r.id=e.id and r.rule=e.rule`, `r.key is not distinct from e.key`},
 		{"runtime_values", `select owner,key,image,query from expected_values union all
 			select s.owner,s.key,s.image,s.query from runtime_snapshot_values s where s.tenant=$1 and s.snapshot_seq=$2 and not exists(select 1 from expected_values e where e.owner=s.owner and e.key=s.key)`,
-			`r.owner=e.owner and r.key=e.key`, `r.image=e.image and r.query=e.query`},
+			`r.owner=e.owner and r.key=e.key`, `(r.image,r.query) is not distinct from (e.image,e.query)`},
 		{"runtime_changes", `select app,id,key,num,image from expected_changes union all
-			select c.app,c.id,c.key,c.num,c.image from runtime_changes c join runtime_snapshot_changes p on p.tenant=c.tenant and p.app=c.app and c.num<=p.num where p.tenant=$1 and p.snapshot_seq=$2`,
-			`r.app=e.app and r.id=e.id`, `r.key=e.key and r.num=e.num and r.image=e.image`},
+			select c.app,c.id,c.key,c.num,c.image from runtime_changes c join runtime_snapshot_changes p on p.tenant=c.tenant and p.app=c.app and c.num>0 and c.num<=p.num where p.tenant=$1 and p.snapshot_seq=$2 and not exists(select 1 from expected_changes e where e.app=c.app and e.id=c.id)`,
+			`r.app=e.app and r.id=e.id`, `(r.key,r.num,r.image) is not distinct from (e.key,e.num,e.image)`},
 	} {
 		if err = verifyExpectedRows(ctx, tx, tenant, snapshot, check.table, check.expected, check.keys, check.equal); err != nil {
 			return err
