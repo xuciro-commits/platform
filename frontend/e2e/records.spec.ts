@@ -1130,7 +1130,7 @@ test("inbox: cursor pages and bounded DOM for a large notification stream", asyn
   const rows = page.locator("[data-inbox-row]");
   await expect(rows.first()).toBeVisible();
   await expect(page.getByRole("complementary", { name: "Item" }).getByText("Occurrences: 1000")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Alerts" })).toHaveAttribute("href", "/operations/alerts");
+  await expect(page.getByRole("complementary", { name: "Item" }).getByRole("link", { name: "Alerts" })).toHaveAttribute("href", "/operations/alerts");
   expect(requested).toEqual([0]);
   expect(await rows.count()).toBeLessThanOrEqual(60);
   const region = page.getByRole("region", { name: "Records", exact: true });
