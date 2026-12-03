@@ -1,4 +1,4 @@
-import { installInput } from "./package-inputs";
+import { installInput, installPackageDirect } from "./package-inputs";
 import { expect, test } from "@playwright/test";
 import { screencast } from "./saas";
 import { property, signIn, submit } from "./support";
@@ -23,10 +23,10 @@ test("ERP stage 4 step 7: sales order through MRP, procurement, production, deli
     "purchasing",
     "sales",
     "accounting",
-    "manufacturing",
   ]) {
-    await installInput(page, name);
+    await installPackageDirect(page, name);
   }
+  await installInput(page, "manufacturing");
   for (const [app, role] of [
     ["geo", "user"],
     ["party", "user"],

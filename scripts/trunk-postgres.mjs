@@ -7,7 +7,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { measure, note } from "./timing.mjs";
-import { layers, seedPlan, securityAPIPlan, countOption, specSelectors, playwrightSelectors } from "./trunk-seeds.mjs";
+import { layers, seedPlan, securityAPIPlan, countOption, defaultTrunkJobs, orderSpecsByWeight, specSelectors, playwrightSelectors } from "./trunk-seeds.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const build = join(root, ".build");
@@ -282,7 +282,7 @@ if (mode === "--browser" && args.includes("--list")) {
 }
 if (!["--browser", "--host", "--backend", "--security"].includes(mode)) throw Error("Specify --browser, --host, --backend or --security");
 const plan = mode === "--browser" ? seedPlan(args, false) : null;
-const jobs = plan ? Math.min(countOption("TRUNK_JOBS", Math.min(plan.specs.length, 3), Object.values(layers).flat().length), plan.specs.length) : 0;
+const jobs = plan ? Math.min(countOption("TRUNK_JOBS", defaultTrunkJobs(plan.specs.length), Object.values(layers).flat().length), plan.specs.length) : 0;
 const pattern = args[0] ?? "";
 const shardCount = mode === "--backend" ? countOption("PLATFORM_PG_SHARDS", pattern ? 1 : Math.min(availableParallelism(), 4), 6) : 0;
 await withPostgres(async pg => {
@@ -301,7 +301,7 @@ await withPostgres(async pg => {
     const bin = buildServerBinary();
     const jsonTarget = process.env.PLAYWRIGHT_JSON_OUTPUT_FILE || "";
     const partFiles = [];
-    const queue = plan.specs.map(spec => {
+    const queue = orderSpecsByWeight(plan.specs).map(spec => {
       const scenario = seedPlan([spec + ".spec.ts"], false);
       const key = scenario.cache && process.env.TRUNK_FRESH !== "1"
         ? JSON.stringify([scenario.tenants, scenario.seed, scenario.acceptanceCrm]) : "";

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { layers, seedPlan, securityAPIPlan, countOption, specSelectors, playwrightSelectors } from "./trunk-seeds.mjs";
+import { layers, seedPlan, securityAPIPlan, countOption, defaultTrunkJobs, orderSpecsByWeight, specSelectors, playwrightSelectors } from "./trunk-seeds.mjs";
 
 test("every Trunk spec belongs to exactly one of four scenarios", () => {
   const files = readdirSync(new URL("../frontend/e2e/", import.meta.url))
@@ -94,4 +94,13 @@ test("Playwright selects exact spec basenames, including line selectors", () => 
   assert.deepEqual(args, ["test", "/records\\.spec\\.ts$", "/crm-records\\.spec\\.ts$:12:3", "--list"]);
   assert.equal(new RegExp(args[1]).test("/e2e/crm-records.spec.ts"), false);
   assert.equal(new RegExp(args[1]).test("/e2e/records.spec.ts"), true);
+});
+
+test("multi-spec dispatch orders heavy specs ahead of short tail specs and scales host lanes by resources", () => {
+  const ordered = orderSpecsByWeight(["package-library", "gantt", "records", "erp-marketplace", "erp-gate"]);
+  assert.deepEqual(ordered.slice(0, 3), ["erp-marketplace", "records", "erp-gate"]);
+  assert.equal(ordered.at(-1), "package-library");
+  assert.equal(defaultTrunkJobs(28, 12, 36 * 1024 ** 3), 6);
+  assert.equal(defaultTrunkJobs(28, 8, 16 * 1024 ** 3), 3);
+  assert.equal(defaultTrunkJobs(2, 12, 36 * 1024 ** 3), 2);
 });

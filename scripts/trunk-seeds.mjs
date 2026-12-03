@@ -1,3 +1,4 @@
+import { availableParallelism, totalmem } from "node:os";
 const SCENARIOS = {
   runtime: {
     signup: { tenants: [], seed: [] },
@@ -68,4 +69,47 @@ export function playwrightSelectors(args) {
     const match = arg.match(/(?:^|\/)([a-z0-9-]+)\.spec\.ts((?::\d+)*)$/);
     return match ? "/" + match[1] + "\\.spec\\.ts$" + match[2] : arg;
   });
+}
+
+export const SPEC_WEIGHT_SECONDS = {
+  "erp-marketplace": 366,
+  records: 270,
+  workspace: 246,
+  crm: 224,
+  official: 210,
+  "data-ai-gate": 155,
+  "erp-gate": 238,
+  marketplace: 121,
+  agents: 101,
+  rebac: 96,
+  "package-apps": 93,
+  "package-lifecycle": 93,
+  builder: 92,
+  "package-upgrade": 86,
+  "ecosystem-gate": 85,
+  "crm-records": 80,
+  "saas-gate": 75,
+  phone: 70,
+  connector: 69,
+  "i18n-grouping": 68,
+  data: 64,
+  "party-upgrade": 47,
+  signup: 43,
+  "package-extension": 40,
+  operations: 36,
+  gantt: 25,
+  "tenant-security": 20,
+  "package-library": 18,
+};
+
+export function orderSpecsByWeight(specs) {
+  if (specs.length <= 1) return [...specs];
+  return [...specs].sort((a, b) => (SPEC_WEIGHT_SECONDS[b] ?? 60) - (SPEC_WEIGHT_SECONDS[a] ?? 60) || a.localeCompare(b));
+}
+
+export function defaultTrunkJobs(specCount, cores = availableParallelism(), memBytes = totalmem()) {
+  if (specCount <= 0) return 0;
+  const memGiB = memBytes / (1024 ** 3);
+  const cap = Math.max(3, Math.min(6, Math.floor(cores / 2), Math.floor(memGiB / 5)));
+  return Math.max(1, Math.min(specCount, cap));
 }

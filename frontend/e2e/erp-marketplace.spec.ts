@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { addToLibrary, installInput, packageWizard } from "./package-inputs";
+import { addToLibrary, installPackageDirect, packageWizard } from "./package-inputs";
 import { expect, test } from "@playwright/test";
 import { open, restartHost, signIn, submit } from "./support";
 
@@ -9,14 +9,9 @@ test("ERP composition: purchasing works before inventory, posts stock when conne
   const grant = async (app: string, role: string) => {
     await submit(page, "platform.member.grant", "platform.member", "admin-1", { app, role });
   };
-  await installInput(page, "geo");
-  await installInput(page, "party-next");
-  await installInput(page, "uom-next");
-  await installInput(page, "item-master");
-  await installInput(page, "stock-contract");
-  await installInput(page, "gl-contract");
-  await installInput(page, "plan-contract");
-  await installInput(page, "purchasing");
+  for (const name of ["geo", "party-next", "uom-next", "item-master", "stock-contract", "gl-contract", "plan-contract", "purchasing"]) {
+    await installPackageDirect(page, name);
+  }
   for (const [app, role] of [["party","user"], ["uom","user"], ["item","steward"], ["purchasing","manager"]]) await grant(app, role);
   await submit(page, "party.organization.create", "party.organization", "ERP-ORG", { name: "ERP supplier" });
   await submit(page, "purchasing.supplier.create", "purchasing.supplier", "ERP-S", { base: "ERP-ORG", supplierkind: "company" });
@@ -181,7 +176,7 @@ test("ERP composition: purchasing works before inventory, posts stock when conne
 test("ERP ledger: ten thousand accepted stock facts, posting/read latency and full replay", { tag: "@performance" }, async ({ page }) => {
   test.setTimeout(2_400_000);
   await signIn(page, "admin-1 · blank");
-  for (const name of ["geo", "party-next", "uom-next", "item-master", "stock-contract", "gl-contract", "inventory"]) await installInput(page, name);
+  for (const name of ["geo", "party-next", "uom-next", "item-master", "stock-contract", "gl-contract", "inventory"]) await installPackageDirect(page, name);
   for (const [app, role] of [["party","user"], ["uom","user"], ["item","steward"], ["inventory","keeper"]]) {
     await submit(page, "platform.member.grant", "platform.member", "admin-1", { app, role });
   }
