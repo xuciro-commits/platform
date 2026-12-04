@@ -17,13 +17,8 @@
 
 ## 本轮队列
 
-P 级按阶段 9（全套件协同与企业工作台收口）的交付依赖重排：P1 完成官方核心业务套件合流与全链路联调，
+阶段 9 核心业务套件合流与十分钟全链路联调（P1）已完成留证；当前按交付依赖推进：
 P1.5 打磨八小时高频工作台体验，P2 在满载包环境下打透性能双层循环，P3 等具体客户场景触发。
-
-### P1 核心业务套件合流与阶段 9 门槛联调
-
-- 官方包库（[platform-packages](https://github.com/xuciro-commits/platform-packages) `packages/<id>/`）统一按 Apache-2.0 Clean-Room 声明式建模（`platform-package-intake` 技能），保持应用导航零未实现占位页；
-  `frappe-read.mjs` 转换实验严格隔离在仓外独立目录。
 
 ### P1.5 企业级八小时工作台精细化打磨
 
