@@ -130,12 +130,6 @@
       "url": "https://github.com/xuciro-commits/platform-packages/releases/download/purchasing/v0.2.9/purchasing.json",
       "sha256": "sha256:1146c1a6c9e398e5f6ffee30e520d2bd596f07a177b2ac155fc875599f744fa1"
     },
-    "purchasing-previous": {
-      "id": "purchasing",
-      "version": "0.2.4",
-      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/purchasing/v0.2.4/purchasing.json",
-      "sha256": "sha256:e22c1c96042cf629438e91d7fe92bd9e19dccfb4be128fc799ab1d1d6428b9ba"
-    },
     "inventory": {
       "id": "inventory",
       "version": "0.3.6",

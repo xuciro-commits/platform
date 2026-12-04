@@ -9,8 +9,7 @@ test("ERP composition: purchasing works before inventory, posts stock when conne
   const grant = async (app: string, role: string) => {
     await submit(page, "platform.member.grant", "platform.member", "admin-1", { app, role });
   };
-  // This scenario exercises a purchase order with generic editing and line creation enabled.
-  for (const name of ["geo", "party-next", "uom-next", "item-master", "stock-contract", "gl-contract", "plan-contract", "purchasing-previous"]) {
+  for (const name of ["geo", "party-next", "uom-next", "item-master", "stock-contract", "gl-contract", "plan-contract", "purchasing"]) {
     await installPackageDirect(page, name);
   }
   for (const [app, role] of [["party","user"], ["uom","user"], ["item","steward"], ["purchasing","manager"]]) await grant(app, role);
@@ -83,6 +82,7 @@ test("ERP composition: purchasing works before inventory, posts stock when conne
   const orderRows = Array.from({ length: 50 }, (_, i) => ["", "ERP-I", "", "", "", i === 9 ? "badqty" : "2", i === 34 ? "badprice" : "5", ""].join("\t")).join("\n");
   await pasteLines("/purchasing/purchasing.order/ERP-ORDER", "Purchase order lines", orderRows, true);
   await submit(page, "purchasing.order.approve", "purchasing.order", "ERP-ORDER", {});
+  await expect(page.getByRole("button", { name: "Add a row", exact: true })).toHaveCount(0);
   await submit(page, "purchasing.receipt.create", "purchasing.receipt", "ERP-BULK", { title: "ERP bulk receipt", order: "ERP-ORDER", supplier: "ERP-S", warehouse: "MAIN", receivedon: "2026-11-26" });
   const receiptRows = Array.from({ length: 50 }, () => ["", "ERP-I", "", "MAIN", "2", "5"].join("\t")).join("\n");
   await pasteLines("/purchasing/purchasing.receipt/ERP-BULK", "Purchase receipt lines", receiptRows);

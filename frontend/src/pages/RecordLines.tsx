@@ -83,7 +83,7 @@ function hasContent(draft: DraftLine, editableFields: Api.FieldInfo[]): boolean 
   });
 }
 
-export function RecordLines({ parent, id, set, child, readOnly }: { parent: string; id: string; set: Api.RecordSet; child: Described; readOnly?: boolean }) {
+export function RecordLines({ parent, id, set, child, canAddRows, canEditRows }: { parent: string; id: string; set: Api.RecordSet; child: Described; canAddRows: boolean; canEditRows: boolean }) {
   const read = useRead<Api.RecordSetResult>(`/v1/record-sets/${parent}/${encodeURIComponent(id)}/${encodeURIComponent(set.name)}`);
   const me = useRead<Api.MeView>("/v1/me");
   const [drafts, setDrafts] = useState<DraftLine[]>([]);
@@ -103,13 +103,14 @@ export function RecordLines({ parent, id, set, child, readOnly }: { parent: stri
   };
 
   const via = child.entity.fields.find((field) => field.ref === parent && field.inverse === set.from);
-  const create = !readOnly && via ? child.create : undefined;
-  const editAction = !readOnly ? child.edit : undefined;
+  const create = canAddRows && via ? child.create : undefined;
+  const editAction = canEditRows ? child.edit : undefined;
   const fields = child.table.filter((field) => field.name !== via?.name && !field.aside);
   const createParams = new Map((create?.payload ?? []).filter(enterable).map((p) => [p.name, p]));
   const editParams = new Map((editAction?.payload ?? []).filter(enterable).map((p) => [p.name, p]));
   const editableFields = fields.filter((field) => !field.readOnly && (createParams.has(field.name) || editParams.has(field.name)));
-  const archive = !readOnly ? child.action(`${child.type}.archive`) : undefined;
+  const archive = canEditRows ? child.action(`${child.type}.archive`) : undefined;
+  const savedChild = canEditRows ? child : { ...child, edit: undefined, editable: new Set<string>() };
   const title = t(child.plural);
   const answer = read.status === "ready" ? read.data : null;
   const savedRows = (answer?.records ?? []) as Line[];
@@ -323,7 +324,7 @@ export function RecordLines({ parent, id, set, child, readOnly }: { parent: stri
               <LineRow
                 key={row.id}
                 row={row}
-                child={readOnly ? { ...child, edit: undefined, editable: new Set<string>() } : child}
+                child={savedChild}
                 fields={fields}
                 withheld={withheld.get(row.id)}
                 refs={answer.refs}
