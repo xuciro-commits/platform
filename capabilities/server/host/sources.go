@@ -64,7 +64,9 @@ func (t *Tenant) sender() func(*http.Request, bool) (*http.Response, error) {
 
 func (t *Tenant) transport() actions.Transport {
 	return actions.Transport{Credentials: t, Send: t.sender(), Say: t.i18n.Say, Unread: func(m string, apps []string, s, d, at time.Time, ir bool) []platform.Notification {
-		return work.UnreadDigest(t.Projection, m, t.Notices.ForMember(m), apps, s, d, at, ir)
+		return readOnly(t, func(t *Tenant) []platform.Notification {
+			return work.UnreadDigest(t.Projection, m, t.Notices.ForMember(m), apps, s, d, at, ir)
+		})
 	}}
 }
 

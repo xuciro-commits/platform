@@ -3,6 +3,7 @@ package work
 import (
 	"cmp"
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -219,9 +220,9 @@ func inboxStateFromStore(store *records.Store, member string) (InboxState, bool)
 	if store == nil || member == "" {
 		return InboxState{}, false
 	}
-	for _, row := range records.RowsOf[InboxState](store, InboxStateType) {
-		if row.ID == member && !row.Archived {
-			return row, true
+	if et := store.Type(InboxStateType); et != nil {
+		if row := et.Rows().Get(member); row != nil && !records.Header(row.Value).Archived {
+			return reflect.Indirect(row.Value).Interface().(InboxState), true
 		}
 	}
 	return InboxState{}, false

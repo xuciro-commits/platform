@@ -2101,6 +2101,8 @@
   "Retry backoff (ms)": "重试退避间隔（毫秒）",
   "Retry backoff ms": "重试退避间隔（毫秒）",
   "Retry effect": "重试外发",
+  "Send effect now": "立即发送外发",
+  "Send a scheduled effect without waiting for its due time.": "不等待到期时间，立即发送一条待发送外发。",
   "Retry the original rejected action under current authorization and its original logical key.": "在当前授权及其原始逻辑键下重试被拒绝的原动作。",
   "Retry work": "重试任务",
   "Return a member, agent or app to the default limits.": "让这个成员、智能体或应用回到默认额度。",

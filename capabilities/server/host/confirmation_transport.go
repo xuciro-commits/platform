@@ -91,7 +91,7 @@ func (d *stagedDecision) transport() dataowner.Transport {
 	}
 	x.Retry = func(c platform.Caller, id string, at time.Time) *platform.Error {
 		apply, err := d.controlHost().effectControl().DecideEffect(c, &pb.Submission{Target: &pb.EntityRef{Id: id}, Schema: &pb.SchemaRef{Name: controlowner.SchemaEffectRetry}}, at,
-			controlowner.SchemaEffectApprove, controlowner.SchemaEffectDiscard, controlowner.SchemaEffectResolve)
+			controlowner.SchemaEffectApprove, controlowner.SchemaEffectDiscard, controlowner.SchemaEffectResolve, controlowner.SchemaEffectSend)
 		if err != nil {
 			return err
 		}

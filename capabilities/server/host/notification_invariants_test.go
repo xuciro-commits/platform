@@ -235,8 +235,9 @@ func TestInvariantK1NotificationQuotaAndDigestSurviveReplay(t *testing.T) {
 		"archived": true,
 	})
 
-	due1 := time.Date(2026, 12, 3, 8, 0, 0, 0, time.UTC)
-	live.Dispatch(due1)
+	sendAt := baseClock.Add(50 * time.Minute)
+	submitAt("admin", controlowner.PlatformApp, controlowner.SchemaEffectSend, controlowner.EffectType, digestEffects[0].ID, sendAt, map[string]any{})
+	live.Dispatch(sendAt)
 	var rawMail string
 	select {
 	case rawMail = <-received:

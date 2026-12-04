@@ -22,7 +22,7 @@ function offers(effect: Api.Effect): RowAction[] {
     case "unknown": return [{ schema: "platform.effect.resolve" }];
     case "failed":
     case "rejected": return [{ schema: "platform.effect.retry" }];
-    case "pending":
+    case "pending": return effect.endpoint === "platform/operation" ? [{ schema: "platform.effect.discard" }] : [{ schema: "platform.effect.send" }, { schema: "platform.effect.discard" }];
     case "retrying": return [{ schema: "platform.effect.discard" }];
     default: return [];
   }

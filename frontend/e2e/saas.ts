@@ -77,6 +77,12 @@ export async function createWorkspace(page: Page, name: string, id: string, pack
   await expect(page.getByRole("link", { name: "CRM", exact: true }).first()).toBeVisible({ timeout: 60_000 });
 }
 
+export async function startSmtpSink() {
+  const mail = smtpSink();
+  const port = await new Promise<number>((resolve) => mail.server.listen(0, "127.0.0.1", () => resolve((mail.server.address() as AddressInfo).port)));
+  return { port, letters: mail.letters, close: () => new Promise<void>((resolve) => mail.server.close(() => resolve())) };
+}
+
 function smtpSink() {
   const letters: string[] = [];
   const server = createTcpServer((sock) => {

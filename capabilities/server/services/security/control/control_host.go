@@ -925,6 +925,7 @@ const (
 	SchemaEffectDiscard  = "platform.effect.discard"
 	SchemaEffectApprove  = "platform.effect.approve"
 	SchemaEffectResolve  = "platform.effect.resolve"
+	SchemaEffectSend     = "platform.effect.send"
 )
 
 func effectActions() []platform.Action {
@@ -943,6 +944,8 @@ func effectActions() []platform.Action {
 				{Name: "allowPrivate", Type: "boolean", Description: "Allow private addresses and plain http (inside the deployment only)"}}, Roles: admin},
 		{Schema: SchemaEndpointRemove, Target: EndpointType, Capability: "integrations", Title: "Remove endpoint",
 			Description: "Stop sending to the endpoint; what it has not received is discarded.", Payload: []platform.Field{}, Roles: admin},
+		{Schema: SchemaEffectSend, Target: EffectType, Capability: "integrations", Title: "Send effect now",
+			Description: "Send a scheduled effect without waiting for its due time.", Payload: []platform.Field{}, Roles: admin},
 		{Schema: SchemaEffectRetry, Target: EffectType, Capability: "integrations", Title: "Retry effect",
 			Description: "Send a failed or rejected effect again, with the same key.", Payload: []platform.Field{}, Roles: admin},
 		{Schema: SchemaEffectResolve, Target: EffectType, Capability: "integrations", Title: "Resolve unknown delivery",

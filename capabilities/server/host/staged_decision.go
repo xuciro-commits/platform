@@ -388,7 +388,7 @@ func (t *Tenant) controlDecision(c platform.Caller, s *pb.Submission, at time.Ti
 		Connector: t.ConnectorRoster.ConnectorDecider(controlowner.SchemaConnectorOff),
 		Setting:   t.settingDecision(), Binding: t.router().DecideBinding, Work: t.work.Decide,
 		Notification: t.Notices.Decide, Endpoint: t.effectControl().EndpointDecider(controlowner.SchemaEndpointRemove),
-		Effect:      t.effectControl().EffectDecider(controlowner.SchemaEffectApprove, controlowner.SchemaEffectDiscard, controlowner.SchemaEffectResolve),
+		Effect:      t.effectControl().EffectDecider(controlowner.SchemaEffectApprove, controlowner.SchemaEffectDiscard, controlowner.SchemaEffectResolve, controlowner.SchemaEffectSend),
 		Translation: t.words.TranslationDecider(t.i18n.Reset)}.Decide(c, s, at)
 }
 

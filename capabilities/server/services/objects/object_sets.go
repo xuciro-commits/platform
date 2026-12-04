@@ -527,7 +527,7 @@ func (t *Owner) LoadObjectSet(store *records.Store, c platform.Caller, set platf
 				if page.LiveRestricted == nil {
 					page.LiveRestricted = map[string][]string{}
 				}
-				page.LiveRestricted[records.Header(reflect.ValueOf(row)).ID] = restricted
+				page.LiveRestricted[reflect.Indirect(reflect.ValueOf(row)).Field(0).Interface().(platform.Record).ID] = restricted
 			}
 		}
 	}

@@ -2,6 +2,7 @@ package actions
 
 import (
 	"encoding/json"
+	"platformserver/kernel/acceptedformat"
 	"platformserver/kernel/protocol"
 	"slices"
 	"strings"
@@ -25,9 +26,9 @@ func (e EffectControl) EndpointDecider(remove string) func(platform.Caller, *pb.
 	}
 }
 
-func (e EffectControl) EffectDecider(approve, discard, resolve string) func(platform.Caller, *pb.Submission, time.Time) (func(*pb.ChangeRecord), *platform.Error) {
+func (e EffectControl) EffectDecider(approve, discard, resolve, send string) func(platform.Caller, *pb.Submission, time.Time) (func(*pb.ChangeRecord), *platform.Error) {
 	return func(c platform.Caller, s *pb.Submission, now time.Time) (func(*pb.ChangeRecord), *platform.Error) {
-		return e.DecideEffect(c, s, now, approve, discard, resolve)
+		return e.DecideEffect(c, s, now, approve, discard, resolve, send)
 	}
 }
 
@@ -38,7 +39,7 @@ func (e EffectControl) DecideEndpoint(c platform.Caller, s *pb.Submission, now t
 	return e.AddEndpoint(s.GetTarget().GetId(), s.GetPayload())
 }
 
-func (e EffectControl) DecideEffect(c platform.Caller, s *pb.Submission, now time.Time, approve, discard, resolve string) (func(*pb.ChangeRecord), *platform.Error) {
+func (e EffectControl) DecideEffect(c platform.Caller, s *pb.Submission, now time.Time, approve, discard, resolve, send string) (func(*pb.ChangeRecord), *platform.Error) {
 	id := s.GetTarget().GetId()
 	switch s.GetSchema().GetName() {
 	case approve:
@@ -47,6 +48,8 @@ func (e EffectControl) DecideEffect(c platform.Caller, s *pb.Submission, now tim
 		return e.Discard(c, id, now)
 	case resolve:
 		return e.Resolve(c, id, s.GetPayload(), now)
+	case send:
+		return e.Send(c, id, now)
 	}
 	return e.Retry(c, id, now)
 }
@@ -168,5 +171,22 @@ func (e EffectControl) Retry(c platform.Caller, id string, now time.Time) (func(
 		if x.Event == protocol.CapabilityCallEvent {
 			e.Told(x.Effect, platform.Outcome{Effect: x.ID, Result: "retrying", Detail: "Retry requested by " + c.ID}, now, c.Replaying)
 		}
+	}, nil
+}
+
+func (e EffectControl) Send(c platform.Caller, id string, now time.Time) (func(*pb.ChangeRecord), *platform.Error) {
+	x, found, refusal := e.find(id)
+	if refusal != nil {
+		return nil, refusal
+	}
+	if !found || x.Sending || x.State != "pending" || x.Endpoint == acceptedformat.OperationEndpoint {
+		return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}
+	}
+	return func(*pb.ChangeRecord) {
+		e.Outbox.Update(id, func(q *Queued) {
+			if q.State == "pending" && !q.Sending {
+				q.Due = now
+			}
+		})
 	}, nil
 }
