@@ -24,7 +24,6 @@ P1.5 打磨八小时高频工作台体验，P2 在满载包环境下打透性能
 
 - 官方包库（[platform-packages](https://github.com/xuciro-commits/platform-packages) `packages/<id>/`）统一按 Apache-2.0 Clean-Room 声明式建模（`platform-package-intake` 技能），保持应用导航零未实现占位页；
   `frappe-read.mjs` 转换实验严格隔离在仓外独立目录。
-- 在同一工作区接续 `stage9-gate`：从 CRM 线索生成报价与销售订单，按净需求生成采购和生产计划，质检结果对应同一收货单，再领料完工。
 - 沿同一订单核对应收、应付、暂估冲销及关账拦截。为同一客户提交售后工单，核对指派、键盘分拣与合并邮件摘要。全程从开通开始计时，十分钟内完成并留证。
   行业行为在包里声明，通用能力在宿主补齐。
 

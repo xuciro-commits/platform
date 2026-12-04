@@ -211,7 +211,7 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
       (described.entity.sets ?? []).flatMap((set) => {
         if (set.direction !== "inverse") return [];
         const type = entities.find((entry) => entry.type === set.object);
-        return type && !type.lifecycle && !type.ledger ? [{ set, type }] : [];
+        return type && (type.lifecycle?.states?.length ?? 0) <= 1 && !type.ledger ? [{ set, type }] : [];
       }),
     [described.entity.sets, entities],
   );
