@@ -1,4 +1,4 @@
-import { installInput, installPackageDirect } from "./package-inputs";
+import { input, installInput, installPackageDirect } from "./package-inputs";
 import { expect, test } from "@playwright/test";
 import { screencast } from "./saas";
 import { property, signIn, submit } from "./support";
@@ -54,8 +54,9 @@ test("ERP stage 4 step 7: sales order through MRP, procurement, production, deli
   }
 
   await page.goto("/delivery/installations");
-  for (const pkg of ["sales · 0.2.2", "accounting · 0.2.0", "manufacturing · 0.2.0"]) {
-    await expect(page.getByRole("listitem").filter({ hasText: pkg })).toBeVisible({ timeout: 30_000 });
+  for (const name of ["sales", "accounting", "manufacturing"]) {
+    const { id, version } = input(name);
+    await expect(page.getByRole("listitem").filter({ hasText: `${id} · ${version}` })).toBeVisible({ timeout: 30_000 });
   }
 
   const followReference = async (link: ReturnType<typeof page.getByRole>, recordTitle: string, idSuffix: RegExp) => {

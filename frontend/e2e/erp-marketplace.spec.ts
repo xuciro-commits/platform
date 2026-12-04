@@ -9,7 +9,8 @@ test("ERP composition: purchasing works before inventory, posts stock when conne
   const grant = async (app: string, role: string) => {
     await submit(page, "platform.member.grant", "platform.member", "admin-1", { app, role });
   };
-  for (const name of ["geo", "party-next", "uom-next", "item-master", "stock-contract", "gl-contract", "plan-contract", "purchasing"]) {
+  // This scenario exercises a purchase order with generic editing and line creation enabled.
+  for (const name of ["geo", "party-next", "uom-next", "item-master", "stock-contract", "gl-contract", "plan-contract", "purchasing-previous"]) {
     await installPackageDirect(page, name);
   }
   for (const [app, role] of [["party","user"], ["uom","user"], ["item","steward"], ["purchasing","manager"]]) await grant(app, role);

@@ -301,6 +301,16 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       await prepareInputs(root);
       const source = lockedSource();
       const pkg = join(root, "pkg");
+      const coreSources = lock.coreSuite.map(name => {
+        const { id, version, sha256 } = lock.packages[name];
+        const dir = join(source, "packages", id);
+        const sourceLock = JSON.parse(readFileSync(join(dir, "package.lock.json"), "utf8"));
+        if (sourceLock.package !== id || sourceLock.version !== version || sourceLock.artifact !== sha256) {
+          throw Error("Core package source and release differ: " + name);
+        }
+        return dir;
+      });
+      console.log(measure("官方核心套件契约校验", () => command(pkg, ["check", "-install=false", ...coreSources])));
       const fixtures = ["application.production-provider", "connectortrial-contract", "connectortrial"].map((name) => join(source, "packages", name));
       console.log(measure("验收包契约校验", () => command(pkg, ["check", "-install=" + (args[1] === "--install"), ...fixtures])));
     } finally {

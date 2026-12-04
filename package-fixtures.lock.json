@@ -1,6 +1,29 @@
 {
   "repository": "https://github.com/xuciro-commits/platform-packages.git",
-  "revision": "ba0f51b79a2212de0f73450be54469e16e730fd5",
+  "revision": "e1ee51a40b1cae1cb251cffcbc7041217afcf72e",
+  "coreSuite": [
+    "geo",
+    "party-next",
+    "uom-next",
+    "item-master",
+    "stock-contract",
+    "gl-contract",
+    "plan-contract",
+    "call",
+    "messaging-contract",
+    "erp-settings",
+    "crm-latest",
+    "sales",
+    "purchasing",
+    "inventory",
+    "quality",
+    "manufacturing",
+    "accounting",
+    "hr-core",
+    "assets",
+    "projects",
+    "helpdesk"
+  ],
   "packages": {
     "crm": {
       "id": "crm",
@@ -10,9 +33,9 @@
     },
     "geo": {
       "id": "geo",
-      "version": "0.1.1",
-      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/geo/v0.1.1/geo.json",
-      "sha256": "sha256:3a4965e64c89cc6b6c873190266ebab459597fb85f6287db30040c4283bb8b8f"
+      "version": "0.1.2",
+      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/geo/v0.1.2/geo.json",
+      "sha256": "sha256:8f9a4310de382ae59537dac744bdfa94b140b5881d89f5f83f9b826c391ad96a"
     },
     "party": {
       "id": "party",
@@ -22,9 +45,9 @@
     },
     "projects": {
       "id": "projects",
-      "version": "0.1.0",
-      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/projects/v0.1.0/projects.json",
-      "sha256": "sha256:95b9805dd63444cafcd8541b9a2833f47dffa3fd4e663e711a202026c362065a"
+      "version": "0.1.5",
+      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/projects/v0.1.5/projects.json",
+      "sha256": "sha256:73b2da5af722272d893738b5a5560df18897261c0890479548759d45a1eef44b"
     },
     "uom": {
       "id": "uom",
@@ -41,22 +64,26 @@
     "crm-next": {
       "id": "crm",
       "version": "0.3.6",
-      "source": "crm"
+      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/crm/v0.3.6/crm.json",
+      "sha256": "sha256:1544706cfd7ca226b73ebbf9e2e717e06be6c7e9798727fa27eeae9bf3cac90a"
     },
     "assets": {
       "id": "assets",
-      "version": "0.1.1",
-      "source": "assets"
+      "version": "0.1.3",
+      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/assets/v0.1.3/assets.json",
+      "sha256": "sha256:fcb0c895aaaecdd9b73ab76b05132b7cc48fd9eb55f10cc832115806c6dd47f1"
     },
     "call": {
       "id": "call",
       "version": "0.1.0",
-      "source": "call"
+      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/call/v0.1.0/call.json",
+      "sha256": "sha256:aa55c8403db5b3acb1fab25978818e538e301722155994989b32dffc6c30f615"
     },
     "phone": {
       "id": "phone",
       "version": "0.1.1",
-      "source": "phone"
+      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/phone/v0.1.1/phone.json",
+      "sha256": "sha256:37c87b4b0a5bb6ebcfc78a4506f9617946f26923433a704b99c864c99fd22756"
     },
     "production-provider": {
       "id": "application.production-provider",
@@ -76,57 +103,110 @@
     "party-next": {
       "id": "party",
       "version": "0.2.2",
-      "source": "party"
+      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/party/v0.2.2/party.json",
+      "sha256": "sha256:d2b968d7e33a5ebd7f12cad6cc9c48fc185db975be07d26c902397caa6100001"
     },
     "uom-next": {
       "id": "uom",
       "version": "0.1.3",
-      "source": "uom"
+      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/uom/v0.1.3/uom.json",
+      "sha256": "sha256:fc5bcfc8f8564049b5363feaf830d263d6c9693d0557949ee3f39d32242d8cac"
     },
     "stock-contract": {
       "id": "stock-contract",
       "version": "0.1.3",
-      "source": "stock-contract"
+      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/stock-contract/v0.1.3/stock-contract.json",
+      "sha256": "sha256:0703bc5db9be17c7bc4c952400357aabea5e2e23749fd122f002d085224f21ce"
     },
     "item-master": {
       "id": "item-master",
       "version": "0.1.2",
-      "source": "item-master"
+      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/item-master/v0.1.2/item-master.json",
+      "sha256": "sha256:4a570a06f2ae259a4c6c4e0fb52b430f4f1b554785455b62b75bc20f91efc7eb"
     },
     "purchasing": {
       "id": "purchasing",
+      "version": "0.2.9",
+      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/purchasing/v0.2.9/purchasing.json",
+      "sha256": "sha256:1146c1a6c9e398e5f6ffee30e520d2bd596f07a177b2ac155fc875599f744fa1"
+    },
+    "purchasing-previous": {
+      "id": "purchasing",
       "version": "0.2.4",
-      "source": "purchasing"
+      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/purchasing/v0.2.4/purchasing.json",
+      "sha256": "sha256:e22c1c96042cf629438e91d7fe92bd9e19dccfb4be128fc799ab1d1d6428b9ba"
     },
     "inventory": {
       "id": "inventory",
-      "version": "0.3.2",
-      "source": "inventory"
+      "version": "0.3.6",
+      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/inventory/v0.3.6/inventory.json",
+      "sha256": "sha256:c297f66c60fed0108baa7ddb510ad3af5a2080e25ac409b6a3843e49ccc42c06"
     },
     "gl-contract": {
       "id": "gl-contract",
-      "version": "0.1.0",
-      "source": "gl-contract"
+      "version": "0.1.1",
+      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/gl-contract/v0.1.1/gl-contract.json",
+      "sha256": "sha256:35134ee8aaeb80db21cca45487d031107053d25cf5f2c132f08ad10e1cae7ea7"
     },
     "plan-contract": {
       "id": "plan-contract",
       "version": "0.1.0",
-      "source": "plan-contract"
+      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/plan-contract/v0.1.0/plan-contract.json",
+      "sha256": "sha256:46cb322faa3efafe2493f4dce268eaa649ea979540516cc215b4422acd1aabbf"
     },
     "sales": {
       "id": "sales",
-      "version": "0.2.2",
-      "source": "sales"
+      "version": "0.3.1",
+      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/sales/v0.3.1/sales.json",
+      "sha256": "sha256:00906be2e5783cd865a1f9a7aa168866aa2bff152604f48ed083936ebc1d754a"
     },
     "accounting": {
       "id": "accounting",
-      "version": "0.2.0",
-      "source": "accounting"
+      "version": "0.3.1",
+      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/accounting/v0.3.1/accounting.json",
+      "sha256": "sha256:48257e7e0bf3288e71d23fd504accf54ca806e9e4bd91303ed3edafaa7f0057a"
     },
     "manufacturing": {
       "id": "manufacturing",
+      "version": "0.3.1",
+      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/manufacturing/v0.3.1/manufacturing.json",
+      "sha256": "sha256:93cc228f6b690b58b3daf089450d19f2b89e4a62a141ab0475c63cce8c09fe46"
+    },
+    "messaging-contract": {
+      "id": "messaging-contract",
+      "version": "0.1.0",
+      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/messaging-contract/v0.1.0/messaging-contract.json",
+      "sha256": "sha256:52327b3b1f74e0530f546a7182678aa0e87ebb15c54359b1a88ce56a97fbe669"
+    },
+    "erp-settings": {
+      "id": "erp-settings",
       "version": "0.2.0",
-      "source": "manufacturing"
+      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/erp-settings/v0.2.0/erp-settings.json",
+      "sha256": "sha256:4f62b3203a830a530e49ac0d2edebddeb3dbc45b267e9a7b2abce8cdd1310144"
+    },
+    "crm-latest": {
+      "id": "crm",
+      "version": "0.4.1",
+      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/crm/v0.4.1/crm.json",
+      "sha256": "sha256:ced78edecfeb031dfbf9cc8e0253e2598948c4cdac829e011c8e8382c39fda75"
+    },
+    "quality": {
+      "id": "quality",
+      "version": "0.1.2",
+      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/quality/v0.1.2/quality.json",
+      "sha256": "sha256:219caece12532d565bd3c9841f18b616fc85e7477114c1f33b4e8155ddae37c4"
+    },
+    "hr-core": {
+      "id": "hr-core",
+      "version": "0.2.2",
+      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/hr-core/v0.2.2/hr-core.json",
+      "sha256": "sha256:12660559cdcbc3b842e88df3786716fca928fd107b39bde50e26154ad4f6a91e"
+    },
+    "helpdesk": {
+      "id": "helpdesk",
+      "version": "0.2.4",
+      "url": "https://github.com/xuciro-commits/platform-packages/releases/download/helpdesk/v0.2.4/helpdesk.json",
+      "sha256": "sha256:5ca345ac990dd96b0b86f8f0170c9f63b21cb2284a72d1121104bcd6f4046611"
     }
   }
 }
