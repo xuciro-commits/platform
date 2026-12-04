@@ -34,6 +34,8 @@ type ParameterInputProps = {
   status?: InputStatus;
   onChange: (value: unknown) => void;
   onEnter?: () => void;
+  onReferenceName?: (label: string) => void;
+  align?: "start" | "end";
   focused?: boolean;
   referenceName?: string;
   labelHidden?: boolean;
@@ -323,11 +325,16 @@ const styles = stylex.create({
     borderColor: { default: "transparent", ":hover": colorVars["--color-border"], ":focus-within": colorVars["--color-border-emphasized"] },
     backgroundColor: { default: "transparent", ":hover": colorVars["--color-overlay-hover"], ":focus-within": "transparent" },
   },
+  endText: {
+    textAlign: "end",
+    fontVariantNumeric: "tabular-nums",
+  },
 });
 
-export function ParameterInput({ parameter, described, value, form, status, onChange, onEnter, focused, referenceName, labelHidden, quiet }: ParameterInputProps) {
+export function ParameterInput({ parameter, described, value, form, status, onChange, onEnter, onReferenceName, align, focused, referenceName, labelHidden, quiet }: ParameterInputProps) {
   const [switchID, setSwitchID] = useState("");
-  const control = quiet && !status ? styles.quiet : undefined;
+  const baseControl = quiet && !status ? styles.quiet : undefined;
+  const control = align === "end" ? [baseControl, styles.endText] : baseControl;
   const field = described?.fields.find((candidate) => candidate.name === parameter.name);
   const label = t(parameter.label || field?.title || parameter.name);
   const description = field?.help ?? (parameter.label && parameter.description !== parameter.label ? t(parameter.description) : undefined);
@@ -347,7 +354,7 @@ export function ParameterInput({ parameter, described, value, form, status, onCh
   if (reference) {
     return <ReferenceInput type={reference} id={String(value ?? "")} name={referenceName} label={label} description={description}
       stereotypes={stereotypesOf(parameter) ?? stereotypesOf(field)} required={parameter.required} focused={focused} labelHidden={labelHidden} status={status}
-      onChange={onChange} control={control} />;
+      onNameChange={onReferenceName} onChange={onChange} control={baseControl} />;
   }
   if (field?.type === "member" || parameter.type === "member") {
     return <MemberInput id={String(value ?? "")} name={referenceName} label={label} description={description}

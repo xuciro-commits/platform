@@ -89,6 +89,7 @@
   "This value cannot be read": "这个值读不出来",
   "This view saves": "这个视图保存",
   "Today": "今天",
+  "The visible values cannot be summed": "当前可见行币种不一致或无法合计",
   "Total": "合计",
   "Totals": "合计",
   "Try clearing a filter, or switch to advanced search to build a broader query.": "试试清除一个筛选，或切换到高级查询写更宽的条件。",

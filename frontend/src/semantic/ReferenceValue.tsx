@@ -36,7 +36,7 @@ function PreviewFieldValue({ field, value, refs }: { field: Api.FieldInfo; value
   if (field.type === "integer" || field.type === "decimal") {
     const num = Number(given);
     return Number.isFinite(num)
-      ? <Text type="supporting" hasTabularNumbers>{formatTenantNumber(num, { maximumFractionDigits: field.type === "integer" ? 0 : 4 })}</Text>
+      ? <Text type="supporting" hasTabularNumbers>{formatTenantNumber(num, { maximumFractionDigits: field.type === "integer" ? 0 : 6 })}</Text>
       : null;
   }
   if (field.type === "boolean") {

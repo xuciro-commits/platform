@@ -7,21 +7,48 @@ import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Table, TableBody, TableCell, TableFooter, TableHeader, TableHeaderCell, TableRow } from "@astryxdesign/core/Table";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import { TrashIcon } from "@heroicons/react/24/outline";
+import * as stylex from "@stylexjs/stylex";
 import { type ClipboardEvent, type KeyboardEvent, useRef, useState } from "react";
 import { type Api, reasonOf, reread, useRead } from "../host";
 import { currentCurrency, t } from "../i18n";
 import { useAct } from "./act";
-import { type Described, type Values } from "./describe";
+import { type Described, numeric, type Values } from "./describe";
 import { enterable } from "./fieldRules";
 import { PropertyField } from "./PropertyField";
 import { EditorConflict, useEditor } from "./RecordFields";
-import { SemanticValue } from "../semantic";
+import { isPercentField, parseMoney, SemanticValue } from "../semantic";
 import { importChoice, importRowErrors, postImportCsv } from "./workbook";
 
 type Line = Values & { id: string; revision: number };
 type TextMap = Record<string, string>;
-type DraftLine = { key: string; values: Values; raw: TextMap; errors: TextMap };
+type DraftLine = { key: string; values: Values; raw: TextMap; names: TextMap; errors: TextMap };
 type CellPos = { row: string; field: string };
+
+const styles = stylex.create({
+  endCell: {
+    textAlign: "end",
+    fontVariantNumeric: "tabular-nums",
+  },
+});
+
+function isNumericColumn(field: Api.FieldInfo): boolean {
+  return numeric.has(field.type) || isPercentField(field);
+}
+
+function isHeaderRow(cells: string[], editableFields: Api.FieldInfo[], startCol: number): boolean {
+  let matched = 0;
+  for (let c = 0; c < cells.length; c += 1) {
+    const text = cells[c]?.trim();
+    if (!text) continue;
+    const field = editableFields[startCol + c];
+    if (!field) return false;
+    const low = text.toLocaleLowerCase();
+    const candidates = [field.name, field.title, t(field.title)].map((item) => item.toLocaleLowerCase());
+    if (!candidates.includes(low)) return false;
+    matched += 1;
+  }
+  return matched >= 2;
+}
 
 function parsePasted(field: Api.FieldInfo, text: string, currency: string): unknown {
   const trimmed = text.trim();
@@ -35,6 +62,8 @@ function parsePasted(field: Api.FieldInfo, text: string, currency: string): unkn
     return Number.isFinite(num) ? num : undefined;
   }
   if (field.type === "money") {
+    const parsed = parseMoney(trimmed, currency);
+    if (parsed) return parsed;
     const parts = trimmed.split(/\s+/);
     const cleaned = parts[0].replace(/^[$¥€£]+/, "").replace(/,/g, "");
     const amount = Number(cleaned);
@@ -71,7 +100,7 @@ function cellToCsv(field: Api.FieldInfo, value: unknown, raw?: string): string {
 }
 
 function emptyDraft(): DraftLine {
-  return { key: `draft-${crypto.randomUUID()}`, values: {}, raw: {}, errors: {} };
+  return { key: `draft-${crypto.randomUUID()}`, values: {}, raw: {}, names: {}, errors: {} };
 }
 
 function hasContent(draft: DraftLine, editableFields: Api.FieldInfo[]): boolean {
@@ -237,14 +266,16 @@ export function RecordLines({ parent, id, set, child, canAddRows, canEditRows }:
     if (!text || (!text.includes("\t") && !text.includes("\n"))) return;
     event.preventDefault();
     event.stopPropagation();
-    const lines = text.replace(/\r?\n$/, "").split(/\r?\n/).map((line) => line.split("\t"));
-    if (lines.length === 0) return;
+    const rawLines = text.replace(/\r?\n$/, "").split(/\r?\n/).map((line) => line.split("\t"));
+    if (rawLines.length === 0) return;
     const activeCol = active ? editableFields.findIndex((f) => f.name === active.field) : -1;
     const startCol = activeCol >= 0 ? activeCol : 0;
+    const lines = rawLines.length >= 2 && isHeaderRow(rawLines[0], editableFields, startCol) ? rawLines.slice(1) : rawLines;
+    if (lines.length === 0) return;
     const prev = draftsRef.current;
     const activeDraftIdx = active ? prev.findIndex((d) => d.key === active.row) : -1;
     const startRow = activeDraftIdx >= 0 ? activeDraftIdx : prev.length;
-    const next = prev.map((d) => ({ ...d, values: { ...d.values }, raw: { ...d.raw }, errors: { ...d.errors } }));
+    const next = prev.map((d) => ({ ...d, values: { ...d.values }, raw: { ...d.raw }, names: { ...d.names }, errors: { ...d.errors } }));
     while (next.length < startRow + lines.length) next.push(emptyDraft());
     lines.forEach((cells, r) => {
       const target = next[startRow + r];
@@ -252,6 +283,7 @@ export function RecordLines({ parent, id, set, child, canAddRows, canEditRows }:
         const field = editableFields[startCol + c];
         if (!field) return;
         target.raw[field.name] = cellText;
+        delete target.names[field.name];
         target.values[field.name] = parsePasted(field, cellText, currency);
         delete target.errors[field.name];
       });
@@ -267,7 +299,23 @@ export function RecordLines({ parent, id, set, child, canAddRows, canEditRows }:
       event.preventDefault();
       event.stopPropagation();
       void submitDrafts();
+      return;
     }
+    if (event.key === "Enter" && !event.metaKey && !event.ctrlKey && savedRows.length === 0 && draftsRef.current.length === 0 && create && !(event.target instanceof HTMLButtonElement)) {
+      event.preventDefault();
+      event.stopPropagation();
+      addDraftRow();
+    }
+  };
+
+  const changeDraftReferenceName = (key: string, fieldName: string, label: string) => {
+    updateDrafts((prev) => prev.map((draft) => {
+      if (draft.key !== key) return draft;
+      const nextNames = { ...draft.names };
+      if (label) nextNames[fieldName] = label;
+      else delete nextNames[fieldName];
+      return { ...draft, names: nextNames };
+    }));
   };
 
   const changeDraftCell = (key: string, fieldName: string, value: unknown) => {
@@ -275,9 +323,11 @@ export function RecordLines({ parent, id, set, child, canAddRows, canEditRows }:
       if (draft.key !== key) return draft;
       const nextRaw = { ...draft.raw };
       delete nextRaw[fieldName];
+      const nextNames = { ...draft.names };
+      if (value == null || value === "") delete nextNames[fieldName];
       const nextErrors = { ...draft.errors };
       delete nextErrors[fieldName];
-      return { ...draft, values: { ...draft.values, [fieldName]: value }, raw: nextRaw, errors: nextErrors };
+      return { ...draft, values: { ...draft.values, [fieldName]: value }, raw: nextRaw, names: nextNames, errors: nextErrors };
     }));
   };
 
@@ -315,7 +365,7 @@ export function RecordLines({ parent, id, set, child, canAddRows, canEditRows }:
         <Table aria-label={title} density="compact">
           <TableHeader>
             <TableRow>
-              {fields.map((field) => <TableHeaderCell key={field.name}>{t(field.title)}</TableHeaderCell>)}
+              {fields.map((field) => <TableHeaderCell key={field.name} xstyle={isNumericColumn(field) ? styles.endCell : undefined}>{t(field.title)}</TableHeaderCell>)}
               {showActions && <TableHeaderCell>{t("Actions")}</TableHeaderCell>}
             </TableRow>
           </TableHeader>
@@ -348,6 +398,7 @@ export function RecordLines({ parent, id, set, child, canAddRows, canEditRows }:
                 fields={fields}
                 createParams={createParams}
                 activeField={active?.row === draft.key ? active.field : undefined}
+                onReferenceName={(fieldName, label) => changeDraftReferenceName(draft.key, fieldName, label)}
                 onChange={(fieldName, value) => changeDraftCell(draft.key, fieldName, value)}
                 onTab={(fieldName, shift) => moveTab(draft.key, fieldName, shift)}
                 onEnter={(fieldName) => moveEnter(draft.key, fieldName)}
@@ -361,12 +412,20 @@ export function RecordLines({ parent, id, set, child, canAddRows, canEditRows }:
           {answer.sums && (
             <TableFooter>
               <TableRow>
-                {fields.map((field, index) => (
-                  <TableCell key={field.name}>
-                    {index === 0 && <Text type="supporting" weight="medium">{t("Totals")}</Text>}
-                    <SemanticValue field={field} value={answer.sums?.[field.name]} size="sm" surface="cell" interactive={false} />
-                  </TableCell>
-                ))}
+                {fields.map((field, index) => {
+                  const numericCol = isNumericColumn(field);
+                  const sumError = answer.sumErrors?.[field.name];
+                  return (
+                    <TableCell key={field.name} xstyle={numericCol ? styles.endCell : undefined}>
+                      {index === 0 && <Text type="supporting" weight="medium">{t("Totals")}</Text>}
+                      {sumError ? (
+                        <Text type="supporting" color="secondary">{t(sumError)}</Text>
+                      ) : (
+                        <SemanticValue field={field} value={answer.sums?.[field.name]} size="sm" surface="cell" align={numericCol ? "end" : "start"} interactive={false} />
+                      )}
+                    </TableCell>
+                  );
+                })}
                 {showActions && <TableCell />}
               </TableRow>
             </TableFooter>
@@ -410,8 +469,9 @@ function LineRow({
     <TableRow>
       {fields.map((field, index) => {
         const parameter = child.edit?.payload.find((item) => item.name === field.name && enterable(item));
+        const numericCol = isNumericColumn(field);
         return (
-          <TableCell key={field.name}>
+          <TableCell key={field.name} xstyle={numericCol ? styles.endCell : undefined}>
             {index === 0 && <EditorConflict editor={editor} described={child} />}
             {withheld?.includes(field.name) ? <Text type="supporting">{t("Cannot view")}</Text>
               : (
@@ -422,6 +482,7 @@ function LineRow({
                   value={editor.values[field.name]}
                   form={editor.values}
                   name={refs?.[field.name]?.[String(editor.values[field.name] ?? "")]}
+                  align={numericCol ? "end" : "start"}
                   status={editor.status[field.name]}
                   saving={editor.saving.has(field.name)}
                   labelHidden
@@ -452,6 +513,7 @@ function DraftRow({
   fields,
   createParams,
   activeField,
+  onReferenceName,
   onChange,
   onTab,
   onEnter,
@@ -465,6 +527,7 @@ function DraftRow({
   fields: Api.FieldInfo[];
   createParams: Map<string, Api.Field>;
   activeField?: string;
+  onReferenceName: (field: string, label: string) => void;
   onChange: (field: string, value: unknown) => void;
   onTab: (field: string, shift: boolean) => void;
   onEnter: (field: string) => void;
@@ -479,18 +542,22 @@ function DraftRow({
         const parameter = field.readOnly ? undefined : createParams.get(field.name);
         const error = draft.errors[field.name];
         const value = draft.values[field.name] !== undefined ? draft.values[field.name] : draft.raw[field.name];
+        const numericCol = isNumericColumn(field);
+        const refName = field.type === "reference" ? (draft.names[field.name] ?? draft.raw[field.name]) : undefined;
         return (
-          <TableCell key={field.name}>
+          <TableCell key={field.name} xstyle={numericCol ? styles.endCell : undefined}>
             <PropertyField
               field={field}
               parameter={parameter}
               described={child.entity}
               value={value}
               form={draft.values}
-              name={field.type === "reference" && typeof draft.raw[field.name] === "string" ? draft.raw[field.name] : undefined}
+              name={refName}
+              align={numericCol ? "end" : "start"}
               status={error ? { type: "error", message: error } : undefined}
               labelHidden
               open={activeField === field.name}
+              onReferenceName={field.type === "reference" ? ((label) => onReferenceName(field.name, label)) : undefined}
               onChange={parameter && ((next) => onChange(field.name, next))}
               onCommit={(next) => { if (parameter && next !== value) onChange(field.name, next); }}
               onTab={(shift) => onTab(field.name, shift)}

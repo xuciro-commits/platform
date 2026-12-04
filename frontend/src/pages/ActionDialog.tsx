@@ -143,7 +143,7 @@ export function ActionDialog({ action, described, heading, confirm, id, revision
     }
     if (owned) payload.project = effectiveProject;
     const space = projectList.find((entry) => entry.id === effectiveProject)?.name;
-    const named = typeof values.name === "string" ? (space && space !== "workspace" ? `${space}.${values.name}` : values.name) : undefined;
+    const named = (owned || action.target.startsWith("build.")) && typeof values.name === "string" ? (space && space !== "workspace" ? `${space}.${values.name}` : values.name) : undefined;
     const autoNamed = !id && Boolean(described?.naming) && action.schema === `${described?.type}.create`;
     const target = autoNamed ? "" : (id ?? named ?? `${action.idPrefix ?? ""}${crypto.randomUUID()}`);
     try {
@@ -205,6 +205,7 @@ export function ActionDialog({ action, described, heading, confirm, id, revision
                     value={values[parameter.name]}
                     form={{ ...values, ...fixed }}
                     onChange={(value) => set(parameter.name, value)}
+                    onEnter={quick && shownParameters.length === 1 && canSubmit ? () => void apply() : undefined}
                   />;
                 })}
               </FormLayout>
@@ -231,6 +232,23 @@ export function ActionDialog({ action, described, heading, confirm, id, revision
   );
 }
 
-export function CreateReferenceDialog({ action, described, onClose, onDone }: ReferenceCreationProps) {
-  return <ActionDialog action={action} described={described} heading={t(action.title)} confirm={t("Create")} revision={0} quick onClose={onClose} onDone={onDone} />;
+export function CreateReferenceDialog({ action, described, initialQuery, onClose, onDone }: ReferenceCreationProps) {
+  const trimmed = initialQuery?.trim() ?? "";
+  const prefill = trimmed
+    ? (action.payload.find((param) => param.name === described.display && enterable(param) && (param.type === "string" || param.type === "text")) ??
+      action.payload.find((param) => enterable(param) && (param.type === "string" || param.type === "text")))
+    : undefined;
+  return (
+    <ActionDialog
+      action={action}
+      described={described}
+      heading={t(action.title)}
+      confirm={t("Create")}
+      revision={0}
+      quick
+      initial={prefill ? { [prefill.name]: trimmed } : undefined}
+      onClose={onClose}
+      onDone={onDone}
+    />
+  );
 }

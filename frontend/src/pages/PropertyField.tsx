@@ -38,6 +38,7 @@ const styles = stylex.create({
     minWidth: 0,
   },
   value: { alignSelf: "stretch", display: "flex", alignItems: "center", minWidth: 0 },
+  valueEnd: { justifyContent: "flex-end", textAlign: "end" },
 });
 
 export function picks(parameter: Api.Field, field?: Api.FieldInfo) {
@@ -50,6 +51,7 @@ export function PropertyValue({
   name,
   dot,
   tone,
+  align,
   dynamicRefType,
   recordType,
   recordId,
@@ -60,6 +62,7 @@ export function PropertyValue({
   name?: string;
   dot?: Dot;
   tone?: string;
+  align?: "start" | "end";
   dynamicRefType?: string;
   recordType?: string;
   recordId?: string;
@@ -72,6 +75,7 @@ export function PropertyValue({
       name={name}
       dot={dot}
       tone={tone}
+      align={align}
       size="md"
       surface="detail"
       dynamicRefType={dynamicRefType}
@@ -107,6 +111,7 @@ type PropertyFieldProps = {
   name?: string;
   dot?: Dot;
   tone?: string;
+  align?: "start" | "end";
   hint?: string;
   status?: InputStatus;
   saving?: boolean;
@@ -114,6 +119,7 @@ type PropertyFieldProps = {
   open?: boolean;
   recordId?: string;
   recordRevision?: number;
+  onReferenceName?: (label: string) => void;
   onChange?: (value: unknown) => void;
   onCommit?(value: unknown): Promise<unknown> | void;
   onClose?: () => void;
@@ -133,6 +139,7 @@ export function PropertyField(props: PropertyFieldProps) {
   const initial = useRef(value);
   const latest = useRef(value);
   const busy = useRef(false);
+  const restoreFocus = useRef(false);
   const box = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
   const control = useRef<HTMLButtonElement>(null);
@@ -163,21 +170,34 @@ export function PropertyField(props: PropertyFieldProps) {
 
   useEffect(() => {
     if (!editing && !props.open) return;
+    box.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
     const target = box.current?.querySelector<HTMLElement>("input, textarea, button");
     target?.focus();
     if (target instanceof HTMLButtonElement) target.click();
   }, [editing, props.open]);
 
+  useEffect(() => {
+    if (open || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    control.current?.focus({ preventScroll: true });
+    queueMicrotask(() => {
+      if (document.activeElement === document.body) {
+        control.current?.focus({ preventScroll: true });
+      }
+    });
+  }, [open]);
+
   const finish = () => {
     setEditing(false);
     props.onClose?.();
   };
-  const leave = async (next: unknown) => {
+  const leave = async (next: unknown, keepFocus = false) => {
     if (busy.current) return;
     busy.current = true;
     try {
       await props.onCommit?.(next);
       setFailure("");
+      if (keepFocus) restoreFocus.current = true;
       finish();
     } catch (problem) {
       setFailure(reasonOf(problem));
@@ -190,7 +210,7 @@ export function PropertyField(props: PropertyFieldProps) {
     setDraft(next);
     setFailure("");
     onChange?.(next);
-    if (parameter && picks(parameter, field)) void leave(next);
+    if (parameter && picks(parameter, field)) void leave(next, Boolean(props.onTab));
   };
   const blur = (event: FocusEvent<HTMLElement>) => {
     const inside = event.currentTarget;
@@ -221,7 +241,21 @@ export function PropertyField(props: PropertyFieldProps) {
     latest.current = initial.current;
     setFailure("");
     onChange?.(initial.current);
+    if (props.onTab) restoreFocus.current = true;
     finish();
+  };
+  const surfaceKeys = (event: KeyboardEvent<HTMLElement>) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && props.onSubmit) {
+      event.preventDefault();
+      event.stopPropagation();
+      props.onSubmit();
+      return;
+    }
+    if (event.key === "Tab" && props.onTab) {
+      event.preventDefault();
+      event.stopPropagation();
+      props.onTab(event.shiftKey);
+    }
   };
 
   if (parameter && direct.has(parameter.type)) {
@@ -232,12 +266,12 @@ export function PropertyField(props: PropertyFieldProps) {
   const shown = open && parameter ? (
     <VStack ref={box} onBlur={blur} onKeyDown={keys} xstyle={shownStatus?.type === "error" ? motionStyles.shakeError : undefined}>
       <ParameterInput parameter={parameter} described={described} value={editing ? draft : value} form={form} referenceName={name} status={shownStatus}
-        labelHidden onChange={change} onEnter={() => void leave(latest.current).then(() => props.onEnter?.())} />
+        align={props.align} onReferenceName={props.onReferenceName} labelHidden onChange={change} onEnter={() => void leave(latest.current).then(() => props.onEnter?.())} />
     </VStack>
   ) : (
-    <HStack ref={surface} id={id} gap={2} vAlign="center" xstyle={parameter ? [styles.surface, motionStyles.overlayBadge, interactionOverlayStyles.backgroundColor, focusOutlineStyles.focusWithin] : [styles.surface, motionStyles.overlayBadge]}
+    <HStack ref={surface} id={id} gap={2} vAlign="center" onKeyDown={surfaceKeys} xstyle={parameter ? [styles.surface, motionStyles.overlayBadge, interactionOverlayStyles.backgroundColor, focusOutlineStyles.focusWithin] : [styles.surface, motionStyles.overlayBadge]}
       {...(parameter ? { ...pressable, onClick: clickable.onClick, onMouseUp: clickable.onMouseUp, onPointerDown: clickable.onPointerDown } : {})}>
-      <StackItem size="fill" role="group" aria-label={label} xstyle={styles.value}>
+      <StackItem size="fill" role="group" aria-label={label} xstyle={props.align === "end" ? [styles.value, styles.valueEnd] : styles.value}>
         {props.hint && blank(value) ? (
           <Text type="body" color="secondary">{props.hint}</Text>
         ) : (
@@ -247,6 +281,7 @@ export function PropertyField(props: PropertyFieldProps) {
             name={name}
             dot={props.dot}
             tone={props.tone}
+            align={props.align}
             dynamicRefType={field.refType && typeof form?.[field.refType] === "string" ? String(form[field.refType]) : undefined}
             recordType={described?.type}
             recordId={props.recordId ?? (typeof form?.id === "string" ? form.id : undefined)}

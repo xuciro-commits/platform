@@ -1261,3 +1261,250 @@ test("print: open opportunity print view, check lines and restricted fields, cap
   expect(a4.byteLength).toBeGreaterThan(1000);
   await testInfo.attach("opportunity-a4-print.png", { body: a4, contentType: "image/png" });
 });
+
+
+test("lines heavy entry and A4 print: pure keyboard Tab entry with inline reference search-and-create, 35-row high-precision TSV paste, real-time host totals, and multi-page A4 repeating headers", async ({ page }, testInfo) => {
+  await signIn(page);
+
+  await submit(page, "build.object.create", "build.object", "sales.catalogitem", {
+    name: "catalogitem",
+    project: "sales",
+    title: "Catalog item",
+    plural: "Catalog items",
+    display: "name",
+    fields: [
+      { name: "name", title: "Item name", type: "text", required: true, search: true },
+    ],
+  });
+  await submit(page, "build.object.publish", "build.object", "sales.catalogitem", {}, 1);
+  await submit(page, "sales.catalogitem.create", "sales.catalogitem", "CAT-001", { name: "Linear Guide G4" });
+
+  await submit(page, "build.object.create", "build.object", "sales.quotedoc", {
+    name: "quotedoc",
+    project: "sales",
+    title: "Quote sheet",
+    plural: "Quote sheets",
+    display: "title",
+    fields: [
+      { name: "title", title: "Quote title", type: "text", required: true, search: true },
+      { name: "customer", title: "Customer", type: "reference", ref: "sales.customer", group: "Commercial" },
+    ],
+    states: [{ name: "open", title: "Open", tone: "info" }],
+  });
+  await submit(page, "build.object.publish", "build.object", "sales.quotedoc", {}, 1);
+
+  await submit(page, "build.object.create", "build.object", "sales.quoteline", {
+    name: "quoteline",
+    project: "sales",
+    title: "Quote line",
+    plural: "Quote lines",
+    fields: [
+      { name: "item", title: "Item", type: "reference", ref: "sales.catalogitem", required: true, search: true },
+      { name: "quantity", title: "Quantity", type: "decimal", required: true },
+      { name: "unitprice", title: "Unit price", type: "decimal", required: true },
+      { name: "fee", title: "Handling fee", type: "money" },
+      {
+        name: "linetotal",
+        title: "Line total",
+        type: "decimal",
+        formulaExpr: {
+          op: "*",
+          kind: "decimal",
+          args: [
+            { op: "", kind: "decimal", ref: "quantity" },
+            { op: "", kind: "decimal", ref: "unitprice" },
+          ],
+        },
+      },
+      { name: "quote", title: "Quote", type: "reference", ref: "sales.quotedoc", inverse: "lines", required: true },
+    ],
+  });
+  await submit(page, "build.object.publish", "build.object", "sales.quoteline", {}, 1);
+
+  const quoteSets = [
+    {
+      name: "lines",
+      from: "lines",
+      direction: "inverse",
+      object: "sales.quoteline",
+      order: [{ expr: { op: "", kind: "text", ref: "id" } }],
+      limit: 200,
+    },
+  ];
+  await submit(page, "build.object.edit", "build.object", "sales.quotedoc", {
+    sets: quoteSets,
+    fields: [
+      { name: "title", title: "Quote title", type: "text", required: true, search: true },
+      { name: "customer", title: "Customer", type: "reference", ref: "sales.customer", group: "Commercial" },
+    ],
+  }, 2);
+  await submit(page, "build.object.publish", "build.object", "sales.quotedoc", {}, 3);
+
+  await submit(page, "sales.quotedoc.create", "sales.quotedoc", "QTE-HEAVY-01", {
+    title: "Precision Line Retrofit Quote",
+    customer: "CUS-001",
+  });
+
+  await page.goto("/ontology/objects/sales.quotedoc/QTE-HEAVY-01");
+  await expect(page.getByRole("heading", { level: 1, name: "Precision Line Retrofit Quote" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 4, name: "No rows yet" })).toBeVisible();
+
+  const addButton = page.getByRole("button", { name: "Add a row" });
+  await addButton.focus();
+  await page.keyboard.press("Enter");
+
+  const table = page.getByRole("table", { name: "Quote lines" });
+  const itemCombo = table.getByRole("combobox", { name: "Item" });
+  await expect(itemCombo).toBeFocused();
+  await itemCombo.fill("Servo Spindle H6");
+  await expect(page.getByRole("option", { name: "Linear Guide G4" })).toHaveCount(0);
+  await expect(page.getByRole("option", { name: "New Catalog item…" })).toBeVisible();
+  await itemCombo.press("Enter");
+
+  const createDialog = page.getByRole("dialog");
+  const itemNameInput = createDialog.getByRole("textbox", { name: "Item name" });
+  await expect(itemNameInput).toHaveValue("Servo Spindle H6");
+  await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith("/v1/submissions") && response.ok()),
+    itemNameInput.press("Enter"),
+  ]);
+  await expect(createDialog).toHaveCount(0);
+  await expect(table.getByText("Servo Spindle H6", { exact: true })).toBeVisible();
+
+  await page.keyboard.press("Tab");
+  const row1Qty = table.getByRole("spinbutton", { name: "Quantity" });
+  await expect(row1Qty).toBeFocused();
+  await row1Qty.fill("2");
+  await row1Qty.press("Tab");
+
+  const row1Price = table.getByRole("spinbutton", { name: "Unit price" });
+  await expect(row1Price).toBeFocused();
+  await row1Price.fill("12.345678");
+  await row1Price.press("Tab");
+
+  const row1Fee = table.getByRole("spinbutton", { name: "Handling fee" });
+  await expect(row1Fee).toBeFocused();
+  await row1Fee.fill("15.5");
+  await row1Fee.press("Tab");
+
+  const row2Item = table.getByRole("combobox", { name: "Item" });
+  await expect(row2Item).toBeFocused();
+  await row2Item.fill("Linear Guide G4");
+  await expect(page.getByRole("option", { name: "Servo Spindle H6" })).toHaveCount(0);
+  await expect(page.getByRole("option", { name: "Linear Guide G4" })).toBeVisible();
+  await row2Item.press("Enter");
+
+  await page.keyboard.press("Tab");
+  const row2Qty = table.getByRole("spinbutton", { name: "Quantity" });
+  await expect(row2Qty).toBeFocused();
+  await row2Qty.fill("4.5");
+  await row2Qty.press("Tab");
+
+  const row2Price = table.getByRole("spinbutton", { name: "Unit price" });
+  await expect(row2Price).toBeFocused();
+  await row2Price.fill("20.125");
+  await row2Price.press("Tab");
+
+  const row2Fee = table.getByRole("spinbutton", { name: "Handling fee" });
+  await expect(row2Fee).toBeFocused();
+  await row2Fee.fill("4.5");
+
+  await expect(page.getByText("2 Pending rows")).toBeVisible();
+  await Promise.all([
+    page.waitForResponse((response) => response.url().includes("/v1/import/") && !response.url().includes("preview=true") && response.ok()),
+    row2Fee.press("Meta+Enter"),
+  ]);
+
+  await expect(table.getByText("12.345678", { exact: true })).toBeVisible();
+  await expect(table.getByText("24.691356", { exact: true })).toBeVisible();
+
+  const headerAligns = await table.locator("thead th").evaluateAll((cells) =>
+    cells.slice(0, 5).map((cell) => getComputedStyle(cell).textAlign),
+  );
+  expect(["left", "start"]).toContain(headerAligns[0]);
+  for (const align of headerAligns.slice(1)) {
+    expect(["right", "end"]).toContain(align);
+  }
+  for (const [wider, narrower] of [["12.345678", "20.125"], ["$15.50 USD", "$4.50 USD"], ["90.5625", "24.691356"]]) {
+    const [boxA, boxB] = await Promise.all([
+      table.getByText(wider, { exact: true }).boundingBox(),
+      table.getByText(narrower, { exact: true }).boundingBox(),
+    ]);
+    expect(boxA).not.toBeNull();
+    expect(boxB).not.toBeNull();
+    expect(Math.abs((boxA!.x + boxA!.width) - (boxB!.x + boxB!.width))).toBeLessThanOrEqual(1.5);
+  }
+
+  const totalsRow = table.getByRole("row", { name: /Totals/ });
+  await expect(totalsRow).toContainText("6.5");
+  await expect(totalsRow).toContainText("32.470678");
+  await expect(totalsRow).toContainText("20.00");
+  await expect(totalsRow).toContainText("115.253856");
+
+  const secondSavedRow = table.locator("tbody tr").filter({ hasText: "Linear Guide G4" });
+  await edit(secondSavedRow, "Quantity");
+  const editQty = secondSavedRow.getByRole("spinbutton", { name: "Quantity" });
+  await editQty.fill("6.5");
+  await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith("/v1/submissions") && response.ok()),
+    editQty.press("Enter"),
+  ]);
+  await expect(totalsRow).toContainText("8.5");
+  await expect(totalsRow).toContainText("155.503856");
+
+  await addButton.focus();
+  const pastedTsv = [
+    "Item\tQuantity\tUnit price\tHandling fee",
+    ...Array.from({ length: 35 }, (_, idx) =>
+      `${idx % 2 === 0 ? "Linear Guide G4" : "Servo Spindle H6"}\t1.25\t10.5\t1.00`,
+    ),
+  ].join("\n") + "\n";
+  await addButton.evaluate((element, text) => {
+    const dt = new DataTransfer();
+    dt.setData("text/plain", text);
+    element.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, pastedTsv);
+
+  await expect(page.getByText("35 Pending rows")).toBeVisible();
+  await Promise.all([
+    page.waitForResponse((response) => response.url().includes("/v1/import/") && !response.url().includes("preview=true") && response.ok()),
+    page.keyboard.press("Meta+Enter"),
+  ]);
+
+  await expect(table.getByRole("row")).toHaveCount(39);
+  await expect(totalsRow).toContainText("52.25");
+  await expect(totalsRow).toContainText("55.00");
+  await expect(totalsRow).toContainText("614.878856");
+
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Print" }).click();
+  await expect(page).toHaveURL(/\/print$/);
+  const printTable = page.getByRole("table", { name: "Quote lines" });
+  await expect(printTable.getByRole("row")).toHaveCount(39);
+
+  const pdfBytes = await page.pdf({ format: "A4", printBackground: true });
+  expect(pdfBytes.byteLength).toBeGreaterThan(5000);
+  await testInfo.attach("quote-lines-a4.pdf", { body: pdfBytes, contentType: "application/pdf" });
+
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const pdf = await pdfjs.getDocument({ data: new Uint8Array(pdfBytes) }).promise;
+  expect(pdf.numPages).toBeGreaterThanOrEqual(2);
+
+  const pageTexts: string[] = [];
+  for (let p = 1; p <= pdf.numPages; p += 1) {
+    const pdfPage = await pdf.getPage(p);
+    const textContent = await pdfPage.getTextContent();
+    const joined = textContent.items
+      .map((item) => ("str" in item ? item.str : ""))
+      .join(" ");
+    pageTexts.push(joined);
+  }
+
+  for (const col of ["Item", "Quantity", "Unit price", "Handling fee", "Line total"]) {
+    expect(pageTexts[0]).toContain(col);
+    expect(pageTexts[1]).toContain(col);
+  }
+  expect(pageTexts[0]).not.toContain("Totals");
+  expect(pageTexts[pageTexts.length - 1]).toContain("Totals");
+  expect(pageTexts[pageTexts.length - 1]).toContain("614.878856");
+});

@@ -4,6 +4,7 @@ import type { Api } from "../host";
 export type ReferenceCreationProps = {
   action: Api.Action;
   described: Api.EntityInfo;
+  initialQuery?: string;
   onClose: () => void;
   onDone: (id: string) => void;
 };

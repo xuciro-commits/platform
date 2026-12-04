@@ -42,7 +42,7 @@ export function MoneyValue({
       {textNode}
     </Tooltip>
   ) : textNode;
-  return align === "end" ? <HStack hAlign="end" vAlign="center">{wrapped}</HStack> : wrapped;
+  return align === "end" ? <HStack width="100%" hAlign="end" vAlign="center">{wrapped}</HStack> : wrapped;
 }
 
 export function NumberValue({
@@ -68,7 +68,7 @@ export function NumberValue({
   if (!Number.isFinite(num)) return null;
   const exact = formatTenantNumber(num, {
     minimumFractionDigits: 0,
-    maximumFractionDigits: integer ? 0 : 4,
+    maximumFractionDigits: integer ? 0 : 6,
   });
   let shown = exact;
   let abbreviated = false;
@@ -98,38 +98,43 @@ export function NumberValue({
     </Text>
   );
   const content = abbreviated ? <Tooltip content={exact} hasHoverIndication={false}>{node}</Tooltip> : node;
-  return align === "end" ? <HStack hAlign="end" vAlign="center">{content}</HStack> : content;
+  return align === "end" ? <HStack width="100%" hAlign="end" vAlign="center">{content}</HStack> : content;
 }
 
 export function PercentValue({
   value,
   size = "md",
   color = "primary",
+  align = "start",
 }: {
   value: unknown;
   size?: SemanticSize;
   color?: "primary" | "secondary";
+  align?: "start" | "end";
 }) {
   useFormatConfig();
   if (value == null || value === "") return null;
   const num = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(num)) return null;
   const formatted = `${formatTenantNumber(num, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}%`;
-  return (
+  const content = (
     <Text type={textTypeOf(size)} color={color} hasTabularNumbers maxLines={1}>
       {formatted}
     </Text>
   );
+  return align === "end" ? <HStack width="100%" hAlign="end" vAlign="center">{content}</HStack> : content;
 }
 
 export function QuantityValue({
   value,
   size = "md",
   color = "primary",
+  align = "start",
 }: {
   value: unknown;
   size?: SemanticSize;
   color?: "primary" | "secondary";
+  align?: "start" | "end";
 }) {
   useFormatConfig();
   const formatted = formatQuantityValue(value);
@@ -139,5 +144,6 @@ export function QuantityValue({
       {formatted.text}
     </Text>
   );
-  return formatted.tooltip ? <Tooltip content={formatted.tooltip} hasHoverIndication={false}>{node}</Tooltip> : node;
+  const content = formatted.tooltip ? <Tooltip content={formatted.tooltip} hasHoverIndication={false}>{node}</Tooltip> : node;
+  return align === "end" ? <HStack width="100%" hAlign="end" vAlign="center">{content}</HStack> : content;
 }

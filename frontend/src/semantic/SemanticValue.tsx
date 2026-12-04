@@ -71,7 +71,7 @@ export function formatSemanticText(field: Api.FieldInfo, value: unknown, name?: 
   if (field.type === "integer" || field.type === "decimal") {
     const num = Number(given);
     return Number.isFinite(num)
-      ? formatTenantNumber(num, { maximumFractionDigits: field.type === "integer" ? 0 : 4 })
+      ? formatTenantNumber(num, { maximumFractionDigits: field.type === "integer" ? 0 : 6 })
       : String(given);
   }
   if (field.type === "tags" && Array.isArray(given)) {
@@ -96,6 +96,7 @@ export function SemanticValue({
   tone,
   size = "md",
   surface = "detail",
+  align = "start",
   compactMoney = false,
   interactive = true,
   dynamicRefType,
@@ -111,6 +112,7 @@ export function SemanticValue({
   tone?: string;
   size?: SemanticSize;
   surface?: SemanticSurface;
+  align?: "start" | "end";
   compactMoney?: boolean;
   interactive?: boolean;
   dynamicRefType?: string;
@@ -154,20 +156,20 @@ export function SemanticValue({
   }
 
   if (field.type === "money") {
-    return <MoneyValue value={given} size={size} compact={compactMoney} />;
+    return <MoneyValue value={given} size={size} compact={compactMoney} align={align} />;
   }
 
   if (isPercentField(field)) {
-    return <PercentValue value={given} size={size} />;
+    return <PercentValue value={given} size={size} align={align} />;
   }
 
   if (field.type === "integer" || field.type === "decimal") {
-    return <NumberValue value={given} integer={field.type === "integer"} size={size} compact={compactMoney} />;
+    return <NumberValue value={given} integer={field.type === "integer"} size={size} compact={compactMoney} align={align} />;
   }
 
   const quantity = formatQuantityValue(given);
   if (quantity) {
-    return <QuantityValue value={given} size={size} />;
+    return <QuantityValue value={given} size={size} align={align} />;
   }
 
   if (field.type === "choice") {

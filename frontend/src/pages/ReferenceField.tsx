@@ -39,6 +39,7 @@ type ReferenceInputProps = {
   labelHidden?: boolean;
   status?: InputStatus;
   stereotypes?: string[];
+  onNameChange?: (label: string) => void;
   onChange: (value: string) => void;
 };
 
@@ -46,11 +47,12 @@ export function ReferenceInput(props: ReferenceInputProps) {
   return props.type === elementType ? <ElementInput {...props} /> : <RecordReferenceInput {...props} />;
 }
 
-function RecordReferenceInput({ type, id, name, label, description, required, focused, labelHidden, status, onChange, control }: ReferenceInputProps) {
+function RecordReferenceInput({ type, id, name, label, description, required, focused, labelHidden, status, onNameChange, onChange, control }: ReferenceInputProps) {
   const CreateReference = useReferenceCreation();
   const [picked, setPicked] = useState<Reference>();
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<string | false>(false);
   const [searchFailed, setSearchFailed] = useState(false);
+  const lastQueryRef = useRef("");
   const types = useRead<Api.EntityInfo[]>("/v1/entities");
   const actions = useRead<Api.Action[]>("/v1/actions");
   const target = types.status === "ready" ? types.data.find((item) => item.type === type) : undefined;
@@ -97,16 +99,20 @@ function RecordReferenceInput({ type, id, name, label, description, required, fo
   }, [type]);
   const selection = id ? { id, label: name ?? (picked?.id === id ? picked.label : known || id) } : null;
   const handleCreated = async (createdId: string) => {
-    setCreating(false);
-    let createdLabel = createdId;
+    const fallbackLabel = (typeof creating === "string" && creating) || lastQueryRef.current || createdId;
+    let createdLabel = fallbackLabel;
     try {
       const view = await request<Api.RecordView>(`/v1/records/${encodeURIComponent(type)}/${encodeURIComponent(createdId)}`);
-      if (display) createdLabel = shown(plain(view.values?.[display])) || createdId;
+      const field = displayRef.current;
+      if (field) createdLabel = shown(plain(view.values?.[field])) || fallbackLabel;
     } catch {
-      createdLabel = createdId;
+      createdLabel = fallbackLabel;
     }
+    lastQueryRef.current = "";
     setPicked({ id: createdId, label: createdLabel });
+    onNameChange?.(createdLabel);
     onChange(createdId);
+    setCreating(false);
   };
   const input = (
     <Typeahead
@@ -124,12 +130,17 @@ function RecordReferenceInput({ type, id, name, label, description, required, fo
       searchSource={searchSource}
       renderItem={(item) => item.id === createOption ? <TypeaheadItem item={item} icon={<Icon icon={PlusIcon} size="sm" />} /> : <TypeaheadItem item={item} />}
       value={selection}
+      onChangeQuery={(query) => {
+        lastQueryRef.current = query.trim();
+      }}
       onChange={(next) => {
         if (next?.id === createOption) {
-          setCreating(true);
+          setCreating(lastQueryRef.current);
           return;
         }
+        lastQueryRef.current = "";
         setPicked(next ?? undefined);
+        onNameChange?.(next?.label ?? "");
         onChange(next?.id ?? "");
       }}
     />
@@ -142,10 +153,11 @@ function RecordReferenceInput({ type, id, name, label, description, required, fo
           <ReferenceLink type={type} id={id} name={name} compact />
         </InputGroup>
       ) : input}
-      {creating && create && target && (
+      {creating !== false && create && target && (
         <CreateReference
           action={create}
           described={target}
+          initialQuery={creating}
           onClose={() => setCreating(false)}
           onDone={(createdId) => void handleCreated(createdId)}
         />

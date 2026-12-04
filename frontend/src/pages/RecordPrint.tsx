@@ -10,8 +10,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useMemo } from "react";
 import { type Api, useRead } from "../host";
 import { t } from "../i18n";
-import { CodeValue, SemanticValue, StatusValue, TemporalValue } from "../semantic";
-import { describe, type Described, headerStatus, type Values } from "./describe";
+import { CodeValue, isPercentField, SemanticValue, StatusValue, TemporalValue } from "../semantic";
+import { describe, type Described, headerStatus, numeric, type Values } from "./describe";
 import { qrDataUri } from "./qr";
 
 type PrintConfig = { title?: string; fields?: string[]; footer?: string };
@@ -32,10 +32,21 @@ const styles = stylex.create({
   section: {
     breakInside: "avoid",
   },
+  keepWithNext: {
+    breakAfter: "avoid",
+  },
+  endCell: {
+    textAlign: "end",
+    fontVariantNumeric: "tabular-nums",
+  },
   footer: {
     breakInside: "avoid",
   },
 });
+
+function isNumericColumn(field: Api.FieldInfo): boolean {
+  return numeric.has(field.type) || isPercentField(field);
+}
 
 function PrintLines({ parent, id, set, child }: { parent: string; id: string; set: Api.RecordSet; child: Described }) {
   const read = useRead<Api.RecordSetResult>(`/v1/record-sets/${parent}/${encodeURIComponent(id)}/${encodeURIComponent(set.name)}`);
@@ -50,11 +61,13 @@ function PrintLines({ parent, id, set, child }: { parent: string; id: string; se
   const title = t(child.plural);
   return (
     <VStack gap={2}>
-      <Heading level={3} accessibilityLevel={2}>{title}</Heading>
+      <HStack xstyle={styles.keepWithNext}>
+        <Heading level={3} accessibilityLevel={2}>{title}</Heading>
+      </HStack>
       <Table aria-label={title} density="compact">
         <TableHeader>
           <TableRow>
-            {fields.map((field) => <TableHeaderCell key={field.name}>{t(field.title)}</TableHeaderCell>)}
+            {fields.map((field) => <TableHeaderCell key={field.name} xstyle={isNumericColumn(field) ? styles.endCell : undefined}>{t(field.title)}</TableHeaderCell>)}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -62,20 +75,24 @@ function PrintLines({ parent, id, set, child }: { parent: string; id: string; se
             const hidden = withheld.get(row.id);
             return (
               <TableRow key={row.id}>
-                {fields.map((field) => (
-                  <TableCell key={field.name}>
-                    {hidden?.has(field.name) ? null : (
-                      <SemanticValue
-                        field={field}
-                        value={row[field.name]}
-                        name={answer.refs?.[field.name]?.[String(row[field.name] ?? "")]}
-                        size="sm"
-                        surface="cell"
-                        interactive={false}
-                      />
-                    )}
-                  </TableCell>
-                ))}
+                {fields.map((field) => {
+                  const numericCol = isNumericColumn(field);
+                  return (
+                    <TableCell key={field.name} xstyle={numericCol ? styles.endCell : undefined}>
+                      {hidden?.has(field.name) ? null : (
+                        <SemanticValue
+                          field={field}
+                          value={row[field.name]}
+                          name={answer.refs?.[field.name]?.[String(row[field.name] ?? "")]}
+                          size="sm"
+                          surface="cell"
+                          align={numericCol ? "end" : "start"}
+                          interactive={false}
+                        />
+                      )}
+                    </TableCell>
+                  );
+                })}
               </TableRow>
             );
           })}
@@ -83,12 +100,20 @@ function PrintLines({ parent, id, set, child }: { parent: string; id: string; se
         {answer.sums && (
           <TableFooter>
             <TableRow>
-              {fields.map((field, index) => (
-                <TableCell key={field.name}>
-                  {index === 0 && <Text type="supporting" weight="medium">{t("Totals")}</Text>}
-                  <SemanticValue field={field} value={answer.sums?.[field.name]} size="sm" surface="cell" interactive={false} />
-                </TableCell>
-              ))}
+              {fields.map((field, index) => {
+                const numericCol = isNumericColumn(field);
+                const sumError = answer.sumErrors?.[field.name];
+                return (
+                  <TableCell key={field.name} xstyle={numericCol ? styles.endCell : undefined}>
+                    {index === 0 && <Text type="supporting" weight="medium">{t("Totals")}</Text>}
+                    {sumError ? (
+                      <Text type="supporting" color="secondary">{t(sumError)}</Text>
+                    ) : (
+                      <SemanticValue field={field} value={answer.sums?.[field.name]} size="sm" surface="cell" align={numericCol ? "end" : "start"} interactive={false} />
+                    )}
+                  </TableCell>
+                );
+              })}
             </TableRow>
           </TableFooter>
         )}
