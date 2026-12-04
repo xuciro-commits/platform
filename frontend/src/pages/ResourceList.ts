@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Api } from "../host";
 import { t } from "../i18n";
 import { listPage } from "./ListEntry";
@@ -6,13 +7,15 @@ import type { Dot } from "./Transitions";
 const stateDot = (state: string): Dot =>
   state === "active" || state === "published" ? "success" : state === "draft" ? "warning" : "neutral";
 
-export function resourceList({ kind, title, about }: { kind: string; title: string; about: string }) {
+export function resourceList({ kind, title, about, emptyActions }: { kind: string; title: string; about: string; emptyActions?: ReactNode }) {
   return listPage<{ resources: Api.ResourceEntry[] }, Api.ResourceEntry>({
     title,
     about,
     read: "/v1/resources",
     rows: (answer) => answer.resources.filter((resource) => resource.ref.kind === kind),
     id: (resource) => resource.id,
+    link: (resource, recordHref) => (resource.type && resource.draft && resource.canOpen ? recordHref(resource.type, resource.draft) : ""),
+    emptyActions,
     columns: [
       { key: "title", header: "Name", text: (resource) => t(resource.title) },
       { key: "owner", header: "Owner", width: 140, text: (resource) => t(resource.ref.app) },

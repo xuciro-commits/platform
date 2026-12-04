@@ -32,6 +32,7 @@ export function WorkspaceLifecycleSettings() {
       link.href = url;
       link.download = `${session.tenant}.workspace.gz`;
       link.click();
+      toast({ body: t("Workspace archive downloaded.") });
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (problem) {
       toast({ body: reasonOf(problem), type: "error" });

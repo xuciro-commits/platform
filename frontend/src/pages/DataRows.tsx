@@ -7,7 +7,7 @@ import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Table } from "@astryxdesign/core/Table";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import { useMemo, useState } from "react";
-import { type Api, reasonOf, request, useRead } from "../host";
+import { type Api, reasonOf, request, reread, useRead } from "../host";
 import { formatTenantNumber } from "../semantic";
 import { t } from "../i18n";
 import type { Values } from "./describe";
@@ -52,7 +52,7 @@ export function DatasetRows({ id }: { id: string }) {
   const list = versions.status === "ready" ? versions.data.records as Version[] : [];
   const current = list.find((version) => version.id === chosen) ?? list[0];
   if (versions.status === "loading") return <Skeleton height={120} />;
-  if (versions.status !== "ready") return <Banner status="error" title={t("The versions could not be read")} description={versions.reason} />;
+  if (versions.status !== "ready") return <Banner status="error" title={t("The versions could not be read")} description={versions.reason} endContent={<Button label={t("Retry")} variant="ghost" size="sm" onClick={reread} />} />;
   if (!current) return <EmptyState headingLevel={3} title={t("No versions yet")} description={t("A load from a source or a pipeline run makes the first version.")} />;
   return (
     <VStack gap={4}>
@@ -76,8 +76,8 @@ export function DatasetRows({ id }: { id: string }) {
 export function SourcePreview({ id }: { id: string }) {
   const sample = useRead<Api.SourcePreview>(`/v1/sources/${encodeURIComponent(id)}/preview`);
   if (sample.status === "loading") return <Skeleton height={120} />;
-  if (sample.status !== "ready") return <Banner status="error" title={t("The preview did not run")} description={t(sample.reason)} />;
-  if (!sample.data.rows.length) return <EmptyState headingLevel={3} title={t("No rows")} />;
+  if (sample.status !== "ready") return <Banner status="error" title={t("The preview did not run")} description={t(sample.reason)} endContent={<Button label={t("Retry")} variant="ghost" size="sm" onClick={reread} />} />;
+  if (!sample.data.rows.length) return <EmptyState headingLevel={3} title={t("No rows")} description={t("Check the source configuration or refresh to sample rows again.")} actions={<Button label={t("Refresh")} variant="secondary" size="sm" onClick={reread} />} />;
   return <DataRows label={t("Preview rows")} rows={sample.data.rows} />;
 }
 
@@ -102,7 +102,10 @@ export function PipelinePreview({ record }: { record: Values }) {
         <Button label={t("Preview")} variant="primary" isLoading={busy} onClick={() => void run()} />
         <Text type="supporting" color="secondary">{t("Runs the steps on a sample of the input without saving anything.")}</Text>
       </HStack>
-      {failure && <Banner status="error" title={t("The preview did not run")} description={failure} />}
+      {failure && <Banner status="error" title={t("The preview did not run")} description={failure} endContent={<Button label={t("Retry")} variant="ghost" size="sm" isDisabled={busy} onClick={() => void run()} />} />}
+      {!answer && !failure && !busy && (
+        <EmptyState isCompact headingLevel={3} title={t("Ready to preview")} description={t("Run a preview to inspect a sample of transformed rows before saving.")} />
+      )}
       {answer && (
         <VStack gap={3}>
           <Heading level={3}>

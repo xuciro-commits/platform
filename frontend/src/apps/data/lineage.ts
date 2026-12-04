@@ -1,3 +1,5 @@
+import { Button } from "@astryxdesign/core/Button";
+import { createElement } from "react";
 import type { Api } from "../../host";
 import { t } from "../../i18n";
 import { canvasPage } from "../../pages/CanvasEntry";
@@ -21,6 +23,7 @@ export default canvasPage<Api.Lineage>({
   title: "Lineage",
   about: "Lineage shows how data flows from connections and sources through datasets and pipelines into objects.",
   read: "/v1/lineage",
+  emptyActions: createElement(Button, { label: t("Open connections"), variant: "primary", href: "/data/connections" }),
   graph: (answer, recordHref) => ({
     nodes: answer.nodes.filter((node) => node.kind !== "object" || answer.edges.some((edge) => edge.to === node.id || edge.from === node.id)).map((node) => ({
       id: node.id,

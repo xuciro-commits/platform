@@ -1,6 +1,7 @@
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
+import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { FormLayout } from "@astryxdesign/core/FormLayout";
 import { HStack, Layout, LayoutContent, LayoutFooter, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { List, ListItem } from "@astryxdesign/core/List";
@@ -9,8 +10,9 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
+import { useToast } from "@astryxdesign/core/Toast";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
-import { type Api, useRead, reasonOf, send } from "../host";
+import { type Api, reread, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
 import { navigate } from "../router";
 import { StatusValue } from "../semantic";
@@ -23,6 +25,7 @@ type ObjectDraftRow = { id: string; title?: string; name?: string; namespace?: s
 const cleanName = (raw: string) => raw.toLowerCase().replace(/[^a-z0-9]+/g, "");
 
 export function ProjectCreator({ onClose, onDone }: CreatorProps) {
+  const toast = useToast();
   const catalog = useRead<Api.Action[]>("/v1/actions");
   const installed = useRead<Api.ApplicationView[]>("/v1/applications");
   const formRef = useRef<HTMLDivElement>(null);
@@ -84,6 +87,7 @@ export function ProjectCreator({ onClose, onDone }: CreatorProps) {
     };
     try {
       const accepted = await send(createAction, name, payload, 0);
+      toast({ body: t("Project created.") });
       onDone(accepted.id || name);
     } catch (problem) {
       setFailure(reasonOf(problem));
@@ -154,6 +158,7 @@ export function ProjectCreator({ onClose, onDone }: CreatorProps) {
 }
 
 export function ObjectCreator({ onClose, onDone, initialProject }: CreatorProps & { initialProject?: string }) {
+  const toast = useToast();
   const catalog = useRead<Api.Action[]>("/v1/actions");
   const projects = useRead<Api.RecordPage>("/v1/records/build.app?limit=200");
   const entities = useRead<Api.EntityInfo[]>("/v1/entities");
@@ -163,10 +168,12 @@ export function ObjectCreator({ onClose, onDone, initialProject }: CreatorProps 
   const [name, setName] = useState("");
   const [title, setTitle] = useState("");
   const [extendsType, setExtendsType] = useState("");
+  const [creatingProject, setCreatingProject] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
 
   const createAction = catalog.status === "ready" ? catalog.data.find((action) => action.schema === "build.object.create") : undefined;
+  const canCreateProject = catalog.status === "ready" && catalog.data.some((action) => action.schema === "build.app.create");
   const projectList = projects.status === "ready" ? (projects.data.records as ProjectRow[]) : [];
   const singleProject = projectList.length === 1 ? projectList[0] : undefined;
   useEffect(() => {
@@ -225,6 +232,7 @@ export function ObjectCreator({ onClose, onDone, initialProject }: CreatorProps 
     };
     try {
       const accepted = await send(createAction, target, payload, 0);
+      toast({ body: t("Object type created.") });
       onDone(accepted.id || target);
     } catch (problem) {
       setFailure(reasonOf(problem));
@@ -239,6 +247,19 @@ export function ObjectCreator({ onClose, onDone, initialProject }: CreatorProps 
     }
   };
 
+  if (creatingProject) {
+    return (
+      <ProjectCreator
+        onClose={() => setCreatingProject(false)}
+        onDone={(id) => {
+          setCreatingProject(false);
+          setProject(id);
+          reread();
+        }}
+      />
+    );
+  }
+
   return (
     <Dialog isOpen onOpenChange={onClose} width={560} purpose="form">
       <Layout
@@ -247,7 +268,17 @@ export function ObjectCreator({ onClose, onDone, initialProject }: CreatorProps 
         header={<DialogHeader title={t(targetSpace ? "Extend an object" : (createAction?.title || "New object type"))} onOpenChange={onClose} />}
         content={
           <LayoutContent>
-            <VStack ref={formRef} onKeyDown={onKeyDown}>
+            <VStack ref={formRef} gap={3} onKeyDown={onKeyDown}>
+              {!initialProject && projects.status === "loading" && <Skeleton height={72} />}
+              {!initialProject && projects.status === "ready" && projectList.length === 0 ? (
+                <EmptyState
+                  isCompact
+                  headingLevel={3}
+                  title={t("No projects yet")}
+                  description={t("Every object type belongs to a project.")}
+                  actions={canCreateProject ? <Button label={t("New project")} variant="primary" onClick={() => setCreatingProject(true)} /> : undefined}
+                />
+              ) : (
               <FormLayout defaultOptionality="optional">
                 {failure && <VStack xstyle={[motionStyles.bannerEnter, motionStyles.shakeError]}><Banner status="error" title={t("Not saved")} description={failure} /></VStack>}
                 {!initialProject && !singleProject && (
@@ -277,6 +308,7 @@ export function ObjectCreator({ onClose, onDone, initialProject }: CreatorProps 
                 <TextInput label={t("API name")} isRequired value={name} onChange={(next) => setName(cleanName(next))} />
                 <TextInput label={t("Name")} isRequired value={title} onChange={setTitle} />
               </FormLayout>
+              )}
             </VStack>
           </LayoutContent>
         }
@@ -325,14 +357,20 @@ export function ProjectObjectsSection({ projectId, projectName, extendsRef, cata
       </HStack>
       {objects.status === "loading" && <Skeleton height={28} />}
       {(objects.status === "error" || objects.status === "refused") && (
-        <Text type="supporting" color="secondary">{objects.reason}</Text>
+        <Banner
+          status="error"
+          title={t("This list could not be loaded")}
+          description={objects.reason || t("Reload the page to try again.")}
+          endContent={<Button label={t("Retry")} variant="ghost" size="sm" onClick={reread} />}
+        />
       )}
       {objects.status === "ready" && rows.length === 0 && (
-        <Text type="supporting" color="secondary">
-          {extendsRef
-            ? t("No extension objects yet. Extend an object from the target application to add custom fields and actions.")
-            : t("No object types in this project yet.")}
-        </Text>
+        <EmptyState
+          isCompact
+          headingLevel={4}
+          title={extendsRef ? t("No extension objects yet") : t("No object types in this project yet.")}
+          description={extendsRef ? t("Extend an object from the target application to add custom fields and actions.") : t("Add the first object type to define records, states and permissions.")}
+        />
       )}
       {objects.status === "ready" && rows.length > 0 && (
         <List density="compact" edge="flush" hasDividers>

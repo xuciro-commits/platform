@@ -1,11 +1,14 @@
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
+import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { HStack, Layout, LayoutContent, LayoutFooter, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { Selector } from "@astryxdesign/core/Selector";
+import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
+import { useToast } from "@astryxdesign/core/Toast";
 import { Token } from "@astryxdesign/core/Token";
 import { useEffect, useMemo, useState } from "react";
 import { type Api, request, useRead, reasonOf, send } from "../host";
@@ -34,6 +37,7 @@ async function draftsOf(roots: Root[]) {
 }
 
 export function ReleaseDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: string) => void }) {
+  const toast = useToast();
   const products = useRead<Api.RecordPage>("/v1/records/build.product?limit=200");
   const projects = useRead<Api.RecordPage>("/v1/records/build.app?limit=200");
   const versions = useRead<Api.RecordPage>("/v1/records/build.productversion?limit=500");
@@ -109,6 +113,7 @@ export function ReleaseDialog({ onClose, onDone }: { onClose: () => void; onDone
       await request<Api.ReleaseSaved>("/v1/releases/candidates", { body: { drafts: preview.drafts, candidateId: candidate, key: `${name}@${version}` } });
       const id = `${name}@${version}`;
       await send(action("build.productversion.create")!, id, { product: name, version, candidate }, 0);
+      toast({ body: t("Product version {id} published.").replace("{id}", id) });
       onDone(id);
     } catch (problem) {
       setFailure(reasonOf(problem));
@@ -130,11 +135,24 @@ export function ReleaseDialog({ onClose, onDone }: { onClose: () => void; onDone
         content={
           <LayoutContent>
             <VStack gap={4}>
-              <Selector label={t("Product")} isRequired value={picked} onChange={setPicked} options={options} />
-              <TextInput label={t("Version")} isRequired value={version} onChange={setVersion} placeholder="0.1.0" />
+              {(products.status === "loading" || projects.status === "loading") && <Skeleton height={72} />}
+              {products.status === "ready" && projects.status === "ready" && choices.size === 0 ? (
+                <EmptyState
+                  isCompact
+                  headingLevel={3}
+                  title={t("No projects yet")}
+                  description={t("Create an application or extension project before publishing a product version.")}
+                  actions={<Button label={t("Open projects")} variant="secondary" href="/home/projects" />}
+                />
+              ) : (
+                <>
+                  <Selector label={t("Product")} isRequired value={picked} onChange={setPicked} options={options} isDisabled={choices.size === 0} />
+                  <TextInput label={t("Version")} isRequired value={version} onChange={setVersion} placeholder="0.1.0" isDisabled={choices.size === 0} />
+                </>
+              )}
               {failure && <Banner status="error" title={t("Not done")} description={failure} />}
               {issues.length > 0 && <Banner status="error" title={t("Publishing is unavailable.")} description={issues.join(" · ")} />}
-              {choice && !answer && !failure && <Text type="supporting">{t("Loading…")}</Text>}
+              {choice && !answer && !failure && <Skeleton height={88} />}
               {answer && (
                 <List header={`${name} ${version} · ${answer.included.length} · ${t("Added")} ${answer.added.length} · ${t("Changed")} ${answer.changed.length} · ${t("Removed")} ${answer.removed.length}`} hasDividers>
                   {answer.included.map((ref) => (

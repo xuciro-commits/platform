@@ -1,4 +1,5 @@
 import { Banner } from "@astryxdesign/core/Banner";
+import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Grid } from "@astryxdesign/core/Grid";
 import { HStack, Layout, LayoutContent, LayoutHeader, StackItem, VStack } from "@astryxdesign/core/Layout";
@@ -234,6 +235,17 @@ export default function Marketplace() {
   };
 
   const totalVisible = filtered.length + filteredRemote.length;
+  const hasActiveFilter = Boolean(query.trim() || source !== "all" || kind !== "all" || classified || tab !== "all");
+  const clearFilters = () => {
+    setQuery("");
+    setSource("all");
+    setKind("all");
+    setIndustry("all");
+    setDomain("all");
+    setStage("all");
+    setTab("all");
+    if (initialSearch) void navigate("/delivery/marketplace", null, true);
+  };
   const failedLibraries = libraries.status === "ready" ? libraries.data.filter((lib) => lib.status === "error") : [];
   const libraryProblem = syncFailure || failedLibraries.map((lib) => (lib.error ? `${libraryName(lib)}: ${lib.error}` : libraryName(lib))).join(" · ");
   const hasCollapsedVersions = baseLocalRaw.length > baseLocal.length || baseRemoteRaw.length > baseRemote.length;
@@ -255,18 +267,20 @@ export default function Marketplace() {
               <PageTitle
                 title={t("Marketplace")}
                 actions={
-                  <MoreMenu
-                    label={t("More actions")}
-                    alignment="end"
-                    items={[
-                      { id: "refresh-libraries", label: t("Refresh all"), onClick: refreshLibraries },
-                      ...(hasCollapsedVersions || showAllVersions
-                        ? [{ id: "toggle-versions", label: showAllVersions ? t("Group versions by package") : t("Show all versions"), onClick: () => setShowAllVersions((prev) => !prev) }]
-                        : []),
-                      { id: "import-package", label: t("Install from URL or file"), onClick: () => { setImportSource(undefined); setImporting(true); } },
-                      { id: "manage-library", label: t("Manage library"), onClick: () => setManagingLibraries(true) },
-                    ]}
-                  />
+                  <HStack gap={2} vAlign="center">
+                    <Button label={t("Manage library")} variant="secondary" size="sm" onClick={() => setManagingLibraries(true)} />
+                    <MoreMenu
+                      label={t("More actions")}
+                      alignment="end"
+                      items={[
+                        { id: "refresh-libraries", label: t("Refresh all"), onClick: refreshLibraries },
+                        ...(hasCollapsedVersions || showAllVersions
+                          ? [{ id: "toggle-versions", label: showAllVersions ? t("Group versions by package") : t("Show all versions"), onClick: () => setShowAllVersions((prev) => !prev) }]
+                          : []),
+                        { id: "import-package", label: t("Install from URL or file"), onClick: () => { setImportSource(undefined); setImporting(true); } },
+                      ]}
+                    />
+                  </HStack>
                 }
               >
                 <Text type="body" color="secondary">{t("Review versions, dependencies and their installation scope before adding them to this workspace.")}</Text>
@@ -344,7 +358,17 @@ export default function Marketplace() {
           <LayoutContent padding={gutter} role="main">
             <VStack gap={5}>
               {libraryProblem && (
-                <Banner status="warning" title={t("Some package libraries could not be synced. Retry from Manage library.")} description={libraryProblem} />
+                <Banner
+                  status="warning"
+                  title={t("Some package libraries could not be synced. Retry from Manage library.")}
+                  description={libraryProblem}
+                  endContent={
+                    <HStack gap={2} vAlign="center">
+                      <Button label={t("Refresh all")} variant="ghost" size="sm" onClick={refreshLibraries} />
+                      <Button label={t("Manage library")} variant="secondary" size="sm" onClick={() => setManagingLibraries(true)} />
+                    </HStack>
+                  }
+                />
               )}
               {kind !== "all" && kindPlace(kind) && (
                 <Banner status="info" title={kindLabel(kind)} description={kindPlace(kind)} />
@@ -354,11 +378,36 @@ export default function Marketplace() {
                   {[0, 1, 2].map((index) => <Skeleton key={index} height={156} index={index} />)}
                 </Grid>
               )}
-              {packages.status !== "loading" && totalVisible === 0 && (
+              {packages.status === "error" && (
+                <Banner
+                  status="error"
+                  title={t("This list could not be loaded")}
+                  description={packages.reason || t("Reload the page to try again.")}
+                  endContent={<Button label={t("Retry")} variant="ghost" size="sm" onClick={reread} />}
+                />
+              )}
+              {packages.status === "refused" && (
                 <EmptyState
                   headingLevel={2}
-                  title={counts.all === 0 ? t("No package versions are available.") : t("No matches")}
-                  description={counts.all === 0 ? t("Review versions, dependencies and their installation scope before adding them to this workspace.") : t("Try a different search.")}
+                  title={t("You cannot see this list")}
+                  description={packages.reason || t("Ask an administrator of this workspace for access.")}
+                />
+              )}
+              {packages.status === "ready" && totalVisible === 0 && (
+                <EmptyState
+                  headingLevel={2}
+                  title={!hasActiveFilter && rows.length + remoteEntries.length === 0 ? t("No package versions are available.") : t("No matches")}
+                  description={!hasActiveFilter && rows.length + remoteEntries.length === 0 ? t("Review versions, dependencies and their installation scope before adding them to this workspace.") : t("Try a different search.")}
+                  actions={
+                    hasActiveFilter ? (
+                      <Button label={t("Clear all")} variant="secondary" onClick={clearFilters} />
+                    ) : (
+                      <HStack gap={2} wrap="wrap">
+                        <Button label={t("Manage library")} variant="primary" onClick={() => setManagingLibraries(true)} />
+                        <Button label={t("Install from URL or file")} variant="secondary" onClick={() => { setImportSource(undefined); setImporting(true); }} />
+                      </HStack>
+                    )
+                  }
                 />
               )}
               {packages.status !== "loading" && totalVisible > 0 && (

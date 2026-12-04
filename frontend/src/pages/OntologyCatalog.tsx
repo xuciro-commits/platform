@@ -1,10 +1,12 @@
 import { Button } from "@astryxdesign/core/Button";
 import { HStack } from "@astryxdesign/core/Layout";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { usePageCommands } from "../commandScope";
 import { type Api, type Read, useRead } from "../host";
 import { t } from "../i18n";
 import { navigate, usePath, useSearch } from "../router";
+import { ActionDialog } from "./ActionDialog";
 import { type ListColumn, type ListShape, ListView } from "./ListPage";
 import { Records } from "./RecordList";
 
@@ -67,12 +69,30 @@ function relationships(rows: Row[]): Row[] {
   }));
 }
 
-function CatalogList({ catalog, base, scope, relationshipView, changeScope, changeView }: {
-  catalog: Catalog; base: string; scope: Scope; relationshipView: boolean; changeScope: (scope: Scope) => void; changeView: (mode: string) => void;
+function CatalogList({ catalog, base, scope, relationshipView, wantsCreate, changeScope, changeView }: {
+  catalog: Catalog; base: string; scope: Scope; relationshipView: boolean; wantsCreate: boolean; changeScope: (scope: Scope) => void; changeView: (mode: string) => void;
 }) {
+  const currentSearch = useSearch();
   const directory = useRead<Directory>("/v1/resources");
   const definitions = useRead<Api.Definition[]>("/v1/definitions");
   const actions = useRead<Api.Action[]>(catalog.author ? "/v1/actions" : null);
+  const entities = useRead<Api.EntityInfo[]>(catalog.author && !catalog.author.creator ? "/v1/entities" : null);
+  const [creating, setCreating] = useState(false);
+  const createAction = actions.status === "ready" && catalog.author ? actions.data.find((action) => action.schema === catalog.author!.type + ".create") : undefined;
+  const authorEntity = entities.status === "ready" && catalog.author ? entities.data.find((entity) => entity.type === catalog.author!.type) : undefined;
+  const canCreate = Boolean(createAction && catalog.author && (catalog.author.creator || authorEntity));
+
+  useEffect(() => {
+    if (!wantsCreate || !canCreate) return;
+    setCreating(true);
+    const next = new URLSearchParams(currentSearch);
+    next.delete("create");
+    if (next.get("mode") === "create") next.delete("mode");
+    void navigate(base + (next.size ? "?" + next : ""), history.state, true);
+  }, [wantsCreate, canCreate, currentSearch, base]);
+
+  usePageCommands(canCreate && createAction ? [{ id: `create:${catalog.kind}`, label: t(createAction.title || "New"), run: () => setCreating(true) }] : []);
+
   const read: Read<Row[]> = directory.status !== "ready" ? directory : definitions.status !== "ready" ? definitions : (() => {
     const rows = catalogRows(directory.data.resources, definitions.data, base, catalog.author);
     const selected = rows.filter((row) => row.ref.kind === catalog.kind).concat(relationshipView ? relationships(rows) : []);
@@ -117,19 +137,48 @@ function CatalogList({ catalog, base, scope, relationshipView, changeScope, chan
       ...(catalog.kind === "action" || catalog.kind === "link-type" ? [{ key: "target", label: "Target", of: (row: Row) => row.target ?? "" }] : []),
     ],
   };
-  const canCreate = actions.status === "ready" && actions.data.some((action) => action.schema === catalog.author?.type + ".create");
-  return <ListView definition={shape} read={read} primary={
-    <HStack gap={2} vAlign="center" wrap="wrap">
-      <SegmentedControl size="sm" label={t("Resource scope")} value={scope} onChange={(value) => changeScope(value as Scope)}>
-        <SegmentedControlItem value="business" label={t("Business resources")} />
-        <SegmentedControlItem value="platform" label={t("Platform resources")} />
-        <SegmentedControlItem value="all" label={t("All resources")} />
-      </SegmentedControl>
-      {catalog.kind === "link-type" && <Button label={t(relationshipView ? "Link type definitions" : "Object relationships")} variant="secondary" onClick={() => changeView(relationshipView ? "links" : "")} />}
-      {catalog.author && <Button label={t("Manage definitions")} variant="secondary" onClick={() => changeView("authoring")} />}
-      {canCreate && <Button label={t("New")} variant="primary" onClick={() => changeView("create")} />}
-    </HStack>
-  } />;
+  return (
+    <>
+      <ListView definition={shape} read={read} primary={
+        <HStack gap={2} vAlign="center" wrap="wrap">
+          <SegmentedControl size="sm" label={t("Resource scope")} value={scope} onChange={(value) => changeScope(value as Scope)}>
+            <SegmentedControlItem value="business" label={t("Business resources")} />
+            <SegmentedControlItem value="platform" label={t("Platform resources")} />
+            <SegmentedControlItem value="all" label={t("All resources")} />
+          </SegmentedControl>
+          {catalog.kind === "link-type" && <Button label={t(relationshipView ? "Link type definitions" : "Object relationships")} variant="secondary" onClick={() => changeView(relationshipView ? "links" : "")} />}
+          {catalog.author && <Button label={t("Manage definitions")} variant="secondary" onClick={() => changeView("authoring")} />}
+          {canCreate && <Button label={t("New")} variant="primary" onClick={() => setCreating(true)} />}
+        </HStack>
+      } />
+      {creating && createAction && catalog.author?.creator && (
+        <catalog.author.creator
+          onClose={() => setCreating(false)}
+          onDone={(created) => {
+            setCreating(false);
+            void navigate(`${base}/${encodeURIComponent(created)}`, { fresh: created });
+          }}
+        />
+      )}
+      {creating && createAction && catalog.author && !catalog.author.creator && authorEntity && (
+        <ActionDialog
+          action={createAction}
+          described={authorEntity}
+          heading={t(createAction.title)}
+          confirm={t("Create")}
+          revision={0}
+          initial={{}}
+          owned={catalog.author.project}
+          onClose={() => setCreating(false)}
+          quick
+          onDone={(created) => {
+            setCreating(false);
+            void navigate(`${base}/${encodeURIComponent(created)}`, { fresh: created });
+          }}
+        />
+      )}
+    </>
+  );
 }
 
 export function ontologyCatalog(catalog: Catalog) {
@@ -138,12 +187,7 @@ export function ontologyCatalog(catalog: Catalog) {
     const base = "/" + app + "/" + entry;
     const params = new URLSearchParams(useSearch());
     const mode = params.get("mode");
-    useEffect(() => {
-      if (mode !== "create") return;
-      const next = new URLSearchParams(location.search);
-      next.set("mode", "authoring");
-      void navigate(base + "?" + next, history.state, true);
-    }, [base, mode]);
+    const wantsCreate = mode === "create" || params.get("create") === "1";
     const scope: Scope = params.get("scope") === "platform" ? "platform" : params.get("scope") === "all" ? "all" : "business";
     const changeScope = (next: Scope) => {
       params.set("scope", next);
@@ -154,10 +198,10 @@ export function ontologyCatalog(catalog: Catalog) {
       if (next) query.set("mode", next);
       navigate(base + "?" + query);
     };
-    if (catalog.author && (id || mode === "authoring" || mode === "create" || params.get("definitions") === "1")) {
-      return <Records declared={catalog.author} listPath={base} id={id} initialCreate={mode === "create"}
+    if (catalog.author && (id || mode === "authoring" || params.get("definitions") === "1")) {
+      return <Records declared={catalog.author} listPath={base} id={id}
         primaryExtra={<Button label={t("Resource catalog")} variant="secondary" onClick={() => changeView("")} />} />;
     }
-    return <CatalogList catalog={catalog} base={base} scope={scope} relationshipView={catalog.kind === "link-type" && mode !== "links"} changeScope={changeScope} changeView={changeView} />;
+    return <CatalogList catalog={catalog} base={base} scope={scope} relationshipView={catalog.kind === "link-type" && mode !== "links"} wantsCreate={wantsCreate} changeScope={changeScope} changeView={changeView} />;
   }, { recordType: catalog.author?.type });
 }

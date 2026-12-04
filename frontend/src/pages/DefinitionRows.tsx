@@ -9,6 +9,7 @@ import { MultiSelector } from "@astryxdesign/core/MultiSelector";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow } from "@astryxdesign/core/Table";
 import { Heading, Text } from "@astryxdesign/core/Text";
+import { useToast } from "@astryxdesign/core/Toast";
 import { Typeahead } from "@astryxdesign/core/Typeahead";
 import { useRef, useState } from "react";
 import { type Api, reread, useRead, reasonOf, send } from "../host";
@@ -98,6 +99,7 @@ function DefinitionTable({ slot, field, rows, fields: objectFields, states, acce
   entities: Api.EntityInfo[]; subject: string; bound: boolean; isExtension: boolean; extendsType?: string; catalog: Api.Action[];
   objectId: string; objectRevision: number; refreshing: boolean; save?: SaveRows;
 }) {
+  const toast = useToast();
   const schema = metadata[slot];
   const title = t(schema.title);
   const [editing, setEditing] = useState<{ index: number; row: DefinitionRow }>();
@@ -139,6 +141,7 @@ function DefinitionTable({ slot, field, rows, fields: objectFields, states, acce
       await save(next);
       setEditing(undefined);
       setRemoving(undefined);
+      toast({ body: t("Draft updated.") });
     } catch (problem) {
       setFailure(reasonOf(problem));
     } finally {
@@ -170,14 +173,37 @@ function DefinitionTable({ slot, field, rows, fields: objectFields, states, acce
         <StackItem size="fill"><Heading level={3}>{title}</Heading></StackItem>
         {slot === "actions" && (
           <>
-            <Button label={t("Create action")} variant="secondary" isDisabled={busy || writableCount === 0} onClick={() => setCreatingAction(true)} />
-            <Button label={t("Create transition")} variant="secondary" isDisabled={busy || states.length < 2} onClick={() => setCreatingTransition(true)} />
+            <Button
+              label={t("Create action")}
+              variant="secondary"
+              isDisabled={busy || writableCount === 0}
+              tooltip={writableCount === 0 ? t("Add at least one editable field before creating an action.") : undefined}
+              onClick={() => setCreatingAction(true)}
+            />
+            <Button
+              label={t("Create transition")}
+              variant="secondary"
+              isDisabled={busy || states.length < 2}
+              tooltip={states.length < 2 ? t("Add at least two states before creating a transition.") : undefined}
+              onClick={() => setCreatingTransition(true)}
+            />
           </>
         )}
         {canWrite && slot !== "actions" && <Button label={t(schema.add)} variant="secondary" isDisabled={busy} onClick={() => { setFailure(""); setEditing({ index: -1, row: {} }); }} />}
       </HStack>
       {bound && <Text type="supporting">{t("Transitions use the linked action types.")}</Text>}
       {failure && !editing && removing === undefined && <Banner status="error" title={t("Not saved")} description={failure} />}
+      {displayedRows.length === 0 && !bound && (
+        <Text type="supporting" color="secondary">
+          {slot === "fields"
+            ? t("No fields yet. Add fields to define the data stored on each record.")
+            : slot === "states"
+              ? t("No lifecycle states yet. Add states if records move through stages.")
+              : slot === "actions"
+                ? (states.length < 2 ? t("Add at least two states to define transitions, or add an editable field to create an action.") : t("No transitions or actions yet."))
+                : t("No role rules yet. Without rules, only workspace administrators and builders can access records.")}
+        </Text>
+      )}
       {displayedRows.length > 0 && (
         <VStack ref={tableWrap}>
         <Table aria-label={title} density="compact">
@@ -258,6 +284,7 @@ function DefinitionTable({ slot, field, rows, fields: objectFields, states, acce
           done={() => {
             setCreatingTransition(false);
             reread();
+            toast({ body: t("Transition added.") });
           }}
         />
       )}
@@ -274,6 +301,7 @@ function DefinitionTable({ slot, field, rows, fields: objectFields, states, acce
           done={() => {
             setCreatingAction(false);
             reread();
+            toast({ body: t("Action created.") });
           }}
         />
       )}
@@ -333,11 +361,11 @@ function DefinitionForm({ slot, row, field, fields, states, entities, subject, c
               <ParameterInput key={parameter.name} parameter={parameter} described={described} value={values[parameter.name]} onChange={(value) => set(parameter.name, value)} />
             ))}
             {slot === "fields" && values.type === "reference" && (
-              <Typeahead label={t("Refers to")} isRequired
+              <Typeahead label={t("Refers to")} isRequired hasEntriesOnFocus debounceMs={0}
                 value={typeof values.ref === "string" && values.ref ? { id: values.ref, label: selectedType?.title ?? values.ref } : null}
                 onChange={(next) => set("ref", next?.id ?? "")}
                 searchSource={{
-                  bootstrap: () => [],
+                  bootstrap: () => entities.slice(0, 50).map((entity) => ({ id: entity.type, label: t(entity.title) })),
                   search: (query) => entities.filter((entity) => `${entity.title} ${entity.type}`.toLowerCase().includes(query.toLowerCase()))
                     .map((entity) => ({ id: entity.type, label: t(entity.title) })),
                 }} />

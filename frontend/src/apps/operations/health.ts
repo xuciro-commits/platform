@@ -33,6 +33,7 @@ export default dashboardPage<Api.TenantHealth>({
       title: "Queues",
       href: "/operations/logs",
       label: "Open logs",
+      empty: "No queued work",
       columns: [
         { key: "app", header: "App" },
         { key: "depth", header: "Depth" },
@@ -49,6 +50,7 @@ export default dashboardPage<Api.TenantHealth>({
       title: "Breakers",
       href: "/operations/logs",
       label: "Open logs",
+      empty: "All circuit breakers closed",
       columns: [
         { key: "destination", header: "Destination" },
         { key: "state", header: "State" },

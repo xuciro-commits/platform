@@ -15,6 +15,7 @@ import { ArchiveBoxIcon, ArrowLeftIcon, ChartBarIcon, ChevronRightIcon, Cog6Toot
 import { useState } from "react";
 import { type Api, reread, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
+import { navigate, usePath, useSearch } from "../router";
 import { PageTitle, useGutter } from "./frame";
 import { controlWidth, type IconComponent, row, SettingsCard, SettingsRow, TextSetting } from "./SettingsRows";
 import { WorkspaceLifecycleSettings } from "./WorkspaceLifecycleSettings";
@@ -56,8 +57,12 @@ export function settingsPage<Answer>(definition: SettingsDefinition<Answer>) {
     const toast = useToast();
     const narrow = useMediaQuery("(max-width: 768px)");
     const gutter = useGutter();
-    const [chosen, setChosen] = useState(definition.usageRead ? USAGE_GROUP : definition.membersManage ? MEMBERS_GROUP : definition.lifecycleManage ? LIFECYCLE_GROUP : "");
-    const [detail, setDetail] = useState(false);
+    const currentPath = usePath();
+    const currentSearch = useSearch();
+    const defaultGroup = definition.usageRead ? USAGE_GROUP : definition.membersManage ? MEMBERS_GROUP : definition.lifecycleManage ? LIFECYCLE_GROUP : "";
+    const sectionParam = new URLSearchParams(currentSearch).get("section") ?? "";
+    const chosen = sectionParam === "usage" ? USAGE_GROUP : sectionParam === "members" ? MEMBERS_GROUP : sectionParam === "lifecycle" ? LIFECYCLE_GROUP : sectionParam || defaultGroup;
+    const [detail, setDetail] = useState(Boolean(sectionParam));
     const groups = read.status === "ready" ? definition.groups(read.data) : [];
     const showingUsage = Boolean(definition.usageRead) && (chosen === USAGE_GROUP || (!chosen && !definition.membersManage && groups.length === 0));
     const showingMembers = Boolean(definition.membersManage) && chosen === MEMBERS_GROUP;
@@ -70,13 +75,18 @@ export function settingsPage<Answer>(definition: SettingsDefinition<Answer>) {
       try {
         await send(action, definition.target(group.id, setting), { value });
         reread();
+        toast({ body: t("Setting updated.") });
       } catch (problem) {
         toast({ body: reasonOf(problem), type: "error" });
       }
     };
     const choose = (id: string) => {
-      setChosen(id);
       setDetail(true);
+      const next = new URLSearchParams(currentSearch);
+      const slug = id === USAGE_GROUP ? "usage" : id === MEMBERS_GROUP ? "members" : id === LIFECYCLE_GROUP ? "lifecycle" : id;
+      if (!slug || id === defaultGroup) next.delete("section");
+      else next.set("section", slug);
+      void navigate(currentPath + (next.size ? `?${next}` : ""), null, true);
     };
 
     const nav = (
@@ -175,7 +185,7 @@ export function settingsPage<Answer>(definition: SettingsDefinition<Answer>) {
             <VStack gap={4}>
               <PageTitle title={t(definition.title)} />
               {read.status === "loading" && [0, 1, 2, 3].map((index) => <Skeleton key={index} height={48} index={index} />)}
-              {read.status === "error" && <Banner status="error" title={t("This list could not be loaded")} description={read.reason || t("Reload the page to try again.")} />}
+              {read.status === "error" && <Banner status="error" title={t("This list could not be loaded")} description={read.reason || t("Reload the page to try again.")} endContent={<Button label={t("Retry")} variant="ghost" size="sm" onClick={reread} />} />}
               {read.status === "refused" && <EmptyState headingLevel={2} title={t("You cannot see this list")} description={read.reason || t("Ask an administrator of this workspace for access.")} />}
             </VStack>
           </LayoutContent>

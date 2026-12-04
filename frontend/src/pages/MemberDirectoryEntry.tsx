@@ -1,3 +1,4 @@
+import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Layout, LayoutContent, LayoutHeader, VStack } from "@astryxdesign/core/Layout";
@@ -30,6 +31,7 @@ export function MemberDirectoryEntry({ id }: { id: string }) {
           headingLevel={1}
           title={t("Member not found")}
           description={t("This member is not registered in this workspace.")}
+          actions={<Button label={t("Back to members")} variant="secondary" href="/admin/members" />}
         />
       );
     }

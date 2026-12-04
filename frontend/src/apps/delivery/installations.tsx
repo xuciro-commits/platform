@@ -1,12 +1,18 @@
+import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
+import { EmptyState } from "@astryxdesign/core/EmptyState";
+import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
 import { HStack, Layout, LayoutContent, LayoutHeader, VStack } from "@astryxdesign/core/Layout";
 import { List, ListItem } from "@astryxdesign/core/List";
+import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Text } from "@astryxdesign/core/Text";
 import { Token } from "@astryxdesign/core/Token";
 import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
+import { ArrowPathIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
 import { useMemo, useState } from "react";
-import { type Api, useRead } from "../../host";
+import { type Api, reread, useRead } from "../../host";
 import { t } from "../../i18n";
 import { navigate } from "../../router";
 import { PageTitle, useGutter } from "../../pages/frame";
@@ -67,7 +73,15 @@ export default function Installations() {
         xstyle={styles.surface}
         header={
           <LayoutHeader padding={gutter} hasDivider>
-            <PageTitle title={t("Installations")}>
+            <PageTitle
+              title={t("Installations")}
+              actions={
+                <HStack gap={2} vAlign="center">
+                  {rows.length > 0 && <Button label={t("Explore marketplace")} variant="secondary" size="sm" href="/delivery/marketplace" />}
+                  <IconButton label={t("Refresh")} tooltip={t("Refresh")} variant="ghost" size="sm" icon={<Icon icon={ArrowPathIcon} size="sm" />} onClick={reread} />
+                </HStack>
+              }
+            >
               <Text type="body" color="secondary">{t("Installed versions, their state and the retained business data they leave behind.")}</Text>
             </PageTitle>
           </LayoutHeader>
@@ -81,8 +95,30 @@ export default function Installations() {
                   onDismiss={dismissBanner}
                 />
               )}
-              {packages.status === "loading" && <Text type="supporting">{t("Loading…")}</Text>}
-              {packages.status !== "loading" && rows.length === 0 && <Text type="body">{t("Nothing is installed.")}</Text>}
+              {packages.status === "loading" && [0, 1, 2].map((index) => <Skeleton key={index} height={56} index={index} />)}
+              {packages.status === "error" && (
+                <Banner
+                  status="error"
+                  title={t("This list could not be loaded")}
+                  description={packages.reason || t("Reload the page to try again.")}
+                  endContent={<Button label={t("Retry")} variant="ghost" size="sm" onClick={reread} />}
+                />
+              )}
+              {packages.status === "refused" && (
+                <EmptyState
+                  headingLevel={2}
+                  title={t("You cannot see this list")}
+                  description={packages.reason || t("Ask an administrator of this workspace for access.")}
+                />
+              )}
+              {packages.status === "ready" && rows.length === 0 && (
+                <EmptyState
+                  headingLevel={2}
+                  title={t("Nothing is installed.")}
+                  description={t("Review versions, dependencies and their installation scope before adding them to this workspace.")}
+                  actions={<Button label={t("Explore marketplace")} variant="primary" href="/delivery/marketplace" />}
+                />
+              )}
               {rows.length > 0 && (
                 <List header={t("Installed versions")} hasDividers>
                   {rows.map((view) => {

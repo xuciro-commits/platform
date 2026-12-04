@@ -168,6 +168,7 @@ export function listPage<Answer, Row>(definition: ListDefinition<Answer, Row>) {
                       name,
                       reversible: false,
                       onRefused: (reason) => setRefusal({ id, reason }),
+                      onDone: () => setRefusal({ id: "", reason: "" }),
                     })
                   }
                 />
@@ -210,7 +211,7 @@ export function listPage<Answer, Row>(definition: ListDefinition<Answer, Row>) {
         {creating && creatable && definition.creator && definition.creator({ onClose: () => setCreating(false) })}
         {creating && create && !definition.creator && (
           <ActionDialog action={target ? { ...create, payload: [target, ...create.payload] } : create} heading={t(create.title)} confirm={t("Create")}
-            onClose={() => setCreating(false)} onDone={() => setCreating(false)}
+            onClose={() => setCreating(false)} onDone={() => { setCreating(false); if (!reveal) toast({ body: `${t("Done")}: ${t(create.title)}` }); }}
             perform={async ({ ...payload }) => {
               const chosen = target ? String(payload[target.name]) : undefined;
               if (target) delete payload[target.name];

@@ -299,13 +299,13 @@ export function treeList<Answer, Row>(definition: TreeDefinition<Answer, Row>) {
             )}
             {read.status === "error" && (
               <VStack paddingInline={gutter}>
-                <Banner status="error" title={t("This list could not be loaded")} description={read.reason || t("Reload the page to try again.")} />
+                <Banner status="error" title={t("This list could not be loaded")} description={read.reason || t("Reload the page to try again.")} endContent={<Button label={t("Retry")} variant="ghost" size="sm" onClick={reread} />} />
               </VStack>
             )}
             {read.status === "refused" && <EmptyState headingLevel={2} title={t("You cannot see this list")} description={read.reason || t("Ask an administrator of this workspace for access.")} />}
             {read.status === "ready" && whole.length === 0 && <EmptyState headingLevel={2} title={t("Nothing here yet")} description={t(definition.about)} />}
             {read.status === "ready" && whole.length > 0 && data.length === 0 && (
-              <EmptyState headingLevel={2} icon={<Icon icon={MagnifyingGlassIcon} size="lg" />} title={t("No matches")} description={t("Try a different search.")} />
+              <EmptyState headingLevel={2} icon={<Icon icon={MagnifyingGlassIcon} size="lg" />} title={t("No matches")} description={t("Try a different search.")} actions={<Button label={t("Clear")} variant="secondary" onClick={() => setQuery("")} />} />
             )}
             {data.length > 0 && (
               <ScrollableArea ref={bodyRef} axis="block" role="region" label={t("Records")} height="100%">

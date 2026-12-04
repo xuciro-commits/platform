@@ -171,7 +171,7 @@ export function PropertyField(props: PropertyFieldProps) {
   useEffect(() => {
     if (!editing && !props.open) return;
     box.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    const target = box.current?.querySelector<HTMLElement>("input, textarea, button");
+    const target = box.current?.querySelector<HTMLElement>("input, textarea") ?? box.current?.querySelector<HTMLElement>("button");
     target?.focus();
     if (target instanceof HTMLButtonElement) target.click();
   }, [editing, props.open]);

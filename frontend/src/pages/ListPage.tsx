@@ -439,11 +439,11 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
             )}
             {read.status === "error" && (
               <VStack paddingInline={gutter}>
-                <Banner status="error" title={t("This list could not be loaded")} description={read.reason || t("Reload the page to try again.")} />
+                <Banner status="error" title={t("This list could not be loaded")} description={read.reason || t("Reload the page to try again.")} endContent={<Button label={t("Retry")} variant="ghost" size="sm" onClick={reread} />} />
               </VStack>
             )}
             {read.status === "refused" && <EmptyState headingLevel={2} title={t("You cannot see this list")} description={read.reason || t("Ask an administrator of this workspace for access.")} />}
-            {ready && shown.length === 0 && !dirty && !calendar && !board && !gantt && !summary && <EmptyState headingLevel={2} title={t("Nothing here yet")} description={t(definition.about)} actions={primary} />}
+            {ready && shown.length === 0 && !dirty && !calendar && !board && !gantt && !summary && <EmptyState headingLevel={2} title={t("Nothing here yet")} description={t(definition.about)} actions={definition.emptyActions ?? primary} />}
             {ready && shown.length === 0 && dirty && !calendar && !board && !gantt && !summary && (
               <EmptyState
                 headingLevel={2}

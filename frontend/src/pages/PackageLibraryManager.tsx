@@ -8,7 +8,9 @@ import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Icon } from "@astryxdesign/core/Icon";
 import { HStack, Layout, LayoutContent, LayoutFooter, LayoutHeader, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
+import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { TextInput } from "@astryxdesign/core/TextInput";
+import { useToast } from "@astryxdesign/core/Toast";
 import { Token } from "@astryxdesign/core/Token";
 import { ArrowPathIcon, CheckBadgeIcon, TrashIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
@@ -44,6 +46,7 @@ export function PackageLibraryManager({ onClose }: { onClose: () => void }) {
   const addAction = actions.find((action) => action.schema === "platform.package.library.add");
   const removeAction = actions.find((action) => action.schema === "platform.package.library.remove");
 
+  const toast = useToast();
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
@@ -59,6 +62,7 @@ export function PackageLibraryManager({ onClose }: { onClose: () => void }) {
       const updated = await request<Api.PackageLibraryView[]>("/v1/packages/libraries/refresh", { body: id ? { id } : {} });
       setLive(updated);
       reread();
+      toast({ body: t("Libraries synced.") });
     } catch (problem) {
       setError(reasonOf(problem));
     } finally {
@@ -77,6 +81,7 @@ export function PackageLibraryManager({ onClose }: { onClose: () => void }) {
       setUrl("");
       setTitle("");
       reread();
+      toast({ body: t("Library added.") });
     } catch (problem) {
       setError(reasonOf(problem));
     } finally {
@@ -92,6 +97,7 @@ export function PackageLibraryManager({ onClose }: { onClose: () => void }) {
       await send(removeAction, id, { id });
       setLive((current) => (current ? current.filter((item) => item.id !== id) : undefined));
       reread();
+      toast({ body: t("Library removed.") });
     } catch (problem) {
       setError(reasonOf(problem));
     } finally {
@@ -147,6 +153,12 @@ export function PackageLibraryManager({ onClose }: { onClose: () => void }) {
                   placeholder={t("https://github.com/org/packages or https://example.com/catalog.json")}
                   value={url}
                   onChange={setUrl}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.nativeEvent.isComposing && !busy && addAction && url.trim()) {
+                      event.preventDefault();
+                      void addLibrary();
+                    }
+                  }}
                 />
                 <HStack gap={3} vAlign="end" wrap="wrap">
                   <StackItem size="fill">
@@ -155,6 +167,12 @@ export function PackageLibraryManager({ onClose }: { onClose: () => void }) {
                       placeholder={t("Optional display name")}
                       value={title}
                       onChange={setTitle}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" && !event.nativeEvent.isComposing && !busy && addAction && url.trim()) {
+                          event.preventDefault();
+                          void addLibrary();
+                        }
+                      }}
                     />
                   </StackItem>
                   <Button
@@ -167,7 +185,18 @@ export function PackageLibraryManager({ onClose }: { onClose: () => void }) {
                 </HStack>
               </VStack>
               <Divider />
-              {rows.length === 0 ? (
+              {!live && libraries.status === "loading" ? (
+                <VStack gap={2}>
+                  {[0, 1].map((index) => <Skeleton key={index} height={56} index={index} />)}
+                </VStack>
+              ) : !live && (libraries.status === "error" || libraries.status === "refused") ? (
+                <Banner
+                  status="error"
+                  title={t("This list could not be loaded")}
+                  description={libraries.reason || t("Reload the page to try again.")}
+                  endContent={<Button label={t("Retry")} variant="ghost" size="sm" onClick={reread} />}
+                />
+              ) : rows.length === 0 ? (
                 <EmptyState
                   headingLevel={3}
                   title={t("No remote libraries configured")}

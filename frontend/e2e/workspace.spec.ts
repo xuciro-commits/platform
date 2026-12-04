@@ -1229,3 +1229,160 @@ test("multi-app shell and command palette: 11 active business apps and 80+ objec
   await createQuoteDialog.getByRole("button", { name: "Create", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Q-THREE-KEYS", exact: true })).toBeVisible();
 });
+
+
+test("console walkthrough: delivery, admin, operations and builders guide empty states, confirm actions and avoid abrupt page jumps", async ({ page }) => {
+  test.setTimeout(120_000);
+  const tag = Date.now().toString(36).slice(-5);
+  const email = `walk-${tag}@example.test`;
+  const wsId = `walk-${tag}`;
+
+  const codeRes = await page.request.post("/v1/auth/email/code", {
+    headers: { "content-type": "application/json" },
+    data: { email },
+  });
+  expect(codeRes.ok()).toBe(true);
+  const mailRes = await page.request.get(`/v1/dev/mailbox?to=${encodeURIComponent(email)}`);
+  const code = ((await mailRes.json()) as { text: string }[]).at(-1)!.text.match(/\b(\d{6})\b/)![1];
+  const verifyRes = await page.request.post("/v1/auth/email/verify", {
+    headers: { "content-type": "application/json" },
+    data: { email, code },
+  });
+  const verified = (await verifyRes.json()) as { token: string };
+  const createRes = await page.request.post("/v1/auth/workspaces", {
+    headers: { authorization: `Bearer ${verified.token}`, "content-type": "application/json" },
+    data: { id: wsId, name: "Walkthrough Workspace" },
+  });
+  expect(createRes.status()).toBe(201);
+  const headers = { authorization: `Bearer ${verified.token}`, "platform-tenant": wsId, "content-type": "application/json" };
+  const me = (await (await page.request.get("/v1/me", { headers })).json()) as { principalId: string };
+
+  await page.goto("/");
+  await page.evaluate(({ token, tenant }) => {
+    sessionStorage.setItem("platform:session", JSON.stringify({ token, tenant }));
+  }, { token: verified.token, tenant: wsId });
+  await page.goto("/home/overview");
+  await submit(page, "platform.member.grant", "platform.member", me.principalId, { app: "build", role: "builder" });
+
+  const notifications = page.getByRole("region", { name: "Notifications", exact: true });
+  const main = page.getByRole("main");
+
+  await page.goto("/delivery/installations");
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeVisible();
+  await expect(main.getByRole("heading", { level: 2, name: "Nothing is installed.", exact: true })).toBeVisible();
+  await main.getByRole("link", { name: "Explore marketplace", exact: true }).click();
+  await expect(page).toHaveURL(/\/delivery\/marketplace$/);
+
+  const lib = await serveCatalog("Walkthrough library", []);
+  try {
+    await page.getByRole("button", { name: "Manage library", exact: true }).first().click();
+    const libDialog = page.getByRole("dialog", { name: "Manage library" });
+    await libDialog.getByRole("textbox", { name: /^Library URL/ }).fill(lib.url);
+    await libDialog.getByRole("textbox", { name: /^Library URL/ }).press("Enter");
+    await expect(notifications.getByText("Library added.", { exact: true })).toBeVisible();
+    await libDialog.getByRole("button", { name: "Refresh", exact: true }).first().click();
+    await expect(notifications.getByText("Libraries synced.", { exact: true })).toBeVisible();
+    await libDialog.getByRole("button", { name: "Close", exact: true }).last().click();
+    await expect(libDialog).toBeHidden();
+  } finally {
+    lib.close();
+  }
+
+  await page.getByRole("textbox", { name: "Search", exact: true }).fill("zz-no-such-package");
+  await expect(main.getByRole("heading", { level: 2, name: "No matches", exact: true })).toBeVisible();
+  await main.getByRole("button", { name: "Clear all", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Search", exact: true })).toHaveValue("");
+
+  await page.goto("/admin/master-data");
+  await expect(main.getByRole("link", { name: "Browse marketplace", exact: true })).toHaveAttribute("href", "/delivery/marketplace?kind=master-data");
+
+  await page.goto("/admin/models");
+  await page.getByRole("button", { name: "Enable model", exact: true }).first().click();
+  const chooseModel = page.getByRole("dialog", { name: "Choose a model" });
+  await expect(chooseModel.getByRole("heading", { name: "No AI providers configured", exact: true })).toBeVisible();
+  await chooseModel.getByRole("button", { name: "Add AI provider", exact: true }).click();
+  const addProvider = page.getByRole("dialog", { name: "Add AI provider" });
+  await expect(addProvider).toBeVisible();
+  await addProvider.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(addProvider).toBeHidden();
+
+  await page.goto("/operations/health");
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeVisible();
+  await expect(main.getByText("No queued work", { exact: true })).toBeVisible();
+  await expect(main.getByText("All circuit breakers closed", { exact: true })).toBeVisible();
+
+  await page.goto("/operations/traces");
+  await page.getByRole("textbox", { name: "Search this list", exact: true }).fill("zz-no-such-trace");
+  await expect(main.getByRole("heading", { level: 2, name: "No matches", exact: true })).toBeVisible();
+  await main.getByRole("button", { name: "Clear", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Search this list", exact: true })).toHaveValue("");
+
+  await page.goto("/data/lineage");
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeVisible();
+  await expect(main.getByRole("link", { name: "Open connections", exact: true })).toHaveAttribute("href", "/data/connections");
+
+  await page.goto("/ontology/object-types");
+  await expect(page.getByRole("radio", { name: "Business resources", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "New", exact: true }).click();
+  await expect(page).toHaveURL(/\/ontology\/object-types$/);
+  const creator = page.getByRole("dialog");
+  await expect(creator.getByRole("heading", { name: "No projects yet", exact: true })).toBeVisible();
+  await creator.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(creator).toBeHidden();
+  await expect(page).toHaveURL(/\/ontology\/object-types$/);
+  await expect(page.getByRole("radio", { name: "Business resources", exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "New", exact: true }).click();
+  await creator.getByRole("button", { name: "New project", exact: true }).click();
+  const projectDialog = page.getByRole("dialog", { name: "New project" });
+  await projectDialog.getByRole("textbox", { name: /^API name/ }).fill("walkmod");
+  await projectDialog.getByRole("textbox", { name: /^Name/ }).fill("Walk Module");
+  await projectDialog.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(projectDialog).toBeHidden();
+  await expect(creator.getByRole("textbox", { name: /^API name/ })).toBeVisible();
+  await creator.getByRole("textbox", { name: /^API name/ }).fill("walkticket");
+  await creator.getByRole("textbox", { name: /^Name/ }).fill("Walk ticket");
+  await creator.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Walk ticket", exact: true })).toBeVisible();
+
+  const createTransition = page.getByRole("button", { name: "Create transition", exact: true });
+  await expect(createTransition).toBeDisabled();
+  await createTransition.hover({ force: true });
+  await expect(page.getByRole("tooltip")).toContainText("Add at least two states before creating a transition.");
+
+  const addField = page.getByRole("button", { name: "Add field", exact: true });
+  await expect(addField).toBeEnabled();
+  await addField.click();
+  const fieldDialog = page.getByRole("dialog");
+  await fieldDialog.getByRole("combobox", { name: /^Type/ }).click();
+  await page.getByRole("option", { name: "reference", exact: true }).click();
+  await fieldDialog.getByRole("combobox", { name: /^Refers to/ }).click();
+  await expect(page.getByRole("listbox").getByRole("option").first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await fieldDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  await page.goto("/apps/modules");
+  await main.getByRole("link", { name: "Walk Module", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Walk Module", exact: true })).toBeVisible();
+
+  await signIn(page);
+  await open(page, "Admin", "Settings");
+  await page.getByRole("main").getByRole("button", { name: "Agent Studio", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/settings\?section=agent$/);
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 2, name: "Agent Studio", exact: true })).toBeVisible();
+  const days = page.getByRole("textbox", { name: "Days transcripts are kept" });
+  const before = await days.inputValue();
+  const nextVal = before === "44" ? "45" : "44";
+  await days.fill(nextVal);
+  await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith("/v1/submissions") && response.ok()),
+    days.press("Enter"),
+  ]);
+  await expect(notifications.getByText("Setting updated.", { exact: true })).toBeVisible();
+  await days.fill(before);
+  await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith("/v1/submissions") && response.ok()),
+    days.press("Enter"),
+  ]);
+});
