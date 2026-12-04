@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { addToLibrary } from "./package-inputs";
 import { frozenPackage, hostJSON, saveProductVersion, sessionHeaders, titleField } from "./package-release";
-import { screencast, sha, verifyByMailbox } from "./saas";
+import { createBlankWorkspace, screencast, sha, verifyByMailbox } from "./saas";
 import { edit, open, property, submit } from "./support";
 
 type Actor = { tenantId: string; principalId: string; session: string };
@@ -27,13 +27,7 @@ async function emailLogin(page: Page, email: string) {
 
 async function blankWorkspace(page: Page, email: string, name: string, id: string) {
   await emailLogin(page, email);
-  await expect(page.getByRole("heading", { level: 1, name: "Create workspace", exact: true })).toBeVisible();
-  await page.getByRole("textbox", { name: /^Workspace name/ }).fill(name);
-  await page.getByRole("textbox", { name: "Workspace URL", exact: true }).fill(id);
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await page.getByRole("radio", { name: "Blank workspace", exact: true }).click();
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await page.getByRole("button", { name: "Create workspace", exact: true }).click();
+  await createBlankWorkspace(page, name, id);
   const actor = await readActor(page);
   expect(actor.tenantId).toBe(id);
   return actor;

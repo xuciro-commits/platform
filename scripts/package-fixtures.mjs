@@ -10,6 +10,7 @@ import { measure, note } from "./timing.mjs";
 const platform = fileURLToPath(new URL("../", import.meta.url));
 const lockRaw = readFileSync(new URL("../package-fixtures.lock.json", import.meta.url), "utf8");
 const lock = JSON.parse(lockRaw);
+export const coreSuite = lock.coreSuite;
 const sha = (data) => "sha256:" + createHash("sha256").update(data).digest("hex");
 const cache = join(platform, ".build/package-cache");
 
@@ -301,7 +302,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       await prepareInputs(root);
       const source = lockedSource();
       const pkg = join(root, "pkg");
-      const coreSources = lock.coreSuite.map(name => {
+      const coreSources = coreSuite.map(name => {
         const { id, version, sha256 } = lock.packages[name];
         const dir = join(source, "packages", id);
         const sourceLock = JSON.parse(readFileSync(join(dir, "package.lock.json"), "utf8"));

@@ -21,6 +21,7 @@ const SCENARIOS = {
   },
   delivery: {
     "ecosystem-gate": { tenants: [], seed: [] },
+    "stage9-gate": { tenants: [], seed: [] },
     "package-extension": { tenants: ["acceptance"], acceptanceCrm: true },
     "package-lifecycle": { tenants: ["acceptance", "blank"], seed: ["acceptance"] },
     official: { tenants: ["official"] },

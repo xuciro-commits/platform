@@ -48,28 +48,19 @@ export async function installInput(page: Page, name: string, action = "Install p
 export async function installPackageDirect(page: Page, name: string) {
   const entry = input(name);
   const req = seedPackageRequest(name);
-  const info = await page.evaluate(async ({ id, req }) => {
+  const { digest, revision } = await page.evaluate(async ({ id, req }) => {
     const session = JSON.parse(sessionStorage.getItem("platform:session")!);
     const headers = { Authorization: `Bearer ${session.token}`, "Platform-Tenant": session.tenant, "Content-Type": "application/json" };
-    const [inspectRes, pkgsRes] = await Promise.all([
+    const [inspectRes, recordRes] = await Promise.all([
       fetch("/v1/packages/inspect", { method: "POST", headers, body: JSON.stringify(req) }),
-      fetch("/v1/packages", { headers }),
+      fetch(`/v1/records/platform.package/${encodeURIComponent(id)}`, { headers }),
     ]);
     const inspected = await inspectRes.json() as { digest?: string; error?: unknown };
     if (!inspectRes.ok || !inspected.digest) throw new Error(`inspect ${id}: ${JSON.stringify(inspected)}`);
-    const pkgs = pkgsRes.ok ? await pkgsRes.json() as { descriptor: { id: string }; recordRevision?: number }[] : [];
-    return { digest: inspected.digest, pkgs };
+    const record = recordRes.ok ? await recordRes.json() as { record?: { revision?: number } } : undefined;
+    return { digest: inspected.digest, revision: record?.record?.revision ?? 0 };
   }, { id: entry.id, req });
-  void info.pkgs;
-  const currentRev = await page.evaluate(async (id) => {
-    const session = JSON.parse(sessionStorage.getItem("platform:session")!);
-    const headers = { Authorization: `Bearer ${session.token}`, "Platform-Tenant": session.tenant };
-    const res = await fetch(`/v1/records/platform.package/${encodeURIComponent(id)}`, { headers });
-    if (!res.ok) return 0;
-    const body = await res.json() as { record?: { revision?: number } };
-    return body.record?.revision ?? 0;
-  }, entry.id);
-  const imported = await submit(page, "platform.package.import", "platform.package", entry.id, { id: entry.id, digest: info.digest }, currentRev);
+  const imported = await submit(page, "platform.package.import", "platform.package", entry.id, { id: entry.id, digest }, revision);
   await submit(page, "platform.package.install", "platform.package", entry.id, { id: entry.id, version: entry.version }, imported.record.revision);
   await expect.poll(async () => page.evaluate(async ({ id, version }) => {
     const session = JSON.parse(sessionStorage.getItem("platform:session")!);

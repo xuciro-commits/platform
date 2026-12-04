@@ -50,6 +50,17 @@ export async function verifyByMailbox(page: Page, email: string, code = () => ma
   await page.getByRole("button", { name: "Verify and continue", exact: true }).click();
 }
 
+export async function createBlankWorkspace(page: Page, name: string, id: string) {
+  await expect(page.getByRole("heading", { level: 1, name: "Create workspace", exact: true })).toBeVisible();
+  await page.getByRole("textbox", { name: /^Workspace name/ }).fill(name);
+  await page.getByRole("textbox", { name: "Workspace URL", exact: true }).fill(id);
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("radio", { name: "Blank workspace", exact: true }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Create workspace", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Account", exact: true })).toBeVisible();
+}
+
 export async function createWorkspace(page: Page, name: string, id: string, packageLabel: RegExp, digest: string) {
   await expect(page.getByRole("heading", { level: 1, name: "Create workspace", exact: true })).toBeVisible();
   await page.getByRole("textbox", { name: /^Workspace name/ }).fill(name);

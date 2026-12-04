@@ -134,8 +134,9 @@ func (r *AssetRegistry) ReleaseAssets() ([]platform.ReleaseAsset, error) {
 		if err != nil {
 			return nil, err
 		}
+		app := owner.Manifest().ID
 		for _, asset := range owned {
-			if asset.Ref.App != owner.Manifest().ID || seen[asset.Ref] {
+			if asset.Ref.App != app || seen[asset.Ref] {
 				return nil, fmt.Errorf("owner returned a foreign or duplicate asset %s", asset.Ref)
 			}
 			asset, err = r.freezeAsset(asset)
@@ -292,16 +293,18 @@ func (r *AssetRegistry) ReleaseDrafts(assets []platform.ReleaseAsset, context pr
 	seen := map[string]bool{}
 	refs := map[platform.AssetRef]bool{}
 	for _, app := range slices.Sorted(maps.Keys(grouped)) {
-		drafts, err := r.owners[app].ReleaseDrafts(grouped[app], context)
+		owner := r.owners[app]
+		drafts, err := owner.ReleaseDrafts(grouped[app], context)
 		if err != nil {
 			return nil, err
 		}
+		actions := owner.Manifest().Actions
 		for _, draft := range drafts {
 			key := draft.Type + "/" + draft.Name
 			if draft.Ref.App != app || !slices.ContainsFunc(grouped[app], func(a platform.ReleaseAsset) bool { return a.Ref == draft.Ref }) || refs[draft.Ref] || draft.Type == "" || draft.Name == "" || draft.Schema == "" || !json.Valid(draft.Image) || seen[key] {
 				return nil, fmt.Errorf("owner returned an invalid or duplicate draft %s", key)
 			}
-			action, declared := r.owners[app].Manifest().Actions.Action(draft.Schema)
+			action, declared := actions.Action(draft.Schema)
 			if !declared || !action.New || action.Target != draft.Type {
 				return nil, fmt.Errorf("owner %s returned a draft outside its create declarations", app)
 			}
