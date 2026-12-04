@@ -5,6 +5,7 @@ import { MoreMenu } from "@astryxdesign/core/MoreMenu";
 import { type ComponentType, type ReactNode, lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { type Api, type Read, requestBlob, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
+import { usePageCommands } from "../commandScope";
 import { useRecordHref } from "../recordRoutes";
 import { navigate, usePath, useSearch } from "../router";
 import { balanceDrillOf } from "./listModel";
@@ -411,6 +412,16 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
     described?.create && !id ? { target: { object: described.type, id: "_new" } } : undefined,
   );
   const createAllowed = Boolean(described?.create) && createCheck.status === "ready" && Boolean(createCheck.data.allowed);
+  const currentPath = usePath();
+  const wantsCreate = new URLSearchParams(currentSearch).get("create") === "1";
+  useEffect(() => {
+    if (!wantsCreate || id || !createAllowed) return;
+    setCreating({});
+    const next = new URLSearchParams(currentSearch);
+    next.delete("create");
+    void navigate(currentPath + (next.size ? `?${next}` : ""), null, true);
+  }, [wantsCreate, id, createAllowed, currentSearch, currentPath]);
+  usePageCommands(!id && create && createAllowed ? [{ id: `create:${described?.type}`, label: t(create.title), run: () => setCreating({}) }] : []);
   const definition = useMemo(() => {
     if (!described) return pending;
     const effective = editRowsAllowed ? described : { ...described, edit: undefined, editable: new Set<string>() };

@@ -22,6 +22,10 @@ function recordPath(list: string, id?: string) {
   return id === undefined ? list : `${list}/${encodeURIComponent(id)}`;
 }
 
+function menuPages(group: Api.ApplicationMenuGroup): Api.ApplicationPage[] {
+  return [...group.entries, ...(group.groups ?? []).flatMap((sub) => sub.entries)];
+}
+
 export type RecordHome = (type: string, id: string) => string;
 
 export function useRecordHome(): RecordHome {
@@ -39,7 +43,8 @@ export function useRecordHref(waitForApplications = false): RecordHref | null {
   const views = useRead<Api.ApplicationView[]>("/v1/applications");
   const loaded = views.status === "ready" ? views.data : undefined;
   const resolve = useCallback((type: string, id?: string) => {
-    const pageIn = (view?: Api.ApplicationView) => view?.menu?.flatMap((group) => group.entries).find((entry) => entry.object === type);
+    const pageIn = (view?: Api.ApplicationView) =>
+      view?.menu?.flatMap(menuPages).find((entry) => entry.object === type && (!entry.kind || entry.kind === "page"));
     const page = pageIn(loaded?.find((view) => (view.name || view.app) === app));
     const owner = page || homes.has(type) ? undefined : loaded?.find((view) => pageIn(view));
     const list = page ? `/${app}/${page.name}` : owner ? `/${owner.name || owner.app}/${pageIn(owner)?.name}` : homeOf(homes, type);

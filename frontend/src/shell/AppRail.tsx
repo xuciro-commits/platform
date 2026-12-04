@@ -3,7 +3,7 @@ import { Divider } from "@astryxdesign/core/Divider";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { Kbd } from "@astryxdesign/core/Kbd";
-import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { ChevronDoubleRightIcon, MagnifyingGlassIcon, SparklesIcon } from "@heroicons/react/24/outline";
@@ -20,6 +20,7 @@ import { MemberMenu } from "./MemberMenu";
 
 const styles = stylex.create({
   rail: { backgroundColor: colorVars["--color-background-body"] },
+  middle: { minHeight: 0, scrollbarWidth: "none" },
 });
 
 const middle: RailGroup[] = ["installed", "build", "run"];
@@ -128,13 +129,17 @@ export function AppRail({
     </Tip>
   );
   return (
-    <VStack padding={2} paddingBlockStart={3} hAlign="center" vAlign="between" height="100%" xstyle={styles.rail}>
-      <VStack gap={4} hAlign="center">
+    <VStack padding={2} paddingBlockStart={3} gap={2} hAlign="center" height="100%" xstyle={styles.rail}>
+      <VStack gap={3} hAlign="center">
         {logo}
         <VStack gap={1} hAlign="center">
           {of("start")}
           {search}
           {assistant}
+        </VStack>
+      </VStack>
+      <StackItem size="fill">
+        <VStack gap={1} hAlign="center" isScrollable height="100%" xstyle={styles.middle}>
           {groups.map((links, index) => (
             <Fragment key={index}>
               <Divider />
@@ -142,7 +147,7 @@ export function AppRail({
             </Fragment>
           ))}
         </VStack>
-      </VStack>
+      </StackItem>
       <VStack gap={1} hAlign="center">
         {collapsed && (
           <VStack xstyle={motionStyles.popEnter}>

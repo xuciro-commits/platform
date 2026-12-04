@@ -1006,3 +1006,226 @@ test("workspace deletion and restore: delete into 30-day grace period blocking s
   expect(restoredRes.ok()).toBe(true);
   expect(await restoredRes.text()).toContain("Grace Keep");
 });
+
+
+test("multi-app shell and command palette: 11 active business apps and 80+ object types fold two-level menus, rank recent items, and reach entries or create within three keystrokes", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const tag = Date.now().toString(36).slice(-5);
+  const email = `shell11-${tag}@example.test`;
+  const wsId = `shell11-${tag}`;
+
+  const codeRes = await page.request.post("/v1/auth/email/code", {
+    headers: { "content-type": "application/json" },
+    data: { email },
+  });
+  expect(codeRes.ok()).toBe(true);
+  const mailRes = await page.request.get(`/v1/dev/mailbox?to=${encodeURIComponent(email)}`);
+  const code = ((await mailRes.json()) as { text: string }[]).at(-1)!.text.match(/\b(\d{6})\b/)![1];
+  const verifyRes = await page.request.post("/v1/auth/email/verify", {
+    headers: { "content-type": "application/json" },
+    data: { email, code },
+  });
+  const verified = (await verifyRes.json()) as { token: string };
+  const createRes = await page.request.post("/v1/auth/workspaces", {
+    headers: { authorization: `Bearer ${verified.token}`, "content-type": "application/json" },
+    data: { id: wsId, name: "Eleven Suite Desk" },
+  });
+  expect(createRes.status()).toBe(201);
+  const headers = { authorization: `Bearer ${verified.token}`, "platform-tenant": wsId, "content-type": "application/json" };
+  const me = (await (await page.request.get("/v1/me", { headers })).json()) as { principalId: string };
+
+  await page.goto("/");
+  await page.evaluate(({ token, tenant }) => {
+    sessionStorage.setItem("platform:session", JSON.stringify({ token, tenant }));
+  }, { token: verified.token, tenant: wsId });
+  await page.goto("/home/overview");
+  await submit(page, "platform.member.grant", "platform.member", me.principalId, { app: "build", role: "builder" });
+
+  const suite = [
+    { id: "crmx", title: "CRM Suite", count: 8 },
+    { id: "salesx", title: "Sales Suite", count: 8, quote: true },
+    { id: "purchx", title: "Purchasing Suite", count: 8, quote: true },
+    { id: "invx", title: "Inventory Suite", count: 8 },
+    { id: "qualx", title: "Quality Suite", count: 8 },
+    { id: "mfgx", title: "Manufacturing Suite", count: 8 },
+    { id: "acctx", title: "Accounting Suite", count: 8, extraOps: true },
+    { id: "hrx", title: "HR Suite", count: 7 },
+    { id: "assetsx", title: "Assets Suite", count: 7 },
+    { id: "projx", title: "Projects Suite", count: 6 },
+    { id: "deskx", title: "Helpdesk Suite", count: 6, subgroup: true },
+  ];
+
+  await page.evaluate(async (specs) => {
+    const session = JSON.parse(sessionStorage.getItem("platform:session")!);
+    const hdrs = { Authorization: `Bearer ${session.token}`, "Platform-Tenant": session.tenant, "Content-Type": "application/json" };
+    const [catalog, identity, declarations] = await Promise.all([
+      fetch("/v1/actions", { headers: hdrs }).then((r) => r.json()),
+      fetch("/v1/me", { headers: hdrs }).then((r) => r.json()),
+      fetch("/v1/declarations", { headers: hdrs }).then((r) => r.json()),
+    ]);
+    const actionMap = new Map<string, { schemaVersion: { family: string; version: string } }>(
+      catalog.map((a: { schema: string; schemaVersion: { family: string; version: string } }) => [a.schema, a]),
+    );
+    const authMap = new Map<string, string>(
+      declarations.map((d: { dataClass: string; authorityId: string }) => [d.dataClass, d.authorityId]),
+    );
+    const sendSub = async (schema: string, targetType: string, targetId: string, payload: Record<string, unknown>) => {
+      const action = actionMap.get(schema)!;
+      const bytes = new TextEncoder().encode(JSON.stringify(payload));
+      const encoded = btoa(String.fromCharCode(...bytes));
+      const res = await fetch("/v1/submissions", {
+        method: "POST",
+        headers: { ...hdrs, "Platform-Schema-Version": action.schemaVersion.version },
+        body: JSON.stringify({
+          tenantId: identity.tenantId,
+          principalId: identity.principalId,
+          authority: authMap.get(targetType) ?? "build",
+          target: { type: targetType, id: targetId },
+          schema: { name: schema, version: action.schemaVersion.family },
+          idempotencyKey: crypto.randomUUID(),
+          payload: encoded,
+        }),
+      });
+      if (!res.ok) throw new Error(`${schema} ${targetId}: ${res.status} ${await res.text()}`);
+    };
+
+    for (const spec of specs) {
+      await sendSub("build.app.create", "build.app", spec.id, { name: spec.id, title: spec.title });
+      const types: string[] = [];
+      for (let i = 1; i <= spec.count; i += 1) {
+        const objName = spec.quote && i === 1 ? "quote"
+          : spec.subgroup && i === 1 ? "ticket"
+          : spec.subgroup && i === 2 ? "auditlog"
+          : `obj${i}`;
+        const objTitle = spec.id === "salesx" && objName === "quote" ? "Sales Quotation"
+          : spec.id === "purchx" && objName === "quote" ? "Purchasing Quotation"
+          : spec.subgroup && objName === "ticket" ? "Support Ticket"
+          : spec.subgroup && objName === "auditlog" ? "Ticket Audit Log"
+          : `${spec.title} Record ${i}`;
+        const fullType = `${spec.id}.${objName}`;
+        types.push(fullType);
+        await sendSub("build.object.create", "build.object", fullType, {
+          name: objName,
+          project: spec.id,
+          title: objTitle,
+          plural: `${objTitle}s`,
+          display: "title",
+          fields: [{ name: "title", title: "Title", type: "text", required: true, search: true }],
+        });
+        await sendSub("build.object.publish", "build.object", fullType, {});
+      }
+      const groups = spec.extraOps
+        ? [
+            { id: "overview", title: "Overview", pages: types.slice(0, 4) },
+            { id: "additional", title: "Additional operations", pages: types.slice(4) },
+          ]
+        : spec.subgroup
+          ? [
+              {
+                id: "overview",
+                title: "Overview",
+                pages: [types[0], ...types.slice(2)],
+                groups: [{ id: "audit-sub", title: "Archive & audit", collapsed: true, pages: [types[1]] }],
+              },
+            ]
+          : [{ id: "overview", title: "Overview", pages: types }];
+      await sendSub("build.app.edit", "build.app", spec.id, { pages: types, groups });
+      await sendSub("build.app.publish", "build.app", spec.id, {});
+    }
+  }, suite);
+
+  const entities = (await (await page.request.get("/v1/entities", { headers })).json()) as { type: string }[];
+  expect(entities.length).toBeGreaterThanOrEqual(80);
+
+  await submit(page, "work.view.save", "work.view", "VIEW-ESC", {
+    title: "Escalated field tickets",
+    entity: "deskx.ticket",
+    state: JSON.stringify({ version: 1, layout: "table", columns: ["title"], filters: [], sort: [], group: "none", search: "urgent" }),
+  });
+
+  await page.goto("/crmx/crmx.obj1");
+  const searchBtn = page.getByRole("button", { name: "Search", exact: true });
+  const accountBtn = page.getByRole("button", { name: "Account", exact: true });
+  await expect(searchBtn).toBeVisible();
+  await expect(accountBtn).toBeVisible();
+  for (const spec of suite) {
+    await expect(page.getByRole("link", { name: spec.title, exact: true })).toHaveCount(1);
+  }
+  const searchBox = await searchBtn.boundingBox();
+  const accountBox = await accountBtn.boundingBox();
+  expect(searchBox!.y).toBeGreaterThanOrEqual(0);
+  expect(accountBox!.y + accountBox!.height).toBeLessThanOrEqual(720);
+
+  await page.goto("/acctx/acctx.obj1");
+  const nav = page.getByRole("navigation", { name: "Primary navigation" });
+  const expandAdditional = nav.getByRole("button", { name: "Expand Additional operations", exact: true });
+  await expect(expandAdditional).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Accounting Suite Record 5s", exact: true })).toHaveCount(0);
+  await expandAdditional.click();
+  await expect(nav.getByRole("link", { name: "Accounting Suite Record 5s", exact: true })).toBeVisible();
+  await page.reload();
+  await expect(nav.getByRole("link", { name: "Accounting Suite Record 5s", exact: true })).toBeVisible();
+
+  await page.goto("/deskx/deskx.ticket");
+  await expect(nav.getByRole("button", { name: "Archive & audit", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Ticket Audit Logs", exact: true })).toHaveCount(0);
+  await page.goto("/deskx/deskx.auditlog");
+  await expect(nav.getByRole("link", { name: "Ticket Audit Logs", exact: true })).toBeVisible();
+
+  await page.goto("/salesx/salesx.quote");
+  await expect(page.getByRole("heading", { level: 1, name: "Sales Quotations", exact: true })).toBeVisible();
+  await page.goto("/deskx/deskx.ticket");
+  await expect(page.getByRole("heading", { level: 1, name: "Support Tickets", exact: true })).toBeVisible();
+  await page.goto("/home/overview");
+  await expect(page.getByRole("heading", { level: 1, name: "Overview", exact: true })).toBeVisible();
+
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  const input = palette.getByRole("combobox", { name: "Search", exact: true });
+
+  await page.keyboard.press("ControlOrMeta+K");
+  await expect(palette.getByRole("group", { name: "Recent" }).getByRole("option", { name: "Support Tickets", exact: true })).toBeVisible();
+  await input.press("Enter");
+  await expect(page).toHaveURL(/\/deskx\/deskx\.ticket$/);
+
+  await page.goto("/home/overview");
+  await page.keyboard.press("ControlOrMeta+K");
+  await expect(palette.getByRole("group", { name: "Recent" }).getByRole("option", { name: "Sales Quotations", exact: true })).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/salesx\/salesx\.quote$/);
+
+  await page.goto("/home/overview");
+  await page.keyboard.press("ControlOrMeta+K");
+  await input.fill("Quotation");
+  await expect(palette.getByRole("option", { name: "Sales Quotations", exact: true })).toBeVisible();
+  await input.press("Enter");
+  await expect(page).toHaveURL(/\/salesx\/salesx\.quote$/);
+
+  await page.keyboard.press("ControlOrMeta+K");
+  await input.fill("Escalated field");
+  await expect(palette.getByRole("option", { name: "Escalated field tickets", exact: true })).toBeVisible();
+  await input.press("Enter");
+  await expect(page).toHaveURL(/\/deskx\/deskx\.ticket\?.*saved=VIEW-ESC/);
+
+  await page.keyboard.press("ControlOrMeta+K");
+  await input.fill("+");
+  await expect(palette.getByRole("option", { name: /support ticket/i }).first()).toBeVisible();
+  await input.press("Enter");
+  const createTicketDialog = page.getByRole("dialog", { name: /support ticket/i });
+  await expect(createTicketDialog.getByRole("textbox", { name: /^Title/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(createTicketDialog).toBeHidden();
+
+  await page.goto("/home/overview");
+  await page.keyboard.press("ControlOrMeta+K");
+  await input.fill("+Sales Quotation");
+  await expect(palette.getByRole("option", { name: /sales quotation/i }).first()).toBeVisible();
+  await input.press("Enter");
+  await expect(page).toHaveURL(/\/salesx\/salesx\.quote$/);
+  const createQuoteDialog = page.getByRole("dialog", { name: /sales quotation/i });
+  await createQuoteDialog.getByRole("textbox", { name: /^Title/ }).fill("Q-THREE-KEYS");
+  await createQuoteDialog.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Q-THREE-KEYS", exact: true })).toBeVisible();
+});

@@ -32,6 +32,7 @@ import { motionStyles } from "../pages/motion";
 const AppDashboard = lazy(() => import("../pages/AppDashboard").then((module) => ({ default: module.AppDashboard })));
 const SettingsTables = lazy(() => import("../pages/SettingsTables").then((module) => ({ default: module.SettingsTables })));
 const NotePage = lazy(() => import("../pages/NotePage").then((module) => ({ default: module.NotePage })));
+const emptyEntities: Api.EntityInfo[] = [];
 
 function menuEntries(entries: Api.ApplicationPage[] | undefined, entities: Api.EntityInfo[]): NavItem[] {
   return (entries ?? []).flatMap((page): NavItem[] => {
@@ -205,7 +206,7 @@ export function Shell() {
     );
   }
   return (
-    <CommandSearch app={navApp} item={navItem ?? sectionItems(navApp.sections[0])[0]} apps={available} tenant={session.tenant}>
+    <CommandSearch app={navApp} item={navItem ?? sectionItems(navApp.sections[0])[0]} apps={available} entities={entities.status === "ready" ? entities.data : emptyEntities} object={object || undefined} tenant={session.tenant}>
       <AppShell
         contentPadding={0}
         sideNav={<Navigation app={navApp} item={navItem} apps={available} object={object || undefined} listPath={listPath} />}

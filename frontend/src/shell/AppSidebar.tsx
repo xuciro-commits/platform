@@ -10,10 +10,10 @@ import { SideNav, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav
 import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { useToast } from "@astryxdesign/core/Toast";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
-import { BookmarkSquareIcon, ChevronDoubleLeftIcon, FolderIcon, TrashIcon } from "@heroicons/react/24/outline";
+import { BookmarkSquareIcon, ChevronDoubleLeftIcon, ChevronDownIcon, ChevronRightIcon, FolderIcon, TrashIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
-import { type App, type NavItem, pathOf } from "../apps";
+import { useMemo, useState } from "react";
+import { type App, type NavItem, pathOf, sectionItems } from "../apps";
 import { type Api, reread, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
 import { navigate, useSearch } from "../router";
@@ -25,6 +25,16 @@ const styles = stylex.create({
   sidebar: { backgroundColor: colorVars["--color-background-body"] },
 });
 
+function readCollapsed(storageKey: string): Record<string, boolean> {
+  if (!storageKey) return {};
+  try {
+    const raw = localStorage.getItem(storageKey);
+    return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
 export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDrawer }: { app: App; item?: NavItem; apps: App[]; object?: string; listPath?: string; onCollapse?: () => void; inDrawer?: boolean }) {
   const selected = new URLSearchParams(useSearch()).get("saved");
   const domain = object ? encodeURIComponent(JSON.stringify([["entity", "=", object]])) : "";
@@ -32,28 +42,19 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
   const preferences = useRead<Api.RecordPage>(object ? "/v1/records/work.viewpreference?limit=200" : null);
   const me = useRead<Api.MeView>("/v1/me");
   const storageKey = me.status === "ready" ? `platform:nav-collapsed:${me.data.tenantId}:${me.data.principalId}:${app.id}` : "";
-  const [collapsedMap, setCollapsedMap] = useState<Record<string, boolean>>({});
-  useEffect(() => {
-    if (!storageKey) return;
-    try {
-      const savedState = localStorage.getItem(storageKey);
-      setCollapsedMap(savedState ? (JSON.parse(savedState) as Record<string, boolean>) : {});
-    } catch {
-      setCollapsedMap({});
-    }
-  }, [storageKey]);
+  const [revision, setRevision] = useState(0);
+  const collapsedMap = useMemo(() => readCollapsed(storageKey), [storageKey, revision]);
   const setGroupCollapsed = (groupId: string, next: boolean) => {
-    setCollapsedMap((prev) => {
-      const updated = { ...prev, [groupId]: next };
-      if (storageKey) {
-        try {
-          localStorage.setItem(storageKey, JSON.stringify(updated));
-        } catch {
-          return updated;
-        }
+    if (storageKey) {
+      try {
+        const updated = { ...readCollapsed(storageKey), [groupId]: next };
+        localStorage.setItem(storageKey, JSON.stringify(updated));
+      } catch {
+        setRevision((value) => value + 1);
+        return;
       }
-      return updated;
-    });
+    }
+    setRevision((value) => value + 1);
   };
   const catalog = useRead<Api.Action[]>(app.packageId && app.hasDemo ? "/v1/actions" : null);
   const clearDemo = catalog.status === "ready" ? catalog.data.find((action) => action.schema === "platform.package.clear-demo") : undefined;
@@ -111,41 +112,59 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
   return (
     <>
       <SideNav aria-label={t("Primary navigation")} header={header} footer={footer} xstyle={onCollapse && styles.sidebar}>
-        {app.sections.map((section) => (
-          <SideNavSection key={section.id ?? section.title} title={t(section.title)}>
-            {section.items.map((entry) => (
-              <SideNavItem
-                key={entry.id}
-                label={t(entry.label)}
-                icon={entry.icon}
-                href={pathOf(app, entry)}
-                isSelected={entry.id === item?.id}
-              />
-            ))}
-            {(section.groups ?? []).map((group) => {
-              const containsActive = group.items.some((entry) => entry.id === item?.id);
-              const isCollapsed = containsActive ? false : (collapsedMap[group.id] ?? Boolean(group.collapsed));
-              return (
+        {app.sections.map((section) => {
+          const sectionKey = `section:${section.id ?? section.title}`;
+          const canFold = Boolean(section.title) && (app.sections.length > 1 || Boolean(section.collapsed));
+          const defaultFolded = Boolean(section.collapsed) || (app.group === "installed" && section.title === "Additional operations");
+          const sectionActive = sectionItems(section).some((entry) => entry.id === item?.id);
+          const sectionCollapsed = canFold && !sectionActive && (collapsedMap[sectionKey] ?? defaultFolded);
+          const sectionTitle = section.title ? t(section.title) : "";
+          const sectionToggle = canFold ? (
+            <IconButton
+              variant="ghost"
+              size="sm"
+              aria-expanded={!sectionCollapsed}
+              label={t(sectionCollapsed ? "Expand {section}" : "Collapse {section}").replace("{section}", sectionTitle)}
+              icon={<Icon icon={sectionCollapsed ? ChevronRightIcon : ChevronDownIcon} size="sm" />}
+              onClick={() => setGroupCollapsed(sectionKey, !sectionCollapsed)}
+            />
+          ) : undefined;
+          return (
+            <SideNavSection key={section.id ?? section.title} title={sectionTitle} endContent={sectionToggle}>
+              {!sectionCollapsed && section.items.map((entry) => (
                 <SideNavItem
-                  key={group.id}
-                  label={t(group.title)}
-                  icon={FolderIcon}
-                  collapsible={{ isCollapsed, onCollapsedChange: (next) => setGroupCollapsed(group.id, next) }}
-                >
-                  {group.items.map((entry) => (
-                    <SideNavItem
-                      key={entry.id}
-                      label={t(entry.label)}
-                      icon={entry.icon}
-                      href={pathOf(app, entry)}
-                      isSelected={entry.id === item?.id}
-                    />
-                  ))}
-                </SideNavItem>
-              );
-            })}
-          </SideNavSection>
-        ))}
+                  key={entry.id}
+                  label={t(entry.label)}
+                  icon={entry.icon}
+                  href={pathOf(app, entry)}
+                  isSelected={entry.id === item?.id}
+                />
+              ))}
+              {!sectionCollapsed && (section.groups ?? []).map((group) => {
+                const containsActive = group.items.some((entry) => entry.id === item?.id);
+                const isCollapsed = containsActive ? false : (collapsedMap[group.id] ?? Boolean(group.collapsed));
+                return (
+                  <SideNavItem
+                    key={group.id}
+                    label={t(group.title)}
+                    icon={FolderIcon}
+                    collapsible={{ isCollapsed, onCollapsedChange: (next) => setGroupCollapsed(group.id, next) }}
+                  >
+                    {group.items.map((entry) => (
+                      <SideNavItem
+                        key={entry.id}
+                        label={t(entry.label)}
+                        icon={entry.icon}
+                        href={pathOf(app, entry)}
+                        isSelected={entry.id === item?.id}
+                      />
+                    ))}
+                  </SideNavItem>
+                );
+              })}
+            </SideNavSection>
+          );
+        })}
         {object && listPath && saved.length > 0 && (
           <SideNavSection title={t("Saved views")}>
             {saved.map((view) => (
