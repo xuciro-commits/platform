@@ -577,11 +577,17 @@ func CodeReleaseAssets(resolver publication.Resolver, manifest platform.Manifest
 }
 
 func (p Planner) Assets(builderAssets []platform.ReleaseAsset, replaceBuilder bool) ([]platform.ReleaseAsset, error) {
-	registry, err := p.Registry()
-	if err != nil {
-		return nil, err
+	buildAll := func() ([]platform.ReleaseAsset, error) {
+		registry, err := p.Registry()
+		if err != nil {
+			return nil, err
+		}
+		return registry.ReleaseAssets()
 	}
-	available, err := registry.ReleaseAssets()
+	if !replaceBuilder && len(builderAssets) == 0 {
+		return p.Cache.ReleaseAssets(p.Generation, p.Resources, buildAll)
+	}
+	available, err := buildAll()
 	if err != nil {
 		return nil, err
 	}
@@ -745,20 +751,27 @@ func (p Planner) Preview(drafts []build.JointDraftRef, member platform.Member) (
 }
 
 type Planner struct {
-	Definitions []platform.Definition
-	Registry    func() (*publication.AssetRegistry, error)
-	Resolver    publication.Resolver
-	Drafts      build.ConstructionDrafts
-	Validate    func(protocol.ReleaseCandidate, platform.Member, time.Time) error
-	withReview  bool
+	Definitions           []platform.Definition
+	Registry              func() (*publication.AssetRegistry, error)
+	Resolver              publication.Resolver
+	Drafts                build.ConstructionDrafts
+	Validate              func(protocol.ReleaseCandidate, platform.Member, time.Time) error
+	Cache                 *DefinitionPlanCache
+	Generation, Resources uint64
+	withReview            bool
 }
 
 func (p Planner) WithBindings(roots []platform.AssetRef, available []platform.ReleaseAsset, fixed []platform.AssetRef) (protocol.ReleaseCandidate, error) {
-	registry, err := p.Registry()
-	if err != nil {
-		return protocol.ReleaseCandidate{}, err
-	}
-	return CandidateWithBindings(p.Resolver, roots, available, fixed, registry.ResolvePinned)
+	var registry *publication.AssetRegistry
+	return CandidateWithBindings(p.Resolver, roots, available, fixed, func(ref platform.AssetRef, version string, content ...string) (platform.ReleaseAsset, error) {
+		if registry == nil {
+			var err error
+			if registry, err = p.Registry(); err != nil {
+				return platform.ReleaseAsset{}, err
+			}
+		}
+		return registry.ResolvePinned(ref, version, content...)
+	})
 }
 
 func (p Planner) PreviewWithActions(drafts []build.JointDraftRef, member platform.Member) (ReleasePreview, error) {

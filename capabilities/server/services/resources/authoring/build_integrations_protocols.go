@@ -43,11 +43,25 @@ func (b *Build) checkObjectProtocols(object ontology.Object) error {
 	})
 }
 
-func (b *Build) consumedProtocols() []platform.Consumption {
-	out := []platform.Consumption{}
-	if b.host != nil {
-		out = b.host.BuildProcessConsumptions()
+func (b *Build) consumedProtocols(installed []platform.Consumption) []platform.Consumption {
+	if b.host == nil {
+		return slices.Clone(installed)
 	}
+	out := b.host.BuildProcessConsumptions()
+	if len(out) == 0 {
+		return slices.Clone(installed)
+	}
+	for _, item := range installed {
+		if !slices.ContainsFunc(out, func(c platform.Consumption) bool { return c.Protocol == item.Protocol }) {
+			out = append(out, item)
+		}
+	}
+	slices.SortFunc(out, func(a, b platform.Consumption) int { return strings.Compare(a.Protocol, b.Protocol) })
+	return out
+}
+
+func (b *Build) installedConsumedProtocols() []platform.Consumption {
+	out := []platform.Consumption{}
 
 	addConsumed := func(spec *platform.RuleReadSpec) {
 		if spec == nil {

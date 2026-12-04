@@ -55,6 +55,12 @@ func (t *Tenant) applicationContext() appowner.Context {
 	return appowner.Context{Tenant: t.ID, Resolver: PublicationResolver(), Admit: t.Admits, Definitions: t.Definitions, Entity: t.Entity, App: t.App,
 		Assets: func() ([]platform.ReleaseAsset, error) { return t.releaseAssetsLocked(nil, false) }, Candidate: t.releases.Candidate,
 		Candidates: func() map[string]json.RawMessage { return t.releases.Candidates() }, CloseCandidate: t.candidateWithBindings,
+		AppCandidate: func(rel string, app platform.AssetRef, pool []platform.ReleaseAsset) (protocol.ReleaseCandidate, bool) {
+			cache, gen, res := t.planCache()
+			return cache.AppCandidate(gen, res, rel, app, func() (protocol.ReleaseCandidate, error) {
+				return t.candidateWithBindings([]platform.AssetRef{app}, pool, []platform.AssetRef{app})
+			})
+		},
 		Rows: func(m platform.Member, typ string, q platform.Query, at time.Time) ([]any, *platform.Error) {
 			page, err := t.objectOwner(t.Projection).SelectionFrom(t.Projection, m, typ, q, at)
 			return page.Records, err

@@ -18,8 +18,12 @@ import (
 	"platformserver/kernel/records"
 	persistence "platformserver/kernel/store"
 	"platformserver/platform"
+	"platformserver/services/actions"
+	automation "platformserver/services/automate/runtime"
+	"platformserver/services/ontology"
 	build "platformserver/services/resources/authoring"
 	controlowner "platformserver/services/security/control"
+	"platformserver/services/work"
 )
 
 func TestInvariantK13ConsoleForksRetainMembersProfilesAndDelegations(t *testing.T) {
@@ -564,5 +568,55 @@ func TestInvariantK13PlatformAcceptanceVisibleOnNextRead(t *testing.T) {
 	settingsRec := doGet("/v1/settings")
 	if settingsRec.Code != http.StatusOK || !bytes.Contains(settingsRec.Body.Bytes(), []byte(`"zh-CN"`)) {
 		t.Fatalf("GET /v1/settings immediately after platform.setting.set missed zh-CN: status=%d body=%s", settingsRec.Code, settingsRec.Body.String())
+	}
+}
+
+func TestInvariantK13FlowPlansFollowPublishedReadImages(t *testing.T) {
+	flowApps := func(id string) []platform.Service {
+		return []platform.Service{work.New(id, actions.NewAuthority), automation.New(id, actions.NewAuthority, PublicationResolver())}
+	}
+	live := newInvariantTenantWithApps(t, "invariant-flow-plans", flowApps("invariant-flow-plans"))
+	obj := invariantObject("alpha", "Alpha")
+	obj["states"] = []ontology.State{{Name: "open", Title: "Open"}}
+	live.accept(t, "build.object.create", build.ObjectType, "OBJECT", obj)
+	live.accept(t, "build.object.publish", build.ObjectType, "OBJECT", map[string]any{})
+	live.accept(t, "build.process.create", protocol.ProcessType, "PROC", map[string]any{
+		"name": "watchalpha", "title": "Watch alpha", "object": "invariantproject.alpha", "when": "open",
+		"steps": []protocol.ProcessStep{
+			{Name: "mark", Kind: "action", Act: "edit", Inputs: map[string]platform.Binding{"note": {Source: "literal", Value: platform.Raw("Watched")}}},
+		},
+	})
+	live.accept(t, protocol.SchemaProcess, protocol.ProcessType, "PROC", map[string]any{})
+
+	image := live.readImage.Load()
+	left, err := image.state.forkReadState(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	right, err := image.state.forkReadState(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := (hostView{t: left}).BindFlow(build.ID, "watchalpha", 1, protocol.FlowBinding{})
+	if err != nil || first.Dependencies == "" || len(first.Assets) == 0 {
+		t.Fatalf("published flow has no closed dependency binding: %+v, %v", first, err)
+	}
+	wantDeps := first.Dependencies
+	wantAsset := first.Assets[0]
+	first.Assets[0].Name = "mutated-by-caller"
+	second, err := (hostView{t: right}).BindFlow(build.ID, "watchalpha", 1, protocol.FlowBinding{})
+	if err != nil || second.Dependencies != wantDeps || second.Assets[0] != wantAsset {
+		t.Fatalf("flow plan cache leaked caller slice mutation or rebuilt differently: %+v, %v", second, err)
+	}
+
+	live.accept(t, "build.object.edit", build.ObjectType, "OBJECT", map[string]any{"title": "Alpha v2"})
+	live.accept(t, "build.object.publish", build.ObjectType, "OBJECT", map[string]any{})
+	updatedScope, err := live.readImage.Load().state.forkReadState(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := (hostView{t: updatedScope}).BindFlow(build.ID, "watchalpha", 1, protocol.FlowBinding{})
+	if err != nil || updated.Dependencies == wantDeps {
+		t.Fatalf("object publication did not invalidate cached flow binding: before=%s after=%+v err=%v", wantDeps, updated, err)
 	}
 }

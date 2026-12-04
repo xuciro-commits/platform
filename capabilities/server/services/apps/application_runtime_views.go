@@ -24,6 +24,7 @@ type Context struct {
 	Candidate           func(string) (protocol.ReleaseCandidate, error)
 	Candidates          func() map[string]json.RawMessage
 	CloseCandidate      func([]platform.AssetRef, []platform.ReleaseAsset, []platform.AssetRef) (protocol.ReleaseCandidate, error)
+	AppCandidate        func(string, platform.AssetRef, []platform.ReleaseAsset) (protocol.ReleaseCandidate, bool)
 	Rows                func(platform.Member, string, platform.Query, time.Time) ([]any, *platform.Error)
 	Computations        func(platform.Member) []Computation
 	Effects             func(platform.Member) ([]platform.Effect, *platform.Error)
@@ -271,6 +272,7 @@ func (ctx Context) Bind(resource platform.AssetRef, release, dependencies string
 	if err != nil {
 		return nil, err
 	}
+	cacheRelease := ""
 	if release != "" && dependencies != "" {
 		candidate, err := ctx.Candidate(release)
 		if err != nil {
@@ -278,6 +280,7 @@ func (ctx Context) Bind(resource platform.AssetRef, release, dependencies string
 		}
 		if slices.ContainsFunc(candidate.Assets, func(a platform.ReleaseAsset) bool { return a.Ref == resource }) {
 			available = candidate.Assets
+			cacheRelease = release
 		}
 	}
 	lookup := map[platform.AssetRef]platform.ReleaseAsset{}
@@ -302,8 +305,13 @@ func (ctx Context) Bind(resource platform.AssetRef, release, dependencies string
 		if !uses {
 			continue
 		}
-		candidate, err := ctx.CloseCandidate([]platform.AssetRef{root.Ref}, available, []platform.AssetRef{root.Ref})
-		if err != nil {
+		var candidate protocol.ReleaseCandidate
+		if ctx.AppCandidate != nil {
+			var ok bool
+			if candidate, ok = ctx.AppCandidate(cacheRelease, root.Ref, available); !ok {
+				continue
+			}
+		} else if candidate, err = ctx.CloseCandidate([]platform.AssetRef{root.Ref}, available, []platform.AssetRef{root.Ref}); err != nil {
 			continue
 		}
 		if dependencies != "" {

@@ -107,23 +107,25 @@ func (r *AssetRegistry) freezeAsset(asset platform.ReleaseAsset) (platform.Relea
 	if asset.ContractVersion < 1 || asset.SourceVersion == "" {
 		return platform.ReleaseAsset{}, fmt.Errorf("asset %s has no pinned source or contract", asset.Ref)
 	}
-	body, err := CanonicalAssetBody(asset.Body)
-	if err != nil {
-		return platform.ReleaseAsset{}, fmt.Errorf("asset %s: %w", asset.Ref, err)
-	}
-	asset.Body = body
-	asset.Requires = slices.Clone(asset.Requires)
-	for _, ref := range asset.Requires {
-		if err := ref.Check(); err != nil {
+	return r.resolver.FreezeAsset(asset, func() (platform.ReleaseAsset, error) {
+		body, err := CanonicalAssetBody(asset.Body)
+		if err != nil {
+			return platform.ReleaseAsset{}, fmt.Errorf("asset %s: %w", asset.Ref, err)
+		}
+		asset.Body = body
+		asset.Requires = slices.Clone(asset.Requires)
+		for _, ref := range asset.Requires {
+			if err := ref.Check(); err != nil {
+				return platform.ReleaseAsset{}, err
+			}
+		}
+		slices.SortFunc(asset.Requires, CompareAssetRef)
+		asset.Requires = slices.Compact(asset.Requires)
+		if err := r.resolver.CheckAssetDependencies(asset); err != nil {
 			return platform.ReleaseAsset{}, err
 		}
-	}
-	slices.SortFunc(asset.Requires, CompareAssetRef)
-	asset.Requires = slices.Compact(asset.Requires)
-	if err := r.resolver.CheckAssetDependencies(asset); err != nil {
-		return platform.ReleaseAsset{}, err
-	}
-	return asset, nil
+		return asset, nil
+	})
 }
 
 func (r *AssetRegistry) ReleaseAssets() ([]platform.ReleaseAsset, error) {

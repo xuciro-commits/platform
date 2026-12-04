@@ -40,7 +40,7 @@ func decideOnImage[T any](t *Tenant, ctx context.Context, holder string, prepare
 		return
 	}
 	attempts := 0
-	if holder == "import" || holder == "work" || strings.HasPrefix(holder, "submit platform.package.") || holder == "submit build.object.publish" || holder == "submit build.release.publish" {
+	if holder == "import" || holder == "work" || holder == "submit build.object.publish" || holder == "submit build.release.publish" {
 		attempts = 1
 	}
 	return runtimekernel.ImageDecision[T, preparedAccepted]{
@@ -53,7 +53,7 @@ func decideOnImage[T any](t *Tenant, ctx context.Context, holder string, prepare
 		Unavailable: func() bool { return t.recordReadRefusal() != nil || t.businessStopped() },
 		Load: func() (func() (T, preparedAccepted, *platform.Error, error), func(preparedAccepted) string) {
 			image := t.readImage.Load()
-			if image == nil {
+			if image == nil || strings.HasPrefix(holder, "submit platform.package.") {
 				return nil, nil
 			}
 			return func() (T, preparedAccepted, *platform.Error, error) { return attempt(image.state) },

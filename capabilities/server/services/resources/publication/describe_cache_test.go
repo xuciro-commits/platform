@@ -75,3 +75,49 @@ func TestDescribeWithAndWithoutCacheAgree(t *testing.T) {
 		}
 	}
 }
+
+func TestDescribeCacheFreezeAndPublishedBundleCopySlices(t *testing.T) {
+	resolver := Resolver{Describes: NewDescribeCache()}
+	asset := platform.ReleaseAsset{
+		Ref:             platform.AssetRef{App: "crm", Kind: platform.AssetObject, Name: "crm.lead"},
+		SourceVersion:   "1",
+		ContractVersion: 1,
+		Body:            json.RawMessage(`{"name":"lead"}`),
+	}
+	freezeCalls := 0
+	frozen1, err := resolver.FreezeAsset(asset, func() (platform.ReleaseAsset, error) {
+		freezeCalls++
+		out := asset
+		out.Requires = []platform.AssetRef{{App: "party", Kind: platform.AssetObject, Name: "party.organization"}}
+		return out, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	frozen1.Body[0] = 'X'
+	frozen1.Requires[0].Name = "mutated"
+	frozen2, err := resolver.FreezeAsset(asset, func() (platform.ReleaseAsset, error) {
+		freezeCalls++
+		return asset, nil
+	})
+	if err != nil || freezeCalls != 1 || string(frozen2.Body) != `{"name":"lead"}` || frozen2.Requires[0].Name != "party.organization" {
+		t.Fatalf("freeze cache did not isolate caller mutations: calls=%d got=%+v err=%v", freezeCalls, frozen2, err)
+	}
+
+	bundleCalls := 0
+	bundle1, err := resolver.PublishedBundle("object", "1", "LEAD", `{"id":"LEAD","name":"lead"}`, func() ([]platform.ReleaseAsset, error) {
+		bundleCalls++
+		return []platform.ReleaseAsset{asset}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle1[0].Body[0] = 'Y'
+	bundle2, err := resolver.PublishedBundle("object", "1", "LEAD", `{"id":"LEAD","name":"lead"}`, func() ([]platform.ReleaseAsset, error) {
+		bundleCalls++
+		return nil, errors.New("unexpected rebuild")
+	})
+	if err != nil || bundleCalls != 1 || string(bundle2[0].Body) != `{"name":"lead"}` {
+		t.Fatalf("bundle cache did not isolate caller mutations: calls=%d got=%+v err=%v", bundleCalls, bundle2, err)
+	}
+}

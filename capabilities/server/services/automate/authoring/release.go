@@ -68,16 +68,23 @@ func (o *Owner) ProcessAssets(processes []runtimeprotocol.Process, sourceVersion
 		if record.Published == "" {
 			continue
 		}
-		image, _ := json.Marshal(record)
-		saved, err := ReadProcessImage(image)
+		key := record.ID + "\x00" + record.State + "\x00" + strconv.Itoa(record.Version)
+		bundle, err := o.resolver.PublishedBundle("flow", sourceVersion, key, strings.Join(append([]string{record.Published}, record.Versions...), "\x00"), func() ([]platform.ReleaseAsset, error) {
+			image, _ := json.Marshal(record)
+			saved, err := ReadProcessImage(image)
+			if err != nil {
+				return nil, err
+			}
+			asset, err := o.processReleaseAsset(saved, sourceVersion)
+			if err != nil {
+				return nil, err
+			}
+			return []platform.ReleaseAsset{asset}, nil
+		})
 		if err != nil {
 			return nil, err
 		}
-		asset, err := o.processReleaseAsset(saved, sourceVersion)
-		if err != nil {
-			return nil, err
-		}
-		assets = append(assets, asset)
+		assets = append(assets, bundle[0])
 	}
 	return assets, nil
 }

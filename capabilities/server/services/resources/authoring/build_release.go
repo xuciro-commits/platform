@@ -220,7 +220,7 @@ func (b *Build) releaseAssets(objects []ontology.Object, pages []protocol.Page, 
 		assets = append(assets, asset)
 		return nil
 	}
-	if err := ontology.AppendObjectAssets(objects, sourceVersion, add, b.resolver.WithDependencies, func(object ontology.Object) []platform.Action {
+	if err := ontology.AppendObjectAssets(b.resolver, objects, sourceVersion, add, b.resolver.WithDependencies, func(object ontology.Object) []platform.Action {
 		return objectActions(object, Entity(object))
 	}, func(object ontology.Object, version string) (platform.ReleaseAsset, error) {
 		return b.apps.PageAssetFromView(b.application.ObjectPage(object, ID), version)
@@ -239,10 +239,17 @@ func (b *Build) releaseAssets(objects []ontology.Object, pages []protocol.Page, 
 		if saved.ID != record.ID {
 			return nil, fmt.Errorf("published page %s belongs to another record", record.ID)
 		}
-		asset, err := b.apps.PageAsset(saved, sourceVersion)
+		bundle, err := b.resolver.PublishedBundle("page", sourceVersion, record.ID, record.Published, func() ([]platform.ReleaseAsset, error) {
+			asset, err := b.apps.PageAsset(saved, sourceVersion)
+			if err != nil {
+				return nil, err
+			}
+			return []platform.ReleaseAsset{asset}, nil
+		})
 		if err != nil {
 			return nil, err
 		}
+		asset := bundle[0]
 		if generated := (platform.AssetRef{App: ID, Kind: platform.AssetPage, Name: strings.TrimPrefix(saved.Object, ID+".")}); generated != asset.Ref && strings.HasSuffix(saved.Object, "."+saved.Name) {
 			if i, exists := index[generated]; exists {
 				delete(index, generated)
@@ -258,18 +265,24 @@ func (b *Build) releaseAssets(objects []ontology.Object, pages []protocol.Page, 
 		if record.Archived || record.Published == "" {
 			continue
 		}
-		var saved protocol.Application
-		if err := json.Unmarshal([]byte(record.Published), &saved); err != nil {
-			return nil, fmt.Errorf("invalid published application %s: %w", record.ID, err)
-		}
-		if saved.ID != record.ID {
-			return nil, fmt.Errorf("published application %s belongs to another record", record.ID)
-		}
-		asset, err := b.apps.ApplicationAsset(saved, sourceVersion)
+		bundle, err := b.resolver.PublishedBundle("app", sourceVersion, record.ID, record.Published, func() ([]platform.ReleaseAsset, error) {
+			var saved protocol.Application
+			if err := json.Unmarshal([]byte(record.Published), &saved); err != nil {
+				return nil, fmt.Errorf("invalid published application %s: %w", record.ID, err)
+			}
+			if saved.ID != record.ID {
+				return nil, fmt.Errorf("published application %s belongs to another record", record.ID)
+			}
+			asset, err := b.apps.ApplicationAsset(saved, sourceVersion)
+			if err != nil {
+				return nil, err
+			}
+			return []platform.ReleaseAsset{asset}, nil
+		})
 		if err != nil {
 			return nil, err
 		}
-		if err := add(asset, false); err != nil {
+		if err := add(bundle[0], false); err != nil {
 			return nil, err
 		}
 	}

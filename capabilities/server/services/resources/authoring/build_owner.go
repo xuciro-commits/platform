@@ -256,7 +256,7 @@ func (b *Build) Manifest() platform.Manifest {
 	if b.installationCatalog != nil {
 		catalog = b.installationCatalog
 	}
-	entities, roles, sequences, provisions, reads, readSources := b.cachedManifestState()
+	entities, roles, sequences, provisions, reads, readSources, consumes := b.cachedManifestState()
 	pages := b.manifestPages
 	if pages == nil {
 		pages = b.buildManifestPages()
@@ -280,7 +280,7 @@ func (b *Build) Manifest() platform.Manifest {
 			}
 		}
 	}
-	return platform.Manifest{ID: ID, Title: platform.BuiltinManifestTitle(ID), Version: ValueDefinitionVersion, Sequences: sequences, Actions: catalog, Entities: entities, Roles: roles, Settings: b.settings(), Jobs: buildManifestJobs, Provides: provisions, Consumes: b.consumedProtocols(), Reads: slices.Concat(reads, dataowner.OptionReads), ReadInputs: dataowner.OptionReadInputs, ReadSources: readSources, Queries: b.queries.Declarations(), Functions: b.functions.Declarations(), Operations: b.functions.OperationDeclarations(), Pages: pages, Languages: languages, Subscribes: []string{ontology.SchemaPublish}}
+	return platform.Manifest{ID: ID, Title: platform.BuiltinManifestTitle(ID), Version: ValueDefinitionVersion, Sequences: sequences, Actions: catalog, Entities: entities, Roles: roles, Settings: b.settings(), Jobs: buildManifestJobs, Provides: provisions, Consumes: b.consumedProtocols(consumes), Reads: slices.Concat(reads, dataowner.OptionReads), ReadInputs: dataowner.OptionReadInputs, ReadSources: readSources, Queries: b.queries.Declarations(), Functions: b.functions.Declarations(), Operations: b.functions.OperationDeclarations(), Pages: pages, Languages: languages, Subscribes: []string{ontology.SchemaPublish}}
 }
 
 func (b *Build) Interested(names []string, e platform.Event) bool {

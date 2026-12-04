@@ -19,6 +19,7 @@ type buildManifestCache struct {
 	provisions   []platform.Provision
 	reads        []string
 	readSources  map[string]string
+	consumes     []platform.Consumption
 }
 
 func (b *Build) invalidateManifest() {
@@ -31,7 +32,7 @@ func (b *Build) invalidateManifest() {
 	b.manifestCache.mu.Unlock()
 }
 
-func (b *Build) cachedManifestState() ([]platform.RecordType, []string, []platform.Sequence, []platform.Provision, []string, map[string]string) {
+func (b *Build) cachedManifestState() ([]platform.RecordType, []string, []platform.Sequence, []platform.Provision, []string, map[string]string, []platform.Consumption) {
 	cache := b.manifestCache
 	if cache == nil {
 		entities := b.baseRecordTypes()
@@ -39,13 +40,13 @@ func (b *Build) cachedManifestState() ([]platform.RecordType, []string, []platfo
 			entities = append(entities, b.installed[typ])
 		}
 		provisions, reads := b.objectProtocols()
-		return entities, b.manifestRoles(), ontology.TransactionSequences(b.installed), provisions, append([]string{ReadReleaseProfile}, reads...), protocolReadSources(reads)
+		return entities, b.manifestRoles(), ontology.TransactionSequences(b.installed), provisions, append([]string{ReadReleaseProfile}, reads...), protocolReadSources(reads), b.installedConsumedProtocols()
 	}
 	cache.mu.RLock()
 	if cache.ready {
-		entities, roles, sequences, provisions, reads, readSources := cache.entities, cache.roles, cache.sequences, cache.provisions, cache.reads, cache.readSources
+		entities, roles, sequences, provisions, reads, readSources, consumes := cache.entities, cache.roles, cache.sequences, cache.provisions, cache.reads, cache.readSources, cache.consumes
 		cache.mu.RUnlock()
-		return entities, roles, sequences, provisions, reads, readSources
+		return entities, roles, sequences, provisions, reads, readSources, consumes
 	}
 	baseEntities := cache.baseEntities
 	gen := cache.gen
@@ -69,6 +70,7 @@ func (b *Build) cachedManifestState() ([]platform.RecordType, []string, []platfo
 	sequences := ontology.TransactionSequences(b.installed)
 	fullReads := append([]string{ReadReleaseProfile}, reads...)
 	readSources := protocolReadSources(reads)
+	consumes := b.installedConsumedProtocols()
 
 	cache.mu.Lock()
 	if cache.baseEntities == nil {
@@ -81,10 +83,11 @@ func (b *Build) cachedManifestState() ([]platform.RecordType, []string, []platfo
 		cache.provisions = provisions
 		cache.reads = fullReads
 		cache.readSources = readSources
+		cache.consumes = consumes
 		cache.ready = true
 	}
 	cache.mu.Unlock()
-	return entities, roles, sequences, provisions, fullReads, readSources
+	return entities, roles, sequences, provisions, fullReads, readSources, consumes
 }
 
 func (b *Build) baseRecordTypes() []platform.RecordType {

@@ -65,25 +65,21 @@ func builderRead[T any](t *Tenant, m platform.Member, permission string, read fu
 		return read(t, owner)
 	})
 }
-
 func (t *Tenant) DraftChange(m platform.Member, kind platform.AssetKind, id string) (build.DraftChange, error) {
 	return builderRead(t, m, "GET /v1/releases/drafts/change", func(t *Tenant, owner build.ConstructionDrafts) (build.DraftChange, error) {
 		return releaseowner.DraftChange(owner, m, kind, id)
 	})
 }
-
 func (t *Tenant) DraftRestore(m platform.Member, kind platform.AssetKind, id string, now time.Time) (releaseowner.ReleaseDraftRestore, error) {
 	return builderRead(t, m, "GET /v1/releases/drafts/restore", func(t *Tenant, owner build.ConstructionDrafts) (releaseowner.ReleaseDraftRestore, error) {
 		return releaseowner.DraftRestore(owner, t.assets[build.ID], t.Entities(m), m, kind, id, now)
 	})
 }
-
 func (t *Tenant) WorkingDrafts(m platform.Member) (releaseowner.ReleaseWorkingState, error) {
 	return builderRead(t, m, "GET /v1/releases/drafts/working", func(t *Tenant, owner build.ConstructionDrafts) (releaseowner.ReleaseWorkingState, error) {
 		return releaseowner.WorkingDrafts(owner, m.ID)
 	})
 }
-
 func (t *Tenant) PreviewReleaseDrafts(m platform.Member, drafts []build.JointDraftRef, branch string, now time.Time) (releaseowner.ReleasePreview, error) {
 	return buildRead(t, m, "POST /v1/releases/preview", []string{build.Builder}, func(t *Tenant) (releaseowner.ReleasePreview, error) {
 		world, refusal := t.draftWorldLocked(m, branch, now)
@@ -99,7 +95,8 @@ func (t *Tenant) PreviewReleaseDrafts(m platform.Member, drafts []build.JointDra
 }
 
 func (t *Tenant) releasePlannerLocked() releaseowner.Planner {
-	return releaseowner.Planner{Definitions: t.definitions, Registry: t.assetRegistryLocked, Resolver: PublicationResolver(), Drafts: t.builders[build.ID],
+	cache, gen, res := t.planCache()
+	return releaseowner.Planner{Definitions: t.definitions, Registry: t.assetRegistryLocked, Resolver: PublicationResolver(), Drafts: t.builders[build.ID], Cache: cache, Generation: gen, Resources: res,
 		Validate: func(candidate protocol.ReleaseCandidate, member platform.Member, at time.Time) error {
 			_, _, err := releaseowner.PrepareInstallation(releaseInstallationRuntime{t}, candidate, member, at, true, false)
 			return err
@@ -109,7 +106,10 @@ func (t *Tenant) releaseAssetsLocked(assets []platform.ReleaseAsset, replace boo
 	return t.releasePlannerLocked().Assets(assets, replace)
 }
 func (t *Tenant) codeReleaseAssetsLocked(app platform.Service) ([]platform.ReleaseAsset, error) {
-	return releaseowner.CodeAssets(app, t.definitions, t.describer().DefinitionAsset, t.nativeFlowAsset, t.describer().DescribeOwnedAsset, PublicationResolver())
+	cache, gen, res := t.planCache()
+	return cache.CodeAssets(gen, res, app.Manifest().ID, func() ([]platform.ReleaseAsset, error) {
+		return releaseowner.CodeAssets(app, t.definitions, t.describer().DefinitionAsset, t.nativeFlowAsset, t.describer().DescribeOwnedAsset, PublicationResolver())
+	})
 }
 func (t *Tenant) candidateWithBindings(roots []platform.AssetRef, available []platform.ReleaseAsset, fixed []platform.AssetRef) (protocol.ReleaseCandidate, error) {
 	return t.releasePlannerLocked().WithBindings(roots, available, fixed)
@@ -181,23 +181,17 @@ func (t *Tenant) releaseAcceptance() releaseowner.ReleaseAcceptance {
 func releaseEntry(e releaseowner.ReleaseEntry) Entry {
 	return Entry{App: build.ID, Kind: "accepted-result", Principal: e.Principal, Body: e.Body, At: e.At}
 }
-
 func (t *Tenant) SaveReleaseCandidates(m platform.Member, drafts []build.JointDraftRef, candidateID, key string, now time.Time) (string, error) {
-	return decideWithError(t, "release", func(t *Tenant) (string, error) {
-		return t.releaseAcceptance().Save(m, drafts, candidateID, key, now)
-	}, t.applyPreparedRelease(m))
+	return decideWithError(t, "release", func(t *Tenant) (string, error) { return t.releaseAcceptance().Save(m, drafts, candidateID, key, now) }, t.applyPreparedRelease(m))
 }
-
 func (t *Tenant) ActivateRelease(m platform.Member, candidateID, key string, now time.Time) (string, error) {
 	return t.ActivateReleaseWithUpgrade(m, candidateID, key, "", now)
 }
-
 func (t *Tenant) ActivateReleaseWithUpgrade(m platform.Member, candidateID, key, upgradeID string, now time.Time) (string, error) {
 	return decideWithError(t, "release", func(t *Tenant) (string, error) {
 		return t.releaseAcceptance().Activate(m, candidateID, key, upgradeID, now)
 	}, t.applyPreparedRelease(m))
 }
-
 func (t *Tenant) applyPreparedRelease(m platform.Member) func(*Tenant, preparedAccepted) (string, error) {
 	return func(t *Tenant, p preparedAccepted) (string, error) {
 		return t.releaseAcceptance().ApplyPrepared(m, releaseowner.ReleaseEntry{Principal: p.entry.Principal, Body: p.entry.Body, At: p.entry.At, Key: p.key, Hash: p.hash})

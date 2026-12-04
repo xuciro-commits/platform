@@ -21,7 +21,12 @@ func (h hostView) flowBindings() automation.FlowBindingContext {
 	}, CodeMatches: checks.CodeMatches}
 }
 func (h hostView) BindFlow(app, name string, version int, prior protocol.FlowBinding) (protocol.FlowBinding, error) {
-	return h.flowBindings().BindFlow(app, name, version, prior)
+	fb, cache, gen, res := h.flowBindings(), (*releaseowner.DefinitionPlanCache)(nil), uint64(0), uint64(0)
+	if cache, gen, res = h.t.planCache(); h.decision != nil && (len(h.decision.Definitions) > 0 || len(h.decision.Publications) > 0 || h.decision.Records != nil && h.decision.Records.LiveVersion(build.ResourceType) != res) {
+		cache = nil
+	}
+	key := releaseowner.FlowPlanKey{App: app, Name: name, Version: version, Active: fb.Active(), PriorRelease: prior.Release, PriorDependencies: prior.Dependencies, PriorExisting: prior.Existing}
+	return cache.LookupFlow(gen, res, key, func() (protocol.FlowBinding, error) { return fb.BindFlow(app, name, version, prior) })
 }
 func (t *Tenant) nativeFlowAsset(owner platform.Service, name string, version int) (platform.ReleaseAsset, error) {
 	return releaseowner.NativeFlowAsset(t.Processes, t.definitions, owner, name, version)
