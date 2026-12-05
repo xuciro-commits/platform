@@ -269,11 +269,13 @@ func (j *Postgres) compareState(ctx context.Context, tx pgx.Tx, tenant string, p
 		}
 	}
 	for _, v := range d.Values {
-		var equal bool
-		if err := tx.QueryRow(ctx, `select query=$4::jsonb from runtime_values where tenant=$1 and owner=$2 and key=$3`, tenant, v.Owner, v.Key, []byte(v.Image)).Scan(&equal); err != nil {
+		var saved []byte
+		var queryEqual bool
+		wantQuery := stateValueQueryJSON(v.Image)
+		if err := tx.QueryRow(ctx, `select image, (query=$4::jsonb or query=convert_from($5::bytea,'UTF8')::jsonb) from runtime_values where tenant=$1 and owner=$2 and key=$3`, tenant, v.Owner, v.Key, wantQuery, []byte(v.Image)).Scan(&saved, &queryEqual); err != nil {
 			return err
 		}
-		if !equal {
+		if !queryEqual || !sameJSON(saved, v.Image) {
 			return fmt.Errorf("tenant %s owner state differs: %s/%s", tenant, v.Owner, v.Key)
 		}
 	}
@@ -473,7 +475,7 @@ func (j *Postgres) writeStateInternal(ctx context.Context, tx stateTx, tenant st
 		}
 	}
 	for _, v := range d.Values {
-		if err := queue(`insert into runtime_values (tenant,owner,key,image,query,seq) values ($1,$2,$3,$4,$5::jsonb,$6) on conflict(tenant,owner,key) do update set image=excluded.image,query=excluded.query,seq=excluded.seq`, tenant, v.Owner, v.Key, []byte(v.Image), string(v.Image), position); err != nil {
+		if err := queue(`insert into runtime_values (tenant,owner,key,image,query,seq) values ($1,$2,$3,$4,$5::jsonb,$6) on conflict(tenant,owner,key) do update set image=excluded.image,query=excluded.query,seq=excluded.seq`, tenant, v.Owner, v.Key, []byte(v.Image), stateValueQueryJSON(v.Image), position); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -491,7 +493,7 @@ func (j *Postgres) writeStateInternal(ctx context.Context, tx stateTx, tenant st
 		if err != nil {
 			return nil, nil, err
 		}
-		if _, err = tx.Exec(ctx, `update runtime_values set image=$4,query=$5::jsonb,seq=$6 where tenant=$1 and owner=$2 and key=$3`, tenant, update.Owner, update.Key, []byte(updated), string(updated), position); err != nil {
+		if _, err = tx.Exec(ctx, `update runtime_values set image=$4,query=$5::jsonb,seq=$6 where tenant=$1 and owner=$2 and key=$3`, tenant, update.Owner, update.Key, []byte(updated), stateValueQueryJSON(updated), position); err != nil {
 			return nil, nil, err
 		}
 	}

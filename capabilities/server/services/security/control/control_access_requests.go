@@ -300,15 +300,12 @@ func (d *Console) prepareAccessGrant(c platform.Caller, request *AccessRequest, 
 		if err != nil {
 			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
 		}
-		ids := make([]string, 0, len(d.members))
-		for member := range d.members {
-			ids = append(ids, member)
-		}
+		ids := d.members.Keys()
 		s := &pb.Submission{TenantId: c.Tenant, PrincipalId: c.ID, Authority: PlatformApp, IdempotencyKey: "access-grant:" + request.ID,
 			Target: &pb.EntityRef{Type: protocol.ProjectType, Id: request.Project}, Schema: &pb.SchemaRef{Name: protocol.SchemaProjectSave, Version: 1}, Payload: payload}
 		return d.ConsolePolicies.PrepareProject(c, s, ids)
 	case "role":
-		if request.Requester == "" || d.members[request.Requester] == nil || !d.members[request.Requester].Active() {
+		if request.Requester == "" || d.members.Get(request.Requester) == nil || !d.members.Get(request.Requester).Active() {
 			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "The requester is no longer active")
 		}
 		if !slices.Contains(protocol.ApplicationRoles(d.host.App, request.App), request.Role) {
@@ -370,7 +367,7 @@ func (d *Console) projectApprovers(project, requester string) []string {
 
 func (d *Console) platformApprovers(requester string) []string {
 	out := []string{}
-	for _, member := range d.members {
+	for _, member := range d.members.All() {
 		if member.ID != requester && member.Active() && member.Holds(PlatformApp, Admin) {
 			out = append(out, member.ID)
 		}
@@ -387,7 +384,7 @@ func (d *Console) accessApprovers(request *AccessRequest) []string {
 }
 
 func (d *Console) activeMember(id string) bool {
-	member := d.members[id]
+	member := d.members.Get(id)
 	return member != nil && member.Active()
 }
 

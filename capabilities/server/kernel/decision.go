@@ -51,6 +51,7 @@ type Decision struct {
 	PrivateApps       map[string]platform.Service
 	States            map[string]platform.AcceptedStateApp
 	StateBases        map[string]json.RawMessage
+	StateBaseDigests  map[string]string
 	Connectors        *protocol.Connectors
 	OperationAnswers  map[string]platform.OperationResult
 	OperationCancels  map[string]bool

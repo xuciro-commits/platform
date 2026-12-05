@@ -221,6 +221,8 @@ K1NotificationQuotaAndDigestSurviveReplay|内核通知板成员保底配额与�
 K65FieldMarkingsAcrossRecordSurfaces|历史记录上的字段标记对详情、筛选、搜索、导出与 MCP 生效，派生字段随源隐藏且重放一致
 PostgresSnapshotTailChecksCompleteState|快照尾部核验仅物化增量变更并按键精确校验完整 SQL 状态与十种篡改异常
 DescribeCacheFreezeAndPublishedBundleCopySlices|制品冻结与已发布包束缓存对调用方切片修改做深拷贝隔离
+ControlMemberAddScalesWithoutStateAmplification|控制面新增成员在千人与万人规模下保持常数级分配次数且格式纪元1摘要与重放逐字节一致
+PostgresMemberAdd5000Latency|PostgreSQL五千成员下串行新增成员满足P50与吞吐目标并通过运行时尾部核验
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };

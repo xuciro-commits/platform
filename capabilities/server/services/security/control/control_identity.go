@@ -19,7 +19,7 @@ func (d *Console) currentMember(m *platform.Member) platform.Member {
 
 func (d *Console) currentMemberAt(m *platform.Member, now time.Time) platform.Member {
 	out := clone(m)
-	if p := d.profiles[m.ID]; p != nil {
+	if p := d.profiles.Get(m.ID); p != nil {
 		out.Language, out.Timezone = p.Language, p.Timezone
 	}
 	if out.Timezone == "" {
@@ -94,7 +94,7 @@ func (d *Console) primaryRole(app string, grants []platform.Grant) string {
 func (d *Console) MemberByID(id string) (platform.Member, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	member := d.members[id]
+	member := d.members.Get(id)
 	if member == nil {
 		return platform.Member{}, false
 	}
@@ -104,7 +104,7 @@ func (d *Console) MemberByID(id string) (platform.Member, bool) {
 func (d *Console) MemberDisplayName(id string) string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if profile := d.profiles[id]; profile != nil {
+	if profile := d.profiles.Get(id); profile != nil {
 		return profile.DisplayName
 	}
 	return ""
@@ -114,8 +114,8 @@ func (d *Console) memberDirectory() []runtimeprotocol.MemberOption {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	options := []runtimeprotocol.MemberOption{}
-	for _, member := range d.members {
-		if profile := d.profiles[member.ID]; member.Active() && !member.Agent && profile != nil && profile.DisplayName != "" {
+	for _, member := range d.members.All() {
+		if profile := d.profiles.Get(member.ID); member.Active() && !member.Agent && profile != nil && profile.DisplayName != "" {
 			avatar := profile.Avatar
 			if avatar == "" {
 				avatar = avatarref.Default(member.ID)
@@ -136,7 +136,7 @@ func (d *Console) AgentMembers() []platform.Member {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var members []platform.Member
-	for _, member := range d.members {
+	for _, member := range d.members.All() {
 		if member.Agent && member.Status != platform.MemberLeft {
 			members = append(members, d.currentMember(member))
 		}
@@ -164,7 +164,7 @@ func (d *Console) AttachOwner(bindings runtimeprotocol.OwnerBindings) {
 	d.AttachConsole(bindings.Console)
 }
 
-func (d *Console) MemberCount() int { d.mu.Lock(); defer d.mu.Unlock(); return len(d.members) }
+func (d *Console) MemberCount() int { d.mu.Lock(); defer d.mu.Unlock(); return d.members.Len() }
 
 func (d *Console) NewSimulationIdentity(tenant string, members []platform.Member) platform.Service {
 	members = append(slices.Clone(members), CandidateTestMember(tenant))
@@ -180,7 +180,7 @@ func (d *Console) NewSimulationIdentity(tenant string, members []platform.Member
 func (d *Console) UnitGrantUsage(unit, until string) []platform.UnitGrantUsage {
 	uses := map[string]bool{}
 	d.mu.Lock()
-	for _, member := range d.members {
+	for _, member := range d.members.All() {
 		grants := slices.Clone(member.Grants)
 		if member.Active() {
 			grants = append(grants, d.currentMember(member).Grants...)
@@ -331,7 +331,7 @@ func (d *Console) TenantRecord() runtimeprotocol.TenantRecord {
 	}
 	slices.SortFunc(out.Projects, func(a, b runtimeprotocol.ProjectSummary) int { return strings.Compare(a.ID, b.ID) })
 	d.mu.Lock()
-	out.Members = len(d.members)
+	out.Members = d.members.Len()
 	d.mu.Unlock()
 	if h.TenantSuspended() {
 		out.Status = "suspended"
@@ -358,10 +358,10 @@ func (d *Console) defaults() defaults {
 
 func (d *Console) account(member string, def defaults) runtimeprotocol.Account {
 	out := runtimeprotocol.Account{Profile: runtimeprotocol.Profile{Member: member}}
-	if m := d.members[member]; m != nil {
+	if m := d.members.Get(member); m != nil {
 		out.Language = m.Language
 	}
-	if p := d.profiles[member]; p != nil {
+	if p := d.profiles.Get(member); p != nil {
 		out.Profile = *p
 	}
 	out.LastSeen = d.lastSeen[member]
@@ -377,7 +377,7 @@ func (d *Console) account(member string, def defaults) runtimeprotocol.Account {
 	out.Effective.NumberFormat = or(out.NumberFormat, SettingNumberFormat)
 	out.Effective.WeekStart = or(out.WeekStart, SettingWeekStart)
 	out.Effective.Digest = or(out.Digest, SettingDigest)
-	for subject, id := range d.subjects {
+	for subject, id := range d.subjects.All() {
 		if id == member {
 			out.Subjects = append(out.Subjects, subject)
 		}
@@ -415,7 +415,7 @@ func (d *Console) Location(member string) *time.Location {
 func (d *Console) decideProfile(c platform.Caller, s *pb.Submission) (func(*pb.ChangeRecord), *platform.Error) {
 	invalid := &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
 	id := s.GetTarget().GetId()
-	if d.members[id] == nil {
+	if d.members.Get(id) == nil {
 		return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}
 	}
 	if c.ID != id && !c.Holds(PlatformApp, Admin) && !c.Replaying {
@@ -449,10 +449,10 @@ func (d *Console) decideProfile(c platform.Caller, s *pb.Submission) (func(*pb.C
 		}
 	}
 	return func(*pb.ChangeRecord) {
-		cur := d.profiles[id]
+		cur := d.profiles.Get(id)
 		if cur == nil {
-			cur = &runtimeprotocol.Profile{Member: id, Language: d.members[id].Language}
-			d.profiles[id] = cur
+			cur = &runtimeprotocol.Profile{Member: id, Language: d.members.Get(id).Language}
+			d.setProfile(id, cur)
 		}
 		set := func(name string, dst *string, v string) {
 			if _, ok := fields[name]; ok {
@@ -506,7 +506,7 @@ func validClock(v string) bool {
 func (d *Console) SeenMember(member string, now time.Time) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.members[member] == nil {
+	if d.members.Get(member) == nil {
 		return
 	}
 	if now.Sub(d.lastSeen[member]) >= time.Minute {
@@ -538,7 +538,7 @@ func (d *Console) Reach(member string) runtimeprotocol.Reach {
 func (d *Console) decideDelegate(c platform.Caller, s *pb.Submission) (func(*pb.ChangeRecord), *platform.Error) {
 	invalid := &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
 	var p struct{ App, Until, Reason string }
-	to := d.members[s.GetTarget().GetId()]
+	to := d.members.Get(s.GetTarget().GetId())
 	if json.Unmarshal(s.GetPayload(), &p) != nil || to == nil || to.ID == c.ID || d.host == nil || runtimeprotocol.ApplicationRoles(d.host.App, p.App) == nil {
 		return nil, invalid
 	}
@@ -562,7 +562,7 @@ func (d *Console) decideDelegate(c platform.Caller, s *pb.Submission) (func(*pb.
 func (d *Console) decideUndelegate(c platform.Caller, s *pb.Submission) (func(*pb.ChangeRecord), *platform.Error) {
 	invalid := &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
 	var p struct{ App string }
-	to := d.members[s.GetTarget().GetId()]
+	to := d.members.Get(s.GetTarget().GetId())
 	if json.Unmarshal(s.GetPayload(), &p) != nil || to == nil || p.App == "" {
 		return nil, invalid
 	}
@@ -597,7 +597,7 @@ func (d *Console) ProjectAccess(m platform.Member, project string) runtimeprotoc
 	def := d.defaults()
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for _, member := range d.members {
+	for _, member := range d.members.All() {
 		if !listed[member.ID] && (!out.Manage || member.Agent || !member.Active()) {
 			continue
 		}
@@ -640,7 +640,7 @@ func InvitationSubmission(d runtimeprotocol.IdentitySessions, tenant, subject st
 }
 
 func (d *Console) hasActiveAdministrator(now time.Time) bool {
-	for _, m := range d.members {
+	for _, m := range d.members.All() {
 		if d.currentMemberAt(m, now).Holds(PlatformApp, Admin) {
 			return true
 		}
@@ -652,7 +652,7 @@ func (d *Console) lastAdministratorAt(member *platform.Member, now time.Time) bo
 	if member == nil || !d.currentMemberAt(member, now).Holds(PlatformApp, Admin) {
 		return false
 	}
-	for id, other := range d.members {
+	for id, other := range d.members.All() {
 		if id != member.ID && d.currentMemberAt(other, now).Holds(PlatformApp, Admin) {
 			return false
 		}
@@ -683,12 +683,12 @@ func (d *Console) checkTeamAdminRetention(s *pb.Submission, now time.Time) *plat
 	default:
 		return nil
 	}
-	for _, m := range d.members {
+	for _, m := range d.members.All() {
 		if m == nil || !m.Active() {
 			continue
 		}
 		cp := clone(m)
-		if prof := d.profiles[cp.ID]; prof != nil {
+		if prof := d.profiles.Get(cp.ID); prof != nil {
 			cp.Timezone = prof.Timezone
 		}
 		if cp.Timezone == "" {

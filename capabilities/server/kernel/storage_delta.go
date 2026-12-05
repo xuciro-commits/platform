@@ -17,9 +17,10 @@ import (
 )
 
 type UsageApplier func(json.RawMessage, platform.AIUsage) (json.RawMessage, error)
+type StateDeltaResolver func(app string, image json.RawMessage) (func(json.RawMessage) (json.RawMessage, error), bool, error)
 
-func StorageDelta(raw []byte, applyUsage UsageApplier, readCandidate func(string, []byte) (protocol.ReleaseCandidate, error)) (persistence.StateDelta, error) {
-	b := storageDeltaBuilder{applyUsage: applyUsage, readCandidate: readCandidate, records: map[string]persistence.StateRecord{}, changes: map[string]persistence.StateChange{}, values: map[string]persistence.StateValue{}, unique: map[string]persistence.StateUnique{}}
+func StorageDelta(raw []byte, applyUsage UsageApplier, readCandidate func(string, []byte) (protocol.ReleaseCandidate, error), resolveState StateDeltaResolver) (persistence.StateDelta, error) {
+	b := storageDeltaBuilder{applyUsage: applyUsage, readCandidate: readCandidate, resolveState: resolveState, records: map[string]persistence.StateRecord{}, changes: map[string]persistence.StateChange{}, values: map[string]persistence.StateValue{}, unique: map[string]persistence.StateUnique{}}
 	if err := b.accepted(raw); err != nil {
 		return persistence.StateDelta{}, err
 	}
@@ -33,6 +34,7 @@ func StorageDelta(raw []byte, applyUsage UsageApplier, readCandidate func(string
 type storageDeltaBuilder struct {
 	applyUsage    UsageApplier
 	readCandidate func(string, []byte) (protocol.ReleaseCandidate, error)
+	resolveState  StateDeltaResolver
 	records       map[string]persistence.StateRecord
 	replacements  []persistence.StateReplacement
 	changes       map[string]persistence.StateChange
@@ -42,8 +44,172 @@ type storageDeltaBuilder struct {
 	unique        map[string]persistence.StateUnique
 }
 
+func compactJSONMessage(src json.RawMessage) ([]byte, bool) {
+	hasSpace := false
+	for i := 0; i < len(src); i++ {
+		c := src[i]
+		if c == '<' || c == '>' || c == '&' || c >= 0x80 {
+			return nil, false
+		}
+		if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+			hasSpace = true
+		}
+	}
+	if !hasSpace {
+		out := make([]byte, len(src))
+		copy(out, src)
+		return out, true
+	}
+	out := make([]byte, 0, len(src))
+	inStr := false
+	for i := 0; i < len(src); i++ {
+		c := src[i]
+		if inStr {
+			out = append(out, c)
+			if c == '\\' && i+1 < len(src) {
+				i++
+				out = append(out, src[i])
+			} else if c == '"' {
+				inStr = false
+			}
+			continue
+		}
+		if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+			continue
+		}
+		if c == '"' {
+			inStr = true
+		}
+		out = append(out, c)
+	}
+	return out, !inStr
+}
+
+func peekEnvelopeKind(raw []byte) (string, bool) {
+	i := 0
+	for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
+		i++
+	}
+	if i >= len(raw) || raw[i] != '{' {
+		return "", false
+	}
+	i++
+	for {
+		for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
+			i++
+		}
+		if i >= len(raw) || raw[i] == '}' || raw[i] != '"' {
+			return "", false
+		}
+		kStart := i + 1
+		i++
+		hasEsc := false
+		for i < len(raw) {
+			if raw[i] == '\\' {
+				hasEsc = true
+				i += 2
+				continue
+			}
+			if raw[i] == '"' {
+				break
+			}
+			i++
+		}
+		if i >= len(raw) {
+			return "", false
+		}
+		kEnd := i
+		i++
+		for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
+			i++
+		}
+		if i >= len(raw) || raw[i] != ':' {
+			return "", false
+		}
+		i++
+		for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
+			i++
+		}
+		if !hasEsc && string(raw[kStart:kEnd]) == "kind" && i < len(raw) && raw[i] == '"' {
+			vStart := i + 1
+			i++
+			for i < len(raw) && raw[i] != '"' && raw[i] != '\\' {
+				i++
+			}
+			if i < len(raw) && raw[i] == '"' {
+				return string(raw[vStart:i]), true
+			}
+			return "", false
+		}
+		// Skip value token
+		if i >= len(raw) {
+			return "", false
+		}
+		switch raw[i] {
+		case '"':
+			i++
+			for i < len(raw) {
+				if raw[i] == '\\' {
+					i += 2
+					continue
+				}
+				if raw[i] == '"' {
+					i++
+					break
+				}
+				i++
+			}
+		case '{', '[':
+			depth := 1
+			i++
+			inStr := false
+			for i < len(raw) && depth > 0 {
+				c := raw[i]
+				if inStr {
+					if c == '\\' {
+						i += 2
+						continue
+					}
+					if c == '"' {
+						inStr = false
+					}
+				} else {
+					if c == '"' {
+						inStr = true
+					} else if c == '{' || c == '[' {
+						depth++
+					} else if c == '}' || c == ']' {
+						depth--
+					}
+				}
+				i++
+			}
+		default:
+			for i < len(raw) && raw[i] != ',' && raw[i] != '}' && raw[i] != ' ' && raw[i] != '\t' && raw[i] != '\n' && raw[i] != '\r' {
+				i++
+			}
+		}
+		for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
+			i++
+		}
+		if i >= len(raw) || raw[i] != ',' {
+			return "", false
+		}
+		i++
+	}
+}
+
 func (b *storageDeltaBuilder) value(owner, key string, image any) {
 	b.valueUpdates = slices.DeleteFunc(b.valueUpdates, func(update persistence.StateValueUpdate) bool { return update.Owner == owner && update.Key == key })
+	switch rm := image.(type) {
+	case json.RawMessage:
+		if len(rm) > 1024 {
+			if compacted, fastOK := compactJSONMessage(rm); fastOK {
+				b.values[owner+"/"+key] = persistence.StateValue{Owner: owner, Key: key, Image: compacted}
+				return
+			}
+		}
+	}
 	raw, err := json.Marshal(image)
 	if err != nil {
 		panic(err)
@@ -105,6 +271,30 @@ func (b *storageDeltaBuilder) plan(plan acceptedformat.ChangePlan) error {
 		}
 	}
 	for _, state := range plan.States {
+		if b.resolveState != nil {
+			applyFn, ok, err := b.resolveState(state.App, state.Image)
+			if err != nil {
+				return err
+			}
+			if ok {
+				if v, hasBase := b.values["app-state/"+state.App]; hasBase {
+					next, applyErr := applyFn(v.Image)
+					if applyErr != nil {
+						return applyErr
+					}
+					b.values["app-state/"+state.App] = persistence.StateValue{Owner: "app-state", Key: state.App, Image: next}
+				} else {
+					b.valueUpdates = append(b.valueUpdates, persistence.StateValueUpdate{Owner: "app-state", Key: state.App, Apply: applyFn})
+				}
+				continue
+			}
+		}
+		var probe map[string]json.RawMessage
+		if json.Unmarshal(state.Image, &probe) == nil {
+			if _, hasDelta := probe["delta"]; hasDelta {
+				return fmt.Errorf("unhandled accepted state delta for %s", state.App)
+			}
+		}
 		b.value("app-state", state.App, state.Image)
 	}
 	if plan.Control != nil {
@@ -140,7 +330,9 @@ func (b *storageDeltaBuilder) plan(plan acceptedformat.ChangePlan) error {
 
 func (b *storageDeltaBuilder) accepted(raw json.RawMessage) error {
 	var envelope struct{ Kind string }
-	if err := json.Unmarshal(raw, &envelope); err != nil {
+	if kind, ok := peekEnvelopeKind(raw); ok {
+		envelope.Kind = kind
+	} else if err := json.Unmarshal(raw, &envelope); err != nil {
 		return err
 	}
 	switch envelope.Kind {

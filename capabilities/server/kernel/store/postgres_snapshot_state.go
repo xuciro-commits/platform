@@ -398,7 +398,7 @@ func (j *Postgres) VerifyStateSnapshot(ctx context.Context, tenant string, snaps
 			}
 		}
 		for _, v := range delta.Values {
-			if _, err = tx.Exec(ctx, `insert into expected_values values($1,$2,$3,$4) on conflict(owner,key) do update set image=excluded.image,query=excluded.query`, v.Owner, v.Key, []byte(v.Image), v.Image); err != nil {
+			if _, err = tx.Exec(ctx, `insert into expected_values values($1,$2,$3,$4::jsonb) on conflict(owner,key) do update set image=excluded.image,query=excluded.query`, v.Owner, v.Key, []byte(v.Image), stateValueQueryJSON(v.Image)); err != nil {
 				return err
 			}
 		}
@@ -414,7 +414,7 @@ func (j *Postgres) VerifyStateSnapshot(ctx context.Context, tenant string, snaps
 			if updateErr != nil {
 				return updateErr
 			}
-			if _, err = tx.Exec(ctx, `update expected_values set image=$3,query=$4::jsonb where owner=$1 and key=$2`, update.Owner, update.Key, []byte(updated), string(updated)); err != nil {
+			if _, err = tx.Exec(ctx, `update expected_values set image=$3,query=$4::jsonb where owner=$1 and key=$2`, update.Owner, update.Key, []byte(updated), stateValueQueryJSON(updated)); err != nil {
 				return err
 			}
 		}
@@ -456,7 +456,7 @@ func (j *Postgres) VerifyStateSnapshot(ctx context.Context, tenant string, snaps
 			`r.type=e.type and r.id=e.id and r.rule=e.rule`, `r.key is not distinct from e.key`},
 		{"runtime_values", `select owner,key,image,query from expected_values union all
 			select s.owner,s.key,s.image,s.query from runtime_snapshot_values s where s.tenant=$1 and s.snapshot_seq=$2 and not exists(select 1 from expected_values e where e.owner=s.owner and e.key=s.key)`,
-			`r.owner=e.owner and r.key=e.key`, `(r.image,r.query) is not distinct from (e.image,e.query)`},
+			`r.owner=e.owner and r.key=e.key`, `r.image is not distinct from e.image and (r.query is not distinct from e.query or (octet_length(r.image)>4096 and r.query is not distinct from convert_from(e.image,'UTF8')::jsonb))`},
 		{"runtime_changes", `select app,id,key,num,image from expected_changes union all
 			select c.app,c.id,c.key,c.num,c.image from runtime_changes c join runtime_snapshot_changes p on p.tenant=c.tenant and p.app=c.app and c.num>0 and c.num<=p.num where p.tenant=$1 and p.snapshot_seq=$2 and not exists(select 1 from expected_changes e where e.app=c.app and e.id=c.id)`,
 			`r.app=e.app and r.id=e.id`, `(r.key,r.num,r.image) is not distinct from (e.key,e.num,e.image)`},

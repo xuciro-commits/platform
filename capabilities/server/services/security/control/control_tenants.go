@@ -107,13 +107,13 @@ func (d *Console) decideLifecycle(c platform.Caller, s *pb.Submission, now time.
 		return nil, invalid
 	}
 	id := s.GetTarget().GetId()
-	m := d.members[id]
+	m := d.members.Get(id)
 	switch s.GetSchema().GetName() {
 	case SchemaInvite, SchemaJoin:
 		if !strings.HasPrefix(p.Subject, "user:") && !strings.HasPrefix(p.Subject, "client:") {
 			return nil, invalid
 		}
-		bound := d.members[d.subjects[p.Subject]]
+		bound := d.members.Get(d.subjects.Get(p.Subject))
 		if m != nil || bound != nil && (s.GetSchema().GetName() == SchemaJoin || bound.Status != platform.MemberLeft) {
 			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_CONFLICT}
 		}
@@ -122,8 +122,8 @@ func (d *Console) decideLifecycle(c platform.Caller, s *pb.Submission, now time.
 				return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "{subject} is not of a sign-in domain of this tenant", p.Subject)
 			}
 			return func(*pb.ChangeRecord) {
-				d.members[id] = &platform.Member{ID: id, Tenant: d.tenant, Roles: map[string]string{}}
-				d.subjects[p.Subject] = id
+				d.setMember(id, &platform.Member{ID: id, Tenant: d.tenant, Roles: map[string]string{}})
+				d.setSubject(p.Subject, id)
 			}, nil
 		}
 		email := strings.TrimPrefix(p.Subject, "user:")
@@ -132,8 +132,8 @@ func (d *Console) decideLifecycle(c platform.Caller, s *pb.Submission, now time.
 			return nil, invalid
 		}
 		return func(r *pb.ChangeRecord) {
-			d.members[id] = &platform.Member{ID: id, Tenant: d.tenant, Roles: map[string]string{}, Status: platform.MemberInvited, Invitation: &platform.Invitation{State: "draft", InvitedBy: c.ID, Created: r.GetRecordedTime().AsTime()}}
-			d.subjects[p.Subject] = id
+			d.setMember(id, &platform.Member{ID: id, Tenant: d.tenant, Roles: map[string]string{}, Status: platform.MemberInvited, Invitation: &platform.Invitation{State: "draft", InvitedBy: c.ID, Created: r.GetRecordedTime().AsTime()}})
+			d.setSubject(p.Subject, id)
 		}, nil
 	case SchemaInviteSend:
 		days := cmp.Or(p.ExpiresInDays, 7)
@@ -157,7 +157,7 @@ func (d *Console) decideLifecycle(c platform.Caller, s *pb.Submission, now time.
 	case SchemaInviteLinkAccept:
 		return d.decideInviteLinkAccept(c, id, s.GetPayload(), now)
 	case SchemaInviteAccept:
-		if !c.Automation || m == nil || m.Status != platform.MemberInvited || m.Invitation == nil || m.Invitation.State != "pending" || d.subjects[p.Subject] != id || !now.Before(m.Invitation.Expires) {
+		if !c.Automation || m == nil || m.Status != platform.MemberInvited || m.Invitation == nil || m.Invitation.State != "pending" || d.subjects.Get(p.Subject) != id || !now.Before(m.Invitation.Expires) {
 			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "The invitation is not available.")
 		}
 		return func(r *pb.ChangeRecord) {
@@ -216,7 +216,7 @@ func (d *Console) decideLifecycle(c platform.Caller, s *pb.Submission, now time.
 		if id == c.ID && !c.Holds(PlatformApp, Admin) && !c.Replaying {
 			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "{member} may not change their own standing, and one who left has none", c.ID)
 		}
-		successor := d.members[p.Successor]
+		successor := d.members.Get(p.Successor)
 		if p.Successor != "" && (successor == nil || p.Successor == id || !d.currentMember(successor).Active()) {
 			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "{member} cannot take over: not an active member", p.Successor)
 		}
@@ -224,14 +224,23 @@ func (d *Console) decideLifecycle(c platform.Caller, s *pb.Submission, now time.
 			m.Status = platform.MemberLeft
 			m.Grants, m.Roles = nil, map[string]string{}
 			if !c.Staging() {
-				maps.DeleteFunc(d.subjects, func(_, member string) bool { return member == id })
+				d.deleteSubjectsForMember(id)
 			}
+			d.detachTokens()
 			maps.DeleteFunc(d.tokens, func(_ string, t *Token) bool { return t.Member == id })
 			d.endSessions(id, "", r.GetRecordedTime().AsTime())
-			for _, other := range d.members {
-				if other.ID == id {
+			var affected []string
+			for otherID, other := range d.members.All() {
+				if otherID == id {
 					continue
 				}
+				if slices.ContainsFunc(other.Grants, func(g platform.Grant) bool { return g.By == id }) {
+					affected = append(affected, otherID)
+				}
+			}
+			for _, otherID := range affected {
+				d.detachMember(otherID)
+				other := d.members.Get(otherID)
 				d.migrateGrants(other)
 				other.Grants = slices.DeleteFunc(other.Grants, func(g platform.Grant) bool { return g.By == id && successor == nil })
 				for i := range other.Grants {
@@ -271,7 +280,7 @@ func (d *Console) decideToken(c platform.Caller, s *pb.Submission) (func(*pb.Cha
 		Scopes []string
 		Until  string
 	}
-	if json.Unmarshal(s.GetPayload(), &p) != nil || p.Label == "" || d.tokens[id] != nil || d.members[c.ID] == nil {
+	if json.Unmarshal(s.GetPayload(), &p) != nil || p.Label == "" || d.tokens[id] != nil || d.members.Get(c.ID) == nil {
 		return nil, invalid
 	}
 	if _, err := time.Parse(time.DateOnly, p.Until); p.Until != "" && err != nil {
@@ -361,7 +370,7 @@ func (d *Console) MemberByToken(secret string, now time.Time) (platform.Member, 
 		if expected == "" || !hmac.Equal([]byte(expected), []byte(secret)) {
 			continue
 		}
-		m := d.members[t.Member]
+		m := d.members.Get(t.Member)
 		if m == nil || t.Until != "" && now.UTC().Format(time.DateOnly) >= t.Until {
 			return platform.Member{}, false
 		}
@@ -623,7 +632,7 @@ func (d *Console) JoinID(subject string) string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	id := base
-	for n := 2; d.members[id] != nil; n++ {
+	for n := 2; d.members.Get(id) != nil; n++ {
 		id = base + "-" + strconv.Itoa(n)
 	}
 	return id
@@ -641,7 +650,7 @@ func (d *Console) handOver(c platform.Caller, left, successor, reason string, no
 func (d *Console) JoinableSubject(subject string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.subjects[subject] == ""
+	return d.subjects.Get(subject) == ""
 }
 
 type Specs struct {
@@ -821,7 +830,7 @@ func (d *Console) lastAdministrator(member *platform.Member) bool {
 	if !d.currentMember(member).Holds(PlatformApp, Admin) {
 		return false
 	}
-	for id, other := range d.members {
+	for id, other := range d.members.All() {
 		if id != member.ID && d.currentMember(other).Holds(PlatformApp, Admin) {
 			return false
 		}

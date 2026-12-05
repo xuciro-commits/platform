@@ -11,19 +11,49 @@ import (
 	"platformserver/platform"
 )
 
-func acceptedStateDigest(owner platform.AcceptedStateApp, image json.RawMessage) (string, error) {
-	if digest, ok := owner.(interface {
-		AcceptedStateDigest(json.RawMessage) (string, error)
-	}); ok {
-		return digest.AcceptedStateDigest(image)
+func currentOwnerDigest(owner platform.AcceptedStateApp) (string, error) {
+	switch fast := owner.(type) {
+	case protocol.AcceptedStateDeltaOwner:
+		return fast.CurrentAcceptedStateDigest()
 	}
-	return protocol.CanonicalDigest(image)
+	prior, err := owner.AcceptedState()
+	if err != nil {
+		return "", err
+	}
+	return protocol.CanonicalDigest(prior)
 }
 
 func SavedStates(owners map[string]platform.AcceptedStateApp, bases map[string]json.RawMessage) ([]acceptedformat.State, error) {
+	return SavedStatesWithDigests(owners, bases, nil)
+}
+
+func SavedStatesWithDigests(owners map[string]platform.AcceptedStateApp, bases map[string]json.RawMessage, baseDigests map[string]string) ([]acceptedformat.State, error) {
 	var out []acceptedformat.State
 	for _, id := range slices.Sorted(maps.Keys(owners)) {
 		owner := owners[id]
+		before := baseDigests[id]
+		if before == "" {
+			var err error
+			before, err = protocol.CanonicalDigest(bases[id])
+			if err != nil {
+				return nil, err
+			}
+		}
+		switch deltaOwner := owner.(type) {
+		case protocol.AcceptedStateDeltaOwner:
+			image, changed, err := deltaOwner.AcceptedStateChange(before)
+			if err != nil {
+				return nil, err
+			}
+			if !changed {
+				continue
+			}
+			if err := owner.ValidateAcceptedState(image); err != nil {
+				return nil, err
+			}
+			out = append(out, acceptedformat.State{App: id, Before: before, Image: image})
+			continue
+		}
 		image, err := owner.AcceptedState()
 		if err != nil {
 			return nil, err
@@ -31,11 +61,7 @@ func SavedStates(owners map[string]platform.AcceptedStateApp, bases map[string]j
 		if err := owner.ValidateAcceptedState(image); err != nil {
 			return nil, err
 		}
-		before, err := acceptedStateDigest(owner, bases[id])
-		if err != nil {
-			return nil, err
-		}
-		after, err := acceptedStateDigest(owner, image)
+		after, err := protocol.CanonicalDigest(image)
 		if err != nil {
 			return nil, err
 		}
@@ -57,11 +83,7 @@ func CheckStates(owners map[string]platform.AcceptedStateApp, states []acceptedf
 		if err := owner.ValidateAcceptedState(state.Image); err != nil {
 			return err
 		}
-		prior, err := owner.AcceptedState()
-		if err != nil {
-			return err
-		}
-		if hash, err := acceptedStateDigest(owner, prior); err != nil || hash != state.Before {
+		if hash, err := currentOwnerDigest(owner); err != nil || hash != state.Before {
 			return fmt.Errorf("accepted state predecessor differs for %s", state.App)
 		}
 	}

@@ -11,6 +11,7 @@ import (
 
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
 	"platformserver/kernel/acceptedformat"
+	"platformserver/kernel/protocol"
 	"platformserver/kernel/records"
 	"platformserver/platform"
 )
@@ -97,10 +98,21 @@ func (d *Decision) PrivateApp(app platform.Service, bind func(platform.Service))
 	}
 	var fork platform.Service
 	var before json.RawMessage
+	var beforeDigest string
 	var err error
-	owner, ownsState := app.(platform.AcceptedStateApp)
+	var owner platform.AcceptedStateApp
+	ownsState := false
+	switch value := app.(type) {
+	case platform.AcceptedStateApp:
+		owner, ownsState = value, true
+	}
 	if ownsState {
-		before, err = owner.AcceptedState()
+		switch fast := owner.(type) {
+		case protocol.AcceptedStateDeltaOwner:
+			beforeDigest, err = fast.CurrentAcceptedStateDigest()
+		default:
+			before, err = owner.AcceptedState()
+		}
 	}
 	if err == nil {
 		fork, err = app.Fork(app.Authority())
@@ -124,8 +136,14 @@ func (d *Decision) PrivateApp(app platform.Service, bind func(platform.Service))
 		if d.States == nil {
 			d.States = map[string]platform.AcceptedStateApp{}
 			d.StateBases = map[string]json.RawMessage{}
+			d.StateBaseDigests = map[string]string{}
 		}
-		d.States[id], d.StateBases[id] = copy, slices.Clone(before)
+		d.States[id] = copy
+		if beforeDigest != "" {
+			d.StateBaseDigests[id] = beforeDigest
+		} else {
+			d.StateBases[id] = slices.Clone(before)
+		}
 	}
 	return fork, true
 }

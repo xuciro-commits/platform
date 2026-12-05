@@ -186,26 +186,28 @@ func (d *Console) decideInviteLinkAccept(c platform.Caller, id string, rawPayloa
 	if link == nil || link.State != "active" || (!c.Replaying && !now.Before(link.Expires)) {
 		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "The invitation is not available.")
 	}
-	boundID := d.subjects[p.Subject]
-	bound := d.members[boundID]
+	boundID := d.subjects.Get(p.Subject)
+	bound := d.members.Get(boundID)
 	if bound != nil && bound.Status != platform.MemberLeft {
 		if bound.Active() || boundID != id {
 			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_CONFLICT}
 		}
-	} else if cur := d.members[id]; cur != nil && cur.Status != platform.MemberLeft {
+	} else if cur := d.members.Get(id); cur != nil && cur.Status != platform.MemberLeft {
 		return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_CONFLICT}
 	}
 	return func(r *pb.ChangeRecord) {
 		at := r.GetRecordedTime().AsTime()
+		d.detachInviteLinks()
 		cp := *link
 		cp.Grants = slices.Clone(link.Grants)
 		cp.AcceptedCount++
 		d.inviteLinks[p.Link] = &cp
 
-		m := d.members[id]
+		d.detachMember(id)
+		m := d.members.Get(id)
 		if m == nil || m.Status == platform.MemberLeft {
 			m = &platform.Member{ID: id, Tenant: d.tenant, Roles: map[string]string{}}
-			d.members[id] = m
+			d.setMember(id, m)
 		} else {
 			m.Status = ""
 			if m.Invitation != nil {
@@ -215,13 +217,12 @@ func (d *Console) decideInviteLinkAccept(c platform.Caller, id string, rawPayloa
 				m.Invitation = &inv
 			}
 		}
-		d.subjects[p.Subject] = id
-		if d.profiles[id] == nil {
-			d.profiles[id] = &runtimeprotocol.Profile{Email: email}
-		} else if d.profiles[id].Email == "" {
-			prof := *d.profiles[id]
+		d.setSubject(p.Subject, id)
+		if d.profiles.Get(id) == nil {
+			d.setProfile(id, &runtimeprotocol.Profile{Email: email})
+		} else if d.profiles.Get(id).Email == "" {
+			prof := d.detachProfile(id)
 			prof.Email = email
-			d.profiles[id] = &prof
 		}
 		d.migrateGrants(m)
 		for _, g := range link.Grants {

@@ -1,6 +1,7 @@
 package acceptedformat
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -67,13 +68,25 @@ func DecodeBatch(raw []byte) (Batch, *pb.ChangeRecord, error) {
 	if err := platform.DecodeJSON(raw, &result, "record batch"); err != nil {
 		return result, nil, err
 	}
-	if err := ValidateAuthorizationEvidence(result.Tenant, result.Authorizations); err != nil {
+	if !verifyBatchDigestFast(raw, result.Digest) {
+		digest, err := DigestBatch(result)
+		if err != nil || result.Digest != digest {
+			return result, nil, fmt.Errorf("record batch content digest differs")
+		}
+	}
+	var receipt *pb.ChangeRecord
+	var err error
+	result, receipt, err = validateBatchSemantics(result)
+	if err != nil {
 		return result, nil, err
 	}
+	rememberVerifiedBatch(sum, len(raw), result, receipt)
+	return result, receipt, nil
+}
 
-	digest, err := DigestBatch(result)
-	if err != nil || result.Digest != digest {
-		return result, nil, fmt.Errorf("record batch content digest differs")
+func validateBatchSemantics(result Batch) (Batch, *pb.ChangeRecord, error) {
+	if err := ValidateAuthorizationEvidence(result.Tenant, result.Authorizations); err != nil {
+		return result, nil, err
 	}
 	receipt := new(pb.ChangeRecord)
 	if err := protojson.Unmarshal(result.Receipt, receipt); err != nil {
@@ -254,7 +267,6 @@ func DecodeBatch(raw []byte) (Batch, *pb.ChangeRecord, error) {
 	if len(result.SequenceBases) != len(result.Sequences) {
 		return result, nil, fmt.Errorf("record batch has unmatched sequence predecessors")
 	}
-	rememberVerifiedBatch(sum, len(raw), result, receipt)
 	return result, receipt, nil
 }
 
@@ -310,4 +322,26 @@ func ReceiptID(raw json.RawMessage) string {
 	r := new(pb.ChangeRecord)
 	_ = protojson.Unmarshal(raw, r)
 	return r.GetChangeId()
+}
+
+func verifyBatchDigestFast(raw []byte, wantDigest string) bool {
+	if len(wantDigest) != 64 || len(raw) <= 1024 || bytes.Count(raw, []byte(`"digest"`)) != 1 {
+		return false
+	}
+	for _, needle := range [][]byte{
+		[]byte(`"digest":"` + wantDigest + `"`),
+		[]byte(`"digest": "` + wantDigest + `"`),
+	} {
+		idx := bytes.Index(raw, needle)
+		if idx < 0 {
+			continue
+		}
+		unsigned := make([]byte, 0, len(raw)-len(needle)+len(`"digest":""`))
+		unsigned = append(unsigned, raw[:idx]...)
+		unsigned = append(unsigned, `"digest":""`...)
+		unsigned = append(unsigned, raw[idx+len(needle):]...)
+		got, err := protocol.CanonicalDigest(json.RawMessage(unsigned))
+		return err == nil && got == wantDigest
+	}
+	return false
 }

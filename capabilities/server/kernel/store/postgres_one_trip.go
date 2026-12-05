@@ -142,12 +142,14 @@ func (j *Postgres) appendInOneTrip(ctx context.Context, tenant string, seq int64
 			where r.tenant=$1 and r.history_count=p.history_count and r.history_head=p.history_head and r.seq=p.seq and r.image=p.image`,
 			tenant, types, ids, counts, heads, positions, images, int64(len(priors)))
 	}
-	batch.Queue(`insert into journal (tenant, seq, app, kind, principal, body, at, versions, epoch)
-	select $1,$2,$3,$4,$5,$6,$7,$8,$9 where not exists
-	(select 1 from runtime_results where tenant=$1 and app=$3 and scope=$10 and key=$11)
-	and exists (select 1 from runtime_tenants where tenant=$1 and seq=$12)
-	on conflict do nothing`, tenant, seq, e.App, e.Kind, e.Principal, body, e.At, e.Versions, e.Epoch, scope, key, seq-1)
-	batch.Queue(`select 1/count(*)::int from journal where tenant=$1 and seq=$2 and body::text=$3`, tenant, seq, string(body))
+	batch.Queue(`with ins as (
+		insert into journal (tenant, seq, app, kind, principal, body, at, versions, epoch)
+		select $1,$2,$3,$4,$5,convert_from($6::bytea,'UTF8')::jsonb,$7,$8,$9 where not exists
+		(select 1 from runtime_results where tenant=$1 and app=$3 and scope=$10 and key=$11)
+		and exists (select 1 from runtime_tenants where tenant=$1 and seq=$12)
+		on conflict do nothing
+		returning body::text = convert_from($6::bytea,'UTF8') as exact
+	) select 1/(count(*)=1 and bool_and(exact))::int from ins`, tenant, seq, e.App, e.Kind, e.Principal, []byte(body), e.At, e.Versions, e.Epoch, scope, key, seq-1)
 	auditSaved := false
 	_, written, err := j.writeStateInternal(ctx, pipelineTx{&batch}, tenant, seq, delta, priors, func(queue func(string, ...any) error) error {
 		var err error

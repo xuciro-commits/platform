@@ -55,7 +55,7 @@ func (d *Decision) BatchResult(src ResultSources, app string, request *pb.Submis
 	if err != nil {
 		return nil, fmt.Errorf("batch operations: %w", err)
 	}
-	result.States, err = SavedStates(d.States, d.StateBases)
+	result.States, err = SavedStatesWithDigests(d.States, d.StateBases, d.StateBaseDigests)
 	if err != nil {
 		return nil, fmt.Errorf("batch states: %w", err)
 	}
@@ -157,7 +157,7 @@ func (d *Decision) ChangePlan(control func() (*acceptedformat.Control, error)) (
 	plan := acceptedformat.ChangePlan{Notices: d.Notices.Saved(), Intents: slices.Clone(d.Intents),
 		Sequences: maps.Clone(d.Allocated), SequenceBases: maps.Clone(d.SequenceBases), Unique: d.SavedUniqueChanges()}
 	var err error
-	plan.States, err = SavedStates(d.States, d.StateBases)
+	plan.States, err = SavedStatesWithDigests(d.States, d.StateBases, d.StateBaseDigests)
 	if err == nil {
 		plan.Control, err = control()
 	}

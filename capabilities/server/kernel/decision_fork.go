@@ -86,7 +86,7 @@ func (d Decision) Fork(owner func(string) platform.Service) (Decision, bool) {
 	fork.RequestCounts = maps.Clone(d.RequestCounts)
 	fork.Connectors = CloneConnectors(d.Connectors)
 	fork.PrivateApps = map[string]platform.Service{}
-	fork.States, fork.StateBases = map[string]platform.AcceptedStateApp{}, map[string]json.RawMessage{}
+	fork.States, fork.StateBases, fork.StateBaseDigests = map[string]platform.AcceptedStateApp{}, map[string]json.RawMessage{}, maps.Clone(d.StateBaseDigests)
 	for id, base := range d.StateBases {
 		fork.StateBases[id] = slices.Clone(base)
 	}

@@ -41,7 +41,7 @@ func (d *Decision) Rebase(in RebaseInput) (persistence.Entry, *pb.ChangeRecord, 
 		d.ObservationInput != nil {
 		return persistence.Entry{}, nil, "state"
 	}
-	if savedStates, err := SavedStates(d.States, d.StateBases); err != nil || len(savedStates) > 0 {
+	if savedStates, err := SavedStatesWithDigests(d.States, d.StateBases, d.StateBaseDigests); err != nil || len(savedStates) > 0 {
 		return persistence.Entry{}, nil, "state"
 	}
 	if len(d.Allocated) > 0 {

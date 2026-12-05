@@ -62,3 +62,70 @@ func stateValuesWithField(ctx context.Context, db stateQueries, tenant, owner, f
 	}
 	return out, rows.Err()
 }
+
+const inlineValueQueryLimit = 4096
+
+// stateValueQueryJSON keeps small runtime_values query projections verbatim and
+// projects large payloads (> 4 KiB, such as multi-thousand-member console state
+// or sealed batch answers) down to the exact top-level keys indexed by
+// valueSelectionSchema ("active" and "business"). StateValue, StateValues and
+// StateValuesWithField all return the complete image bytea column.
+func stateValueQueryJSON(image []byte) string {
+	if len(image) <= inlineValueQueryLimit {
+		return string(image)
+	}
+	pos := skipJSONBWS(image, 0)
+	if pos >= len(image) || image[pos] != '{' {
+		return "{}"
+	}
+	pos = skipJSONBWS(image, pos+1)
+	if pos < len(image) && image[pos] == '}' {
+		return "{}"
+	}
+	hasActive, hasBusiness := false, false
+	for {
+		kEnd, clean, ok := scanJSONBString(image, pos)
+		if !ok {
+			return string(image)
+		}
+		key, ok := decodeJSONBString(image[pos:kEnd], clean)
+		if !ok {
+			return string(image)
+		}
+		switch key {
+		case "active":
+			hasActive = true
+		case "business":
+			hasBusiness = true
+		}
+		p := skipJSONBWS(image, kEnd)
+		if p >= len(image) || image[p] != ':' {
+			return string(image)
+		}
+		vEnd, ok := skipJSONBValue(image, p+1)
+		if !ok {
+			return string(image)
+		}
+		pos = skipJSONBWS(image, vEnd)
+		if pos >= len(image) {
+			return string(image)
+		}
+		if image[pos] == '}' {
+			break
+		}
+		if image[pos] != ',' {
+			return string(image)
+		}
+		pos = skipJSONBWS(image, pos+1)
+	}
+	switch {
+	case hasActive && hasBusiness:
+		return `{"active":true,"business":true}`
+	case hasActive:
+		return `{"active":true}`
+	case hasBusiness:
+		return `{"business":true}`
+	default:
+		return "{}"
+	}
+}

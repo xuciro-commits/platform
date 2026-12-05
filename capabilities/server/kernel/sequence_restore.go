@@ -81,6 +81,9 @@ func (s *Sequence) VerifyRuntimeTail(ctx context.Context, j persistence.Journals
 			key := replacement.Type + "/" + replacement.ID
 			expected, exists := changed[key]
 			if !exists {
+				if s.Projection.Current().View() == nil {
+					return fmt.Errorf("tenant %s: SQL snapshot view is unbound", s.ID)
+				}
 				current, readErr := s.Projection.Current().View().StateCurrent(ctx, s.ID, replacement.Type, replacement.ID)
 				if readErr != nil {
 					return readErr
@@ -104,6 +107,9 @@ func (s *Sequence) VerifyRuntimeTail(ctx context.Context, j persistence.Journals
 			}
 			prior, exists := owners[update.Key]
 			if !exists {
+				if s.Projection.Current().View() == nil {
+					return fmt.Errorf("tenant %s: SQL snapshot view is unbound", s.ID)
+				}
 				prior, err = s.Projection.Current().View().StateValue(ctx, s.ID, update.Owner, update.Key, -1)
 				if err != nil {
 					return err

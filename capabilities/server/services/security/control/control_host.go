@@ -1,7 +1,6 @@
 package control
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -61,23 +60,40 @@ type Console struct {
 	newOwners func(string) Owners
 	mu        sync.Mutex
 	*Credentials
-	tenant          string
-	initialSeats    []runtimeprotocol.Seat
-	members         map[string]*platform.Member
-	subjects        map[string]string
-	directoryShared bool
-	then            func()
-	profiles        map[string]*runtimeprotocol.Profile
-	tokens          map[string]*Token
-	inviteLinks     map[string]*InviteLink
-	minted          map[string]bool
-	accessRequests  map[string]*AccessRequest
-	lastSeen        map[string]time.Time
-	lastSeenShared  bool
-	acceptedState   json.RawMessage
-	acceptedDigest  string
-	acceptedValid   bool
-	sessions        sessionTable
+	tenant               string
+	initialSeats         []runtimeprotocol.Seat
+	members              shardedMap[*platform.Member]
+	subjects             shardedMap[string]
+	profiles             shardedMap[*runtimeprotocol.Profile]
+	membersJSON          cowJSONChunks
+	subjectsJSON         cowJSONChunks
+	profilesJSON         cowJSONChunks
+	dirtyMembers         map[string]struct{}
+	dirtySubjects        map[string]struct{}
+	dirtyProfiles        map[string]struct{}
+	deltaMembers         map[string]struct{}
+	deltaSubjects        map[string]struct{}
+	deltaProfiles        map[string]struct{}
+	deltaBaseDigest      string
+	nonDirectoryDirty    bool
+	then                 func()
+	tokens               map[string]*Token
+	tokensShared         bool
+	inviteLinks          map[string]*InviteLink
+	inviteLinksShared    bool
+	minted               map[string]bool
+	accessRequests       map[string]*AccessRequest
+	accessRequestsShared bool
+	lastSeen             map[string]time.Time
+	lastSeenShared       bool
+	acceptedState        json.RawMessage
+	acceptedDigest       string
+	acceptedValid        bool
+	prevAcceptedState    json.RawMessage
+	prevAcceptedDigest   string
+	lastRawState         json.RawMessage
+	lastRawDigest        string
+	sessions             sessionTable
 	runtimeprotocol.ConsolePolicies
 	runtimeprotocol.ConsolePackages
 	authority   platform.Authority
@@ -122,7 +138,7 @@ func ConsoleActions(ownerActions []platform.Action) *platform.Catalog {
 
 func newBlankConsole(tenant string, authorities platform.Authorities, newOwners func(string) Owners) (*Console, Owners) {
 	owners := newOwners(tenant)
-	return &Console{tenant: tenant, newOwners: newOwners, members: map[string]*platform.Member{}, subjects: map[string]string{}, profiles: map[string]*runtimeprotocol.Profile{},
+	return &Console{tenant: tenant, newOwners: newOwners,
 		ConsolePolicies: owners.Policies,
 		tokens:          map[string]*Token{}, inviteLinks: map[string]*InviteLink{}, minted: map[string]bool{}, accessRequests: map[string]*AccessRequest{}, lastSeen: map[string]time.Time{}, sessions: sessionTable{seen: map[string]map[string]*runtimeprotocol.Session{}, revoked: map[string]bool{}},
 		ConsolePackages: owners.Packages,
@@ -156,17 +172,20 @@ func NewConsole(tenant string, authorities platform.Authorities, newOwners func(
 	d, owners := newBlankConsole(tenant, authorities, newOwners)
 	d.initialSeats = cloneSeats(seats)
 	d.authority = authorities(tenant, PlatformApp, ConsoleActions(owners.Actions), MemberType, ProfileType, platform.MarkingType, runtimeprotocol.RoleType, runtimeprotocol.PolicyType, runtimeprotocol.TeamType, TokenType, InviteLinkType, runtimeprotocol.ProjectType, AccessRequestType, runtimeprotocol.PackageType, runtimeprotocol.PackageListingType, CredentialType, ConnectorType, SettingType, WorkType, NotificationType, ProtocolType, EndpointType, EffectType, OperationType, TranslationType)
+	initMembers := make(map[string]*platform.Member, len(seats))
+	initSubjects := make(map[string]string, len(seats))
 	for _, s := range seats {
-		m := s.Member
-		m.Tenant, m.Roles = tenant, maps.Clone(m.Roles)
+		m := clone(&s.Member)
+		m.Tenant = tenant
 		if m.Roles == nil {
 			m.Roles = map[string]string{}
 		}
-		d.members[m.ID] = &m
+		initMembers[m.ID] = &m
 		for _, subject := range s.Subjects {
-			d.subjects[subject] = m.ID
+			initSubjects[subject] = m.ID
 		}
 	}
+	_ = d.resetDirectoryLocked(initMembers, initSubjects, nil)
 	return d
 }
 
@@ -174,8 +193,8 @@ func (d *Console) Identities() []runtimeprotocol.LoginIdentity {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	out := []runtimeprotocol.LoginIdentity{}
-	for subject, id := range d.subjects {
-		if m := d.members[id]; m != nil && m.Status != platform.MemberLeft {
+	for subject, id := range d.subjects.All() {
+		if m := d.members.Get(id); m != nil && m.Status != platform.MemberLeft {
 			out = append(out, runtimeprotocol.LoginIdentity{Token: subject, Tenant: d.tenant, Member: id, Roles: d.currentMember(m).Roles})
 		}
 	}
@@ -204,7 +223,11 @@ type consoleState struct {
 
 func (d *Console) state() consoleState {
 	policies, packages := d.ConsolePolicies.SnapshotState(), d.ConsolePackages.SnapshotState()
-	return consoleState{Credentials: d.Credentials.SnapshotState(), Members: d.members, Subjects: d.subjects, Profiles: d.profiles, Projects: policies.Projects, Packages: packages.Packages, PackageSources: packages.Sources, PackageLibraries: packages.Libraries, FlowClosures: packages.FlowClosures, Markings: policies.Markings, Roles: policies.Roles, Policies: policies.Policies, Teams: policies.Teams, Tokens: d.tokens, InviteLinks: d.inviteLinks, AccessRequests: d.accessRequests}
+	var profiles map[string]*runtimeprotocol.Profile
+	if d.profiles.Len() > 0 {
+		profiles = d.profiles.ToMap(cloneProfilePtr)
+	}
+	return consoleState{Credentials: d.Credentials.SnapshotState(), Members: d.members.ToMap(cloneMemberPtr), Subjects: d.subjects.ToMap(nil), Profiles: profiles, Projects: policies.Projects, Packages: packages.Packages, PackageSources: packages.Sources, PackageLibraries: packages.Libraries, FlowClosures: packages.FlowClosures, Markings: policies.Markings, Roles: policies.Roles, Policies: policies.Policies, Teams: policies.Teams, Tokens: cloneTokensMap(d.tokens), InviteLinks: cloneInviteLinksMap(d.inviteLinks), AccessRequests: cloneAccessRequestsMap(d.accessRequests)}
 }
 
 func (d *Console) HasRetainedFlowClosure(ref platform.AssetRef, version int, dependencies string) bool {
@@ -238,13 +261,12 @@ func (d *Console) Restore(raw json.RawMessage) error {
 	if err := d.authority.RestoreWith(raw, &s); err != nil {
 		return err
 	}
-	d.members, d.subjects, d.profiles = s.Members, s.Subjects, s.Profiles
-	d.acceptedState = nil
-	d.acceptedDigest = ""
-	d.acceptedValid = false
-	if d.profiles == nil {
-		d.profiles = map[string]*runtimeprotocol.Profile{}
+	if err := d.resetDirectoryLocked(s.Members, s.Subjects, s.Profiles); err != nil {
+		return err
 	}
+	d.acceptedState, d.prevAcceptedState, d.lastRawState = nil, nil, nil
+	d.acceptedDigest, d.prevAcceptedDigest, d.lastRawDigest = "", "", ""
+	d.acceptedValid = false
 	d.restoreAccess(s)
 	return nil
 }
@@ -264,12 +286,13 @@ func (d *Console) restoreAccess(s consoleState) {
 	if d.accessRequests == nil {
 		d.accessRequests = map[string]*AccessRequest{}
 	}
+	d.tokensShared, d.inviteLinksShared, d.accessRequestsShared = false, false, false
 }
 
 func (d *Console) MemberBySubject(subject string) (platform.Member, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	m := d.members[d.subjects[subject]]
+	m := d.members.Get(d.subjects.Get(subject))
 	if m == nil || m.Status == platform.MemberLeft {
 		return platform.Member{}, false
 	}
@@ -280,7 +303,7 @@ func (d *Console) Holding(app, role string) []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var out []string
-	for id, m := range d.members {
+	for id, m := range d.members.All() {
 		if d.currentMember(m).Holds(app, role) {
 			out = append(out, id)
 		}
@@ -290,11 +313,11 @@ func (d *Console) Holding(app, role string) []string {
 }
 
 func (d *Console) addressLocked(member string) string {
-	if m := d.members[member]; m != nil && m.Status == platform.MemberLeft {
+	if m := d.members.Get(member); m != nil && m.Status == platform.MemberLeft {
 		return ""
 	}
 	var out []string
-	for subject, id := range d.subjects {
+	for subject, id := range d.subjects.All() {
 		if email, ok := strings.CutPrefix(subject, "user:"); ok && id == member {
 			out = append(out, email)
 		}
@@ -311,6 +334,12 @@ func clone(m *platform.Member) platform.Member {
 	out.Roles = maps.Clone(m.Roles)
 	out.Grants = slices.Clone(m.Grants)
 	out.Scopes = slices.Clone(m.Scopes)
+	out.Markings = slices.Clone(m.Markings)
+	out.Declassifications = slices.Clone(m.Declassifications)
+	if m.Invitation != nil {
+		inv := *m.Invitation
+		out.Invitation = &inv
+	}
 	return out
 }
 
@@ -331,34 +360,49 @@ func (d *Console) Fork(authority platform.Authority) (platform.Service, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	state := d.state()
+	if !d.hasPendingDeltaLocked() {
+		if _, err := d.computeAcceptedDigestLocked(); err != nil {
+			return nil, err
+		}
+	} else if err := d.syncJSONChunksLocked(); err != nil {
+		return nil, err
+	}
+	policies, packages := d.ConsolePolicies.SnapshotState(), d.ConsolePackages.SnapshotState()
+	credentials := d.Credentials.SnapshotState()
+
 	fork, _ := newBlankConsole(d.tenant, d.authorities, d.newOwners)
 	fork.initialSeats = d.initialSeats
 	fork.authority, fork.host = authority, d.host
 	fork.ConsolePackages.Attach(d.host)
 	fork.ConsolePackages.BindPackageIndex(d.ConsolePackages.BoundIndex())
-	fork.members, fork.subjects = state.Members, state.Subjects
-	fork.ConsolePolicies.Restore(platform.AuthorizationState{Markings: state.Markings, Projects: state.Projects, Roles: state.Roles, Policies: state.Policies, Teams: state.Teams})
+	fork.members = d.members.Fork()
+	fork.subjects = d.subjects.Fork()
+	fork.profiles = d.profiles.Fork()
+	fork.membersJSON = d.membersJSON
+	fork.subjectsJSON = d.subjectsJSON
+	fork.profilesJSON = d.profilesJSON
+	fork.ConsolePolicies.Restore(policies)
 	fork.ConsolePolicies.Attach(d.host)
-	fork.ConsolePackages.Restore(runtimeprotocol.PackageState{Packages: state.Packages, Sources: state.PackageSources, Libraries: state.PackageLibraries, FlowClosures: state.FlowClosures})
-	if state.Credentials != nil {
-		fork.Credentials.Restore(state.Credentials)
+	fork.ConsolePackages.Restore(packages)
+	if credentials != nil {
+		fork.Credentials.Restore(credentials)
 	}
-	if state.Profiles != nil {
-		fork.profiles = state.Profiles
-	}
-	if state.Tokens != nil {
-		fork.tokens = state.Tokens
-	}
-	if state.InviteLinks != nil {
-		fork.inviteLinks = state.InviteLinks
-	}
-	fork.accessRequests = maps.Clone(state.AccessRequests)
-	if fork.accessRequests == nil {
-		fork.accessRequests = map[string]*AccessRequest{}
+	fork.tokens, fork.inviteLinks, fork.accessRequests = d.tokens, d.inviteLinks, d.accessRequests
+	d.tokensShared, fork.tokensShared = true, true
+	d.inviteLinksShared, fork.inviteLinksShared = true, true
+	d.accessRequestsShared, fork.accessRequestsShared = true, true
+	fork.acceptedState, fork.acceptedDigest, fork.acceptedValid = d.acceptedState, d.acceptedDigest, d.acceptedValid
+	fork.prevAcceptedState, fork.prevAcceptedDigest = d.acceptedState, d.acceptedDigest
+	if d.hasPendingDeltaLocked() {
+		fork.deltaBaseDigest = d.deltaBaseDigest
+		fork.nonDirectoryDirty = d.nonDirectoryDirty
+		fork.deltaMembers = maps.Clone(d.deltaMembers)
+		fork.deltaSubjects = maps.Clone(d.deltaSubjects)
+		fork.deltaProfiles = maps.Clone(d.deltaProfiles)
+	} else {
+		fork.deltaBaseDigest = d.acceptedDigest
 	}
 	fork.minted, fork.lastSeen = maps.Clone(d.minted), d.lastSeen
-	d.directoryShared, fork.directoryShared = true, true
 	d.lastSeenShared, fork.lastSeenShared = true, true
 	return fork, nil
 }
@@ -366,31 +410,124 @@ func (d *Console) Fork(authority platform.Authority) (platform.Service, error) {
 func (d *Console) AcceptedState() (json.RawMessage, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.acceptedState == nil {
-		raw, err := json.Marshal(d.state())
-		if err != nil {
-			return nil, err
-		}
-		d.acceptedState = raw
+	raw, _, err := d.ensureAcceptedStateLocked()
+	return raw, err
+}
+
+func (d *Console) CurrentAcceptedStateDigest() (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.computeAcceptedDigestLocked()
+}
+
+func (d *Console) AcceptedStateChange(before string) (json.RawMessage, bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	afterDigest, err := d.computeAcceptedDigestLocked()
+	if err != nil {
+		return nil, false, err
 	}
-	return d.acceptedState, nil
+	if before == afterDigest {
+		return nil, false, nil
+	}
+	if before == "" || d.deltaBaseDigest != before || (!d.nonDirectoryDirty && len(d.deltaMembers) == 0 && len(d.deltaSubjects) == 0 && len(d.deltaProfiles) == 0) {
+		raw, _, err := d.ensureAcceptedStateLocked()
+		return raw, true, err
+	}
+	delta := consoleStateDelta{
+		After:  afterDigest,
+		Before: before,
+		Delta:  1,
+		Tenant: d.tenant,
+	}
+	if d.nonDirectoryDirty {
+		policies, packages := d.ConsolePolicies.SnapshotState(), d.ConsolePackages.SnapshotState()
+		ac := &consoleNonDirectoryState{
+			Credentials: d.Credentials.SnapshotState(), Projects: policies.Projects,
+			Packages: packages.Packages, PackageSources: packages.Sources, PackageLibraries: packages.Libraries, FlowClosures: packages.FlowClosures,
+			Markings: policies.Markings, Roles: policies.Roles, Policies: policies.Policies, Teams: policies.Teams,
+		}
+		if len(d.tokens) > 0 {
+			ac.Tokens = cloneTokensMap(d.tokens)
+		}
+		if len(d.inviteLinks) > 0 {
+			ac.InviteLinks = cloneInviteLinksMap(d.inviteLinks)
+		}
+		if len(d.accessRequests) > 0 {
+			ac.AccessRequests = cloneAccessRequestsMap(d.accessRequests)
+		}
+		delta.Access = ac
+	}
+	if len(d.deltaMembers) > 0 {
+		delta.Members = make(map[string]*platform.Member, len(d.deltaMembers))
+		for id := range d.deltaMembers {
+			if m := d.members.Get(id); m != nil {
+				delta.Members[id] = cloneMemberPtr(m)
+			}
+		}
+	}
+	if len(d.deltaSubjects) > 0 {
+		for s := range d.deltaSubjects {
+			if id, ok := d.subjects.Has(s); ok {
+				if delta.Subjects == nil {
+					delta.Subjects = map[string]string{}
+				}
+				delta.Subjects[s] = id
+			} else {
+				delta.RemovedSubjects = append(delta.RemovedSubjects, s)
+			}
+		}
+		slices.Sort(delta.RemovedSubjects)
+	}
+	if len(d.deltaProfiles) > 0 {
+		delta.Profiles = make(map[string]*runtimeprotocol.Profile, len(d.deltaProfiles))
+		for id := range d.deltaProfiles {
+			if p := d.profiles.Get(id); p != nil {
+				delta.Profiles[id] = cloneProfilePtr(p)
+			}
+		}
+	}
+	mRaw, err := json.Marshal(delta)
+	if err != nil {
+		return nil, false, err
+	}
+	canonDelta, err := runtimeprotocol.AppendCanonicalJSON(make([]byte, 0, len(mRaw)), mRaw)
+	if err != nil {
+		return nil, false, err
+	}
+	return canonDelta, true, nil
 }
 
 func (d *Console) AcceptedStateDigest(raw json.RawMessage) (string, error) {
 	d.mu.Lock()
-	current := bytes.Equal(raw, d.acceptedState)
-	digest := d.acceptedDigest
-	d.mu.Unlock()
-	if current && digest != "" {
+	if d.acceptedDigest != "" && bytesEqualNonEmpty(raw, d.acceptedState) {
+		digest := d.acceptedDigest
+		d.mu.Unlock()
 		return digest, nil
 	}
+	if d.prevAcceptedDigest != "" && bytesEqualNonEmpty(raw, d.prevAcceptedState) {
+		digest := d.prevAcceptedDigest
+		d.mu.Unlock()
+		return digest, nil
+	}
+	if d.lastRawDigest != "" && bytesEqualNonEmpty(raw, d.lastRawState) {
+		digest := d.lastRawDigest
+		d.mu.Unlock()
+		return digest, nil
+	}
+	current := bytesEqualNonEmpty(raw, d.acceptedState)
+	d.mu.Unlock()
+
 	digest, err := runtimeprotocol.CanonicalDigest(raw)
-	if err != nil || !current {
-		return digest, err
+	if err != nil {
+		return "", err
 	}
 	d.mu.Lock()
-	if bytes.Equal(raw, d.acceptedState) {
+	if current && bytesEqualNonEmpty(raw, d.acceptedState) {
 		d.acceptedDigest = digest
+	} else if len(raw) <= platform.AcceptedResultMaxBytes {
+		d.lastRawState = slices.Clone(raw)
+		d.lastRawDigest = digest
 	}
 	d.mu.Unlock()
 	return digest, nil
@@ -398,10 +535,30 @@ func (d *Console) AcceptedStateDigest(raw json.RawMessage) (string, error) {
 
 func (d *Console) ValidateAcceptedState(raw json.RawMessage) error {
 	d.mu.Lock()
-	valid := bytes.Equal(raw, d.acceptedState) && d.acceptedValid
+	valid := d.acceptedValid && bytesEqualNonEmpty(raw, d.acceptedState)
+	tenant := d.tenant
 	d.mu.Unlock()
 	if valid {
 		return nil
+	}
+	if delta, isDelta, err := parseConsoleStateDelta(raw); err != nil {
+		return err
+	} else if isDelta {
+		if delta.Tenant != tenant {
+			return fmt.Errorf("accepted console delta tenant differs")
+		}
+		return nil
+	}
+	if digest, err := runtimeprotocol.CanonicalDigest(raw); err == nil {
+		if _, hit := lookupVerifiedConsole(tenant, digest); hit {
+			d.mu.Lock()
+			if len(raw) <= platform.AcceptedResultMaxBytes {
+				d.lastRawState = slices.Clone(raw)
+				d.lastRawDigest = digest
+			}
+			d.mu.Unlock()
+			return nil
+		}
 	}
 	var state consoleState
 	if err := json.Unmarshal(raw, &state); err != nil {
@@ -411,7 +568,7 @@ func (d *Console) ValidateAcceptedState(raw json.RawMessage) error {
 		return err
 	}
 	d.mu.Lock()
-	if bytes.Equal(raw, d.acceptedState) {
+	if bytesEqualNonEmpty(raw, d.acceptedState) {
 		d.acceptedValid = true
 	}
 	d.mu.Unlock()
@@ -454,6 +611,69 @@ func (d *Console) validateAcceptedState(state consoleState) error {
 }
 
 func (d *Console) ApplyAcceptedState(raw json.RawMessage) error {
+	if delta, isDelta, err := parseConsoleStateDelta(raw); err != nil {
+		return err
+	} else if isDelta {
+		return d.applyAcceptedDelta(delta)
+	}
+	d.mu.Lock()
+	tenant := d.tenant
+	cachedDigest := ""
+	if d.lastRawDigest != "" && bytesEqualNonEmpty(raw, d.lastRawState) {
+		cachedDigest = d.lastRawDigest
+	}
+	d.mu.Unlock()
+
+	digest := cachedDigest
+	if digest == "" {
+		digest, _ = runtimeprotocol.CanonicalDigest(raw)
+	}
+	if snap, hit := lookupVerifiedConsole(tenant, digest); hit {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		now := time.Now()
+		d.sessions.mu.Lock()
+		sessionMembers := make([]string, 0, len(d.sessions.seen))
+		for id := range d.sessions.seen {
+			sessionMembers = append(sessionMembers, id)
+		}
+		d.sessions.mu.Unlock()
+		for _, id := range sessionMembers {
+			old := d.members.Get(id)
+			next := snap.members.Get(id)
+			if old != nil && next != nil && old.Status != next.Status && !next.Active() {
+				d.endSessions(id, "", now)
+			}
+		}
+		for id, token := range d.tokens {
+			if snap.tokens[id] == nil {
+				d.endSessions(token.Member, id, now)
+			}
+		}
+		d.prevAcceptedState, d.prevAcceptedDigest = d.acceptedState, d.acceptedDigest
+		d.members = snap.members.Fork()
+		d.subjects = snap.subjects.Fork()
+		d.profiles = snap.profiles.Fork()
+		d.membersJSON = snap.membersJSON
+		d.subjectsJSON = snap.subjectsJSON
+		d.profilesJSON = snap.profilesJSON
+		d.dirtyMembers, d.dirtySubjects, d.dirtyProfiles = nil, nil, nil
+		d.deltaMembers, d.deltaSubjects, d.deltaProfiles = nil, nil, nil
+		d.deltaBaseDigest = digest
+		d.nonDirectoryDirty = false
+		d.ConsolePackages.Restore(clonePkgState(snap.packages))
+		d.Credentials.Restore(maps.Clone(snap.credentials))
+		d.ConsolePolicies.Restore(cloneAuthzState(snap.policies))
+		d.tokens = cloneTokensMap(snap.tokens)
+		d.inviteLinks = cloneInviteLinksMap(snap.inviteLinks)
+		d.accessRequests = cloneAccessRequestsMap(snap.accessReqs)
+		d.tokensShared, d.inviteLinksShared, d.accessRequestsShared = false, false, false
+		d.acceptedState = slices.Clone(raw)
+		d.acceptedDigest = digest
+		d.acceptedValid = true
+		return nil
+	}
+
 	var state consoleState
 	if err := json.Unmarshal(raw, &state); err != nil {
 		return err
@@ -465,7 +685,7 @@ func (d *Console) ApplyAcceptedState(raw json.RawMessage) error {
 	defer d.mu.Unlock()
 	now := time.Now()
 	for id, member := range state.Members {
-		if old := d.members[id]; old != nil && old.Status != member.Status && !member.Active() {
+		if old := d.members.Get(id); old != nil && old.Status != member.Status && !member.Active() {
 			d.endSessions(id, "", now)
 		}
 	}
@@ -474,34 +694,126 @@ func (d *Console) ApplyAcceptedState(raw json.RawMessage) error {
 			d.endSessions(token.Member, id, now)
 		}
 	}
-	d.members, d.subjects, d.profiles = state.Members, state.Subjects, state.Profiles
-	d.acceptedState = slices.Clone(raw)
-	d.acceptedDigest = ""
-	d.acceptedValid = true
-	if d.profiles == nil {
-		d.profiles = map[string]*runtimeprotocol.Profile{}
+	if err := d.resetDirectoryLocked(state.Members, state.Subjects, state.Profiles); err != nil {
+		return err
 	}
+	d.prevAcceptedState, d.prevAcceptedDigest = d.acceptedState, d.acceptedDigest
+	if digest == "" {
+		digest, _ = runtimeprotocol.CanonicalDigest(raw)
+	}
+	d.acceptedState = slices.Clone(raw)
+	d.acceptedDigest = digest
+	d.deltaBaseDigest = digest
+	d.acceptedValid = true
 	d.restoreAccess(state)
 	return nil
 }
 
-// detachDirectory and detachMember are called under d.mu before preparing
-// directory mutations, including mutations nested inside access approval.
-func (d *Console) detachDirectory() {
-	if !d.directoryShared {
-		return
+func (d *Console) applyAcceptedDelta(delta consoleStateDelta) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if delta.Tenant != d.tenant {
+		return fmt.Errorf("accepted console delta tenant differs")
 	}
-	d.acceptedState, d.acceptedDigest, d.acceptedValid = nil, "", false
-	d.members, d.subjects = maps.Clone(d.members), maps.Clone(d.subjects)
-	d.profiles, d.tokens, d.inviteLinks = maps.Clone(d.profiles), maps.Clone(d.tokens), maps.Clone(d.inviteLinks)
-	d.directoryShared = false
+	curDigest, err := d.computeAcceptedDigestLocked()
+	if err != nil {
+		return err
+	}
+	if curDigest != delta.Before {
+		return fmt.Errorf("accepted console delta predecessor differs")
+	}
+	for _, memberID := range delta.Subjects {
+		if delta.Members[memberID] == nil && d.members.Get(memberID) == nil {
+			return fmt.Errorf("accepted console delta subject references unknown member %q", memberID)
+		}
+	}
+	now := time.Now()
+	for id, next := range delta.Members {
+		if old := d.members.Get(id); old != nil && old.Status != next.Status && !next.Active() {
+			d.endSessions(id, "", now)
+		}
+	}
+	if delta.Access != nil {
+		for id, token := range d.tokens {
+			if delta.Access.Tokens[id] == nil {
+				d.endSessions(token.Member, id, now)
+			}
+		}
+	}
+	if snap, hit := lookupVerifiedConsole(d.tenant, delta.After); hit {
+		d.prevAcceptedState, d.prevAcceptedDigest = d.acceptedState, d.acceptedDigest
+		d.members = snap.members.Fork()
+		d.subjects = snap.subjects.Fork()
+		d.profiles = snap.profiles.Fork()
+		d.membersJSON = snap.membersJSON
+		d.subjectsJSON = snap.subjectsJSON
+		d.profilesJSON = snap.profilesJSON
+		d.dirtyMembers, d.dirtySubjects, d.dirtyProfiles = nil, nil, nil
+		d.deltaMembers, d.deltaSubjects, d.deltaProfiles = nil, nil, nil
+		d.nonDirectoryDirty = false
+		if delta.Access != nil {
+			d.ConsolePackages.Restore(clonePkgState(snap.packages))
+			d.Credentials.Restore(maps.Clone(snap.credentials))
+			d.ConsolePolicies.Restore(cloneAuthzState(snap.policies))
+			d.tokens = cloneTokensMap(snap.tokens)
+			d.inviteLinks = cloneInviteLinksMap(snap.inviteLinks)
+			d.accessRequests = cloneAccessRequestsMap(snap.accessReqs)
+			d.tokensShared, d.inviteLinksShared, d.accessRequestsShared = false, false, false
+		}
+		d.acceptedState = nil
+		d.acceptedDigest = delta.After
+		d.deltaBaseDigest = delta.After
+		d.acceptedValid = true
+		return nil
+	}
+	for id, m := range delta.Members {
+		d.setMember(id, cloneMemberPtr(m))
+	}
+	for _, s := range delta.RemovedSubjects {
+		if d.subjects.Delete(s) {
+			d.invalidateStateLocked()
+			if d.dirtySubjects == nil {
+				d.dirtySubjects = map[string]struct{}{}
+			}
+			d.dirtySubjects[s] = struct{}{}
+		}
+	}
+	for s, id := range delta.Subjects {
+		d.setSubject(s, id)
+	}
+	for id, prof := range delta.Profiles {
+		d.setProfile(id, cloneProfilePtr(prof))
+	}
+	if a := delta.Access; a != nil {
+		d.invalidateStateLocked()
+		d.restoreAccess(consoleState{
+			Credentials: a.Credentials, Projects: a.Projects,
+			Packages: a.Packages, PackageSources: a.PackageSources, PackageLibraries: a.PackageLibraries, FlowClosures: a.FlowClosures,
+			Markings: a.Markings, Roles: a.Roles, Policies: a.Policies, Teams: a.Teams,
+			Tokens: cloneTokensMap(a.Tokens), InviteLinks: cloneInviteLinksMap(a.InviteLinks), AccessRequests: cloneAccessRequestsMap(a.AccessRequests),
+		})
+	}
+	nextDigest, err := d.computeAcceptedDigestLocked()
+	if err != nil {
+		return err
+	}
+	if nextDigest != delta.After {
+		return fmt.Errorf("accepted console delta post-state digest differs: got %s want %s", nextDigest, delta.After)
+	}
+	d.acceptedState = nil
+	d.acceptedDigest = nextDigest
+	d.deltaMembers, d.deltaSubjects, d.deltaProfiles = nil, nil, nil
+	d.deltaBaseDigest = nextDigest
+	d.nonDirectoryDirty = false
+	return nil
 }
 
+// detachMember is called under d.mu before preparing member mutations,
+// including mutations nested inside access approval.
 func (d *Console) detachMember(id string) {
-	d.detachDirectory()
-	if member := d.members[id]; member != nil {
-		copy := clone(member)
-		d.members[id] = &copy
+	if member := d.members.Get(id); member != nil {
+		cp := clone(member)
+		d.setMember(id, &cp)
 	}
 }
 
@@ -518,24 +830,18 @@ func (d *Console) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*p
 		}
 		if declared.Target == MemberType || declared.Target == ProfileType || declared.Target == platform.MarkingType || declared.Target == runtimeprotocol.RoleType || declared.Target == runtimeprotocol.PolicyType || declared.Target == runtimeprotocol.TeamType || declared.Target == TokenType || declared.Target == InviteLinkType {
 			d.mu.Lock()
-			if declared.Target == MemberType || declared.Target == ProfileType || declared.Target == TokenType || declared.Target == InviteLinkType {
-				d.detachDirectory()
-			}
 			id := s.GetTarget().GetId()
 			if declared.Target == MemberType {
-				ids := []string{id}
-				if s.GetSchema().GetName() == SchemaOffboard {
-					ids = slices.Collect(maps.Keys(d.members))
-				}
-				for _, memberID := range ids {
-					d.detachMember(memberID)
-				}
+				d.detachMember(id)
 			}
 			if declared.Target == ProfileType {
-				if profile := d.profiles[id]; profile != nil {
-					copy := *profile
-					d.profiles[id] = &copy
-				}
+				d.detachProfile(id)
+			}
+			if declared.Target == TokenType {
+				d.detachTokens()
+			}
+			if declared.Target == InviteLinkType {
+				d.detachInviteLinks()
 			}
 			var apply func(*pb.ChangeRecord)
 			var err *platform.Error
@@ -547,7 +853,8 @@ func (d *Console) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*p
 			case declared.Target == InviteLinkType:
 				apply, err = d.decideInviteLink(c, s)
 			case declared.Target != MemberType:
-				apply, err = d.ConsolePolicies.PrepareAccess(c, s, slices.Collect(maps.Keys(d.members)))
+				d.nonDirectoryDirty = true
+				apply, err = d.ConsolePolicies.PrepareAccess(c, s, d.members.Keys())
 				if apply != nil && !c.Replaying && declared.Target == runtimeprotocol.TeamType {
 					if retainErr := d.checkTeamAdminRetention(s, now); retainErr != nil {
 						apply, err = nil, retainErr
@@ -568,9 +875,7 @@ func (d *Console) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*p
 			}
 			return func(r *pb.ChangeRecord) {
 				d.mu.Lock()
-				d.acceptedState = nil
-				d.acceptedDigest = ""
-				d.acceptedValid = false
+				d.invalidateStateLocked()
 				apply(r)
 				then := d.then
 				d.then = nil
@@ -588,7 +893,8 @@ func (d *Console) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*p
 			return func(r *pb.ChangeRecord) {
 				d.mu.Lock()
 				defer d.mu.Unlock()
-				d.acceptedState, d.acceptedDigest, d.acceptedValid = nil, "", false
+				d.nonDirectoryDirty = true
+				d.invalidateStateLocked()
 				apply(r)
 			}, err
 		}
@@ -603,13 +909,14 @@ func (d *Console) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*p
 			return func(r *pb.ChangeRecord) {
 				d.mu.Lock()
 				defer d.mu.Unlock()
-				d.acceptedState, d.acceptedDigest, d.acceptedValid = nil, "", false
+				d.nonDirectoryDirty = true
+				d.invalidateStateLocked()
 				apply(r)
 			}, err
 		}
 		if declared.Target == runtimeprotocol.ProjectType {
 			d.mu.Lock()
-			members := slices.Collect(maps.Keys(d.members))
+			members := d.members.Keys()
 			d.mu.Unlock()
 			apply, err := d.ConsolePolicies.PrepareProject(c, s, members)
 			if apply == nil {
@@ -618,12 +925,14 @@ func (d *Console) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*p
 			return func(r *pb.ChangeRecord) {
 				d.mu.Lock()
 				defer d.mu.Unlock()
-				d.acceptedState, d.acceptedDigest, d.acceptedValid = nil, "", false
+				d.nonDirectoryDirty = true
+				d.invalidateStateLocked()
 				apply(r)
 			}, err
 		}
 		if declared.Target == AccessRequestType {
 			d.mu.Lock()
+			d.detachAccessRequests()
 			apply, after, err := d.decideAccessRequest(c, s, now)
 			d.mu.Unlock()
 			if apply == nil {
@@ -631,7 +940,7 @@ func (d *Console) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*p
 			}
 			return func(r *pb.ChangeRecord) {
 				d.mu.Lock()
-				d.acceptedState, d.acceptedDigest, d.acceptedValid = nil, "", false
+				d.invalidateStateLocked()
 				apply(r)
 				d.mu.Unlock()
 				if after != nil {
@@ -659,18 +968,18 @@ func (d *Console) decideMember(c platform.Caller, s *pb.Submission, now time.Tim
 	}
 	today := func(m *platform.Member) string { return d.currentMemberAt(m, now).Today(now) }
 	id := s.GetTarget().GetId()
-	m := d.members[id]
+	m := d.members.Get(id)
 	if s.GetSchema().GetName() == SchemaAdd {
 		if !strings.HasPrefix(p.Subject, "user:") && !strings.HasPrefix(p.Subject, "client:") {
 			return nil, invalid
 		}
-		bound := d.members[d.subjects[p.Subject]]
+		bound := d.members.Get(d.subjects.Get(p.Subject))
 		if m != nil || bound != nil && bound.Status != platform.MemberLeft {
 			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_CONFLICT}
 		}
 		return func(*pb.ChangeRecord) {
-			d.members[id] = &platform.Member{ID: id, Tenant: d.tenant, Roles: map[string]string{}, Agent: p.Agent}
-			d.subjects[p.Subject] = id
+			d.setMember(id, &platform.Member{ID: id, Tenant: d.tenant, Roles: map[string]string{}, Agent: p.Agent})
+			d.setSubject(p.Subject, id)
 		}, nil
 	}
 	if m == nil {
@@ -797,10 +1106,19 @@ func (d *Console) Read(c platform.Caller, name string) (any, *platform.Error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	out := []runtimeprotocol.MemberView{}
-	for _, m := range d.members {
+	subjectsByMember := map[string][]string{}
+	for subject, id := range d.subjects.All() {
+		subjectsByMember[id] = append(subjectsByMember[id], subject)
+	}
+	for _, m := range d.members.All() {
 		current := d.currentMember(m)
 		day := current.Today(time.Now())
-		v := runtimeprotocol.MemberView{Member: current, Subjects: []string{}, Profile: d.account(m.ID, def).Profile}
+		subs := slices.Clone(subjectsByMember[m.ID])
+		slices.Sort(subs)
+		if subs == nil {
+			subs = []string{}
+		}
+		v := runtimeprotocol.MemberView{Member: current, Subjects: subs, Profile: d.account(m.ID, def).Profile}
 		if m.Status == platform.MemberInvited && m.PendingInvitation() {
 			v.Roles = maps.Clone(m.Roles)
 			v.Grants = slices.Clone(m.Grants)
@@ -815,12 +1133,6 @@ func (d *Console) Read(c platform.Caller, name string) (any, *platform.Error) {
 				}
 			}
 		}
-		for subject, id := range d.subjects {
-			if id == m.ID {
-				v.Subjects = append(v.Subjects, subject)
-			}
-		}
-		slices.Sort(v.Subjects)
 		out = append(out, v)
 	}
 	slices.SortFunc(out, func(a, b runtimeprotocol.MemberView) int { return strings.Compare(a.ID, b.ID) })
@@ -837,9 +1149,9 @@ func (d *Console) Input(c platform.Caller, name string, _ []byte, now time.Time)
 func (d *Console) Language(member string) string {
 	d.mu.Lock()
 	preferred := ""
-	if p := d.profiles[member]; p != nil {
+	if p := d.profiles.Get(member); p != nil {
 		preferred = p.Language
-	} else if m := d.members[member]; m != nil {
+	} else if m := d.members.Get(member); m != nil {
 		preferred = m.Language
 	}
 	d.mu.Unlock()
