@@ -6,12 +6,10 @@ import (
 	"net/http"
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
 	"platformserver/kernel/protocol"
-	"platformserver/kernel/records"
 	"platformserver/platform"
 	aigateway "platformserver/services/ai/gateway"
 	"platformserver/services/objects"
 	build "platformserver/services/resources/authoring"
-	"slices"
 	"time"
 )
 
@@ -20,15 +18,21 @@ func (h *Host) mcp(w http.ResponseWriter, r *http.Request, m platform.Member, t 
 }
 func (t *Tenant) TenantID() string { return t.ID }
 func (t *Tenant) ModelToolCatalog(m platform.Member) protocol.ModelToolCatalog {
-	value, _ := recordRead(t, context.Background(), func(t *Tenant) (protocol.ModelToolCatalog, *platform.Error) {
-		var entities []platform.RecordTypeInfo
-		for _, def := range t.Definitions(m) {
-			if def.Entity != nil && (def.Source == "code" || build.StoreProtocolAssetActive(t.Projection, t.ID, def.Ref)) {
-				entities = append(entities, *def.Entity)
-			}
+	if img := t.readImage.Load(); img != nil && !t.quarantined() {
+		if hit, ok := img.state.viewCache().ModelTools(img.state.viewEpoch(), img.state.surfaceRights(img.state.authorizationMember(m), true)); ok {
+			return hit
 		}
-		actions := slices.DeleteFunc(slices.Clone(t.Catalog(m)), func(a platform.Action) bool { return build.ResourceActionRetired(t.Projection, a.Schema, a.Target) })
-		return protocol.ModelToolCatalog{Entities: entities, Actions: actions, Applications: t.Applications(m), HiddenAIFields: records.HiddenAIFields(t.Projection)}, nil
+	}
+	value, _ := recordRead(t, context.Background(), func(t *Tenant) (protocol.ModelToolCatalog, *platform.Error) {
+		norm := t.authorizationMember(m)
+		gen, key := t.viewEpoch(), t.surfaceRights(norm, true)
+		if hit, ok := t.viewCache().ModelTools(gen, key); ok {
+			return hit, nil
+		}
+		idx := t.viewCache().Surface(gen, func() *protocol.ActiveProtocolSurface { return build.BuildActiveProtocolSurface(t.Projection) })
+		out := build.ComposeModelToolCatalog(gen, key, norm, idx, t.Definitions(norm), t.Catalog(norm), t.Applications(norm))
+		t.viewCache().StoreModelTools(gen, key, out)
+		return out, nil
 	})
 	return value
 }

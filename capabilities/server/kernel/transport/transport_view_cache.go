@@ -6,20 +6,29 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"net/http"
+	"platformserver/kernel/protocol"
 	"platformserver/platform"
 	"reflect"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 )
 
+type ProtocolSurface = protocol.ActiveProtocolSurface
+
 type ViewCache struct {
-	mu      sync.Mutex
-	gen     uint64
-	entry   map[string]*viewEntry
-	live    map[string]*liveView
-	flights map[string]*viewFlight
+	mu        sync.Mutex
+	gen       uint64
+	entry     map[string]*viewEntry
+	order     []string
+	bodyBytes int
+	surface   *ProtocolSurface
+	live      map[string]*liveView
+	flights   map[string]*viewFlight
 }
 
 type viewFlight struct {
@@ -28,41 +37,224 @@ type viewFlight struct {
 	err   error
 }
 
-const maxViewEntries = 8
+const (
+	maxViewEntries   = 256
+	maxViewBodyBytes = 32 << 20
+)
 
 func Rights(m platform.Member) string {
-	raw, _ := json.Marshal(m)
-	return strconv.FormatBool(m.AIContext) + string(raw)
+	norm := platform.Member{
+		ID:                m.ID,
+		Tenant:            m.Tenant,
+		Agent:             m.Agent,
+		AIContext:         m.AIContext,
+		Roles:             m.Roles,
+		Grants:            m.Grants,
+		Scopes:            m.Scopes,
+		Markings:          m.Markings,
+		Declassifications: m.Declassifications,
+	}
+	if !m.Active() {
+		norm.Status = platform.MemberSuspended
+	}
+	raw, _ := json.Marshal(norm)
+	var b strings.Builder
+	b.Grow(len(raw) + 4)
+	if m.AIContext {
+		b.WriteByte('1')
+	} else {
+		b.WriteByte('0')
+	}
+	if m.IsAI() {
+		b.WriteByte('1')
+	} else {
+		b.WriteByte('0')
+	}
+	b.Write(raw)
+	return b.String()
+}
+
+func writeLenStr(b *strings.Builder, s string) {
+	b.WriteString(strconv.Itoa(len(s)))
+	b.WriteByte(':')
+	b.WriteString(s)
+}
+
+func SurfaceRights(m platform.Member, includeIdentity bool) string {
+	if includeIdentity {
+		return Rights(m)
+	}
+	var b strings.Builder
+	b.Grow(160)
+	b.WriteString("s:")
+	writeLenStr(&b, m.Tenant)
+	b.WriteByte('|')
+	for _, flag := range []bool{m.ID != "", m.AIContext, m.Agent, m.IsAI(), m.Active()} {
+		if flag {
+			b.WriteByte('1')
+		} else {
+			b.WriteByte('0')
+		}
+	}
+	b.WriteByte('|')
+	if len(m.Roles) > 0 {
+		for _, app := range slices.Sorted(maps.Keys(m.Roles)) {
+			if role := m.Roles[app]; role != "" {
+				writeLenStr(&b, app)
+				writeLenStr(&b, role)
+			}
+		}
+	}
+	b.WriteByte('|')
+	if len(m.Grants) > 0 {
+		seen := make([]string, 0, len(m.Grants))
+		for _, g := range m.Grants {
+			if g.App == "" && g.Role == "" {
+				continue
+			}
+			pFlag := "0"
+			if strings.HasPrefix(g.By, "project:") {
+				pFlag = "1"
+			}
+			pair := strconv.Itoa(len(g.App)) + ":" + g.App + strconv.Itoa(len(g.Role)) + ":" + g.Role + pFlag
+			if !slices.Contains(seen, pair) {
+				seen = append(seen, pair)
+				b.WriteString(pair)
+			}
+		}
+	}
+	b.WriteByte('|')
+	if m.Scopes != nil {
+		b.WriteByte('[')
+		scopes := slices.Clone(m.Scopes)
+		slices.Sort(scopes)
+		for _, sc := range slices.Compact(scopes) {
+			writeLenStr(&b, sc)
+		}
+	}
+	b.WriteByte('|')
+	if len(m.Markings) > 0 {
+		mks := slices.Clone(m.Markings)
+		slices.Sort(mks)
+		for _, mk := range slices.Compact(mks) {
+			writeLenStr(&b, mk)
+		}
+	}
+	b.WriteByte('|')
+	if len(m.Declassifications) > 0 {
+		dc := slices.Clone(m.Declassifications)
+		slices.Sort(dc)
+		for _, mk := range slices.Compact(dc) {
+			writeLenStr(&b, mk)
+		}
+	}
+	return b.String()
+}
+
+func entryBodyBytes(e *viewEntry) int {
+	if e == nil {
+		return 0
+	}
+	total := 0
+	for _, body := range e.bodies {
+		total += len(body.plain)
+	}
+	return total
 }
 
 func (c *ViewCache) settle(gen uint64) bool {
 	if c.gen == gen {
 		return true
 	}
-	c.gen, c.entry = gen, nil
+	c.gen, c.entry, c.order, c.bodyBytes, c.surface = gen, nil, nil, 0, nil
 	return false
+}
+
+func (c *ViewCache) evictOneLocked() {
+	if len(c.order) == 0 {
+		c.entry, c.bodyBytes = map[string]*viewEntry{}, 0
+		return
+	}
+	oldest := c.order[0]
+	c.order = c.order[1:]
+	if removed := c.entry[oldest]; removed != nil {
+		c.bodyBytes = max(0, c.bodyBytes-entryBodyBytes(removed))
+		delete(c.entry, oldest)
+	}
 }
 
 func (c *ViewCache) store(gen uint64, key string, value func(*viewEntry)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.settle(gen) || c.entry == nil && gen == 0 {
+	if gen == 0 {
 		return
 	}
+	c.settle(gen)
 	if c.entry == nil {
 		c.entry = map[string]*viewEntry{}
 	}
-	if len(c.entry) >= maxViewEntries {
-		if _, ok := c.entry[key]; !ok {
-			c.entry = map[string]*viewEntry{}
+	e, existed := c.entry[key]
+	if !existed {
+		for len(c.entry) >= maxViewEntries {
+			c.evictOneLocked()
 		}
-	}
-	e := c.entry[key]
-	if e == nil {
 		e = &viewEntry{}
 		c.entry[key] = e
+		c.order = append(c.order, key)
 	}
+	before := entryBodyBytes(e)
 	value(e)
+	after := entryBodyBytes(e)
+	if after > maxViewBodyBytes {
+		e.bodies = nil
+		after = 0
+	}
+	c.bodyBytes += after - before
+	for c.bodyBytes > maxViewBodyBytes && len(c.order) > 1 {
+		if c.order[0] == key {
+			break
+		}
+		c.evictOneLocked()
+	}
+}
+
+func (c *ViewCache) Surface(gen uint64, build func() *ProtocolSurface) *ProtocolSurface {
+	c.mu.Lock()
+	if c.settle(gen) && c.surface != nil {
+		s := c.surface
+		c.mu.Unlock()
+		return s
+	}
+	c.mu.Unlock()
+	built := build()
+	if gen == 0 || built == nil {
+		return built
+	}
+	c.mu.Lock()
+	c.settle(gen)
+	if c.surface == nil {
+		c.surface = built
+	}
+	out := c.surface
+	c.mu.Unlock()
+	return out
+}
+
+func (c *ViewCache) ModelTools(gen uint64, key string) (protocol.ModelToolCatalog, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.settle(gen) {
+		return protocol.ModelToolCatalog{}, false
+	}
+	if e := c.entry[key]; e != nil && e.modelTools != nil {
+		return *e.modelTools, true
+	}
+	return protocol.ModelToolCatalog{}, false
+}
+
+func (c *ViewCache) StoreModelTools(gen uint64, key string, value protocol.ModelToolCatalog) {
+	cp := value
+	c.store(gen, key, func(e *viewEntry) { e.modelTools = &cp })
 }
 
 func (c *ViewCache) Catalog(gen uint64, key string) ([]platform.Action, bool) {
@@ -168,6 +360,7 @@ type viewBody struct {
 	etag  string
 	once  sync.Once
 	gz    []byte
+	gzLen atomic.Int64
 }
 
 type liveView struct {
@@ -211,6 +404,7 @@ func (b *viewBody) compressed() []byte {
 		_, _ = writer.Write(b.plain)
 		_ = writer.Close()
 		b.gz = buf.Bytes()
+		b.gzLen.Store(int64(len(b.gz)))
 	})
 	return b.gz
 }
@@ -219,6 +413,7 @@ type viewEntry struct {
 	entities    []platform.RecordTypeInfo
 	catalog     []platform.Action
 	definitions []platform.Definition
+	modelTools  *protocol.ModelToolCatalog
 	bodies      map[string]*viewBody
 }
 
@@ -311,4 +506,21 @@ func contentTypeMatches(header, etag string) bool {
 		}
 	}
 	return false
+}
+
+func MixViewEpoch(defs, resources, words, access uint64) uint64 {
+	h := (defs*1099511628211 ^ resources) * 1099511628211
+	h = (h ^ words) * 1099511628211
+	return ((h ^ access) * 1099511628211) | 1
+}
+
+func AnswerLookup[T any](w http.ResponseWriter, status int, value *T, err error, missing string) {
+	if err == nil && value == nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		raw, _ := json.Marshal(map[string]string{"error": missing})
+		_, _ = w.Write(raw)
+		return
+	}
+	AnswerOr(w, status, value, err)
 }

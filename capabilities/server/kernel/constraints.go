@@ -716,77 +716,92 @@ func (k ConstraintCheck) versionPins() *platform.Error {
 	if len(k.Writes) == 0 {
 		return nil
 	}
-	types := k.Records.SortedTypes()
 	writtenTypes := map[string]bool{}
 	for ref := range k.Writes {
 		typ, _, _ := strings.Cut(ref, "/")
 		writtenTypes[typ] = true
 	}
-	relevant := false
-	for _, et := range types {
+	relevantVersioned := map[string]*records.Type{}
+	for _, et := range k.Records.Types() {
 		info := et.Info()
 		if info.Versioning == nil {
 			continue
 		}
 		if writtenTypes[info.Type] {
-			relevant = true
-			break
+			relevantVersioned[info.Type] = et
+			continue
 		}
 		for _, set := range info.Sets {
 			if writtenTypes[set.Object] || (set.Binding != nil && set.Binding.Ref.Kind == platform.AssetLinkType && writtenTypes[ruleprotocol.OwnedRelationType(info.App)]) {
-				relevant = true
+				relevantVersioned[info.Type] = et
 				break
 			}
 		}
-		if relevant {
-			break
-		}
 	}
-	if !relevant {
+	if len(relevantVersioned) == 0 {
 		return nil
 	}
+	parent := k.Records.Parent()
+	if parent == nil {
+		parent = k.Records
+	}
 	pinned := map[string]bool{}
-	for _, et := range k.Records.Parent().SortedTypes() {
+	for _, et := range parent.Types() {
+		info := et.Info()
+		if len(info.VersionPins) == 0 {
+			continue
+		}
 		for _, current := range et.Rows().All() {
 			for _, pin := range records.Header(current.Value).VersionPins {
-				pinned[pin.Source] = true
+				srcType, _, _ := strings.Cut(pin.Source, "/")
+				if relevantVersioned[srcType] != nil {
+					pinned[pin.Source] = true
+				}
 			}
 		}
+	}
+	if len(pinned) == 0 {
+		return nil
 	}
 	refs := make([]string, 0, len(k.Writes))
 	for ref := range k.Writes {
 		refs = append(refs, ref)
 	}
 	slices.Sort(refs)
-	for _, et := range types {
-		if et.Info().Versioning == nil {
+	pinnedRefs := make([]string, 0, len(pinned))
+	for rootRef := range pinned {
+		pinnedRefs = append(pinnedRefs, rootRef)
+	}
+	slices.Sort(pinnedRefs)
+	for _, rootRef := range pinnedRefs {
+		srcType, id, _ := strings.Cut(rootRef, "/")
+		et := relevantVersioned[srcType]
+		if et == nil {
 			continue
 		}
-		for id, current := range et.Rows().All() {
-			rootRef := et.Info().Type + "/" + id
-			if !pinned[rootRef] {
-				continue
-			}
-			if write, touched := k.Writes[rootRef]; touched && write.Before != nil {
-				for _, field := range et.Info().Fields {
-					if field.Name == et.Info().Versioning.ValidUntil {
-						continue
-					}
-					if !reflect.DeepEqual(current.Value.FieldByIndex(field.Index).Interface(), write.Before.Value.FieldByIndex(field.Index).Interface()) {
-						return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Pinned business version content is retained; create another version")
-					}
-				}
-			}
-			for _, ref := range refs {
-				if ref == rootRef {
+		current := et.Rows().Get(id)
+		if current == nil {
+			continue
+		}
+		if write, touched := k.Writes[rootRef]; touched && write.Before != nil {
+			for _, field := range et.Info().Fields {
+				if field.Name == et.Info().Versioning.ValidUntil {
 					continue
 				}
-				write := k.Writes[ref]
-				typ, changed, _ := strings.Cut(ref, "/")
-				for _, set := range et.Info().Sets {
-					if k.setDepends(et.Info(), current, set, typ, changed, write.Before) {
-						return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "A pinned business version's declared records are retained; create another version")
-					}
+				if !reflect.DeepEqual(current.Value.FieldByIndex(field.Index).Interface(), write.Before.Value.FieldByIndex(field.Index).Interface()) {
+					return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Pinned business version content is retained; create another version")
+				}
+			}
+		}
+		for _, ref := range refs {
+			if ref == rootRef {
+				continue
+			}
+			write := k.Writes[ref]
+			typ, changed, _ := strings.Cut(ref, "/")
+			for _, set := range et.Info().Sets {
+				if k.setDepends(et.Info(), current, set, typ, changed, write.Before) {
+					return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "A pinned business version's declared records are retained; create another version")
 				}
 			}
 		}

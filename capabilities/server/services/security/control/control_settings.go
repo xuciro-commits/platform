@@ -2,7 +2,9 @@ package control
 
 import (
 	"encoding/json"
+	"hash/fnv"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -73,13 +75,16 @@ func (s *Settings) Restore(values map[string]string) {
 }
 
 type Words struct {
-	mu    sync.Mutex
-	words map[string]map[string]string
+	mu          sync.Mutex
+	words       map[string]map[string]string
+	fingerprint uint64
+	dirty       bool
 }
 
 func (w *Words) Set(lang, text, translation string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.dirty = true
 	if w.words == nil {
 		w.words = map[string]map[string]string{}
 	}
@@ -109,6 +114,7 @@ func (w *Words) Clone() map[string]map[string]string {
 func (w *Words) Restore(words map[string]map[string]string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.dirty = true
 	w.words = words
 	if w.words == nil {
 		w.words = map[string]map[string]string{}
@@ -132,4 +138,27 @@ func (w *Words) TranslationDecider(reset func()) Decider {
 	return func(_ platform.Caller, s *pb.Submission, _ time.Time) (func(*pb.ChangeRecord), *platform.Error) {
 		return w.Decide(s, reset)
 	}
+}
+
+func (w *Words) Fingerprint() uint64 {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.dirty && w.fingerprint != 0 {
+		return w.fingerprint
+	}
+	h := fnv.New64a()
+	for _, lang := range slices.Sorted(maps.Keys(w.words)) {
+		_, _ = h.Write([]byte(lang))
+		_, _ = h.Write([]byte{0})
+		dict := w.words[lang]
+		for _, k := range slices.Sorted(maps.Keys(dict)) {
+			_, _ = h.Write([]byte(k))
+			_, _ = h.Write([]byte{0})
+			_, _ = h.Write([]byte(dict[k]))
+			_, _ = h.Write([]byte{0})
+		}
+	}
+	w.fingerprint = h.Sum64() | 1
+	w.dirty = false
+	return w.fingerprint
 }

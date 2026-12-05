@@ -339,6 +339,8 @@ type ConsolePolicies interface {
 	ProjectRole(member, project string) string
 	ProjectGrants(string, bool) []platform.Grant
 	ApplyAccess()
+	AccessFingerprint() uint64
+	HasMemberPolicies() bool
 }
 
 func ApplicationRoles(hosted func(string) platform.Service, app string) []string {

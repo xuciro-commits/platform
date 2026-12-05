@@ -22,14 +22,12 @@ func (h CatalogHooks) Of(m platform.Member) []platform.Action {
 		entities[info.Type] = info
 	}
 	for _, a := range h.Apps() {
-		permitted := map[string][]platform.Action{}
-		for _, action := range a.Manifest().Actions.All() {
-			roles := m.RolesFor(a.Manifest().ID, action.Schema)
-			key := strings.Join(roles, ",")
-			if _, known := permitted[key]; !known {
-				permitted[key] = a.Manifest().Actions.ForRoles(roles)
-			}
-			if !m.InScope(action.Schema) || !slices.ContainsFunc(permitted[key], func(p platform.Action) bool { return p.Schema == action.Schema }) || !m.May(a.Manifest().ID, action.Schema, action.Roles).Allow {
+		appID := a.Manifest().ID
+		cat := a.Manifest().Actions
+		caller := platform.Caller{Member: m, App: appID}
+		for _, action := range cat.All() {
+			req, rules, ok := cat.AuthorizationRequest(caller, action.Schema, action.Target)
+			if !ok || !m.AuthorizationEngine().Decide(req, rules...).Allow {
 				continue
 			}
 			var unconnected []string

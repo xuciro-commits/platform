@@ -309,3 +309,24 @@ func (v DefinitionVisibility) visibleProvides(def platform.Definition) []platfor
 	}
 	return out
 }
+
+func DefinitionNeedsIdentity(m platform.Member, memberPolicies bool, defs []platform.Definition) bool {
+	if m.Agent || memberPolicies || ProjectDelegated(m) {
+		return true
+	}
+	for i := range defs {
+		if defs[i].OwnerRecord == "" {
+			continue
+		}
+		switch defs[i].Ref.Kind {
+		case platform.AssetObject, platform.AssetAction, platform.AssetObjectTypeGroup,
+			platform.AssetPropertyType, platform.AssetValueType, platform.AssetLinkType,
+			platform.AssetQuery, platform.AssetFlow, platform.AssetFunction, platform.AssetCompute,
+			platform.AssetObservation, platform.AssetInterface, platform.AssetProtocol,
+			platform.AssetPage, platform.AssetApp:
+		default:
+			return true
+		}
+	}
+	return false
+}

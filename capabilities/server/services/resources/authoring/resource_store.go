@@ -2,6 +2,7 @@ package authoring
 
 import (
 	"encoding/json"
+	"maps"
 	"platformserver/kernel/protocol"
 	"platformserver/services/ontology"
 	"slices"
@@ -256,4 +257,67 @@ func ProjectRoleOf(m platform.Member, access protocol.ProjectAccess, project str
 		return ""
 	}
 	return access.ProjectRole(m.ID, project)
+}
+
+func ProtocolSurfaceIndex(store *records.Store) (present map[platform.AssetRef]bool, inactive map[platform.AssetRef]bool, retiredNames map[string]bool, retiredObjects map[string]bool) {
+	present = map[platform.AssetRef]bool{}
+	inactive = map[platform.AssetRef]bool{}
+	retiredNames = map[string]bool{}
+	retiredObjects = map[string]bool{}
+	for _, res := range StoreResources(store) {
+		present[res.Ref] = true
+		if res.ManagedBy != "" && res.Archived {
+			inactive[res.Ref] = true
+		}
+		if managedResourceRetired(res) {
+			retiredNames[res.Ref.Name] = true
+			if res.Ref.Kind == platform.AssetObject {
+				retiredObjects[res.Ref.Name] = true
+			}
+		}
+	}
+	return present, inactive, retiredNames, retiredObjects
+}
+
+func ProtocolAssetActiveFromIndex(present, inactive map[platform.AssetRef]bool, ref platform.AssetRef) bool {
+	if ref.Name == "" {
+		return true
+	}
+	if present[ref] {
+		return !inactive[ref]
+	}
+	if ref.Kind == platform.AssetObject {
+		if i := strings.LastIndexByte(ref.Name, '.'); i > strings.IndexByte(ref.Name, '.') {
+			parent := ref
+			parent.Name = ref.Name[:i]
+			if present[parent] {
+				return !inactive[parent]
+			}
+		}
+	}
+	return true
+}
+
+func BuildActiveProtocolSurface(store *records.Store) *protocol.ActiveProtocolSurface {
+	present, inactive, rNames, rObjects := ProtocolSurfaceIndex(store)
+	return &protocol.ActiveProtocolSurface{
+		PresentAssets:  present,
+		InactiveAssets: inactive,
+		RetiredNames:   rNames,
+		RetiredObjects: rObjects,
+		HiddenAIFields: records.HiddenAIFields(store),
+	}
+}
+
+func ComposeModelToolCatalog(gen uint64, key string, member platform.Member, idx *protocol.ActiveProtocolSurface, defs []platform.Definition, catalog []platform.Action, apps []protocol.ApplicationView) protocol.ModelToolCatalog {
+	var entities []platform.RecordTypeInfo
+	for _, def := range defs {
+		if def.Entity != nil && (def.Source == "code" || ProtocolAssetActiveFromIndex(idx.PresentAssets, idx.InactiveAssets, def.Ref)) {
+			entities = append(entities, *def.Entity)
+		}
+	}
+	actions := slices.DeleteFunc(slices.Clone(catalog), func(a platform.Action) bool {
+		return idx.RetiredNames[a.Schema] || (a.Target != "" && idx.RetiredObjects[a.Target])
+	})
+	return protocol.ModelToolCatalog{Epoch: gen, Key: key, Roles: maps.Clone(member.Roles), Grants: slices.Clone(member.Grants), Entities: entities, Actions: actions, Applications: apps, HiddenAIFields: idx.HiddenAIFields}
 }

@@ -13,10 +13,23 @@ import (
 	packagedesc "platformserver/services/devops/descriptor"
 )
 
-func contractProviders(installed map[string]platform.PackageDescriptor) (map[string][]string, error) {
+func providedContractsCached(cache *ownerCache, p platform.PackageDescriptor) ([]string, error) {
+	key := descriptorMemoKey(p)
+	if hit, ok := cache.loadContracts(key); ok {
+		return hit, nil
+	}
+	provided, err := packagedesc.ProvidedContracts(p)
+	if err != nil {
+		return nil, err
+	}
+	cache.storeContracts(key, provided)
+	return provided, nil
+}
+
+func contractProvidersCached(cache *ownerCache, installed map[string]platform.PackageDescriptor) (map[string][]string, error) {
 	providers := map[string][]string{}
 	for _, id := range slices.Sorted(maps.Keys(installed)) {
-		provided, err := packagedesc.ProvidedContracts(installed[id])
+		provided, err := providedContractsCached(cache, installed[id])
 		if err != nil {
 			return nil, err
 		}
@@ -25,6 +38,10 @@ func contractProviders(installed map[string]platform.PackageDescriptor) (map[str
 		}
 	}
 	return providers, nil
+}
+
+func contractProviders(installed map[string]platform.PackageDescriptor) (map[string][]string, error) {
+	return contractProvidersCached(nil, installed)
 }
 
 func contractStatus(p platform.PackageDescriptor, providers map[string][]string) []protocol.PackageContractStatus {
@@ -41,8 +58,8 @@ func contractStatus(p platform.PackageDescriptor, providers map[string][]string)
 	return out
 }
 
-func requiredContractProblems(installed map[string]platform.PackageDescriptor) ([]string, error) {
-	providers, err := contractProviders(installed)
+func requiredContractProblemsCached(cache *ownerCache, installed map[string]platform.PackageDescriptor) ([]string, error) {
+	providers, err := contractProvidersCached(cache, installed)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +110,7 @@ func (d *Owner) PackageContractStatus(id, version string) ([]protocol.PackageCon
 		}
 	}
 	installed[id] = candidate
-	providers, err := contractProviders(installed)
+	providers, err := contractProvidersCached(d.cache, installed)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +122,7 @@ func (d *Owner) PackageContractStatus(id, version string) ([]protocol.PackageCon
 		}
 		out[i].Entries = entries
 	}
-	provided, err := packagedesc.ProvidedContracts(candidate)
+	provided, err := providedContractsCached(d.cache, candidate)
 	if err != nil {
 		return nil, err
 	}
@@ -165,4 +182,8 @@ func contractEntries(p platform.PackageDescriptor, contract string) ([]string, e
 	}
 	slices.Sort(out)
 	return slices.Compact(out), nil
+}
+
+func requiredContractProblems(installed map[string]platform.PackageDescriptor) ([]string, error) {
+	return requiredContractProblemsCached(nil, installed)
 }

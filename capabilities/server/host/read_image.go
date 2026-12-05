@@ -63,7 +63,7 @@ func (t *Tenant) endLane() {
 	}
 	state.readScope.definitions = releaseowner.NewDefinitionPlanCache(version.Definitions, resources)
 	if previous := t.readImage.Load(); previous != nil && previous.version.Definitions == version.Definitions && previous.resources == resources && maps.Equal(previous.state.disabledOwners, state.disabledOwners) {
-		state.readScope.definitions = previous.state.readScope.definitions
+		state.readScope.definitions, state.readViews = previous.state.readScope.definitions, previous.state.readViews
 	}
 	image := &tenantReadImage{state: state, version: version, resources: resources, operations: operations, next: make(chan struct{})}
 	if previous := t.readImage.Swap(image); previous != nil {

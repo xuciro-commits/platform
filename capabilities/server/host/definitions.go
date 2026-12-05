@@ -1,16 +1,14 @@
 package host
 
-import releaseowner "platformserver/services/devops/releases"
-
 import (
 	"platformserver/kernel/transport"
-	"slices"
-	"strconv"
-	"strings"
-
 	"platformserver/platform"
 	pageowner "platformserver/services/apps/pages"
+	releaseowner "platformserver/services/devops/releases"
 	build "platformserver/services/resources/authoring"
+	"platformserver/services/security"
+	"slices"
+	"strings"
 )
 
 func (t *Tenant) registerDefinitions() error {
@@ -39,16 +37,20 @@ func (t *Tenant) registerDefinitions() error {
 }
 
 func (t *Tenant) Definitions(m platform.Member) []platform.Definition {
-	definitions, err := t.DefinitionsFor(m)
-	if err != nil {
-		return []platform.Definition{}
+	if definitions, err := t.DefinitionsFor(m); err == nil {
+		return definitions
 	}
-	return definitions
+	return []platform.Definition{}
+}
+func (t *Tenant) surfaceRights(m platform.Member, definition bool) string {
+	_, std := t.services.Authorization.(security.Standard)
+	memberPol := t.IdentityOwner != nil && t.IdentityOwner.HasMemberPolicies()
+	return transport.SurfaceRights(m, !std || memberPol || build.ProjectDelegated(m) || (definition && build.DefinitionNeedsIdentity(m, false, t.definitions)))
 }
 
 func (t *Tenant) DefinitionsFor(m platform.Member) ([]platform.Definition, error) {
 	m = t.authorizationMember(m)
-	gen, key := t.definitionsFingerprint(), transport.Rights(m)+"/"+strconv.FormatUint(t.Projection.LiveVersion(build.ResourceType), 10)
+	gen, key := t.viewEpoch(), t.surfaceRights(m, true)
 	if out, ok := t.viewCache().Definitions(gen, key); ok {
 		return out, nil
 	}
@@ -76,6 +78,14 @@ func (d *stagedDecision) VisibleApplications(c platform.Caller) []platform.Asset
 
 func (t *Tenant) definitionsFingerprint() uint64 {
 	return t.DefinitionEpoch.Load() + t.bindings.Epoch()
+}
+
+func (t *Tenant) viewEpoch() uint64 {
+	var access uint64
+	if t.IdentityOwner != nil {
+		access = t.IdentityOwner.AccessFingerprint()
+	}
+	return transport.MixViewEpoch(t.definitionsFingerprint(), t.Projection.LiveVersion(build.ResourceType), t.words.Fingerprint(), access)
 }
 
 func (t *Tenant) setDefinitions(definitions []platform.Definition) {

@@ -249,3 +249,14 @@ func diffObjectFields(object string, beforeRaw, afterRaw json.RawMessage, checkU
 	slices.SortFunc(out, func(a, b protocol.PackageFieldChange) int { return strings.Compare(a.Name, b.Name) })
 	return out
 }
+
+func (rv Review) ByID(views []protocol.PackageView, chosen *protocol.PackageView, uninstall bool) (*PackageReview, error) {
+	if chosen == nil {
+		return nil, nil
+	}
+	ans, err := rv.Of(views, chosen, uninstall)
+	if err != nil {
+		return nil, err
+	}
+	return &ans, nil
+}

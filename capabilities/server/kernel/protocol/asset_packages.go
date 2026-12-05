@@ -229,13 +229,17 @@ type ConsolePackages interface {
 	Restore(PackageState)
 	Prepare(platform.Caller, *pb.Submission) (func(*pb.ChangeRecord), *platform.Error)
 	BlueprintViews() []PackageView
+	ForkPackages() ConsolePackages
 	PackageViews() []PackageView
+	PackageViewFor(string, string) (*PackageView, error)
+	ReviewViews(string, string) ([]PackageView, *PackageView)
 	PackageLibraries() []PackageLibrary
 	Contributions() []Contribution
 	HasRetainedFlowClosure(platform.AssetRef, int, string) bool
 	Precheck(platform.PackageDescriptor) Precheck
 	Offer(string) (Offer, error)
 	PreparationBlueprint(string, string) (platform.PackageBlueprint, *InstalledPackage, error)
+	PreparationCandidate(platform.PackageBlueprint, func([]platform.ReleaseAsset) ([]platform.ReleaseAsset, error), []platform.ReleaseAsset) (ReleaseCandidate, error)
 	PackagePrerequisites(string, string) ([]platform.ReleaseAsset, error)
 	PackageContractStatus(string, string) ([]PackageContractStatus, error)
 	InstalledPackages() map[string]*InstalledPackage
@@ -285,4 +289,12 @@ type ConsoleHost interface {
 	GetPackageArtifact(key string) ([]byte, error)
 	BaseModules() []capability.CapabilityModule
 	ProductVersions() []platform.ProductVersionView
+}
+
+type ActiveProtocolSurface struct {
+	PresentAssets  map[platform.AssetRef]bool
+	InactiveAssets map[platform.AssetRef]bool
+	RetiredNames   map[string]bool
+	RetiredObjects map[string]bool
+	HiddenAIFields map[string][]string
 }

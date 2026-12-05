@@ -34,21 +34,53 @@ type Owner struct {
 	flowClosures     map[string][]string
 	index            *protocol.PackageIndex
 	host             protocol.PackageHost
-	viewsCacheKey    string
-	viewsCache       []protocol.PackageView
+	cache            *ownerCache
 }
 
 func New(tenant string, resolver publication.Resolver) *Owner {
-	return &Owner{tenant: tenant, resolver: resolver, packages: map[string]*protocol.InstalledPackage{}, index: &protocol.PackageIndex{}}
+	return &Owner{tenant: tenant, resolver: resolver, packages: map[string]*protocol.InstalledPackage{}, index: &protocol.PackageIndex{}, cache: newOwnerCache()}
+}
+
+func cloneInstalledPackages(src map[string]*protocol.InstalledPackage) map[string]*protocol.InstalledPackage {
+	out := make(map[string]*protocol.InstalledPackage, len(src))
+	for k, p := range src {
+		if p == nil {
+			out[k] = nil
+			continue
+		}
+		cp := *p
+		cp.Contributions = slices.Clone(cp.Contributions)
+		cp.DemoRecords = slices.Clone(cp.DemoRecords)
+		cp.Retained = slices.Clone(cp.Retained)
+		out[k] = &cp
+	}
+	return out
+}
+
+func (d *Owner) ForkPackages() protocol.ConsolePackages {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return &Owner{
+		tenant:           d.tenant,
+		resolver:         d.resolver,
+		packages:         cloneInstalledPackages(d.packages),
+		packageSources:   maps.Clone(d.packageSources),
+		packageLibraries: maps.Clone(d.packageLibraries),
+		flowClosures:     protocol.CloneFlowClosures(d.flowClosures),
+		index:            d.index,
+		host:             d.host,
+		cache:            d.cache,
+	}
 }
 
 func (d *Owner) Attach(host protocol.PackageHost) { d.host = host }
 
 func (d *Owner) BindPackageIndex(index *protocol.PackageIndex) {
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	d.index = index
-	d.viewsCacheKey, d.viewsCache = "", nil
+	cache := d.cache
+	d.mu.Unlock()
+	cache.invalidateViews()
 }
 
 func (d *Owner) BoundIndex() *protocol.PackageIndex { d.mu.Lock(); defer d.mu.Unlock(); return d.index }
@@ -69,7 +101,7 @@ func (d *Owner) Restore(s protocol.PackageState) {
 	if d.packages == nil {
 		d.packages = map[string]*protocol.InstalledPackage{}
 	}
-	d.viewsCacheKey, d.viewsCache = "", nil
+
 }
 
 func (d *Owner) HasRetainedFlowClosure(ref platform.AssetRef, version int, dependencies string) bool {
@@ -87,7 +119,7 @@ func (d *Owner) Prepare(c platform.Caller, s *pb.Submission) (func(*pb.ChangeRec
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		apply(r)
-		d.viewsCacheKey, d.viewsCache = "", nil
+		d.cache.invalidateViews()
 	}, err
 }
 
@@ -178,24 +210,16 @@ func LoadPackageIndex(resolver publication.Resolver, dir string) (*protocol.Pack
 }
 
 func BlueprintCandidate(resolver publication.Resolver, b platform.PackageBlueprint, owner build.ConstructionDrafts, code []platform.ReleaseAsset) (protocol.ReleaseCandidate, error) {
-	assets, err := owner.CompleteBlueprintAssets(b.Assets)
-	if err != nil {
-		return protocol.ReleaseCandidate{}, err
-	}
-	for i, asset := range assets {
-		if asset.Ref.App != "build" {
-			return protocol.ReleaseCandidate{}, fmt.Errorf("a package blueprint contains only Build-owned definitions")
-		}
-		var err error
-		assets[i], err = resolver.WithDependencies(asset)
-		if err != nil {
-			return protocol.ReleaseCandidate{}, err
-		}
-	}
-	return resolver.Candidate(b.Roots, append(assets, code...))
+	return candidateCached(nil, resolver, b, owner.CompleteBlueprintAssets, code)
 }
 
 func (d *Owner) sealedPackageDescriptor(id, version, artifact string) (platform.PackageDescriptor, error) {
+	key := [3]string{id, version, artifact}
+	if artifact != "" {
+		if hit, ok := d.cache.loadSealed(key); ok {
+			return hit, nil
+		}
+	}
 	raw, err := d.host.GetPackageArtifact(ArtifactKey(d.tenant, id, version))
 	if err != nil {
 		return platform.PackageDescriptor{}, err
@@ -207,6 +231,9 @@ func (d *Owner) sealedPackageDescriptor(id, version, artifact string) (platform.
 	var descriptor platform.PackageDescriptor
 	if json.Unmarshal(raw, &descriptor) != nil || descriptor.ID != id || descriptor.Version != version {
 		return platform.PackageDescriptor{}, fmt.Errorf("the retained package descriptor is unavailable")
+	}
+	if artifact != "" {
+		d.cache.storeSealed(key, descriptor)
 	}
 	return descriptor, nil
 }
@@ -310,20 +337,41 @@ func SeedOf(owner PreparationOwner, id string) ([]json.RawMessage, bool) {
 }
 
 func AttachDemo(views []protocol.ApplicationView, owner PreparationOwner, store *records.Store) []protocol.ApplicationView {
-	if owner == nil {
+	if owner == nil || len(views) == 0 {
 		return views
 	}
 	state := owner.InstalledPackages()
+	if len(state) == 0 {
+		return views
+	}
 	byApp := map[string]*protocol.InstalledPackage{}
 	for _, pkg := range state {
 		if pkg != nil && pkg.State != "retired" {
 			byApp[cmp.Or(pkg.Space, pkg.Namespace)] = pkg
 		}
 	}
-	for _, res := range Resources(store) {
-		if res.Type == protocol.AppType && res.ManagedBy != "" && !res.Archived {
-			if pkg := state[res.ManagedBy]; pkg != nil && pkg.State != "retired" {
-				byApp[res.Ref.Name] = pkg
+	tenant := ""
+	if store != nil && store.Current() != nil {
+		tenant = store.Current().Tenant()
+	}
+	if store != nil && tenant != "" {
+		for i := range views {
+			if byApp[views[i].Name] != nil {
+				continue
+			}
+			res, ok := build.StoreResourceRow(store, tenant, platform.AssetRef{App: build.ID, Kind: platform.AssetApp, Name: views[i].Name})
+			if ok && res.Type == protocol.AppType && res.ManagedBy != "" && !res.Archived {
+				if pkg := state[res.ManagedBy]; pkg != nil && pkg.State != "retired" {
+					byApp[views[i].Name] = pkg
+				}
+			}
+		}
+	} else if store != nil {
+		for _, res := range Resources(store) {
+			if res.Type == protocol.AppType && res.ManagedBy != "" && !res.Archived {
+				if pkg := state[res.ManagedBy]; pkg != nil && pkg.State != "retired" {
+					byApp[res.Ref.Name] = pkg
+				}
 			}
 		}
 	}
@@ -384,7 +432,7 @@ func (d *Owner) precheck(p platform.PackageDescriptor, index *protocol.PackageIn
 		} else {
 			code, err := d.prerequisiteAssets(p, index, proposed)
 			if err == nil {
-				_, err = BlueprintCandidate(d.resolver, *p.Blueprint, owner, code)
+				_, err = candidateCached(d.cache, d.resolver, *p.Blueprint, owner.CompleteBlueprintAssets, code)
 			}
 			if err != nil {
 				out.Problems = append(out.Problems, err.Error())
@@ -801,13 +849,9 @@ func (d *Owner) PackageViews() []protocol.PackageView {
 	cacheKey := ""
 	if indexErr == nil {
 		cacheKey = d.viewsFingerprint(dirStamp, bound)
-		d.mu.Lock()
-		if d.viewsCacheKey == cacheKey && d.viewsCache != nil {
-			cached := slices.Clone(d.viewsCache)
-			d.mu.Unlock()
+		if cached, ok := d.cache.loadViews(cacheKey); ok {
 			return cached
 		}
-		d.mu.Unlock()
 	}
 	out := []protocol.PackageView{}
 	installed := d.packagesOf()
@@ -906,9 +950,7 @@ func (d *Owner) PackageViews() []protocol.PackageView {
 	})
 	withKinds(out)
 	if cacheKey != "" {
-		d.mu.Lock()
-		d.viewsCacheKey, d.viewsCache = cacheKey, slices.Clone(out)
-		d.mu.Unlock()
+		d.cache.storeViews(cacheKey, out)
 	}
 	return out
 }
@@ -945,4 +987,148 @@ func (d *Owner) Contributions() []protocol.Contribution {
 	d.mu.Unlock()
 	slices.SortFunc(out, func(a, b protocol.Contribution) int { return strings.Compare(a.Key, b.Key) })
 	return out
+}
+
+func (d *Owner) resolveIndexForLookup() (*protocol.PackageIndex, string, *protocol.PackageIndex, error) {
+	d.mu.Lock()
+	bound := d.index
+	d.mu.Unlock()
+	if bound.Directory == "" {
+		idx, err := d.sourceIndex(bound)
+		return bound, "", idx, err
+	}
+	current, stamp, err := loadCachedPackageIndex(d.resolver, bound.Directory)
+	if err != nil {
+		return bound, stamp, bound, err
+	}
+	idx, err := d.sourceIndex(current)
+	return bound, stamp, idx, err
+}
+
+func (d *Owner) PackageViewFor(id, version string) (*protocol.PackageView, error) {
+	bound, dirStamp, index, indexErr := d.resolveIndexForLookup()
+	if indexErr == nil {
+		if cached, ok := d.cache.loadViews(d.viewsFingerprint(dirStamp, bound)); ok {
+			return FindView(cached, id, version), nil
+		}
+	}
+	installed := d.packagesOf()
+	held := installed[id]
+	if descriptor, found := packagedesc.Find(index, id, version); found && descriptor.Blueprint != nil {
+		pre := d.precheck(descriptor, index)
+		if indexErr != nil {
+			pre.OK = false
+			pre.Problems = append(pre.Problems, indexErr.Error())
+		}
+		view := protocol.PackageView{Descriptor: descriptor, Precheck: pre, Plan: d.installationPlan(descriptor, index), Source: "index", Space: Space(descriptor)}
+		if d.host != nil {
+			for _, pv := range d.host.ProductVersions() {
+				if pv.Product == descriptor.ID && pv.Version == descriptor.Version {
+					view.Source, view.Product, view.Candidate = "product", pv.Product, pv.Candidate
+					break
+				}
+			}
+		}
+		d.mu.Lock()
+		for digest, src := range d.packageSources {
+			if src.ID == descriptor.ID && src.Version == descriptor.Version {
+				view.Source, view.Origin, view.SourceDigest = "imported", src.Origin, digest
+				break
+			}
+		}
+		d.mu.Unlock()
+		if held != nil {
+			cp := *held
+			view.Installed = &cp
+			direction := packagedesc.ComparePackageVersions(descriptor.Version, held.Version)
+			view.Update = held.State == "active" && direction > 0
+			view.Downgrade = held.State == "active" && direction < 0
+			previous, ok := latestRetained(held.Retained)
+			view.Rollback = held.State == "active" && direction != 0 && ok && previous.Version == descriptor.Version
+			view.Removal = d.packageRemoval(descriptor.ID)
+		}
+		single := []protocol.PackageView{view}
+		withKinds(single)
+		return &single[0], nil
+	}
+	if held != nil && held.Version == version {
+		descriptor := platform.PackageDescriptor{ID: held.ID, Version: held.Version, Title: held.Title, Namespace: held.Namespace, Contributions: held.Contributions}
+		if held.Artifact != "" {
+			if sealed, err := d.sealedPackageDescriptor(held.ID, held.Version, held.Artifact); err == nil {
+				descriptor = sealed
+			}
+		}
+		sealedIndex := &protocol.PackageIndex{Directory: index.Directory, Packages: append(slices.Clone(index.Packages), descriptor)}
+		cp := *held
+		single := []protocol.PackageView{{Descriptor: descriptor, Installed: &cp, Precheck: d.precheck(descriptor, sealedIndex), Plan: d.installationPlan(descriptor, sealedIndex), Source: "installed", Removal: d.packageRemoval(held.ID)}}
+		withKinds(single)
+		return &single[0], nil
+	}
+	if held != nil && held.State == "active" {
+		for _, retained := range held.Retained {
+			if retained.Version != version {
+				continue
+			}
+			descriptor, err := d.sealedPackageDescriptor(held.ID, retained.Version, retained.Digest)
+			cp := *held
+			view := protocol.PackageView{Source: "retained", Installed: &cp, Descriptor: descriptor}
+			view.Downgrade = err == nil && packagedesc.ComparePackageVersions(retained.Version, held.Version) < 0
+			previous, ok := latestRetained(held.Retained)
+			view.Rollback = err == nil && packagedesc.ComparePackageVersions(retained.Version, held.Version) != 0 && ok && previous.Version == retained.Version
+			if err != nil {
+				view.Descriptor = platform.PackageDescriptor{ID: held.ID, Version: retained.Version, Namespace: held.Namespace, Title: held.Title}
+				view.Precheck.Problems = []string{err.Error()}
+			} else {
+				sealedIndex := &protocol.PackageIndex{Directory: index.Directory, Packages: append(slices.Clone(index.Packages), descriptor)}
+				view.Precheck, view.Plan = d.precheck(descriptor, sealedIndex), d.installationPlan(descriptor, sealedIndex)
+			}
+			single := []protocol.PackageView{view}
+			withKinds(single)
+			return &single[0], nil
+		}
+	}
+	return nil, nil
+}
+
+func (d *Owner) ReviewViews(id, version string) ([]protocol.PackageView, *protocol.PackageView) {
+	bound, dirStamp, index, indexErr := d.resolveIndexForLookup()
+	if indexErr == nil {
+		if cached, ok := d.cache.loadViews(d.viewsFingerprint(dirStamp, bound)); ok {
+			return cached, FindView(cached, id, version)
+		}
+	}
+	chosen, err := d.PackageViewFor(id, version)
+	if err != nil || chosen == nil {
+		return nil, nil
+	}
+	views := []protocol.PackageView{*chosen}
+	installed := d.packagesOf()
+	for pkgID, held := range installed {
+		if held == nil || held.State == "retired" {
+			continue
+		}
+		if pkgID == chosen.Descriptor.ID && held.Version == chosen.Descriptor.Version {
+			continue
+		}
+		var desc platform.PackageDescriptor
+		if held.Artifact != "" {
+			if sealed, sErr := d.sealedPackageDescriptor(pkgID, held.Version, held.Artifact); sErr == nil {
+				desc = sealed
+			}
+		}
+		if desc.ID == "" {
+			if foundDesc, ok := packagedesc.Find(index, pkgID, held.Version); ok {
+				desc = foundDesc
+			}
+		}
+		if desc.ID != "" {
+			cp := *held
+			views = append(views, protocol.PackageView{Descriptor: desc, Installed: &cp, Source: "installed"})
+		}
+	}
+	return views, &views[0]
+}
+
+func (d *Owner) PreparationCandidate(b platform.PackageBlueprint, complete func([]platform.ReleaseAsset) ([]platform.ReleaseAsset, error), code []platform.ReleaseAsset) (protocol.ReleaseCandidate, error) {
+	return candidateCached(d.cache, d.resolver, b, complete, code)
 }

@@ -76,3 +76,10 @@ func (m Managed) Ownership(project *protocol.Application, owner build.Constructi
 	slices.SortFunc(plan.Entries, func(left, right PackageOwnershipEntry) int { return strings.Compare(left.ID, right.ID) })
 	return plan, nil
 }
+
+func OwnershipOfView(view *protocol.PackageView, store *records.Store, owner build.ConstructionDrafts) (*PackageOwnership, error) {
+	if view == nil {
+		return nil, nil
+	}
+	return OwnershipFor([]protocol.PackageView{*view}, view.Descriptor.ID, view.Descriptor.Version, store, owner)
+}

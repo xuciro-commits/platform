@@ -61,10 +61,10 @@ func TestPackageViewsCacheConcurrentAndInvalidates(t *testing.T) {
 	})
 
 	first := owner.PackageViews()
-	if owner.viewsCacheKey == "" {
+	if owner.cache.currentViewsKey() == "" {
 		t.Fatalf("expected viewsCacheKey to be populated after PackageViews")
 	}
-	key1 := owner.viewsCacheKey
+	key1 := owner.cache.currentViewsKey()
 
 	var wg sync.WaitGroup
 	for range 8 {
@@ -78,7 +78,7 @@ func TestPackageViewsCacheConcurrentAndInvalidates(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if owner.viewsCacheKey != key1 {
+	if owner.cache.currentViewsKey() != key1 {
 		t.Fatalf("expected viewsCacheKey to remain stable across concurrent reads")
 	}
 
@@ -87,11 +87,11 @@ func TestPackageViewsCacheConcurrentAndInvalidates(t *testing.T) {
 			{ID: "alpha", Version: "0.2.0", Title: "Alpha", Namespace: "alpha"},
 		},
 	})
-	if owner.viewsCacheKey != "" || owner.viewsCache != nil {
+	if owner.cache.currentViewsKey() != "" || owner.cache.hasViews() {
 		t.Fatalf("expected BindPackageIndex to clear views cache")
 	}
 	_ = owner.PackageViews()
-	if owner.viewsCacheKey == "" || owner.viewsCacheKey == key1 {
+	if owner.cache.currentViewsKey() == "" || owner.cache.currentViewsKey() == key1 {
 		t.Fatalf("expected new viewsCacheKey after index change")
 	}
 }

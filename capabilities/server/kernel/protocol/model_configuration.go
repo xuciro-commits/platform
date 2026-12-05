@@ -40,6 +40,10 @@ type CatalogModel struct {
 }
 
 type ModelToolCatalog struct {
+	Epoch          uint64
+	Key            string
+	Roles          map[string]string
+	Grants         []platform.Grant
 	Entities       []platform.RecordTypeInfo
 	Actions        []platform.Action
 	Applications   []ApplicationView

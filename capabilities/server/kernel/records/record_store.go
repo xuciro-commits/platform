@@ -21,8 +21,10 @@ type Store struct {
 	current *CurrentScope
 	rules   platform.RuleEngine
 
-	mu sync.Mutex
+	mu       sync.Mutex
+	countsMu sync.Mutex
 
+	rowCounts      map[string]cachedRowCount
 	liveVersions   map[string]uint64
 	uniqueLinks    map[string]platform.LinkType
 	archiveLinks   map[string]platform.LinkType
@@ -53,6 +55,7 @@ type Type struct {
 	fullImage          bool
 	knowledge          bool
 	retainedProjection bool
+	narrowed           bool
 	formats            *FormatSet
 	authMeta           *atomic.Pointer[TypeAuthMeta]
 }
@@ -80,7 +83,7 @@ func (s *Store) ForkRecordsLocked() *Store {
 		if et.authMeta != nil {
 			authMeta.Store(et.authMeta.Load())
 		}
-		copied := &Type{store: draft, ledgerPlan: et.ledgerPlan, ledgerImage: et.ledgerImage, ledgerReady: et.ledgerReady, indexes: et.indexes.Fork(), info: et.info, knowledge: et.knowledge, rows: et.rows.WithReads(typ, s.reads), fullImage: s.parent != nil && et.fullImage, retainedProjection: et.retainedProjection, formats: et.formats, authMeta: authMeta}
+		copied := &Type{store: draft, ledgerPlan: et.ledgerPlan, ledgerImage: et.ledgerImage, ledgerReady: et.ledgerReady, indexes: et.indexes.Fork(), info: et.info, knowledge: et.knowledge, rows: et.rows.WithReads(typ, s.reads), fullImage: s.parent != nil && et.fullImage, retainedProjection: et.retainedProjection, narrowed: et.narrowed, formats: et.formats, authMeta: authMeta}
 		if copied.rows.Sourced() {
 			copied.rows = copied.rows.Rebind(draft.current.Source(typ, nil))
 		}
@@ -538,9 +541,15 @@ func (s *Store) InheritDecision(base *Store) {
 }
 func (s *Store) Restored()                     { s.generation++; s.mutation++ }
 func (et *Type) Info() platform.RecordTypeInfo { return et.info }
-func (et *Type) Rows() Rows                    { return et.rows.WithReads(et.info.Type, storeReads(et.store)) }
-func (et *Type) Knowledge() bool               { return et.knowledge }
-func (et *Type) RetainedProjection() bool      { return et.retainedProjection }
+func (et *Type) Rows() Rows {
+	rows := et.rows.WithReads(et.info.Type, storeReads(et.store))
+	if !et.narrowed {
+		rows = rows.WithStore(et.store)
+	}
+	return rows
+}
+func (et *Type) Knowledge() bool          { return et.knowledge }
+func (et *Type) RetainedProjection() bool { return et.retainedProjection }
 func NewTypeView(info platform.RecordTypeInfo, rows Rows, retained bool) *Type {
 	return &Type{info: info, rows: rows, retainedProjection: retained}
 }
@@ -552,7 +561,7 @@ func (s *Store) ReplaceReadType(info platform.RecordTypeInfo, rows Rows, retaine
 		delete(s.byGo, old.info.Go)
 	}
 	formats, _ := CompileFormats(info, s.rules)
-	et := &Type{store: s, info: info, rows: rows.WithReads(info.Type, s.reads), knowledge: knowledge, retainedProjection: retained, formats: formats, authMeta: &atomic.Pointer[TypeAuthMeta]{}}
+	et := &Type{store: s, info: info, rows: rows.WithReads(info.Type, s.reads), knowledge: knowledge, retainedProjection: retained, narrowed: true, formats: formats, authMeta: &atomic.Pointer[TypeAuthMeta]{}}
 	s.types[info.Type], s.byGo[info.Go] = et, et
 	s.mutation++
 	return et
@@ -648,4 +657,68 @@ func (s *Store) SetProjectionRows(typ string, entries []Entry[*Row]) error {
 	s.changed(typ)
 	s.generation++
 	return nil
+}
+
+type cachedRowCount struct {
+	generation uint64
+	content    uint64
+	applied    int64
+	release    string
+	count      int
+}
+
+func (s *Store) lookupRowCount(typ string) (*Store, cachedRowCount, int, bool, bool) {
+	if s.current == nil || s.current.Backend() == nil {
+		return nil, cachedRowCount{}, 0, false, false
+	}
+	applied := s.current.Applied()
+	if applied <= 0 {
+		return nil, cachedRowCount{}, 0, false, false
+	}
+	if v := s.current.View(); v != nil && v.Position() != applied {
+		return nil, cachedRowCount{}, 0, false, false
+	}
+	cursor := s
+	for cursor.parent != nil {
+		if cursor.local[typ] {
+			return nil, cachedRowCount{}, 0, false, false
+		}
+		cursor = cursor.parent
+	}
+	root := cursor
+	want := cachedRowCount{
+		generation: s.generation,
+		content:    s.contents[typ],
+		applied:    applied,
+		release:    s.current.Release(),
+	}
+	root.countsMu.Lock()
+	defer root.countsMu.Unlock()
+	entry, found := root.rowCounts[typ]
+	if found && entry.generation == want.generation && entry.content == want.content && entry.applied == want.applied && entry.release == want.release {
+		return root, want, entry.count, true, true
+	}
+	return root, want, 0, false, true
+}
+
+func (root *Store) storeRowCount(typ string, key cachedRowCount, count int) {
+	if root == nil {
+		return
+	}
+	key.count = count
+	root.countsMu.Lock()
+	defer root.countsMu.Unlock()
+	if root.rowCounts == nil {
+		root.rowCounts = map[string]cachedRowCount{}
+	}
+	if existing, ok := root.rowCounts[typ]; ok && existing.applied > key.applied {
+		return
+	}
+	if _, exists := root.rowCounts[typ]; !exists && len(root.rowCounts) >= 2048 {
+		for k := range root.rowCounts {
+			delete(root.rowCounts, k)
+			break
+		}
+	}
+	root.rowCounts[typ] = key
 }

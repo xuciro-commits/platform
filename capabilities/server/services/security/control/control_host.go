@@ -44,7 +44,11 @@ type Owners struct {
 type IdentityOwner interface {
 	InitialSeats() []runtimeprotocol.Seat
 	PackageState() runtimeprotocol.PackageState
+	AccessFingerprint() uint64
+	HasMemberPolicies() bool
 	PackageViews() []runtimeprotocol.PackageView
+	PackageViewFor(string, string) (*runtimeprotocol.PackageView, error)
+	ReviewViews(string, string) ([]runtimeprotocol.PackageView, *runtimeprotocol.PackageView)
 	LifecycleImpact(platform.Caller, string, []platform.ReleaseAsset) (platform.PackageLifecycleImpact, error)
 	platform.IdentityDirectory
 	runtimeprotocol.IdentityProfile
@@ -367,14 +371,13 @@ func (d *Console) Fork(authority platform.Authority) (platform.Service, error) {
 	} else if err := d.syncJSONChunksLocked(); err != nil {
 		return nil, err
 	}
-	policies, packages := d.ConsolePolicies.SnapshotState(), d.ConsolePackages.SnapshotState()
+	policies := d.ConsolePolicies.SnapshotState()
 	credentials := d.Credentials.SnapshotState()
 
 	fork, _ := newBlankConsole(d.tenant, d.authorities, d.newOwners)
 	fork.initialSeats = d.initialSeats
 	fork.authority, fork.host = authority, d.host
-	fork.ConsolePackages.Attach(d.host)
-	fork.ConsolePackages.BindPackageIndex(d.ConsolePackages.BoundIndex())
+	fork.ConsolePackages = d.ConsolePackages.ForkPackages()
 	fork.members = d.members.Fork()
 	fork.subjects = d.subjects.Fork()
 	fork.profiles = d.profiles.Fork()
@@ -383,7 +386,6 @@ func (d *Console) Fork(authority platform.Authority) (platform.Service, error) {
 	fork.profilesJSON = d.profilesJSON
 	fork.ConsolePolicies.Restore(policies)
 	fork.ConsolePolicies.Attach(d.host)
-	fork.ConsolePackages.Restore(packages)
 	if credentials != nil {
 		fork.Credentials.Restore(credentials)
 	}

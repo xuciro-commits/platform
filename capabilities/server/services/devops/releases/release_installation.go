@@ -1,6 +1,7 @@
 package releases
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	ruleprotocol "platformserver/kernel/protocol"
@@ -167,7 +168,12 @@ func StoredShapes(before, after *records.Store) []StoredShape {
 	known := after.TypeNames()
 	for typ, old := range before.Types() {
 		if next := after.Type(typ); next != nil {
-			shapes = append(shapes, StoredShape{Before: old.Info(), After: next.Info(), Records: old.Rows().Len(), KnownTypes: known})
+			oldInfo, nextInfo := old.Info(), next.Info()
+			count := 0
+			if !SameStoredFields(oldInfo, nextInfo) {
+				count = old.Rows().Len()
+			}
+			shapes = append(shapes, StoredShape{Before: oldInfo, After: nextInfo, Records: count, KnownTypes: known})
 		}
 	}
 	return shapes
@@ -292,6 +298,15 @@ func ExtensionReview(candidate ruleprotocol.ReleaseCandidate, entities []platfor
 
 func ReviewExtensions(candidate ruleprotocol.ReleaseCandidate, apps []platform.Service, entities []platform.RecordTypeInfo,
 	lookup func(string) (platform.RecordTypeInfo, bool), source func(string) (platform.AssetBinding, bool)) ([]ReleaseExtensionReview, error) {
+	hasExt := slices.ContainsFunc(entities, func(info platform.RecordTypeInfo) bool { return info.Extends != "" })
+	if !hasExt {
+		hasExt = slices.ContainsFunc(candidate.Assets, func(asset platform.ReleaseAsset) bool {
+			return asset.Ref.App == build.ID && asset.Ref.Kind == platform.AssetObject && bytes.Contains(asset.Body, []byte(`"extends"`))
+		})
+	}
+	if !hasExt {
+		return nil, nil
+	}
 	shapes, err := AssetShapes(apps, candidate.Assets)
 	if err != nil {
 		return nil, err

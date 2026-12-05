@@ -10,7 +10,7 @@ import (
 )
 
 func (t *Tenant) Catalog(m platform.Member) []platform.Action {
-	gen, key := t.definitionsFingerprint(), transport.Rights(m)
+	gen, key := t.viewEpoch(), t.surfaceRights(m, false)
 	if out, ok := t.viewCache().Catalog(gen, key); ok {
 		return out
 	}

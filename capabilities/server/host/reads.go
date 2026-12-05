@@ -88,23 +88,26 @@ func (t *Tenant) readFromApp(m platform.Member, app, name string, inputs ...json
 	return t.readFrom(m, a, name, inputs...)
 }
 
-func (t *Tenant) readFrom(m platform.Member, a platform.Service, name string, inputs ...json.RawMessage) (any, *platform.Error) {
+func (t *Tenant) authorizeReadFrom(m platform.Member, a platform.Service, name string) (platform.Member, *platform.Error) {
 	m = t.authorizationMember(m)
 	if err := t.Admits(m); err != nil {
-		return nil, err
+		return m, err
 	}
 	if a == nil {
-		return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}
+		return m, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}
 	}
 	entry := t.authorizeEntry(m, a.Manifest().ID, name, "read", Now())
 	if name == "packages" && !m.Holds(controlowner.PlatformApp, controlowner.Admin) && !m.Holds(controlowner.PlatformApp, protocol.Auditor) {
-		caller := t.caller(m, a, false)
-		entry = caller.May("build", "build.app.create", []string{"builder"})
+		entry = t.caller(m, a, false).May("build", "build.app.create", []string{"builder"})
 		if !m.InScope("build.app.create") {
-			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED}
+			return m, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED}
 		}
 	}
-	if refusal := authorizationRefusal(entry); refusal != nil {
+	return m, authorizationRefusal(entry)
+}
+func (t *Tenant) readFrom(m platform.Member, a platform.Service, name string, inputs ...json.RawMessage) (any, *platform.Error) {
+	var refusal *platform.Error
+	if m, refusal = t.authorizeReadFrom(m, a, name); refusal != nil {
 		return nil, refusal
 	}
 	out, err := platform.CallRead(a, t.caller(m, a, false), name, inputs...)

@@ -286,6 +286,7 @@ func Inspect(ctx context.Context, resolver publication.Resolver, tenant string, 
 type PreparationOwner interface {
 	PackageContractStatus(id, version string) ([]protocol.PackageContractStatus, error)
 	PreparationBlueprint(id, version string) (platform.PackageBlueprint, *protocol.InstalledPackage, error)
+	PreparationCandidate(b platform.PackageBlueprint, complete func([]platform.ReleaseAsset) ([]platform.ReleaseAsset, error), code []platform.ReleaseAsset) (protocol.ReleaseCandidate, error)
 	PackagePrerequisites(id, version string) ([]platform.ReleaseAsset, error)
 	Precheck(platform.PackageDescriptor) protocol.Precheck
 	PackageLibraries() []protocol.PackageLibrary
@@ -357,7 +358,7 @@ func Prepare(id, version string, m platform.Member, hooks PreparationHooks) (Pac
 	if err != nil {
 		return fail(err)
 	}
-	candidate, err := BlueprintCandidate(hooks.Resolver, blueprint, owner, code)
+	candidate, err := source.PreparationCandidate(blueprint, owner.CompleteBlueprintAssets, code)
 	if err != nil {
 		return fail(err)
 	}

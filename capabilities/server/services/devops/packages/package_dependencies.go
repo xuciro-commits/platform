@@ -139,56 +139,73 @@ func ResolveDependencies(root platform.PackageDescriptor, index *protocol.Packag
 	return nil, failure
 }
 
+func (d *Owner) installedDescriptorOf(id string, heldMap map[string]*protocol.InstalledPackage, index *protocol.PackageIndex) (platform.PackageDescriptor, bool, error) {
+	held := heldMap[id]
+	if held == nil || held.State == "retired" {
+		return platform.PackageDescriptor{}, false, nil
+	}
+	if held.Artifact != "" {
+		desc, err := d.sealedPackageDescriptor(id, held.Version, held.Artifact)
+		return desc, err == nil, err
+	}
+	desc, found := packagedesc.Find(index, id, held.Version)
+	if !found {
+		return platform.PackageDescriptor{}, false, fmt.Errorf("installed product %s has no retained declaration", id)
+	}
+	return desc, true, nil
+}
+
 func (d *Owner) prerequisiteAssets(root platform.PackageDescriptor, index *protocol.PackageIndex, proposed []platform.PackageDescriptor) ([]platform.ReleaseAsset, error) {
 	available, err := d.host.CodeReleaseAssets()
 	if err != nil {
 		return nil, err
 	}
-	installed, err := d.installedDescriptors(index)
-	if err != nil {
-		return nil, err
-	}
-	for _, descriptor := range proposed {
-		installed[descriptor.ID] = descriptor
-	}
-	seen := map[string]bool{root.ID: true}
-	pending := slices.Clone(root.Requires)
-	for len(pending) > 0 {
-		requirement := pending[0]
-		pending = pending[1:]
-		id, _ := packagedesc.PackageDependency(requirement)
-		if seen[id] {
-			continue
+	if len(root.Requires) > 0 {
+		heldMap := d.packagesOf()
+		proposedByID := map[string]platform.PackageDescriptor{}
+		for _, descriptor := range proposed {
+			proposedByID[descriptor.ID] = descriptor
 		}
-		seen[id] = true
-		descriptor, exists := installed[id]
-		if !exists {
-			continue
+		var owner build.ConstructionDrafts
+		for _, app := range d.host.Apps() {
+			if app.Manifest().ID == build.ID {
+				owner, _ = app.(build.ConstructionDrafts)
+				break
+			}
 		}
-		if descriptor.Blueprint != nil {
-			var owner build.ConstructionDrafts
-			for _, app := range d.host.Apps() {
-				if app.Manifest().ID == build.ID {
-					owner, _ = app.(build.ConstructionDrafts)
-					break
+		seen := map[string]bool{root.ID: true}
+		pending := slices.Clone(root.Requires)
+		for len(pending) > 0 {
+			requirement := pending[0]
+			pending = pending[1:]
+			id, _ := packagedesc.PackageDependency(requirement)
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			descriptor, exists := proposedByID[id]
+			if !exists {
+				var dErr error
+				descriptor, exists, dErr = d.installedDescriptorOf(id, heldMap, index)
+				if dErr != nil {
+					return nil, dErr
 				}
 			}
-			if owner == nil {
-				return nil, fmt.Errorf("application blueprints need the Build owner")
+			if !exists {
+				continue
 			}
-			assets, err := owner.CompleteBlueprintAssets(descriptor.Blueprint.Assets)
-			if err != nil {
-				return nil, err
-			}
-			for _, asset := range assets {
-				complete, err := d.resolver.WithDependencies(asset)
-				if err != nil {
-					return nil, err
+			if descriptor.Blueprint != nil {
+				if owner == nil {
+					return nil, fmt.Errorf("application blueprints need the Build owner")
 				}
-				available = append(available, complete)
+				completed, cErr := completeBlueprintCached(d.cache, d.resolver, owner.CompleteBlueprintAssets, descriptor.Blueprint.Assets)
+				if cErr != nil {
+					return nil, cErr
+				}
+				available = append(available, completed...)
 			}
+			pending = append(pending, descriptor.Requires...)
 		}
-		pending = append(pending, descriptor.Requires...)
 	}
 	unique := map[platform.AssetRef]platform.ReleaseAsset{}
 	for _, asset := range available {
@@ -207,11 +224,10 @@ func (d *Owner) PackagePrerequisites(id, version string) ([]platform.ReleaseAsse
 	}
 	descriptor, found := packagedesc.Find(index, id, version)
 	if !found {
-		installed, err := d.installedDescriptors(index)
+		descriptor, found, err = d.installedDescriptorOf(id, d.packagesOf(), index)
 		if err != nil {
 			return nil, err
 		}
-		descriptor, found = installed[id]
 		if !found || descriptor.Version != version {
 			return nil, fmt.Errorf("product %s@%s is unavailable", id, version)
 		}

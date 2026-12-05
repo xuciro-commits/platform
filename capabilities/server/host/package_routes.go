@@ -62,7 +62,7 @@ func (t *Tenant) PackagePreparation(ctx context.Context, m platform.Member, id, 
 				if !m.Holds(controlowner.PlatformApp, controlowner.Admin) && !build.HoldsIndependentRole(m, build.Builder) {
 					return platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "Builder role required")
 				}
-				_, refusal := t.read(m, "packages")
+				_, refusal := t.authorizeReadFrom(m, t.App(t.owner["read:packages"]), "packages")
 				return refusal
 			},
 			Resolver: PublicationResolver(), Source: func() (packages.PreparationOwner, bool) { return t.PackageOwner, t.PackageOwner != nil },

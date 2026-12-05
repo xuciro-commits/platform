@@ -2,6 +2,7 @@ package security
 
 import (
 	"encoding/json"
+	"hash/fnv"
 	"maps"
 	"platformserver/kernel/protocol"
 	"platformserver/platform"
@@ -14,13 +15,16 @@ import (
 )
 
 type Policies struct {
-	mu       sync.Mutex
-	host     platform.AppCatalog
-	roles    map[string]*platform.CustomRole
-	policies map[string]*platform.PolicyRecord
-	teams    map[string]*platform.Team
-	projects map[string]*platform.BuildProject
-	markings map[string]*platform.Marking
+	mu             sync.Mutex
+	host           platform.AppCatalog
+	roles          map[string]*platform.CustomRole
+	policies       map[string]*platform.PolicyRecord
+	teams          map[string]*platform.Team
+	projects       map[string]*platform.BuildProject
+	markings       map[string]*platform.Marking
+	fingerprint    uint64
+	fingerprintDay string
+	dirty          bool
 }
 
 func NewPolicies() *Policies {
@@ -75,6 +79,7 @@ func (d *Policies) Restore(state platform.AuthorizationState) {
 	if d.markings == nil {
 		d.markings = map[string]*platform.Marking{}
 	}
+	d.dirty = true
 	d.applyAccess()
 }
 func (d *Policies) PrepareAccess(c platform.Caller, s *pb.Submission, members []string) (func(*pb.ChangeRecord), *platform.Error) {
@@ -93,7 +98,7 @@ func (d *Policies) accepted(apply func(*pb.ChangeRecord)) func(*pb.ChangeRecord)
 	if apply == nil {
 		return nil
 	}
-	return func(r *pb.ChangeRecord) { d.mu.Lock(); defer d.mu.Unlock(); apply(r) }
+	return func(r *pb.ChangeRecord) { d.mu.Lock(); defer d.mu.Unlock(); d.dirty = true; apply(r) }
 }
 
 func (d *Policies) decideAccess(c platform.Caller, s *pb.Submission, members []string) (func(*pb.ChangeRecord), *platform.Error) {
@@ -358,3 +363,51 @@ func (d *Policies) ProjectGrants(member string, agent bool) []platform.Grant {
 }
 
 func (d *Policies) ApplyAccess() { d.mu.Lock(); defer d.mu.Unlock(); d.applyAccess() }
+
+func (d *Policies) AccessFingerprint() uint64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	today := time.Now().UTC().Format(time.DateOnly)
+	if !d.dirty && d.fingerprint != 0 && d.fingerprintDay == today {
+		return d.fingerprint
+	}
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(today))
+	_, _ = h.Write([]byte{0})
+	put := func(tag string, v any) {
+		_, _ = h.Write([]byte(tag))
+		raw, _ := json.Marshal(v)
+		_, _ = h.Write(raw)
+		_, _ = h.Write([]byte{0})
+	}
+	for _, id := range slices.Sorted(maps.Keys(d.roles)) {
+		put("r:"+id, d.roles[id])
+	}
+	for _, id := range slices.Sorted(maps.Keys(d.policies)) {
+		put("p:"+id, d.policies[id])
+	}
+	for _, id := range slices.Sorted(maps.Keys(d.teams)) {
+		put("t:"+id, d.teams[id])
+	}
+	for _, id := range slices.Sorted(maps.Keys(d.projects)) {
+		put("j:"+id, d.projects[id])
+	}
+	for _, id := range slices.Sorted(maps.Keys(d.markings)) {
+		put("m:"+id, d.markings[id])
+	}
+	d.fingerprint = h.Sum64() | 1
+	d.fingerprintDay = today
+	d.dirty = false
+	return d.fingerprint
+}
+
+func (d *Policies) HasMemberPolicies() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, p := range d.policies {
+		if p != nil && p.Where["member"] != "" {
+			return true
+		}
+	}
+	return false
+}

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"platformserver/platform"
 )
@@ -90,6 +91,37 @@ func originalSource(source string) bool {
 	return source == "record" || source == "user-input" || source == "external-input"
 }
 
+func validBoundedJSON(raw []byte, limit, maxDepth int) bool {
+	if len(raw) == 0 || len(raw) > limit || maxDepth < 0 || !utf8.Valid(raw) || !json.Valid(raw) {
+		return false
+	}
+	inStr, esc, cur := false, false, 0
+	for _, b := range raw {
+		if inStr {
+			if esc {
+				esc = false
+			} else if b == '\\' {
+				esc = true
+			} else if b == '"' {
+				inStr = false
+			}
+			continue
+		}
+		switch b {
+		case '"':
+			inStr = true
+		case '{', '[':
+			cur++
+			if cur > maxDepth {
+				return false
+			}
+		case '}', ']':
+			cur--
+		}
+	}
+	return cur == 0
+}
+
 func (w *narrower) valueFrom(v reflect.Value, declared bool) (reflect.Value, bool) {
 	return w.project(v, declared, 0)
 }
@@ -104,6 +136,9 @@ func (w *narrower) project(v reflect.Value, declared bool, depth int) (reflect.V
 	}
 	if v.IsValid() && v.Type() == reflect.TypeFor[json.RawMessage]() {
 		if v.IsNil() {
+			return v, false
+		}
+		if declared && validBoundedJSON(v.Bytes(), 1<<20, 16-depth) {
 			return v, false
 		}
 		data, err := platform.DecodeValue(v.Bytes(), 1<<20)

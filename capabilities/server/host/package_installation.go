@@ -112,20 +112,16 @@ func (t *Tenant) packageLifecycleImpact(m platform.Member, id string, after []pl
 
 func (h *Host) routesPackageOwnership(rt *routes) {
 	rt.recordRead(transport.Route{Pattern: "GET /v1/packages/{id}/ownership", Summary: "Review an explicit resource ownership transfer before installing a split product", Answer: packages.PackageOwnership{}}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
-		c := t.caller(m, t.App("platform"), false)
-		if refusal := authorizationRefusal(t.authorizeNative(c, "GET /v1/packages/{id}/ownership", "read", []string{"admin"}, true)); refusal != nil {
+		if refusal := authorizationRefusal(t.authorizeNative(t.caller(m, t.App("platform"), false), "GET /v1/packages/{id}/ownership", "read", []string{"admin"}, true)); refusal != nil {
 			Reply(w, nil, refusal)
 			return
 		}
-		catalog := t.App("platform").(interface {
-			PackageViews() []runtimeprotocol.PackageView
-		})
-		plan, err := packages.OwnershipFor(catalog.PackageViews(), r.PathValue("id"), r.URL.Query().Get("version"), t.Projection, t.builders[build.ID])
-		if err == nil && plan == nil {
-			WriteJSON(w, http.StatusNotFound, map[string]string{"error": "The exact product version is unavailable"})
-			return
+		if chosen, err := t.IdentityOwner.PackageViewFor(r.PathValue("id"), r.URL.Query().Get("version")); err != nil {
+			transport.AnswerLookup[packages.PackageOwnership](w, http.StatusConflict, nil, err, "The exact product version is unavailable")
+		} else {
+			plan, pErr := packages.OwnershipOfView(chosen, t.Projection, t.builders[build.ID])
+			transport.AnswerLookup(w, http.StatusConflict, plan, pErr, "The exact product version is unavailable")
 		}
-		transport.AnswerOr(w, http.StatusConflict, plan, err)
 	})
 }
 
@@ -136,23 +132,10 @@ func (h *Host) routesPackageReview(rt *routes) {
 			Reply(w, nil, refusal)
 			return
 		}
-		catalog := t.App("platform").(interface {
-			PackageViews() []runtimeprotocol.PackageView
-			LifecycleImpact(platform.Caller, string, []platform.ReleaseAsset) (platform.PackageLifecycleImpact, error)
-		})
-		views := catalog.PackageViews()
-		chosen := packages.FindView(views, r.PathValue("id"), r.URL.Query().Get("version"))
-		if chosen == nil {
-			WriteJSON(w, http.StatusNotFound, map[string]string{"error": "The exact product version is unavailable"})
-			return
-		}
-		answer, err := packages.Review{
-			Resolver:  PublicationResolver(),
-			Blueprint: t.builders[build.ID].CompleteBlueprintAssets,
-			Impact: func(id string, after []platform.ReleaseAsset) (platform.PackageLifecycleImpact, error) {
-				return catalog.LifecycleImpact(c, id, after)
-			},
-		}.Of(views, chosen, r.URL.Query().Get("mode") == "uninstall")
-		transport.AnswerOr(w, http.StatusConflict, answer, err)
+		views, chosen := t.IdentityOwner.ReviewViews(r.PathValue("id"), r.URL.Query().Get("version"))
+		ans, err := (packages.Review{Resolver: PublicationResolver(), Blueprint: t.builders[build.ID].CompleteBlueprintAssets, Impact: func(id string, after []platform.ReleaseAsset) (platform.PackageLifecycleImpact, error) {
+			return t.IdentityOwner.LifecycleImpact(c, id, after)
+		}}).ByID(views, chosen, r.URL.Query().Get("mode") == "uninstall")
+		transport.AnswerLookup(w, http.StatusConflict, ans, err, "The exact product version is unavailable")
 	})
 }

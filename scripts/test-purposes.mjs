@@ -225,6 +225,8 @@ ControlMemberAddScalesWithoutStateAmplification|控制面新增成员在千人�
 PostgresMemberAdd5000Latency|PostgreSQL五千成员下串行新增成员满足P50与吞吐目标并通过运行时尾部核验
 PostgresListPushdownParityAndMaterialization|PostgreSQL列表下推单字段排序等值区间与各级行权限同内存真值逐条一致且仅物化分页窗口
 PostgresListPushdown10kDateSortWithRowACL|PostgreSQL一万行按日期排序叠加行权限与等值区间过滤满足P50不超过12毫秒
+DefinitionEpochCache80TypesSuitePerformance|挂载全量官方核心包与三百余对象类型下各定义纪元缓存与裁剪路径守住读取与工具面延迟且无内存CPU反打地鼠
+K13DefinitionEpochSurfaceCachesAndPruning|定义纪元缓存与包审阅裁剪在普通业务写入间复用并在角色策略标记翻译项目与包退役变更时立即失效且守住版本钉住约束
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };

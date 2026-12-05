@@ -291,6 +291,7 @@ type Rows struct {
 	source RowSource
 	typ    string
 	reads  *ReadSet
+	store  *Store
 }
 
 func MemoryRows(index Index[*Row]) Rows { return Rows{index: index} }
@@ -300,6 +301,11 @@ func SourceRows(source RowSource) Rows { return Rows{source: source} }
 func (r Rows) WithReads(typ string, reads *ReadSet) Rows {
 	r.typ = typ
 	r.reads = reads
+	return r
+}
+
+func (r Rows) WithStore(store *Store) Rows {
+	r.store = store
 	return r
 }
 
@@ -405,7 +411,21 @@ func (r Rows) Len() int {
 	if r.source == nil {
 		return r.index.Len()
 	}
+	var countRoot *Store
+	var countKey cachedRowCount
+	var canCache bool
+	if r.index.Len() == 0 && r.store != nil {
+		var hit int
+		var found bool
+		countRoot, countKey, hit, found, canCache = r.store.lookupRowCount(r.typ)
+		if found {
+			return hit
+		}
+	}
 	if n, counted := r.source.Count(r.index); counted {
+		if canCache {
+			countRoot.storeRowCount(r.typ, countKey, n)
+		}
 		return n
 	}
 	n := 0

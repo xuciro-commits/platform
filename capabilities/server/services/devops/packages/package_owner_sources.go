@@ -230,7 +230,7 @@ func (d *Owner) packageDependents(id string) []string {
 			blockers = append(blockers, fmt.Sprintf("The package %s is still required by %s", id, other))
 		}
 	}
-	problems, err := requiredContractProblems(active)
+	problems, err := requiredContractProblemsCached(d.cache, active)
 	if err != nil {
 		return append(blockers, err.Error())
 	}
@@ -275,7 +275,7 @@ func (d *Owner) packageComposition(candidate platform.PackageDescriptor, index *
 			delete(active, id)
 		}
 	}
-	if problems, err := requiredContractProblems(active); err != nil {
+	if problems, err := requiredContractProblemsCached(d.cache, active); err != nil {
 		return runtimeprotocol.CompositionPlan{}, err
 	} else if len(problems) > 0 {
 		return runtimeprotocol.CompositionPlan{}, fmt.Errorf("%s", strings.Join(problems, "; "))

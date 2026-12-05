@@ -171,7 +171,7 @@ func (g Tools) Serve(w http.ResponseWriter, r *http.Request, m platform.Member) 
 	case "ping":
 		reply(map[string]any{})
 	case "tools/list":
-		reply(map[string]any{"tools": g.List(withMCPCaller(m, client, "", mcpCallMeta{}))})
+		reply(map[string]any{"tools": g.listPayload(withMCPCaller(m, client, "", mcpCallMeta{}))})
 	case "tools/call":
 		reply(g.Call(r.Context(), requestOrigin(r), withMCPCaller(m, client, req.Params.Name, req.Params.Meta), req.Params.Name, req.Params.Arguments))
 	default:
@@ -265,9 +265,36 @@ type generatedTool struct {
 	payloadMap map[string]any
 }
 
-func (g Tools) compile(m platform.Member) (runtimeprotocol.ModelToolCatalog, map[string]generatedTool, []string) {
+type compiledToolSet struct {
+	byName  map[string]generatedTool
+	order   []string
+	list    []map[string]any
+	rawJSON json.RawMessage
+}
+
+var mcpToolSetCache struct {
+	mu      sync.Mutex
+	order   []string
+	entries map[string]*compiledToolSet
+}
+
+func (g Tools) compileSet(m platform.Member) (runtimeprotocol.ModelToolCatalog, *compiledToolSet) {
 	m.AIContext = true
 	surface := g.Host.ModelToolCatalog(m)
+	var cacheKey string
+	if surface.Epoch != 0 && surface.Key != "" {
+		cacheKey = g.Host.TenantID() + "\x00" + strconv.FormatUint(surface.Epoch, 10) + "\x00" + surface.Key
+		mcpToolSetCache.mu.Lock()
+		if hit := mcpToolSetCache.entries[cacheKey]; hit != nil {
+			mcpToolSetCache.mu.Unlock()
+			return surface, hit
+		}
+		mcpToolSetCache.mu.Unlock()
+	}
+	roleHolder := m
+	if surface.Epoch != 0 {
+		roleHolder = platform.Member{Roles: surface.Roles, Grants: surface.Grants}
+	}
 	byName := map[string]generatedTool{}
 	var order []string
 	entities := map[string]platform.RecordTypeInfo{}
@@ -304,11 +331,40 @@ func (g Tools) compile(m platform.Member) (runtimeprotocol.ModelToolCatalog, map
 				return slices.Contains(hidden, f.Name)
 			})
 		}
-		spec, payloadProps := buildActionToolSpec(name, filtered, entityPtr, m.RolesIn(action.Target))
+		spec, payloadProps := buildActionToolSpec(name, filtered, entityPtr, roleHolder.RolesIn(action.Target))
 		byName[name] = generatedTool{spec: spec, kind: "action", objectInfo: valueOrZero(entityPtr), action: action, payloadMap: payloadProps}
 		order = append(order, name)
 	}
-	return surface, byName, order
+	list := make([]map[string]any, 0, len(order))
+	for _, name := range order {
+		list = append(list, byName[name].spec)
+	}
+	rawJSON, _ := json.Marshal(list)
+	built := &compiledToolSet{byName: byName, order: order, list: list, rawJSON: rawJSON}
+	if cacheKey != "" && len(rawJSON) <= 8<<20 {
+		mcpToolSetCache.mu.Lock()
+		if mcpToolSetCache.entries == nil {
+			mcpToolSetCache.entries = map[string]*compiledToolSet{}
+		}
+		if _, exists := mcpToolSetCache.entries[cacheKey]; !exists {
+			for len(mcpToolSetCache.order) >= 64 {
+				oldest := mcpToolSetCache.order[0]
+				mcpToolSetCache.order = mcpToolSetCache.order[1:]
+				delete(mcpToolSetCache.entries, oldest)
+			}
+			mcpToolSetCache.order = append(mcpToolSetCache.order, cacheKey)
+			mcpToolSetCache.entries[cacheKey] = built
+		} else {
+			built = mcpToolSetCache.entries[cacheKey]
+		}
+		mcpToolSetCache.mu.Unlock()
+	}
+	return surface, built
+}
+
+func (g Tools) compile(m platform.Member) (runtimeprotocol.ModelToolCatalog, map[string]generatedTool, []string) {
+	surface, set := g.compileSet(m)
+	return surface, set.byName, set.order
 }
 
 func valueOrZero(p *platform.RecordTypeInfo) platform.RecordTypeInfo {
@@ -433,12 +489,13 @@ func buildActionToolSpec(name string, action platform.Action, entity *platform.R
 }
 
 func (g Tools) List(m platform.Member) []map[string]any {
-	_, byName, order := g.compile(m)
-	out := make([]map[string]any, 0, len(order))
-	for _, name := range order {
-		out = append(out, byName[name].spec)
-	}
-	return out
+	_, set := g.compileSet(m)
+	return slices.Clone(set.list)
+}
+
+func (g Tools) listPayload(m platform.Member) json.RawMessage {
+	_, set := g.compileSet(m)
+	return set.rawJSON
 }
 
 func (g Tools) Call(ctx context.Context, origin string, m platform.Member, name string, args map[string]any) map[string]any {
