@@ -37,33 +37,97 @@ func (s *Store) Find(et *Type, q platform.Query, visible func(reflect.Value) boo
 	return page, total, nil
 }
 
-func (s *Store) FindPlan(et *Type, plan Plan, visible func(reflect.Value) bool, order SortOrder, offset, limit int) ([]reflect.Value, int, int) {
-	window := plan.AllRows && visible == nil && et.rows.Sourced() && !et.fullImage && !et.retainedProjection && len(et.info.RecordImages) == 0 && s.current.View() != nil && limit > 0 && (len(order.keys) == 0 || len(order.keys) == 1 && order.keys[0].stamp == "id")
-	for draft := s; window && draft != nil; draft = draft.parent {
+func (s *Store) canUseStateWindow(et *Type, plan Plan, vis Visibility) (*persistence.StatePredicate, bool) {
+	if !plan.Pushable || !et.rows.Sourced() || et.rows.Overlay().Len() > 0 || et.fullImage || et.retainedProjection || len(et.info.RecordImages) > 0 || s.current.View() == nil {
+		return nil, false
+	}
+	prefix := et.info.Type + "/"
+	for draft := s; draft != nil; draft = draft.parent {
+		if dt := draft.types[et.info.Type]; dt != nil && dt.rows.Overlay().Len() > 0 {
+			return nil, false
+		}
 		for ref := range draft.writes {
-			if strings.HasPrefix(ref, et.info.Type+"/") {
-				window = false
-				break
+			if strings.HasPrefix(ref, prefix) {
+				return nil, false
 			}
 		}
 	}
-	if window {
-		s.reads.ScanType(et.info.Type)
-		result, err := s.current.View().StateWindow(s.current.Context(), s.current.Tenant(), et.info.Type, persistence.StateWindow{Archived: plan.Archived, Descending: len(order.keys) == 1 && order.keys[0].desc, Offset: max(offset, 0), Limit: limit})
-		if err != nil {
-			panic(fmt.Errorf("record window: %w", err))
+	return vis.ExactSQL()
+}
+
+func (s *Store) smallIndexedCandidate(et *Type, plan Plan) bool {
+	if plan.AllRows {
+		return false
+	}
+	image := et.IndexImage()
+	image.Current = func() *CurrentScope { return s.current }
+	ids, indexed := plan.candidates(image, s.IndexImage)
+	return indexed && len(ids) <= 1
+}
+
+func (s *Store) FindPlan(et *Type, plan Plan, visible func(reflect.Value) bool, order SortOrder, offset, limit int) ([]reflect.Value, int, int) {
+	return s.FindWindow(et, plan, VisibilityOf(visible), order, offset, limit)
+}
+
+func (s *Store) FindWindow(et *Type, plan Plan, vis Visibility, order SortOrder, offset, limit int) ([]reflect.Value, int, int) {
+	if limit > 0 {
+		if sortSpec, desc, sortOK := order.StateSort(et.info); sortOK {
+			if visPred, winOK := s.canUseStateWindow(et, plan, vis); winOK && !s.smallIndexedCandidate(et, plan) {
+				s.reads.ScanType(et.info.Type)
+				result, err := s.current.View().StateWindow(s.current.Context(), s.current.Tenant(), et.info.Type, persistence.StateWindow{
+					Archived:   plan.Archived,
+					Descending: desc,
+					Offset:     max(offset, 0),
+					Limit:      limit,
+					Sort:       sortSpec,
+					Filter:     plan.Exact,
+					Visibility: visPred,
+				})
+				if err != nil {
+					panic(fmt.Errorf("record window: %w", err))
+				}
+				var out []reflect.Value
+				if len(result.IDs) > 0 {
+					rows := et.rows.GetBatch(result.IDs)
+					out = make([]reflect.Value, 0, len(result.IDs))
+					for _, id := range result.IDs {
+						out = append(out, rows[id].Value)
+					}
+				}
+				matched := result.Total
+				if result.Hidden {
+					matched = result.Total + 1
+				}
+				return out, result.Total, matched
+			}
 		}
-		rows := et.rows.GetBatch(result.IDs)
-		out := make([]reflect.Value, 0, len(result.IDs))
-		for _, id := range result.IDs {
-			out = append(out, rows[id].Value)
-		}
-		return out, result.Total, result.Total
 	}
 	collector := order.Page(offset, limit)
-	matched := s.VisitPlan(et, plan, visible, collector.Add)
+	matched := s.VisitPlanWithVisibility(et, plan, vis, collector.Add)
 	page, total := collector.Result()
 	return page, total, matched
+}
+
+func (s *Store) CountPlan(et *Type, plan Plan, vis Visibility) (int, int) {
+	if visPred, winOK := s.canUseStateWindow(et, plan, vis); winOK && !s.smallIndexedCandidate(et, plan) {
+		s.reads.ScanType(et.info.Type)
+		result, err := s.current.View().StateWindow(s.current.Context(), s.current.Tenant(), et.info.Type, persistence.StateWindow{
+			Archived:   plan.Archived,
+			Filter:     plan.Exact,
+			Visibility: visPred,
+		})
+		if err != nil {
+			panic(fmt.Errorf("record count window: %w", err))
+		}
+		matched := result.Total
+		if result.Hidden {
+			matched = result.Total + 1
+		}
+		return result.Total, matched
+	}
+	count := 0
+	matched := s.VisitPlanWithVisibility(et, plan, vis, func(reflect.Value) { count++ })
+	return count, matched
 }
 
 func (s *Store) MatchingQuery(et *Type, q platform.Query, visible func(reflect.Value) bool) ([]reflect.Value, *platform.Error) {
@@ -89,6 +153,10 @@ func (s *Store) VisitMatching(et *Type, q platform.Query, visible func(reflect.V
 }
 
 func (s *Store) VisitPlan(et *Type, plan Plan, visible func(reflect.Value) bool, accept func(reflect.Value)) int {
+	return s.VisitPlanWithVisibility(et, plan, VisibilityOf(visible), accept)
+}
+
+func (s *Store) VisitPlanWithVisibility(et *Type, plan Plan, vis Visibility, accept func(reflect.Value)) int {
 	image := et.IndexImage()
 	image.Current = func() *CurrentScope { return s.current }
 	writes := func(yield func(string) bool) {
@@ -101,7 +169,7 @@ func (s *Store) VisitPlan(et *Type, plan Plan, visible func(reflect.Value) bool,
 			}
 		}
 	}
-	return VisitPlan(image, s.IndexImage, plan, visible, writes, accept)
+	return VisitPlanWithVisibility(image, s.IndexImage, plan, vis, writes, accept)
 }
 
 type AggregateQuery struct {

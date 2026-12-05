@@ -19,6 +19,7 @@ func (t *Tenant) objectOwner(store *records.Store) *objects.Owner {
 		AuthorizeRecordSet:     t.authorizer().RecordSet,
 		Visible:                t.visibleIn,
 		VisibleForCaller:       t.visibleForCallerIn,
+		VisibilityForCaller:    t.visibilityForCallerIn,
 		MayRead:                t.mayReadIn,
 		MayCallRead:            t.mayCallRead,
 		Definitions:            t.Definitions,

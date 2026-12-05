@@ -52,6 +52,7 @@ type Postgres struct {
 	totals   windowTotals
 
 	committedInOneTrip atomic.Int64
+	lastAnalyzeNano    atomic.Int64
 }
 
 var ErrAcceptedConflict = errors.New("accepted result idempotency key reused for another request")
@@ -243,6 +244,34 @@ func initializeJournal(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 	if err := mark(currentIndex); err != nil {
 		return err
+	}
+	const valueGINMigration = `runtime_records_value_gin_v1`
+	const compositeGIN = `create index if not exists runtime_records_tenant_type_value on runtime_records using gin (tenant, type, (query -> 'value') jsonb_path_ops)`
+	const fallbackGIN = `create index if not exists runtime_records_value_path on runtime_records using gin ((query -> 'value') jsonb_path_ops)`
+	if !applied[migrationID(valueGINMigration)] {
+		if _, spErr := tx.Exec(ctx, `savepoint runtime_records_btree_gin`); spErr != nil {
+			return spErr
+		}
+		_, extErr := tx.Exec(ctx, `create extension if not exists btree_gin`)
+		if extErr == nil {
+			_, extErr = tx.Exec(ctx, compositeGIN)
+		}
+		if extErr != nil {
+			if _, rbErr := tx.Exec(ctx, `rollback to savepoint runtime_records_btree_gin`); rbErr != nil {
+				return rbErr
+			}
+			if _, err := tx.Exec(ctx, fallbackGIN); err != nil {
+				return err
+			}
+		} else {
+			if _, relErr := tx.Exec(ctx, `release savepoint runtime_records_btree_gin`); relErr != nil {
+				return relErr
+			}
+			_, _ = tx.Exec(ctx, `drop index if exists runtime_records_value_path`)
+		}
+		if err := mark(valueGINMigration); err != nil {
+			return err
+		}
 	}
 
 	return tx.Commit(ctx)

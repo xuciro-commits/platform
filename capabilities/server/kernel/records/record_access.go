@@ -218,8 +218,9 @@ func scopeExpr(directory ScopeDirectory, m platform.Member, info platform.Record
 				structure = ""
 			}
 			held, unbound := false, false
+			space, _, hasDot := strings.Cut(info.Type, ".")
 			for _, g := range m.Grants {
-				if g.App != info.App || !slices.Contains(roles, g.Role) {
+				if (g.App != info.App && (!hasDot || space == "" || g.App != space)) || !slices.Contains(roles, g.Role) {
 					continue
 				}
 				held = true
@@ -620,6 +621,10 @@ func (s *CurrentScope) Reader() interface {
 }
 
 func VisitPlan(image IndexImage, lookup ImageLookup, plan Plan, visible func(reflect.Value) bool, writes iter.Seq[string], accept func(reflect.Value)) int {
+	return VisitPlanWithVisibility(image, lookup, plan, VisibilityOf(visible), writes, accept)
+}
+
+func VisitPlanWithVisibility(image IndexImage, lookup ImageLookup, plan Plan, vis Visibility, writes iter.Seq[string], accept func(reflect.Value)) int {
 	current := image.Current()
 	matched := 0
 	visit := func(r *Row) {
@@ -631,7 +636,7 @@ func VisitPlan(image IndexImage, lookup ImageLookup, plan Plan, visible func(ref
 			return
 		}
 		matched++
-		if visible != nil && !visible(v) {
+		if !vis.Unrestricted() && !vis.Match(v) {
 			return
 		}
 		accept(v)

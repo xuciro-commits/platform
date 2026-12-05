@@ -19,6 +19,7 @@ type Owner struct {
 	AuthorizeRecordSet     func(*records.Store, platform.Caller, time.Time) func(platform.AuthzRequest) platform.AuthzDecision
 	Visible                func(*records.Store, platform.Member, *records.Type, time.Time) (func(reflect.Value) bool, *platform.Error)
 	VisibleForCaller       func(*records.Store, platform.Caller, *records.Type, time.Time) (func(reflect.Value) bool, *platform.Error)
+	VisibilityForCaller    func(*records.Store, platform.Caller, *records.Type, time.Time) (records.Visibility, *platform.Error)
 	MayRead                func(*records.Store, platform.Member, time.Time, bool) func(string) bool
 	MayCallRead            func(platform.Member, string) bool
 	Definitions            func(platform.Member) []platform.Definition
@@ -58,6 +59,17 @@ func (o *Owner) visible(m platform.Member, et *records.Type, at time.Time) (func
 
 func (o *Owner) visibleForCallerIn(store *records.Store, c platform.Caller, et *records.Type, at time.Time) (func(reflect.Value) bool, *platform.Error) {
 	return o.VisibleForCaller(store, c, et, at)
+}
+
+func (o *Owner) visibilityForCallerIn(store *records.Store, c platform.Caller, et *records.Type, at time.Time) (records.Visibility, *platform.Error) {
+	if o.VisibilityForCaller != nil {
+		return o.VisibilityForCaller(store, c, et, at)
+	}
+	visible, err := o.VisibleForCaller(store, c, et, at)
+	if err != nil || visible == nil {
+		return records.Visibility{}, err
+	}
+	return records.VisibilityOf(visible), nil
 }
 
 func (o *Owner) mayReadIn(store *records.Store, m platform.Member, at time.Time, held bool) func(string) bool {

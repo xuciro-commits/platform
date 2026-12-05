@@ -142,17 +142,7 @@ func (a Authorizer) Authorize(store *records.Store, c platform.Caller, q platfor
 		}
 	}
 	if et != nil {
-		context.Definition = et.Info().Type
-		if digest, err := protocol.CanonicalDigest(struct {
-			Fields                          []platform.FieldInfo
-			Derived                         []platform.DerivationInfo
-			Withheld                        []int
-			Policies                        []platform.AuthorizationPolicy
-			Default, Owner, Unit, Structure string
-			Levels                          map[string]string
-		}{et.Info().Fields, et.Info().Derived, et.Info().Withheld, policies, et.Info().Scope.Default, et.Info().Scope.Owner, et.Info().Scope.Unit, et.Info().Scope.Structure, et.Info().Scope.Levels}); err == nil {
-			context.Definition = digest
-		}
+		context.Definition = typeDefinitionDigest(et, policies)
 		if q.Record != "" && q.Kind != "create" && (q.Kind != "action" || current != nil) {
 			if c.Automation && c.App == et.Info().App {
 				context.Row = passGate("the declared owner service boundary")
@@ -215,7 +205,7 @@ func (a Authorizer) Authorize(store *records.Store, c platform.Caller, q platfor
 				}
 			}
 		}
-		if current != nil && depth < 16 && !cycle && slices.Contains([]string{"read", "derive", "export"}, q.Kind) {
+		if current != nil && depth < 16 && !cycle && slices.Contains([]string{"read", "derive", "export"}, q.Kind) && loadTypeAuthMeta(et).HasDerivedOrAlias {
 			context.Withheld = append(context.Withheld, a.sourceWithheld(store, c, et, current.Value, q.Fields, at, depth, walk)...)
 		}
 	} else if q.Action == "" {
@@ -355,4 +345,35 @@ func (a Authorizer) sourceWithheld(store *records.Store, c platform.Caller, et *
 		}
 	}
 	return withheld
+}
+
+func canonicalTypeAuthDigest(info platform.RecordTypeInfo, policies []platform.AuthorizationPolicy) string {
+	if digest, err := protocol.CanonicalDigest(struct {
+		Fields                          []platform.FieldInfo
+		Derived                         []platform.DerivationInfo
+		Withheld                        []int
+		Policies                        []platform.AuthorizationPolicy
+		Default, Owner, Unit, Structure string
+		Levels                          map[string]string
+	}{info.Fields, info.Derived, info.Withheld, policies, info.Scope.Default, info.Scope.Owner, info.Scope.Unit, info.Scope.Structure, info.Scope.Levels}); err == nil {
+		return digest
+	}
+	return info.Type
+}
+
+func computeTypeAuthMeta(info platform.RecordTypeInfo) records.TypeAuthMeta {
+	var emptyPolicies []platform.AuthorizationPolicy
+	hasDA := len(info.Derived) > 0 || slices.ContainsFunc(info.Fields, func(f platform.FieldInfo) bool { return f.AliasOf != "" })
+	return records.TypeAuthMeta{Digest: canonicalTypeAuthDigest(info, emptyPolicies), HasDerivedOrAlias: hasDA}
+}
+
+func loadTypeAuthMeta(et *records.Type) records.TypeAuthMeta {
+	return et.AuthMeta(computeTypeAuthMeta)
+}
+
+func typeDefinitionDigest(et *records.Type, policies []platform.AuthorizationPolicy) string {
+	if len(policies) == 0 {
+		return loadTypeAuthMeta(et).Digest
+	}
+	return canonicalTypeAuthDigest(et.Info(), policies)
 }

@@ -17,6 +17,7 @@ type RowFilter struct {
 	program platform.RowProgram
 	readers map[string]func(reflect.Value) ruleexpr.Value
 	sql     []persistence.StateFilter
+	exact   *persistence.StatePredicate
 }
 
 type rowRefs struct {
@@ -38,6 +39,13 @@ func (f *RowFilter) Match(v reflect.Value) bool {
 
 func (f *RowFilter) Pushdown() []persistence.StateFilter { return f.sql }
 
+func (f *RowFilter) Exact() *persistence.StatePredicate {
+	if f == nil {
+		return nil
+	}
+	return f.exact
+}
+
 func CompileDomain(info platform.RecordTypeInfo, raw json.RawMessage, engines ...platform.RuleEngine) (*RowFilter, error) {
 	expr, err := DomainToExpr(info, raw)
 	if err != nil {
@@ -53,15 +61,22 @@ type RowAttribute struct {
 }
 
 func CompileRowFilter(info platform.RecordTypeInfo, expr ruleexpr.Expr, engines ...platform.RuleEngine) (*RowFilter, error) {
-	return compileRowFilter(info, expr, pushdown(info, expr), nil, engines...)
+	exact, _ := compileStatePredicate(info, expr)
+	return compileRowFilter(info, expr, pushdown(info, expr), exact, nil, engines...)
 }
 
 func CompilePolicy(info platform.RecordTypeInfo, expr ruleexpr.Expr, attributes []RowAttribute, engines ...platform.RuleEngine) (*RowFilter, error) {
-	return compileRowFilter(info, expr, nil, attributes, engines...)
+	var exact *persistence.StatePredicate
+	var candidates []persistence.StateFilter
+	if !slices.ContainsFunc(attributes, func(a RowAttribute) bool { return !strings.HasPrefix(a.Ref, "$") }) {
+		exact, _ = compileStatePredicate(info, expr)
+		candidates = policyCandidateFilters(info, expr)
+	}
+	return compileRowFilter(info, expr, candidates, exact, attributes, engines...)
 }
 
-func compileRowFilter(info platform.RecordTypeInfo, expr ruleexpr.Expr, sql []persistence.StateFilter, attributes []RowAttribute, engines ...platform.RuleEngine) (*RowFilter, error) {
-	filter := &RowFilter{readers: map[string]func(reflect.Value) ruleexpr.Value{}, sql: sql}
+func compileRowFilter(info platform.RecordTypeInfo, expr ruleexpr.Expr, sql []persistence.StateFilter, exact *persistence.StatePredicate, attributes []RowAttribute, engines ...platform.RuleEngine) (*RowFilter, error) {
+	filter := &RowFilter{readers: map[string]func(reflect.Value) ruleexpr.Value{}, sql: sql, exact: exact}
 	if expr.Lit != nil && string(expr.Lit.Value) == "true" {
 		return filter, nil
 	}
@@ -562,6 +577,24 @@ func stateFilter(info platform.RecordTypeInfo, e ruleexpr.Expr) (persistence.Sta
 	if field == "" || strings.Contains(field, "#") || literal.Lit == nil {
 		return persistence.StateFilter{}, false
 	}
+	if field == "$created.by" {
+		if list {
+			return persistence.StateFilter{}, false
+		}
+		filter := persistence.StateFilter{Path: []string{"value", "created", "by"}}
+		if e.Op == "=" {
+			var value string
+			if literal.Kind != "text" || json.Unmarshal(literal.Lit.Value, &value) != nil {
+				return persistence.StateFilter{}, false
+			}
+			filter.Values = []string{value}
+			return filter, true
+		}
+		if literal.Kind != "set" || literal.Lit.Element != "text" || json.Unmarshal(literal.Lit.Value, &filter.Values) != nil || filter.Values == nil {
+			return persistence.StateFilter{}, false
+		}
+		return filter, true
+	}
 	f, ok := info.Field(field)
 	if field == "id" {
 		f, ok = platform.FieldInfo{Name: "id", Type: "text", Index: []int{0}}, true
@@ -569,11 +602,14 @@ func stateFilter(info platform.RecordTypeInfo, e ruleexpr.Expr) (persistence.Sta
 	if !ok || len(f.Index) == 0 || f.AliasOf != "" || f.Property != nil {
 		return persistence.StateFilter{}, false
 	}
-	if field != "id" && info.Go != nil && info.Go.FieldByIndex(f.Index).Type.Kind() != reflect.String {
-		return persistence.StateFilter{}, false
+	if field != "id" && info.Go != nil {
+		ft := info.Go.FieldByIndex(f.Index).Type
+		if !list && ft.Kind() != reflect.String || list && (ft.Kind() != reflect.Slice || ft.Elem().Kind() != reflect.String) {
+			return persistence.StateFilter{}, false
+		}
 	}
 	isList := f.Type == "references" || f.Type == "tags"
-	if isList != list || !isList && f.Type != "text" && f.Type != "longtext" && f.Type != "reference" && f.Type != "choice" && f.Type != "date" {
+	if isList != list || !isList && f.Type != "text" && f.Type != "longtext" && f.Type != "reference" && f.Type != "member" && f.Type != "choice" && f.Type != "date" {
 		return persistence.StateFilter{}, false
 	}
 	filter := persistence.StateFilter{Path: []string{"value", field}, List: isList}

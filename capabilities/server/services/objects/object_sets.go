@@ -55,6 +55,7 @@ type typeRead struct {
 	entity, view *records.Type
 	hidden       []platform.FieldInfo
 	visible      func(reflect.Value) bool
+	visibility   records.Visibility
 }
 
 type interfaceRead struct {
@@ -121,11 +122,11 @@ func (r *setRead) typeRead(name string) (*typeRead, *platform.Error) {
 	if et == nil {
 		return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}
 	}
-	visible, err := r.t.visibleForCallerIn(r.store, r.c, et, r.now)
+	visibility, err := r.t.visibilityForCallerIn(r.store, r.c, et, r.now)
 	if err != nil {
 		return nil, err
 	}
-	read := &typeRead{entity: et, visible: visible}
+	read := &typeRead{entity: et, visible: visibility.Func(), visibility: visibility}
 	if r.aggregate {
 		read.view = r.t.AggregateView(r.c.Member, et)
 		_, read.hidden = ViewOf(r.c.Member, et)
@@ -162,7 +163,7 @@ func (r *setRead) interfaceRead(name string) (*interfaceRead, *platform.Error) {
 		if et == nil {
 			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "A published query implementation is unavailable")
 		}
-		visible, err := r.t.visibleForCallerIn(r.store, r.c, et, r.now)
+		visibility, err := r.t.visibilityForCallerIn(r.store, r.c, et, r.now)
 		if err != nil {
 			if err.Code == pb.ErrorCode_ERROR_CODE_POLICY_DENIED {
 				continue
@@ -177,7 +178,7 @@ func (r *setRead) interfaceRead(name string) (*interfaceRead, *platform.Error) {
 		common.Fields = slices.DeleteFunc(slices.Clone(view.Info().Fields), func(field platform.FieldInfo) bool {
 			return !slices.ContainsFunc(declared.InterfaceShape.Fields, func(c platform.InterfaceField) bool { return c.Name == field.Name })
 		})
-		read.reads = append(read.reads, &typeRead{entity: et, view: records.NewTypeView(common, view.Rows(), view.RetainedProjection()), hidden: hidden, visible: visible})
+		read.reads = append(read.reads, &typeRead{entity: et, view: records.NewTypeView(common, view.Rows(), view.RetainedProjection()), hidden: hidden, visible: visibility.Func(), visibility: visibility})
 	}
 	r.ifaces[name] = read
 	return read, nil
@@ -368,7 +369,7 @@ func (r *setRead) startRows(node *setNode) ([]reflect.Value, *typeRead, *platfor
 		return nil, nil, err
 	}
 	var rows []reflect.Value
-	r.store.VisitPlan(cs.reads[0].view, cs.plans[0], cs.reads[0].visible, func(v reflect.Value) { rows = append(rows, v) })
+	r.store.VisitPlanWithVisibility(cs.reads[0].view, cs.plans[0], cs.reads[0].visibility, func(v reflect.Value) { rows = append(rows, v) })
 	if len(rows) > objectSetStartLimit {
 		return nil, nil, invalidSet("Search around starts from too many records")
 	}
@@ -554,10 +555,10 @@ func (r *setRead) loadObjects(node *setNode, w Window) (RecordPage, *platform.Er
 	plan := cs.plans[0]
 	if w.Match != nil {
 		base := plan.Match
-		plan.AllRows = false
+		plan.AllRows, plan.Pushable, plan.Exact = false, false, nil
 		plan.Match = func(value reflect.Value) bool { return base(value) && w.Match(value) }
 	}
-	page, total, matched := store.FindPlan(read.view, plan, read.visible, order, w.Offset, w.Limit)
+	page, total, matched := store.FindWindow(read.view, plan, read.visibility, order, w.Offset, w.Limit)
 	out := RecordPage{Records: make([]any, len(page)), Total: total, Partial: matched > total}
 	ids := make([]string, 0, len(page))
 	narrower := t.narrowerIn(store, m, r.now, true)
@@ -618,7 +619,7 @@ func (r *setRead) loadInterface(node *setNode, w Window) (RecordPage, *platform.
 		if problem != nil {
 			return RecordPage{}, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
 		}
-		store.VisitPlan(read.view, cs.plans[i], read.visible, func(value reflect.Value) {
+		store.VisitPlanWithVisibility(read.view, cs.plans[i], read.visibility, func(value reflect.Value) {
 			rows = append(rows, interfaceRow{read: read, value: value, keys: append(order.Keys(value), read.entity.Info().Type)})
 		})
 	}
@@ -661,7 +662,9 @@ func (t *Owner) CountObjectSet(store *records.Store, c platform.Caller, set plat
 	var out ObjectSetCount
 	matched := 0
 	for i, read := range cs.reads {
-		matched += store.VisitPlan(read.view, cs.plans[i], read.visible, func(reflect.Value) { out.Count++ })
+		c, m := store.CountPlan(read.view, cs.plans[i], read.visibility)
+		out.Count += c
+		matched += m
 	}
 	out.Partial = matched > out.Count
 	return out, nil
@@ -741,7 +744,7 @@ func (t *Owner) AggregateObjectSet(m platform.Member, req ObjectSetRequest, now 
 		return records.Aggregate{}, err
 	}
 	var rows []reflect.Value
-	matched := s.VisitPlan(read.view, cs.plans[0], read.visible, func(v reflect.Value) { rows = append(rows, v) })
+	matched := s.VisitPlan(read.view, cs.plans[0], read.visibility.Func(), func(v reflect.Value) { rows = append(rows, v) })
 	shown := len(rows)
 	if len(read.hidden) > 0 || read.entity.Info().HasReadSources() || len(read.entity.Info().VersionPins) > 0 {
 		narrower := t.narrowerIn(s, m, r.now, true)

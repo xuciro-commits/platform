@@ -355,9 +355,9 @@ func TestInvariantK13SQLRecordWindowsRespectVisibilityAndPrivateRows(t *testing.
 		{name: "archived window", query: platform.Query{Sort: []string{"id"}, Archived: true, Offset: 3, Limit: 2}, windowIDs: []string{"D", "E"}, windowTotal: 5},
 		{name: "past end", query: platform.Query{Sort: []string{"id"}, Offset: 20, Limit: 2}, windowIDs: []string{}, windowTotal: 4},
 		{name: "restricted visibility", query: platform.Query{Sort: []string{"id"}, Limit: 2}, visible: func(row reflect.Value) bool { return records.Header(row).ID != "B" }},
-		{name: "filtered rows", query: platform.Query{Sort: []string{"id"}, Limit: 2, Domain: json.RawMessage(`[["note","=","keep"]]`)}},
+		{name: "filtered rows", query: platform.Query{Sort: []string{"id"}, Limit: 2, Domain: json.RawMessage(`[["note","=","keep"]]`)}, windowIDs: []string{"A", "C"}, windowTotal: 2},
 		{name: "prefix filtered rows", query: platform.Query{Sort: []string{"id"}, Limit: 2, Domain: json.RawMessage(`[["note","starts-with","ke"]]`)}},
-		{name: "field ordering", query: platform.Query{Sort: []string{"-note"}, Limit: 2}},
+		{name: "field ordering", query: platform.Query{Sort: []string{"-note"}, Limit: 2}, windowIDs: []string{"B", "D"}, windowTotal: 4},
 		{name: "unbounded", query: platform.Query{Sort: []string{"id"}}},
 		{name: "private overlay", query: platform.Query{Sort: []string{"id"}, Limit: 20}, private: true},
 		{name: "private filtered IDs", query: platform.Query{Sort: []string{"id"}, Limit: 20, Domain: json.RawMessage(`[["id","in",["A","B","C","F"]]]`)}, private: true},
@@ -388,9 +388,15 @@ func TestInvariantK13SQLRecordWindowsRespectVisibilityAndPrivateRows(t *testing.
 				t.Fatalf("record materialization made %d single-row SQL reads", reads.singles)
 			}
 			if check.windowIDs != nil {
-				wantWindow := persistence.StateWindow{Archived: check.query.Archived, Descending: check.query.Sort[0] == "-id", Offset: check.query.Offset, Limit: check.query.Limit}
-				if !slices.Equal(reads.windows, []persistence.StateWindow{wantWindow}) || reads.current != len(check.windowIDs) {
-					t.Fatalf("safe pagination did not read exactly its requested SQL window: windows=%+v materialized=%d", reads.windows, reads.current)
+				wantWindow := persistence.StateWindow{Archived: check.query.Archived, Descending: len(check.query.Sort[0]) > 0 && check.query.Sort[0][0] == '-', Offset: check.query.Offset, Limit: check.query.Limit}
+				if check.query.Sort[0] == "note" || check.query.Sort[0] == "-note" {
+					wantWindow.Sort = persistence.StateSort{Path: []string{"value", "note"}, Kind: "text"}
+				}
+				if len(check.query.Domain) > 0 {
+					wantWindow.Filter = &persistence.StatePredicate{Op: "=", Path: []string{"value", "note"}, Kind: "text", Values: []string{"keep"}}
+				}
+				if !reflect.DeepEqual(reads.windows, []persistence.StateWindow{wantWindow}) || reads.current != len(check.windowIDs) {
+					t.Fatalf("safe pagination did not read exactly its requested SQL window: windows=%+v want=%+v materialized=%d", reads.windows, wantWindow, reads.current)
 				}
 			} else if len(reads.windows) != 0 || len(reads.batches) == 0 {
 				t.Fatalf("a restricted or private query bypassed visible scanning: windows=%v batches=%v", reads.windows, reads.batches)

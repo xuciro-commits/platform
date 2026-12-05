@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"platformserver/platform"
 	"strings"
+	"time"
 )
 
 var stateSchema = []string{
@@ -51,8 +52,10 @@ func (j *Postgres) InitializeState(ctx context.Context, tenant string, position 
 		return fmt.Errorf("tenant %s changed during state migration: %d/%d", tenant, latest, position)
 	}
 	var saved int64
+	inserted := false
 	err = tx.QueryRow(ctx, `select seq from runtime_tenants where tenant=$1 for update`, tenant).Scan(&saved)
 	if errors.Is(err, pgx.ErrNoRows) {
+		inserted = true
 		if err = j.writeState(ctx, tx, tenant, position, delta); err != nil {
 			return err
 		}
@@ -74,7 +77,17 @@ func (j *Postgres) InitializeState(ctx context.Context, tenant string, position 
 	if err = j.compareState(ctx, tx, tenant, position, delta); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err = tx.Commit(ctx); err != nil {
+		return err
+	}
+	if inserted && len(delta.Records) >= 256 {
+		now := time.Now().UnixNano()
+		prev := j.lastAnalyzeNano.Load()
+		if now-prev >= int64(5*time.Second) && j.lastAnalyzeNano.CompareAndSwap(prev, now) {
+			_, _ = j.pool.Exec(ctx, `analyze runtime_records`)
+		}
+	}
+	return nil
 }
 
 func requireStateFormat(ctx context.Context, tx pgx.Tx, tenant string) error {
@@ -552,6 +565,9 @@ func stateCurrents(ctx context.Context, db stateQueries, tenant, typ string, ids
 }
 
 func stateWindow(ctx context.Context, db stateQueries, tenant, typ string, window StateWindow, snapshot *int64, total int) (StateWindowResult, error) {
+	if !window.UnfilteredIDOrder() {
+		return stateWindowPushed(ctx, db, tenant, typ, window, snapshot, false)
+	}
 	table, where := "runtime_records", "tenant=$1 and type=$2 and ($3::boolean or not query @> '{\"value\":{\"archived\":true}}'::jsonb)"
 	args := []any{tenant, typ, window.Archived}
 	if snapshot != nil {

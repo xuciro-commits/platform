@@ -92,14 +92,40 @@ type StateReadView interface {
 	ExportSnapshot(context.Context) (string, error)
 }
 
+type StateSort struct {
+	Path     []string
+	Kind     string
+	Nullable bool
+}
+
+type StatePredicate struct {
+	Op          string
+	Path        []string
+	Kind        string
+	Nullable    bool
+	EmptyIsNull bool
+	Values      []string
+	Args        []StatePredicate
+}
+
 type StateWindow struct {
 	Archived, Descending bool
 	Offset, Limit        int
+	Sort                 StateSort
+	Filter               *StatePredicate
+	Visibility           *StatePredicate
+}
+
+func (w StateWindow) UnfilteredIDOrder() bool {
+	return w.Filter == nil && w.Visibility == nil &&
+		(w.Sort.Kind == "" && len(w.Sort.Path) == 0 || w.Sort.Kind == "text" && len(w.Sort.Path) == 1 && w.Sort.Path[0] == "id")
 }
 
 type StateWindowResult struct {
-	IDs   []string
-	Total int
+	IDs     []string
+	Total   int
+	Hidden  bool
+	Records map[string]StateCurrent
 }
 
 type StateFilter struct {

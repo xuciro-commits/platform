@@ -163,8 +163,32 @@ func (v *postgresStateRead) StateCount(ctx context.Context, tenant, typ string) 
 	result, err := v.StateWindow(ctx, tenant, typ, StateWindow{Archived: true})
 	return result.Total, err
 }
+func (v *postgresStateRead) cacheWindowRecords(typ string, result *StateWindowResult) {
+	if len(result.Records) == 0 {
+		return
+	}
+	for id, cur := range result.Records {
+		if len(v.records) >= pointReadMemory {
+			break
+		}
+		if v.records == nil {
+			v.records = map[[2]string]StateCurrent{}
+		}
+		v.records[[2]string{typ, id}] = cur
+	}
+	result.Records = nil
+}
+
 func (v *postgresStateRead) StateWindow(ctx context.Context, tenant, typ string, window StateWindow) (StateWindowResult, error) {
 	return readState(v, ctx, tenant, func(db stateQueries) (StateWindowResult, error) {
+		if !window.UnfilteredIDOrder() {
+			include := window.Limit > 0 && window.Limit <= pointReadMemory
+			result, err := stateWindowPushed(ctx, db, tenant, typ, window, nil, include)
+			if err == nil {
+				v.cacheWindowRecords(typ, &result)
+			}
+			return result, err
+		}
 		key := windowTotalKey{tenant: tenant, typ: typ, archived: window.Archived}
 		if total, known := v.totals.at(key, v.position); known {
 			return stateWindow(ctx, db, tenant, typ, window, nil, total)

@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 type Store struct {
@@ -53,6 +54,7 @@ type Type struct {
 	knowledge          bool
 	retainedProjection bool
 	formats            *FormatSet
+	authMeta           *atomic.Pointer[TypeAuthMeta]
 }
 
 func NewStore() *Store {
@@ -74,7 +76,11 @@ func (s *Store) ForkRecordsLocked() *Store {
 		dirty: s.dirty, recentChanges: s.recentChanges.Fork(), reads: s.reads}
 	draft.current = s.current.Fork(func(typ string) platform.RecordTypeInfo { return draft.types[typ].info })
 	for typ, et := range s.types {
-		copied := &Type{store: draft, ledgerPlan: et.ledgerPlan, ledgerImage: et.ledgerImage, ledgerReady: et.ledgerReady, indexes: et.indexes.Fork(), info: et.info, knowledge: et.knowledge, rows: et.rows.WithReads(typ, s.reads), fullImage: s.parent != nil && et.fullImage, retainedProjection: et.retainedProjection, formats: et.formats}
+		authMeta := &atomic.Pointer[TypeAuthMeta]{}
+		if et.authMeta != nil {
+			authMeta.Store(et.authMeta.Load())
+		}
+		copied := &Type{store: draft, ledgerPlan: et.ledgerPlan, ledgerImage: et.ledgerImage, ledgerReady: et.ledgerReady, indexes: et.indexes.Fork(), info: et.info, knowledge: et.knowledge, rows: et.rows.WithReads(typ, s.reads), fullImage: s.parent != nil && et.fullImage, retainedProjection: et.retainedProjection, formats: et.formats, authMeta: authMeta}
 		if copied.rows.Sourced() {
 			copied.rows = copied.rows.Rebind(draft.current.Source(typ, nil))
 		}
@@ -436,7 +442,7 @@ func (s *Store) Install(info platform.RecordTypeInfo) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", info.Type, err)
 	}
-	et := &Type{store: s, info: info, rows: Rows{}.WithReads(info.Type, s.reads), knowledge: KnowledgeBearing(info), formats: formats}
+	et := &Type{store: s, info: info, rows: Rows{}.WithReads(info.Type, s.reads), knowledge: KnowledgeBearing(info), formats: formats, authMeta: &atomic.Pointer[TypeAuthMeta]{}}
 	if before := s.types[info.Type]; before != nil {
 		if (before.info.Ledger != nil) != (info.Ledger != nil) && before.rows.Len() > 0 {
 			return fmt.Errorf("cannot change ledger identity after facts exist")
@@ -546,7 +552,7 @@ func (s *Store) ReplaceReadType(info platform.RecordTypeInfo, rows Rows, retaine
 		delete(s.byGo, old.info.Go)
 	}
 	formats, _ := CompileFormats(info, s.rules)
-	et := &Type{store: s, info: info, rows: rows.WithReads(info.Type, s.reads), knowledge: knowledge, retainedProjection: retained, formats: formats}
+	et := &Type{store: s, info: info, rows: rows.WithReads(info.Type, s.reads), knowledge: knowledge, retainedProjection: retained, formats: formats, authMeta: &atomic.Pointer[TypeAuthMeta]{}}
 	s.types[info.Type], s.byGo[info.Go] = et, et
 	s.mutation++
 	return et

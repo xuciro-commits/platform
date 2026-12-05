@@ -11,10 +11,11 @@ import (
 )
 
 type Plan struct {
-	AllRows, Archived bool
-	Match             func(reflect.Value) bool
-	Pushdown          []persistence.StateFilter
-	Candidates        func(IndexImage, ImageLookup) ([]string, bool)
+	AllRows, Archived, Pushable bool
+	Match                       func(reflect.Value) bool
+	Pushdown                    []persistence.StateFilter
+	Exact                       *persistence.StatePredicate
+	Candidates                  func(IndexImage, ImageLookup) ([]string, bool)
 }
 
 func CompilePlan(info platform.RecordTypeInfo, filter ruleexpr.Expr, search string, engines ...platform.RuleEngine) (Plan, error) {
@@ -40,7 +41,20 @@ func CompilePlan(info platform.RecordTypeInfo, filter ruleexpr.Expr, search stri
 			}))
 		}
 	}
-	return Plan{AllRows: row.program == nil && text == "", Archived: true, Match: match, Pushdown: row.Pushdown(), Candidates: func(image IndexImage, lookup ImageLookup) ([]string, bool) {
+	allRows := row.program == nil && text == ""
+	var exact *persistence.StatePredicate
+	pushable := false
+	if text == "" {
+		if allRows {
+			pushable = true
+		} else if pred := row.Exact(); pred != nil {
+			pushable = true
+			if pred.Op != "" && pred.Op != "true" {
+				exact = pred
+			}
+		}
+	}
+	return Plan{AllRows: allRows, Archived: true, Pushable: pushable, Match: match, Pushdown: row.Pushdown(), Exact: exact, Candidates: func(image IndexImage, lookup ImageLookup) ([]string, bool) {
 		return exprCandidates(image, lookup, filter)
 	}}, nil
 }
@@ -48,6 +62,9 @@ func CompilePlan(info platform.RecordTypeInfo, filter ruleexpr.Expr, search stri
 func (p Plan) Scoped(archived bool, effective func(reflect.Value) bool) Plan {
 	p.Archived = p.Archived && archived
 	p.AllRows = p.AllRows && effective == nil
+	if effective != nil {
+		p.Pushable, p.Exact = false, nil
+	}
 	if archived && effective == nil {
 		return p
 	}
@@ -68,11 +85,24 @@ func (p Plan) candidates(image IndexImage, lookup ImageLookup) ([]string, bool) 
 	return p.Candidates(image, lookup)
 }
 
+func planExactOrTrue(p Plan) (*persistence.StatePredicate, bool) {
+	if !p.Pushable {
+		return nil, false
+	}
+	if p.Exact == nil {
+		return &persistence.StatePredicate{Op: "true"}, true
+	}
+	return p.Exact, true
+}
+
 func Intersect(plans ...Plan) Plan {
+	if len(plans) == 0 {
+		return Plan{AllRows: true, Archived: true, Pushable: true, Match: func(reflect.Value) bool { return true }}
+	}
 	if len(plans) == 1 {
 		return plans[0]
 	}
-	out := Plan{Match: func(v reflect.Value) bool {
+	out := Plan{Archived: true, Pushable: true, Match: func(v reflect.Value) bool {
 		for _, p := range plans {
 			if !p.Match(v) {
 				return false
@@ -80,8 +110,23 @@ func Intersect(plans ...Plan) Plan {
 		}
 		return true
 	}}
+	exactParts := make([]*persistence.StatePredicate, 0, len(plans))
 	for _, p := range plans {
+		out.Archived = out.Archived && p.Archived
 		out.Pushdown = append(out.Pushdown, p.Pushdown...)
+		if pred, ok := planExactOrTrue(p); ok && out.Pushable {
+			exactParts = append(exactParts, pred)
+		} else {
+			out.Pushable = false
+		}
+	}
+	if out.Pushable {
+		combined := combineExactPredicates("and", exactParts...)
+		if combined != nil && combined.Op != "true" {
+			out.Exact = combined
+		} else {
+			out.AllRows = true
+		}
 	}
 	out.Candidates = func(image IndexImage, lookup ImageLookup) ([]string, bool) {
 		var best []string
@@ -97,10 +142,36 @@ func Intersect(plans ...Plan) Plan {
 }
 
 func Union(plans ...Plan) Plan {
+	if len(plans) == 0 {
+		return Plan{Pushable: true, Exact: &persistence.StatePredicate{Op: "false"}, Match: func(reflect.Value) bool { return false }}
+	}
 	if len(plans) == 1 {
 		return plans[0]
 	}
-	return Plan{Match: func(v reflect.Value) bool {
+	archived, firstArchived, pushable := false, plans[0].Archived, true
+	exactParts := make([]*persistence.StatePredicate, 0, len(plans))
+	for _, p := range plans {
+		archived = archived || p.Archived
+		if p.Archived != firstArchived {
+			pushable = false
+		}
+		if pred, ok := planExactOrTrue(p); ok && pushable {
+			exactParts = append(exactParts, pred)
+		} else {
+			pushable = false
+		}
+	}
+	var exact *persistence.StatePredicate
+	allRows := false
+	if pushable {
+		combined := combineExactPredicates("or", exactParts...)
+		if combined != nil && combined.Op != "true" {
+			exact = combined
+		} else {
+			allRows = true
+		}
+	}
+	return Plan{AllRows: allRows, Archived: archived, Pushable: pushable, Exact: exact, Match: func(v reflect.Value) bool {
 		for _, p := range plans {
 			if p.Match(v) {
 				return true
@@ -122,7 +193,35 @@ func Union(plans ...Plan) Plan {
 }
 
 func Subtract(base Plan, rest ...Plan) Plan {
-	return Plan{Match: func(v reflect.Value) bool {
+	archived, pushable := base.Archived, base.Pushable
+	var exact *persistence.StatePredicate
+	allRows := false
+	if basePred, ok := planExactOrTrue(base); ok {
+		exactParts := []*persistence.StatePredicate{basePred}
+		for _, r := range rest {
+			if r.Archived != archived {
+				pushable = false
+				break
+			}
+			rPred, rOK := planExactOrTrue(r)
+			if !rOK {
+				pushable = false
+				break
+			}
+			exactParts = append(exactParts, &persistence.StatePredicate{Op: "not", Args: []persistence.StatePredicate{*rPred}})
+		}
+		if pushable {
+			combined := combineExactPredicates("and", exactParts...)
+			if combined != nil && combined.Op != "true" {
+				exact = combined
+			} else {
+				allRows = true
+			}
+		}
+	} else {
+		pushable = false
+	}
+	return Plan{AllRows: allRows, Archived: archived, Pushable: pushable, Exact: exact, Match: func(v reflect.Value) bool {
 		if !base.Match(v) {
 			return false
 		}

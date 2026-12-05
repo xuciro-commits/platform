@@ -1,0 +1,395 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+type sqlBuilder struct {
+	args []any
+}
+
+func (b *sqlBuilder) arg(v any) string {
+	b.args = append(b.args, v)
+	return fmt.Sprintf("$%d", len(b.args))
+}
+
+func (b *sqlBuilder) containsJSON(path []string, leaf any, inNot bool) string {
+	if !inNot && len(path) >= 2 && path[0] == "value" {
+		var obj any = leaf
+		for i := len(path) - 1; i >= 1; i-- {
+			obj = map[string]any{path[i]: obj}
+		}
+		raw, _ := json.Marshal(obj)
+		return fmt.Sprintf("coalesce((query -> 'value') @> %s::jsonb, false)", b.arg(raw))
+	}
+	var obj any = leaf
+	for i := len(path) - 1; i >= 0; i-- {
+		obj = map[string]any{path[i]: obj}
+	}
+	raw, _ := json.Marshal(obj)
+	return fmt.Sprintf("coalesce(query @> %s::jsonb, false)", b.arg(raw))
+}
+
+func (b *sqlBuilder) scalarExpr(path []string, kind string, nullable, emptyIsNull bool) (string, error) {
+	if len(path) == 1 && path[0] == "id" {
+		if kind != "text" {
+			return "", fmt.Errorf("id only supports text scalar expression")
+		}
+		return "id", nil
+	}
+	if len(path) == 0 {
+		return "", fmt.Errorf("empty state scalar path")
+	}
+	var rawText string
+	if len(path) == 2 && path[0] == "value" {
+		rawText = fmt.Sprintf("(query -> 'value' ->> %s::text)", b.arg(path[1]))
+	} else {
+		rawText = fmt.Sprintf("(query #>> %s::text[])", b.arg(path))
+	}
+	switch kind {
+	case "text":
+		if emptyIsNull {
+			return fmt.Sprintf("nullif(%s, '')", rawText), nil
+		}
+		if nullable {
+			return rawText, nil
+		}
+		return fmt.Sprintf("coalesce(%s, '')", rawText), nil
+	case "number":
+		cast := fmt.Sprintf("(%s)::double precision", rawText)
+		if nullable {
+			return cast, nil
+		}
+		return fmt.Sprintf("coalesce(%s, 0::double precision)", cast), nil
+	case "decimal":
+		cast := fmt.Sprintf("(%s)::numeric", rawText)
+		if nullable {
+			return cast, nil
+		}
+		return fmt.Sprintf("coalesce(%s, 0::numeric)", cast), nil
+	case "boolean":
+		cast := fmt.Sprintf("(%s)::boolean", rawText)
+		if nullable {
+			return cast, nil
+		}
+		return fmt.Sprintf("coalesce(%s, false)", cast), nil
+	case "time":
+		if nullable {
+			return fmt.Sprintf("(%s)::timestamptz", rawText), nil
+		}
+		return fmt.Sprintf("(coalesce(%s, '0001-01-01T00:00:00Z'))::timestamptz", rawText), nil
+	default:
+		return "", fmt.Errorf("unsupported state scalar kind %q", kind)
+	}
+}
+
+func (b *sqlBuilder) literalExpr(kind, raw string) (string, error) {
+	switch kind {
+	case "text":
+		return fmt.Sprintf("%s::text", b.arg(raw)), nil
+	case "number":
+		return fmt.Sprintf("(%s::text)::double precision", b.arg(raw)), nil
+	case "decimal":
+		return fmt.Sprintf("(%s::text)::numeric", b.arg(raw)), nil
+	case "boolean":
+		return fmt.Sprintf("(%s::text)::boolean", b.arg(raw)), nil
+	case "time":
+		return fmt.Sprintf("(%s::text)::timestamptz", b.arg(raw)), nil
+	default:
+		return "", fmt.Errorf("unsupported state literal kind %q", kind)
+	}
+}
+
+func wrapTwoValued(expr string, nullable bool) string {
+	if !nullable {
+		return "(" + expr + ")"
+	}
+	return "coalesce(" + expr + ", false)"
+}
+
+func (b *sqlBuilder) predicateSQL(p StatePredicate, inNot bool) (string, error) {
+	switch p.Op {
+	case "", "true":
+		return "true", nil
+	case "false":
+		return "false", nil
+	case "and", "or":
+		if len(p.Args) == 0 {
+			if p.Op == "and" {
+				return "true", nil
+			}
+			return "false", nil
+		}
+		parts := make([]string, 0, len(p.Args))
+		for _, child := range p.Args {
+			sql, err := b.predicateSQL(child, inNot)
+			if err != nil {
+				return "", err
+			}
+			parts = append(parts, sql)
+		}
+		if len(parts) == 1 {
+			return parts[0], nil
+		}
+		return "(" + strings.Join(parts, " "+p.Op+" ") + ")", nil
+	case "not":
+		if len(p.Args) != 1 {
+			return "", fmt.Errorf("state not predicate requires 1 argument")
+		}
+		child, err := b.predicateSQL(p.Args[0], !inNot)
+		if err != nil {
+			return "", err
+		}
+		return "(not " + child + ")", nil
+	case "is-null", "is-not-null":
+		lhs, err := b.scalarExpr(p.Path, p.Kind, p.Nullable, p.EmptyIsNull)
+		if err != nil {
+			return "", err
+		}
+		if p.Op == "is-null" {
+			return "(" + lhs + " is null)", nil
+		}
+		return "(" + lhs + " is not null)", nil
+	case "overlaps":
+		if p.Kind != "list" || len(p.Path) == 0 {
+			return "", fmt.Errorf("invalid state overlaps predicate")
+		}
+		if len(p.Values) == 0 {
+			return "false", nil
+		}
+		choices := make([]string, 0, len(p.Values))
+		for _, v := range p.Values {
+			choices = append(choices, b.containsJSON(p.Path, []string{v}, inNot))
+		}
+		return "(" + strings.Join(choices, " or ") + ")", nil
+	case "in":
+		if len(p.Values) == 0 {
+			return "false", nil
+		}
+		if p.Kind == "list" {
+			if len(p.Values) != 1 || len(p.Path) == 0 {
+				return "", fmt.Errorf("invalid state list membership predicate")
+			}
+			return b.containsJSON(p.Path, []string{p.Values[0]}, inNot), nil
+		}
+		lhs, err := b.scalarExpr(p.Path, p.Kind, p.Nullable, p.EmptyIsNull)
+		if err != nil {
+			return "", err
+		}
+		switch p.Kind {
+		case "text":
+			return wrapTwoValued(fmt.Sprintf("%s = any(%s::text[])", lhs, b.arg(p.Values)), p.Nullable || p.EmptyIsNull), nil
+		case "number":
+			return wrapTwoValued(fmt.Sprintf("%s = any((%s::text[])::double precision[])", lhs, b.arg(p.Values)), p.Nullable), nil
+		case "decimal":
+			return wrapTwoValued(fmt.Sprintf("%s = any((%s::text[])::numeric[])", lhs, b.arg(p.Values)), p.Nullable), nil
+		case "boolean":
+			return wrapTwoValued(fmt.Sprintf("%s = any((%s::text[])::boolean[])", lhs, b.arg(p.Values)), p.Nullable), nil
+		case "time":
+			return wrapTwoValued(fmt.Sprintf("%s = any((%s::text[])::timestamptz[])", lhs, b.arg(p.Values)), p.Nullable), nil
+		default:
+			return "", fmt.Errorf("unsupported state in kind %q", p.Kind)
+		}
+	case "=", "!=", "<", "<=", ">", ">=":
+		if len(p.Values) != 1 {
+			return "", fmt.Errorf("state comparison %s requires 1 value", p.Op)
+		}
+		if p.Op == "=" && p.Kind == "text" && len(p.Path) >= 2 && p.Path[0] == "value" && p.Values[0] != "" {
+			return b.containsJSON(p.Path, p.Values[0], inNot), nil
+		}
+		lhs, err := b.scalarExpr(p.Path, p.Kind, p.Nullable, p.EmptyIsNull)
+		if err != nil {
+			return "", err
+		}
+		rhs, err := b.literalExpr(p.Kind, p.Values[0])
+		if err != nil {
+			return "", err
+		}
+		sqlOp := p.Op
+		if sqlOp == "!=" {
+			sqlOp = "<>"
+		}
+		if p.Kind == "text" && (p.Op == "<" || p.Op == "<=" || p.Op == ">" || p.Op == ">=") {
+			lhs += ` collate "C"`
+			rhs += ` collate "C"`
+		}
+		return wrapTwoValued(lhs+" "+sqlOp+" "+rhs, p.Nullable || p.EmptyIsNull), nil
+	default:
+		return "", fmt.Errorf("unsupported state predicate op %q", p.Op)
+	}
+}
+
+func (b *sqlBuilder) sortExpr(s StateSort) (string, bool, error) {
+	if s.Kind == "" || len(s.Path) == 0 || (len(s.Path) == 1 && s.Path[0] == "id") {
+		return "id", true, nil
+	}
+	expr, err := b.scalarExpr(s.Path, s.Kind, s.Nullable, false)
+	if err != nil {
+		return "", false, err
+	}
+	if s.Kind == "text" {
+		expr += ` collate "C"`
+	}
+	return expr, false, nil
+}
+
+func stateWindowPushed(ctx context.Context, db stateQueries, tenant, typ string, window StateWindow, snapshot *int64, includeRecords bool) (StateWindowResult, error) {
+	if window.Limit < 0 {
+		window.Limit = 0
+	}
+	table := "runtime_records"
+	b := &sqlBuilder{}
+	tenantArg := b.arg(tenant)
+	typeArg := b.arg(typ)
+	archArg := b.arg(window.Archived)
+	baseWhere := fmt.Sprintf(`tenant=%s and type=%s and (%s::boolean or not coalesce((query -> 'value') @> '{"archived":true}'::jsonb, false))`, tenantArg, typeArg, archArg)
+	snapJoin := ""
+	if snapshot != nil {
+		snapArg := b.arg(*snapshot)
+		table = "runtime_snapshot_records"
+		baseWhere += fmt.Sprintf(" and snapshot_seq=%s", snapArg)
+		snapJoin = fmt.Sprintf(" and r.snapshot_seq=%s", snapArg)
+	}
+	if window.Filter != nil {
+		filterSQL, err := b.predicateSQL(*window.Filter, false)
+		if err != nil {
+			return StateWindowResult{}, err
+		}
+		baseWhere += " and " + filterSQL
+	}
+	hiddenExpr := "false"
+	fullWhere := baseWhere
+	if window.Visibility != nil {
+		visPosSQL, err := b.predicateSQL(*window.Visibility, false)
+		if err != nil {
+			return StateWindowResult{}, err
+		}
+		visNegSQL, err := b.predicateSQL(*window.Visibility, true)
+		if err != nil {
+			return StateWindowResult{}, err
+		}
+		hiddenExpr = fmt.Sprintf("exists(select 1 from (select id from %s where %s and not (%s) order by id limit 1) h)", table, baseWhere, visNegSQL)
+		if window.Visibility.Op == "false" {
+			var out StateWindowResult
+			if err := db.QueryRow(ctx, "select "+hiddenExpr, b.args...).Scan(&out.Hidden); err != nil {
+				return out, err
+			}
+			return out, nil
+		}
+		fullWhere += " and " + visPosSQL
+	}
+	if window.Limit == 0 {
+		var out StateWindowResult
+		query := fmt.Sprintf("select (select count(*) from %s where %s), %s", table, fullWhere, hiddenExpr)
+		err := db.QueryRow(ctx, query, b.args...).Scan(&out.Total, &out.Hidden)
+		return out, err
+	}
+	sortExpr, isIDSort, err := b.sortExpr(window.Sort)
+	if err != nil {
+		return StateWindowResult{}, err
+	}
+	var orderClause string
+	if isIDSort {
+		if window.Descending {
+			orderClause = "id desc"
+		} else {
+			orderClause = "id asc"
+		}
+	} else {
+		if window.Descending {
+			orderClause = "sk desc nulls last, id asc"
+		} else {
+			orderClause = "sk asc nulls first, id asc"
+		}
+	}
+	offArg := b.arg(max(window.Offset, 0))
+	limArg := b.arg(window.Limit)
+	var selectMatched string
+	if isIDSort {
+		selectMatched = fmt.Sprintf("select id from %s where %s", table, fullWhere)
+	} else {
+		selectMatched = fmt.Sprintf("select id, %s as sk from %s where %s", sortExpr, table, fullWhere)
+	}
+	if !includeRecords {
+		query := fmt.Sprintf(
+			`with matched as (%s),
+			paged as (
+				select id, row_number() over () as ord
+				from (select id from matched order by %s offset %s limit %s) s
+			)
+			select (select count(*) from matched), %s, p.id
+			from (select 1) as one
+			left join paged p on true
+			order by p.ord`,
+			selectMatched, orderClause, offArg, limArg, hiddenExpr,
+		)
+		rows, err := db.Query(ctx, query, b.args...)
+		if err != nil {
+			return StateWindowResult{}, err
+		}
+		defer rows.Close()
+		out := StateWindowResult{}
+		for rows.Next() {
+			var id *string
+			if err := rows.Scan(&out.Total, &out.Hidden, &id); err != nil {
+				return out, err
+			}
+			if id != nil {
+				out.IDs = append(out.IDs, *id)
+			}
+		}
+		return out, rows.Err()
+	}
+	query := fmt.Sprintf(
+		`with matched as (%s),
+		paged as materialized (
+			select id, row_number() over () as ord
+			from (select id from matched order by %s offset %s limit %s) s
+		)
+		select (select count(*) from matched), %s, pr.id, pr.image, pr.history_count, pr.history_head, pr.seq
+		from (select 1) as one
+		left join (
+			select p.id, p.ord, r.image, r.history_count, r.history_head, r.seq
+			from paged p
+			cross join lateral (
+				select r.image, r.history_count, r.history_head, r.seq
+				from %s r
+				where r.tenant=%s and r.type=%s%s and r.id=p.id
+			) r
+		) pr on true
+		order by pr.ord`,
+		selectMatched, orderClause, offArg, limArg, hiddenExpr, table, tenantArg, typeArg, snapJoin,
+	)
+	rows, err := db.Query(ctx, query, b.args...)
+	if err != nil {
+		return StateWindowResult{}, err
+	}
+	defer rows.Close()
+	out := StateWindowResult{}
+	for rows.Next() {
+		var id *string
+		var image []byte
+		var historyCount *int
+		var historyHead *string
+		var seq *int64
+		if err := rows.Scan(&out.Total, &out.Hidden, &id, &image, &historyCount, &historyHead, &seq); err != nil {
+			return out, err
+		}
+		if id != nil {
+			if out.Records == nil {
+				out.Records = make(map[string]StateCurrent, min(window.Limit, 64))
+			}
+			out.IDs = append(out.IDs, *id)
+			out.Records[*id] = StateCurrent{
+				Image:        image,
+				HistoryCount: *historyCount,
+				HistoryHead:  *historyHead,
+				Position:     *seq,
+			}
+		}
+	}
+	return out, rows.Err()
+}

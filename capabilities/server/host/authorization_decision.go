@@ -108,29 +108,34 @@ func (t *Tenant) visibleIn(store *records.Store, m platform.Member, et *records.
 	return t.visibleForCallerIn(store, platform.NewCaller(runtime{t: t}, m, et.Info().App, false, false), et, at)
 }
 
-func (t *Tenant) visibleForCallerIn(store *records.Store, c platform.Caller, et *records.Type, at time.Time) (func(reflect.Value) bool, *platform.Error) {
+func (t *Tenant) visibilityForCallerIn(store *records.Store, c platform.Caller, et *records.Type, at time.Time) (records.Visibility, *platform.Error) {
 	question := platform.AuthzRequest{Principal: c.ID, Tenant: c.Tenant, Kind: "read", Type: et.Info().Type}
 	if refusal := authorizationRefusal(t.authorizeFrom(store, c, question, at, true)); refusal != nil {
-		return nil, refusal
+		return records.Visibility{}, refusal
 	}
 	c.Member = t.authorizationMember(c.Member)
 	if c.Automation && c.App == et.Info().App {
-		return nil, nil
+		return records.Visibility{}, nil
 	}
 	policy, err := t.authorizer().ScopePolicy(store, c, et.Info(), at, 0, security.NewTraversal())
 	if err != nil {
-		return func(reflect.Value) bool { return false }, nil
+		return records.VisibilityOf(func(reflect.Value) bool { return false }), nil
 	}
 	if et.Info().Type == dataowner.DatasetVersionType {
 		index := t.markingsIn(store, true)
-		return func(value reflect.Value) bool { return index.Visible(c.Member, value) && policy.Match(value) }, nil
+		return records.VisibilityOf(func(value reflect.Value) bool { return index.Visible(c.Member, value) && policy.Match(value) }), nil
 	}
-	if policy == nil && !build.ProjectDelegated(c.Member) {
-		return nil, nil
+	if !build.ProjectDelegated(c.Member) {
+		return records.PolicyVisibility(policy), nil
 	}
-	return func(value reflect.Value) bool {
+	return records.VisibilityOf(func(value reflect.Value) bool {
 		id := records.Header(value).ID
 		allowed, projectRead := t.ResourcePermission(store, c.Member, et.Info().Type, id, "read", true)
 		return allowed && (projectRead || policy.Match(value))
-	}, nil
+	}), nil
+}
+
+func (t *Tenant) visibleForCallerIn(store *records.Store, c platform.Caller, et *records.Type, at time.Time) (func(reflect.Value) bool, *platform.Error) {
+	vis, err := t.visibilityForCallerIn(store, c, et, at)
+	return vis.Func(), err
 }
