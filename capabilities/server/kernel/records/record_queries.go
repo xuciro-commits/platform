@@ -2,6 +2,7 @@ package records
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"math/big"
@@ -83,22 +84,26 @@ func (s *Store) FindWindow(et *Type, plan Plan, vis Visibility, order SortOrder,
 					Filter:     plan.Exact,
 					Visibility: visPred,
 				})
-				if err != nil {
+				if err == nil {
+					var out []reflect.Value
+					if len(result.IDs) > 0 {
+						rows := et.rows.GetBatch(result.IDs)
+						out = make([]reflect.Value, 0, len(result.IDs))
+						for _, id := range result.IDs {
+							if row, found := rows[id]; found && row.Value.IsValid() {
+								out = append(out, row.Value)
+							}
+						}
+					}
+					matched := result.Total
+					if result.Hidden {
+						matched = result.Total + 1
+					}
+					return out, result.Total, matched
+				}
+				if !errors.Is(err, persistence.ErrStateWindowUnsupported) {
 					panic(fmt.Errorf("record window: %w", err))
 				}
-				var out []reflect.Value
-				if len(result.IDs) > 0 {
-					rows := et.rows.GetBatch(result.IDs)
-					out = make([]reflect.Value, 0, len(result.IDs))
-					for _, id := range result.IDs {
-						out = append(out, rows[id].Value)
-					}
-				}
-				matched := result.Total
-				if result.Hidden {
-					matched = result.Total + 1
-				}
-				return out, result.Total, matched
 			}
 		}
 	}
@@ -116,14 +121,16 @@ func (s *Store) CountPlan(et *Type, plan Plan, vis Visibility) (int, int) {
 			Filter:     plan.Exact,
 			Visibility: visPred,
 		})
-		if err != nil {
+		if err == nil {
+			matched := result.Total
+			if result.Hidden {
+				matched = result.Total + 1
+			}
+			return result.Total, matched
+		}
+		if !errors.Is(err, persistence.ErrStateWindowUnsupported) {
 			panic(fmt.Errorf("record count window: %w", err))
 		}
-		matched := result.Total
-		if result.Hidden {
-			matched = result.Total + 1
-		}
-		return result.Total, matched
 	}
 	count := 0
 	matched := s.VisitPlanWithVisibility(et, plan, vis, func(reflect.Value) { count++ })

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 )
 
 type StateDelta struct {
@@ -73,6 +74,8 @@ type StateDigest struct {
 	Records int64  `json:"records"`
 	Digest  string `json:"digest"`
 }
+
+var ErrStateWindowUnsupported = errors.New("state window unsupported")
 
 type StateReadView interface {
 	Checkpoint(context.Context, string) (StateDigest, error)

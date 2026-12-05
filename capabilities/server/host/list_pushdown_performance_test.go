@@ -197,13 +197,17 @@ func setupListPushdownTenant(t *testing.T, tenantID string, rowCount int) (*inva
 
 type countingStateReadView struct {
 	persistence.StateReadView
-	windows  int
-	currents int
-	cands    int
+	rejectWindow bool
+	windows      int
+	currents     int
+	cands        int
 }
 
 func (v *countingStateReadView) StateWindow(ctx context.Context, tenant, typ string, w persistence.StateWindow) (persistence.StateWindowResult, error) {
 	v.windows++
+	if v.rejectWindow {
+		return persistence.StateWindowResult{}, persistence.ErrStateWindowUnsupported
+	}
 	return v.StateReadView.StateWindow(ctx, tenant, typ, w)
 }
 
@@ -219,8 +223,9 @@ func (v *countingStateReadView) StateCandidates(ctx context.Context, tenant, typ
 
 type countingRuntimeState struct {
 	persistence.RuntimeState
-	views persistence.StateReadViews
-	last  *countingStateReadView
+	views        persistence.StateReadViews
+	rejectWindow bool
+	last         *countingStateReadView
 }
 
 func (c *countingRuntimeState) BeginStateRead(ctx context.Context, tenant string, expected int64) (persistence.StateReadView, error) {
@@ -228,7 +233,7 @@ func (c *countingRuntimeState) BeginStateRead(ctx context.Context, tenant string
 	if err != nil {
 		return nil, err
 	}
-	wrapped := &countingStateReadView{StateReadView: inner}
+	wrapped := &countingStateReadView{StateReadView: inner, rejectWindow: c.rejectWindow}
 	c.last = wrapped
 	return wrapped, nil
 }
@@ -350,6 +355,21 @@ func TestPostgresListPushdownParityAndMaterialization(t *testing.T) {
 				if counter.last.windows == 0 || counter.last.cands != 0 || counter.last.currents > tc.limit {
 					t.Fatalf("%s/%s did not push down to SQL StateWindow: windows=%d cands=%d materialized=%d (limit=%d)",
 						callerKey, tc.name, counter.last.windows, counter.last.cands, counter.last.currents, tc.limit)
+				}
+				counter.rejectWindow = true
+				fallbackStore := live.Projection.ForkRecords()
+				fv, ferr := fallbackStore.Current().Open(ctx)
+				if ferr != nil {
+					t.Fatal(ferr)
+				}
+				fbPage, _, fbErr := live.objectOwner(fallbackStore).LoadObjectSet(fallbackStore, caller, set, win, invariantClock)
+				fbCount, fbCountErr := live.objectOwner(fallbackStore).CountObjectSet(fallbackStore, caller, set, invariantClock)
+				fallbackStore.Current().Detach()
+				_ = fv.Close()
+				counter.rejectWindow = false
+				if fbErr != nil || fbCountErr != nil || !slices.Equal(pageIDs(fbPage), wantIDs) || fbPage.Total != wantPage.Total || fbCount != wantCount {
+					t.Fatalf("%s/%s unsupported window fallback mismatch: page=%v/%d count=%+v err=%v/%v",
+						callerKey, tc.name, pageIDs(fbPage), fbPage.Total, fbCount, fbErr, fbCountErr)
 				}
 			}
 		}

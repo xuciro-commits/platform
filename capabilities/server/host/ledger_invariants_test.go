@@ -613,7 +613,7 @@ func (v *k58ReadView) StateCount(_ context.Context, tenant, typ string) (int, er
 }
 func (v *k58ReadView) ExportSnapshot(context.Context) (string, error) { return "", nil }
 func (v *k58ReadView) StateWindow(context.Context, string, string, persistence.StateWindow) (persistence.StateWindowResult, error) {
-	return persistence.StateWindowResult{}, nil
+	return persistence.StateWindowResult{}, persistence.ErrStateWindowUnsupported
 }
 func (v *k58ReadView) StateRecord(ctx context.Context, tenant, typ, id string) (json.RawMessage, error) {
 	cur, err := v.StateCurrent(ctx, tenant, typ, id)
