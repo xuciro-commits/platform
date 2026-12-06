@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"platformserver/kernel/protocol"
 	"platformserver/platform"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,13 +20,15 @@ import (
 type ProtocolSurface = protocol.ActiveProtocolSurface
 
 type ViewCache struct {
-	mu        sync.Mutex
+	mu        sync.RWMutex
 	gen       uint64
 	entry     map[string]*viewEntry
 	order     []string
 	bodyBytes int
 	surface   *ProtocolSurface
+	manifests map[string]platform.Manifest
 	live      map[string]*liveView
+	prevLive  map[string]*liveView
 	flights   map[string]*viewFlight
 }
 
@@ -72,6 +73,17 @@ func Rights(m platform.Member) string {
 	}
 	b.Write(raw)
 	return b.String()
+}
+
+func writeSortedSet(b *strings.Builder, values []string) {
+	if len(values) == 0 {
+		return
+	}
+	cp := slices.Clone(values)
+	slices.Sort(cp)
+	for _, v := range slices.Compact(cp) {
+		writeLenStr(b, v)
+	}
 }
 
 func writeLenStr(b *strings.Builder, s string) {
@@ -126,28 +138,12 @@ func SurfaceRights(m platform.Member, includeIdentity bool) string {
 	b.WriteByte('|')
 	if m.Scopes != nil {
 		b.WriteByte('[')
-		scopes := slices.Clone(m.Scopes)
-		slices.Sort(scopes)
-		for _, sc := range slices.Compact(scopes) {
-			writeLenStr(&b, sc)
-		}
+		writeSortedSet(&b, m.Scopes)
 	}
 	b.WriteByte('|')
-	if len(m.Markings) > 0 {
-		mks := slices.Clone(m.Markings)
-		slices.Sort(mks)
-		for _, mk := range slices.Compact(mks) {
-			writeLenStr(&b, mk)
-		}
-	}
+	writeSortedSet(&b, m.Markings)
 	b.WriteByte('|')
-	if len(m.Declassifications) > 0 {
-		dc := slices.Clone(m.Declassifications)
-		slices.Sort(dc)
-		for _, mk := range slices.Compact(dc) {
-			writeLenStr(&b, mk)
-		}
-	}
+	writeSortedSet(&b, m.Declassifications)
 	return b.String()
 }
 
@@ -166,21 +162,26 @@ func (c *ViewCache) settle(gen uint64) bool {
 	if c.gen == gen {
 		return true
 	}
-	c.gen, c.entry, c.order, c.bodyBytes, c.surface = gen, nil, nil, 0, nil
+	c.gen, c.entry, c.order, c.bodyBytes, c.surface, c.manifests = gen, nil, nil, 0, nil, nil
 	return false
 }
 
 func (c *ViewCache) evictOneLocked() {
-	if len(c.order) == 0 {
-		c.entry, c.bodyBytes = map[string]*viewEntry{}, 0
-		return
+	for len(c.order) > 0 {
+		oldest := c.order[0]
+		c.order[0] = ""
+		c.order = c.order[1:]
+		if len(c.order)*2 < cap(c.order) && cap(c.order) > 64 {
+			c.order = slices.Clone(c.order)
+		}
+		if removed := c.entry[oldest]; removed != nil {
+			c.bodyBytes = max(0, c.bodyBytes-entryBodyBytes(removed))
+			delete(c.entry, oldest)
+			return
+		}
 	}
-	oldest := c.order[0]
-	c.order = c.order[1:]
-	if removed := c.entry[oldest]; removed != nil {
-		c.bodyBytes = max(0, c.bodyBytes-entryBodyBytes(removed))
-		delete(c.entry, oldest)
-	}
+	clear(c.entry)
+	c.bodyBytes = 0
 }
 
 func (c *ViewCache) store(gen uint64, key string, value func(*viewEntry)) {
@@ -218,35 +219,50 @@ func (c *ViewCache) store(gen uint64, key string, value func(*viewEntry)) {
 	}
 }
 
-func (c *ViewCache) Surface(gen uint64, build func() *ProtocolSurface) *ProtocolSurface {
+func (c *ViewCache) readEntry(gen uint64, key string) *viewEntry {
+	c.mu.RLock()
+	if c.gen == gen {
+		e := c.entry[key]
+		c.mu.RUnlock()
+		return e
+	}
+	c.mu.RUnlock()
 	c.mu.Lock()
-	if c.settle(gen) && c.surface != nil {
+	c.settle(gen)
+	c.mu.Unlock()
+	return nil
+}
+
+func (c *ViewCache) Surface(gen uint64, build func() *ProtocolSurface) *ProtocolSurface {
+	c.mu.RLock()
+	if c.gen == gen && c.surface != nil {
 		s := c.surface
-		c.mu.Unlock()
+		c.mu.RUnlock()
 		return s
 	}
-	c.mu.Unlock()
+	c.mu.RUnlock()
 	built := build()
 	if gen == 0 || built == nil {
 		return built
 	}
 	c.mu.Lock()
-	c.settle(gen)
-	if c.surface == nil {
-		c.surface = built
+	if c.gen == 0 {
+		c.gen = gen
 	}
-	out := c.surface
+	if c.settle(gen) || c.surface == nil {
+		if c.surface == nil {
+			c.surface = built
+		}
+		out := c.surface
+		c.mu.Unlock()
+		return out
+	}
 	c.mu.Unlock()
-	return out
+	return built
 }
 
 func (c *ViewCache) ModelTools(gen uint64, key string) (protocol.ModelToolCatalog, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.settle(gen) {
-		return protocol.ModelToolCatalog{}, false
-	}
-	if e := c.entry[key]; e != nil && e.modelTools != nil {
+	if e := c.readEntry(gen, key); e != nil && e.modelTools != nil {
 		return *e.modelTools, true
 	}
 	return protocol.ModelToolCatalog{}, false
@@ -258,12 +274,7 @@ func (c *ViewCache) StoreModelTools(gen uint64, key string, value protocol.Model
 }
 
 func (c *ViewCache) Catalog(gen uint64, key string) ([]platform.Action, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.settle(gen) {
-		return nil, false
-	}
-	if e := c.entry[key]; e != nil && e.catalog != nil {
+	if e := c.readEntry(gen, key); e != nil && e.catalog != nil {
 		return e.catalog, true
 	}
 	return nil, false
@@ -274,12 +285,7 @@ func (c *ViewCache) StoreCatalog(gen uint64, key string, value []platform.Action
 }
 
 func (c *ViewCache) Entities(gen uint64, key string) ([]platform.RecordTypeInfo, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.settle(gen) {
-		return nil, false
-	}
-	if e := c.entry[key]; e != nil && e.entities != nil {
+	if e := c.readEntry(gen, key); e != nil && e.entities != nil {
 		return e.entities, true
 	}
 	return nil, false
@@ -290,12 +296,7 @@ func (c *ViewCache) StoreEntities(gen uint64, key string, value []platform.Recor
 }
 
 func (c *ViewCache) Definitions(gen uint64, key string) ([]platform.Definition, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.settle(gen) {
-		return nil, false
-	}
-	if e := c.entry[key]; e != nil && e.definitions != nil {
+	if e := c.readEntry(gen, key); e != nil && e.definitions != nil {
 		return e.definitions, true
 	}
 	return nil, false
@@ -306,15 +307,9 @@ func (c *ViewCache) StoreDefinitions(gen uint64, key string, value []platform.De
 }
 
 func (c *ViewCache) body(gen uint64, key, bodyKey string) (*viewBody, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.settle(gen) {
-		return nil, false
-	}
-	if e := c.entry[key]; e != nil && e.bodies != nil {
-		if body, ok := e.bodies[bodyKey]; ok {
-			return body, true
-		}
+	if e := c.readEntry(gen, key); e != nil && e.bodies != nil {
+		body, ok := e.bodies[bodyKey]
+		return body, ok
 	}
 	return nil, false
 }
@@ -328,31 +323,36 @@ func (c *ViewCache) putBody(gen uint64, key, bodyKey string, body *viewBody) {
 	})
 }
 
-var manifestCache sync.Map
-
-type manifestEntry struct {
-	gen      uint64
-	manifest platform.Manifest
-}
-
-var manifestCacheSize atomic.Int64
-
-func ManifestOf(a platform.Service, gen uint64) platform.Manifest {
-	if key := reflect.ValueOf(a); !key.IsValid() || !key.Type().Comparable() {
+func (c *ViewCache) ManifestOf(a platform.Service, gen uint64) platform.Manifest {
+	if c == nil || gen == 0 {
 		return a.Manifest()
 	}
-	if entry, ok := manifestCache.Load(a); ok {
-		if cached := entry.(manifestEntry); cached.gen == gen {
-			return cached.manifest
+	auth := a.Authority()
+	if auth == nil || auth.ID() == "" {
+		return a.Manifest()
+	}
+	id := auth.ID()
+	c.mu.RLock()
+	if c.gen == gen {
+		if m, ok := c.manifests[id]; ok {
+			c.mu.RUnlock()
+			return m
 		}
 	}
-	manifest := a.Manifest()
-	if manifestCacheSize.Add(1) > 512 {
-		manifestCache.Range(func(key, _ any) bool { manifestCache.Delete(key); return true })
-		manifestCacheSize.Store(1)
+	c.mu.RUnlock()
+	m := a.Manifest()
+	c.mu.Lock()
+	if c.gen == 0 {
+		c.gen = gen
 	}
-	manifestCache.Store(a, manifestEntry{gen: gen, manifest: manifest})
-	return manifest
+	if c.settle(gen) {
+		if c.manifests == nil {
+			c.manifests = make(map[string]platform.Manifest, 16)
+		}
+		c.manifests[id] = m
+	}
+	c.mu.Unlock()
+	return m
 }
 
 type viewBody struct {
@@ -369,19 +369,31 @@ type liveView struct {
 }
 
 func (c *ViewCache) liveSnapshot(key string, build func() liveResult) liveResult {
+	c.mu.RLock()
+	saved := c.live[key]
+	if saved == nil {
+		saved = c.prevLive[key]
+	}
+	c.mu.RUnlock()
+	if saved != nil {
+		<-saved.ready
+		return saved.result
+	}
 	c.mu.Lock()
-	if saved := c.live[key]; saved != nil {
+	if saved = c.live[key]; saved == nil {
+		saved = c.prevLive[key]
+	}
+	if saved != nil {
 		c.mu.Unlock()
 		<-saved.ready
 		return saved.result
 	}
 	if len(c.live) >= 32 {
-		c.live = map[string]*liveView{}
+		c.prevLive, c.live = c.live, make(map[string]*liveView, 32)
+	} else if c.live == nil {
+		c.live = make(map[string]*liveView, 32)
 	}
-	saved := &liveView{ready: make(chan struct{})}
-	if c.live == nil {
-		c.live = map[string]*liveView{}
-	}
+	saved = &liveView{ready: make(chan struct{})}
 	c.live[key] = saved
 	c.mu.Unlock()
 

@@ -29,7 +29,6 @@ func (t *Tenant) viewCache() *transport.ViewCache {
 	}
 	return &t.views
 }
-
 func (t *Tenant) invalidateReadImage() {
 	if image := t.readImage.Swap(nil); image != nil {
 		close(image.next)
@@ -47,14 +46,13 @@ func (t *Tenant) endLane() {
 	}
 	operations := t.change.Operations()
 	t.Projection.Lock()
-	version := t.ImageVersionLocked()
+	version := t.ImageVersionLocked(t.bindings.Epoch())
 	resources := t.Projection.LiveVersion(build.ResourceType)
 	t.Projection.Unlock()
-	if previous := t.readImage.Load(); previous != nil && previous.version == version && previous.operations == operations {
+	if prev := t.readImage.Load(); prev != nil && prev.version == version && prev.operations == operations {
 		return
 	}
-	span := trace.SpanFromContext(t.readContext())
-	span.AddEvent("image.publish")
+	trace.SpanFromContext(t.readContext()).AddEvent("image.publish")
 	state, err := t.forkReadState(context.Background())
 	if err != nil {
 		monitoring.CountReadImage(context.Background(), t.ID, "unpublished")
@@ -80,8 +78,10 @@ func readImageState[T any](t *Tenant, state *Tenant, ctx context.Context, read f
 }
 
 func readInView[T any](state *Tenant, ctx context.Context, read func(*Tenant) (T, *platform.Error), decision bool) (T, *platform.Error, error) {
-	view := runtimekernel.ReadView[*Tenant]{Fork: (*Tenant).forkReadState, Open: func(t *Tenant, ctx context.Context) { t.openRecordRead(ctx, decision) }, Close: (*Tenant).closeRecordRead,
-		Failure: (*Tenant).readError, Refusal: (*Tenant).recordReadRefusal}
+	view := runtimekernel.ReadView[*Tenant]{Fork: func(t *Tenant, ctx context.Context) (*Tenant, error) {
+		return t.forkReadOwners(ctx, decision || t.readOrigin == nil)
+	},
+		Open: func(t *Tenant, ctx context.Context) { t.openRecordRead(ctx, decision) }, Close: (*Tenant).closeRecordRead, Failure: (*Tenant).readError, Refusal: (*Tenant).recordReadRefusal}
 	return runtimekernel.ReadInView(view, state, ctx, read)
 }
 
@@ -101,57 +101,54 @@ func readFromImage[T any](t *Tenant, ctx context.Context, read func(*Tenant) (T,
 }
 
 func (t *Tenant) forkReadState(ctx context.Context) (*Tenant, error) {
-	view := t.newControlFork()
-	view.ConnectorRoster = t.ConnectorRoster.Fork()
-	view.settings.Mirror(&t.settings)
-	view.words.Restore(t.words.Clone())
-	view.endpoints.Restore(t.endpoints.Saved())
-	t.outbound.CopyTo(&view.outbound)
-	t.work.ForkInto(&view.work)
-	view.readScope = &recordReadScope{ctx: ctx}
-	view.readOrigin = t
-	if t.readOrigin != nil {
-		view.readScope.definitions = t.readScope.definitions
-		view.readOrigin = t.readOrigin
-		view.readViews = t.viewCache()
-	} else {
-		view.readViews = &view.views
+	return t.forkReadOwners(ctx, true)
+}
+
+func (t *Tenant) forkReadOwners(ctx context.Context, cloneOwners bool) (*Tenant, error) {
+	view := &Tenant{services: t.services, disabledOwners: t.disabledOwners, ID: t.ID, Store: t.Log(), definitions: t.definitions, releases: t.releases, bindings: t.bindings, ConnectorRoster: t.ConnectorRoster, Committed: t.Committed, Works: t.Works}
+	if cloneOwners {
+		view = t.newControlFork()
 	}
-	view.currentReadScopes = t.currentReadScopes
-	view.Projection = t.Projection.ForkRecords()
-	view.Projection.Current().Detach()
-	view.definitions = slices.Clone(t.definitions)
-	view.disabledOwners = maps.Clone(t.disabledOwners)
+	view.settings.Mirror(&t.settings)
+	view.readScope = &recordReadScope{ctx: ctx}
+	view.readOrigin, view.currentReadScopes, view.readViews = t, t.currentReadScopes, &view.views
+	if t.readOrigin != nil {
+		view.readScope.definitions, view.readOrigin, view.readViews = t.readScope.definitions, t.readOrigin, t.viewCache()
+	}
 	apps, err := runtimekernel.ForkApps(t.apps)
 	if err != nil {
 		return nil, err
 	}
-	view.ownerSet = t.with(apps)
-	roles, err := ownerRolesOf(view.ownerSet, view.OwnerActive)
-	if err != nil {
+	view.ownerSet = t.withOwners(apps, cloneOwners)
+	if view.ownerRoles, err = ownerRolesOf(view.ownerSet, view.OwnerActive); err != nil {
 		return nil, err
 	}
-	view.ownerRoles = roles
-	view.Committed = t.Committed.Fork()
-	view.releases.Restore(t.releases.SnapshotState())
+	view.words.Restore(t.words.Clone())
+	view.endpoints.Restore(t.endpoints.Saved())
 	view.console.Restore(t.console.SnapshotState())
+	view.Notices.Restore(t.Notices.State())
+	view.breakers, view.Claims = t.breakers.Fork(), t.Claims.Fork()
 	view.Sequences.Restore(t.Sequences.Clone())
-	notices, sequence := t.Notices.State()
-	view.Notices.Restore(notices, sequence)
-	view.tenantPorts = t.tenantPorts
-	view.Files = t.files()
-	view.index = t.index
-	view.breakers = t.breakers.Fork()
 	view.staged = compute.NewChannel(t.ID, view.files)
 	view.staged.Restore(t.staged.Snapshot())
-	view.Claims = t.Claims.Fork()
+	if cloneOwners {
+		view.ConnectorRoster, view.Committed = t.ConnectorRoster.Fork(), t.Committed.Fork()
+		t.outbound.CopyTo(&view.outbound)
+		t.work.ForkInto(&view.work)
+		view.Projection = t.Projection.ForkRecords()
+		view.definitions, view.disabledOwners = slices.Clone(t.definitions), maps.Clone(t.disabledOwners)
+		view.releases.Restore(t.releases.SnapshotState())
+	} else {
+		view.Projection = t.Projection.ForkReadOnly()
+	}
+	view.Projection.Current().Detach()
+	view.tenantPorts, view.Files, view.index = t.tenantPorts, t.files(), t.index
 	view.DefinitionEpoch.Store(t.DefinitionEpoch.Load())
 	if t.RuntimePosition != nil {
 		view.SnapshotPosition = t.RuntimePosition()
 	}
 	view.runIndex.CopyGeneration(&t.runIndex)
-	view.includeArchivedDefinitions = t.includeArchivedDefinitions
-	view.i18n = view.translator()
+	view.includeArchivedDefinitions, view.i18n = t.includeArchivedDefinitions, view.translator()
 	view.i18n.CopyApplications(&t.i18n)
 	view.AuditLog = t.AuditLog.Fork()
 	view.AuditLog.SetSink(view.readOrigin.AuditLog.Remember, view.readOrigin.AuditLog.ReadPersonal)
@@ -160,7 +157,7 @@ func (t *Tenant) forkReadState(ctx context.Context) (*Tenant, error) {
 	for _, app := range view.apps {
 		(hostView{t: view, app: app}).bindOwner(app)
 	}
-	if view.StateReader != nil {
+	if view.StateReader != nil && !view.currentReadScopes {
 		view.installRuntimeHistory(view.StateReader, func() int64 { return view.Projection.Current().Applied() })
 	}
 	return view, nil

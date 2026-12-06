@@ -12,7 +12,7 @@ import (
 )
 
 func (t *Tenant) registerDefinitions() error {
-	entities := []platform.RecordTypeInfo{}
+	entities := make([]platform.RecordTypeInfo, 0, len(t.Projection.SortedTypes()))
 	for _, et := range t.Projection.SortedTypes() {
 		entities = append(entities, et.Info())
 	}
@@ -91,5 +91,7 @@ func (t *Tenant) viewEpoch() uint64 {
 func (t *Tenant) setDefinitions(definitions []platform.Definition) {
 	t.definitions = definitions
 	t.DefinitionEpoch.Add(1)
-	t.i18n.InstallApplications(definitions)
+	if !t.installingSet {
+		t.i18n.InstallApplications(definitions)
+	}
 }

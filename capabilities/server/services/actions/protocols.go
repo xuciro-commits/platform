@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
@@ -52,7 +53,7 @@ type Bindings struct {
 	mu        sync.Mutex
 	providers map[string]string
 	paused    map[string]bool
-	epoch     uint64
+	epoch     atomic.Uint64
 }
 
 func NewBindings(providers map[string]string) *Bindings {
@@ -94,13 +95,13 @@ func (b *Bindings) Snapshot() map[string]string {
 func (b *Bindings) Clone() *Bindings {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return &Bindings{providers: maps.Clone(b.providers), paused: maps.Clone(b.paused), epoch: b.epoch}
+	out := &Bindings{providers: maps.Clone(b.providers), paused: maps.Clone(b.paused)}
+	out.epoch.Store(b.epoch.Load())
+	return out
 }
 
 func (b *Bindings) Epoch() uint64 {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.epoch
+	return b.epoch.Load()
 }
 
 func (b *Bindings) get(protocol string) (string, bool) {
@@ -117,14 +118,14 @@ func (b *Bindings) set(protocol, provider string) {
 		b.providers = map[string]string{}
 	}
 	b.providers[protocol] = provider
-	b.epoch++
+	b.epoch.Add(1)
 }
 
 func (b *Bindings) unset(protocol string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	delete(b.providers, protocol)
-	b.epoch++
+	b.epoch.Add(1)
 }
 
 func (b *Bindings) Paused(protocol string) bool {
@@ -144,7 +145,7 @@ func (b *Bindings) SetPaused(protocol string, paused bool) {
 	} else {
 		delete(b.paused, protocol)
 	}
-	b.epoch++
+	b.epoch.Add(1)
 }
 
 func (b *Bindings) Bind(prior []platform.Service, a platform.Service) error {

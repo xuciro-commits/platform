@@ -189,6 +189,60 @@ func TestInvariantK13DefinitionPlansFollowPublishedReadImages(t *testing.T) {
 	if err != nil || retained == nil || retained.Closure != want.Closure || retained.Contract != want.Contract || right.readScope.definitions != cache {
 		t.Fatalf("a newer publication or resource change replaced the old scope's plan: %+v, %v", retained, err)
 	}
+
+	live.bindings.SetPaused("stock.post/1", true)
+	live.accept(t, "invariantproject.alpha.create", "invariantproject.alpha", "A-BOUND-1", map[string]any{"note": "bound"})
+	boundImg := live.readImage.Load()
+	if boundImg == nil || boundImg.version.Definitions != live.definitionsFingerprint() {
+		t.Fatalf("read image definitions version %v did not include bindings epoch (want %d)", boundImg, live.definitionsFingerprint())
+	}
+	boundLeft, err := boundImg.state.forkReadState(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	boundRight, err := boundImg.state.forkReadState(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bPlan1, err := boundLeft.decisionDefinition(build.ID, request, "")
+	if err != nil || bPlan1 == nil || len(bPlan1.Dependencies) == 0 {
+		t.Fatalf("bound plan 1 failed: %+v, %v", bPlan1, err)
+	}
+	bPlan2, err := boundRight.decisionDefinition(build.ID, request, "")
+	if err != nil || bPlan2 == nil || len(bPlan2.Dependencies) == 0 {
+		t.Fatalf("bound plan 2 failed: %+v, %v", bPlan2, err)
+	}
+	if &bPlan1.Dependencies[0] != &bPlan2.Dependencies[0] {
+		t.Fatal("protocol binding epoch mismatch disabled DefinitionPlanCache hits across scopes")
+	}
+	live.bindings.SetPaused("stock.post/1", false)
+	publishedImg := live.readImage.Load()
+	_, _, err = readInView(publishedImg.state, t.Context(), func(r *Tenant) (int, *platform.Error) {
+		live.owner["action:__probe_live_mutation__"] = "platform"
+		if r.owner["action:__probe_live_mutation__"] != "" {
+			t.Fatalf("live owner mutation leaked into published read image")
+		}
+		delete(live.owner, "action:__probe_live_mutation__")
+		return len(r.owner), nil
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = readInView(publishedImg.state, t.Context(), func(d *Tenant) (int, *platform.Error) {
+		d.owner["action:__probe_decision_mutation__"] = "platform"
+		if publishedImg.state.owner["action:__probe_decision_mutation__"] != "" {
+			t.Fatalf("decision fork owner mutation leaked into shared image state")
+		}
+		return len(d.owner), nil
+	}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live.accept(t, "invariantproject.alpha.create", "invariantproject.alpha", "A-BOUND-2", map[string]any{"note": "unbound"})
+	afterUnpause := live.readImage.Load()
+	if afterUnpause == nil || afterUnpause.state.readScope.definitions == boundImg.state.readScope.definitions {
+		t.Fatal("protocol binding change did not rotate DefinitionPlanCache on read image")
+	}
 }
 
 func TestInvariantK13LaneFallbackReadsOnlyCachedDefinitionPlans(t *testing.T) {

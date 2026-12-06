@@ -54,7 +54,7 @@ func (s *Sequence) CloseReadScope(apps []platform.Service, original bool, quaran
 	if view == nil {
 		return nil
 	}
-	if s.StateReader != nil {
+	if original && s.StateReader != nil {
 		s.InstallRuntimeHistory(s.StateReader, current.Position(), apps)
 	}
 	return view.Close()

@@ -156,7 +156,11 @@ func OpenPostgres(ctx context.Context, url string, identify Identify) (*Postgres
 		pool.Close()
 		return nil, err
 	}
-	readPool, err := pgxpool.NewWithConfig(ctx, pool.Config())
+	readCfg := pool.Config()
+	if !strings.Contains(url, "pool_max_conns") && readCfg.MaxConns < 32 {
+		readCfg.MaxConns = 32
+	}
+	readPool, err := pgxpool.NewWithConfig(ctx, readCfg)
 	if err != nil {
 		pool.Close()
 		return nil, err
@@ -579,11 +583,15 @@ func (j *Postgres) AppendAccepted(ctx context.Context, tenant string, e Entry, k
 		priorRecords, written, err = j.writeStateInternal(ctx, conn, tenant, seq, delta, fetched, finish)
 		if err == nil {
 			j.rememberTips(tenant, seq, delta, written)
+			j.totals.advance(tenant, seq, len(delta.Replacements), priorRecords, written)
 		}
 	} else {
 		var batch pgx.Batch
 		_ = finish(func(sql string, args ...any) error { batch.Queue(sql, args...); return nil })
 		err = conn.SendBatch(ctx, &batch).Close()
+		if err == nil {
+			j.totals.advance(tenant, seq, 0, nil, nil)
+		}
 	}
 	if err != nil {
 		if !commitQueued || notCommitted(err) {

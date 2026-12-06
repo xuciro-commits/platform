@@ -62,6 +62,7 @@ func (o *Owner) ApplyImage(schema string, image []byte) error {
 	if page != nil {
 		return o.env.Host().InstallPage(platform.Caller{Replaying: true}, *page)
 	}
+	application.Groups = pruneEmptyAppGroups(application.Groups)
 	return o.env.Host().InstallApplication(platform.Caller{Replaying: true}, *application)
 }
 
@@ -102,6 +103,7 @@ func (o *Owner) RestoreApplications() error {
 		if !ok || a.Archived {
 			continue
 		}
+		was.Groups = pruneEmptyGroups(was.Groups)
 		app := ApplicationDescriptor(was)
 		if err := o.env.Host().InstallApplication(platform.Caller{Replaying: true}, app); err != nil {
 			return fmt.Errorf("application %s: %w", a.Name, err)
@@ -156,4 +158,34 @@ func (o *Owner) publicationDefinition(schema string, image []byte) (*platform.Pa
 	default:
 		return nil, nil, fmt.Errorf("not a page or application publication schema")
 	}
+}
+
+func pruneEmptyGroups(src []protocol.Group) []protocol.Group {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]protocol.Group, 0, len(src))
+	for _, g := range src {
+		g.Groups = pruneEmptyGroups(g.Groups)
+		if len(g.Pages) == 0 && len(g.Entries) == 0 && len(g.Groups) == 0 {
+			continue
+		}
+		out = append(out, g)
+	}
+	return out
+}
+
+func pruneEmptyAppGroups(src []platform.AppGroup) []platform.AppGroup {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]platform.AppGroup, 0, len(src))
+	for _, g := range src {
+		g.Groups = pruneEmptyAppGroups(g.Groups)
+		if len(g.Pages) == 0 && len(g.Entries) == 0 && len(g.Groups) == 0 {
+			continue
+		}
+		out = append(out, g)
+	}
+	return out
 }

@@ -62,7 +62,7 @@ func decideOnImage[T any](t *Tenant, ctx context.Context, holder string, prepare
 						return "upload"
 					}
 					t.Projection.Lock()
-					current, resources := t.ImageVersionLocked(), t.Projection.LiveVersion(build.ResourceType)
+					current, resources := t.ImageVersionLocked(t.bindings.Epoch()), t.Projection.LiveVersion(build.ResourceType)
 					t.Projection.Unlock()
 					return decision.optimistic.Settle(image.version, current, holder == "work", image.resources != resources, decision.entry.App, decision.key, &t.Commits, len(decision.entry.Body) > 0)
 				}

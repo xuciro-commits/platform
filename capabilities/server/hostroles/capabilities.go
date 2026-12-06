@@ -48,6 +48,10 @@ type Capabilities struct {
 }
 
 func CapabilitiesOf(apps []platform.Service) Capabilities {
+	return CapabilitiesOfIDs(apps, nil)
+}
+
+func CapabilitiesOfIDs(apps []platform.Service, ids []string) Capabilities {
 	out := Capabilities{
 		States: map[string]platform.AcceptedStateApp{}, Inputs: map[string]platform.AcceptedInputApp{},
 		Assets: map[string]protocol.AssetLifecycleOwner{}, Answerers: map[string]platform.Answerer{},
@@ -64,8 +68,15 @@ func CapabilitiesOf(apps []platform.Service) Capabilities {
 		Agents:         map[string]protocol.AgentRuntime{}, Knowledge: map[string]platform.Glossary{},
 		Monitoring: map[string]*monitoring.Monitoring{},
 	}
-	for _, app := range apps {
-		id := app.Manifest().ID
+	useIDs := len(ids) == len(apps)
+	for i, app := range apps {
+		var id string
+		if useIDs {
+			id = ids[i]
+		}
+		if id == "" {
+			id = app.Manifest().ID
+		}
 		switch owner := app.(type) {
 		case platform.AcceptedStateApp:
 			out.States[id] = owner

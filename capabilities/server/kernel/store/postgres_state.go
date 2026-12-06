@@ -321,6 +321,7 @@ type stateTx interface {
 
 func (j *Postgres) writeState(ctx context.Context, tx stateTx, tenant string, position int64, d StateDelta) error {
 	j.forgetTips(tenant)
+	j.totals.forget(tenant)
 	_, _, err := j.writeStateInternal(ctx, tx, tenant, position, d, nil, nil)
 	return err
 }
@@ -564,9 +565,9 @@ func stateCurrents(ctx context.Context, db stateQueries, tenant, typ string, ids
 	return out, rows.Err()
 }
 
-func stateWindow(ctx context.Context, db stateQueries, tenant, typ string, window StateWindow, snapshot *int64, total int) (StateWindowResult, error) {
+func stateWindow(ctx context.Context, db stateQueries, tenant, typ string, window StateWindow, snapshot *int64, total int, includeRecords bool) (StateWindowResult, error) {
 	if !window.UnfilteredIDOrder() {
-		return stateWindowPushed(ctx, db, tenant, typ, window, snapshot, false)
+		return stateWindowPushed(ctx, db, tenant, typ, window, snapshot, includeRecords, total)
 	}
 	table, where := "runtime_records", "tenant=$1 and type=$2 and ($3::boolean or not query @> '{\"value\":{\"archived\":true}}'::jsonb)"
 	args := []any{tenant, typ, window.Archived}
@@ -588,7 +589,11 @@ func stateWindow(ctx context.Context, db stateQueries, tenant, typ string, windo
 	if window.Descending {
 		order = "desc"
 	}
-	query := fmt.Sprintf(`select id from %s where %s order by id %s offset $%d limit $%d`, table, where, order, len(args)+1, len(args)+2)
+	cols := "id"
+	if includeRecords {
+		cols = "id,image,history_count,history_head,seq"
+	}
+	query := fmt.Sprintf(`select %s from %s where %s order by id %s offset $%d limit $%d`, cols, table, where, order, len(args)+1, len(args)+2)
 	rows, err := db.Query(ctx, query, append(args, window.Offset, window.Limit)...)
 	if err != nil {
 		return out, err
@@ -596,7 +601,16 @@ func stateWindow(ctx context.Context, db stateQueries, tenant, typ string, windo
 	defer rows.Close()
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
+		if includeRecords {
+			var cur StateCurrent
+			if err := rows.Scan(&id, &cur.Image, &cur.HistoryCount, &cur.HistoryHead, &cur.Position); err != nil {
+				return out, err
+			}
+			if out.Records == nil {
+				out.Records = make(map[string]StateCurrent, min(window.Limit, 64))
+			}
+			out.Records[id] = cur
+		} else if err := rows.Scan(&id); err != nil {
 			return out, err
 		}
 		out.IDs = append(out.IDs, id)

@@ -115,6 +115,10 @@ func TestInvariantK36SnapshotRestorePreservesNamespacedPackagePagesAndExtensionA
 				t.Fatal(err)
 			}
 			body["pages"] = []string{"crm.account"}
+			body["groups"] = []map[string]any{
+				{"title": "Overview", "pages": []string{"crm.account"}},
+				{"title": "Reports", "pages": []string{}},
+			}
 			for r, req := range a.Requires {
 				if req.Kind == platform.AssetPage && req.Name == "account" {
 					baseCandidate.Assets[i].Requires[r].Name = "crm.account"

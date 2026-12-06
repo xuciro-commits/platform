@@ -55,14 +55,18 @@ func newOwnerSet(apps []platform.Service) (ownerSet, error) {
 }
 func (s *ownerSet) place(apps []platform.Service) {
 	s.apps = apps
-	s.capabilities = hostroles.CapabilitiesOf(apps)
+	s.capabilities = hostroles.CapabilitiesOfIDs(apps, s.ids)
 	s.states, s.inputs, s.assets, s.answerers = s.capabilities.States, s.capabilities.Inputs, s.capabilities.Assets, s.capabilities.Answerers
 	s.builders, s.operations = s.capabilities.Builders, s.capabilities.Operations
 	s.simulations = trialowner.SimulationOwners{Factories: s.capabilities.SimulationFactories, Builder: s.builders[build.ID], Identities: s.capabilities.SimulationIdentities, Organizations: s.capabilities.SimulationOrganizations}
 }
 
-func (s ownerSet) with(apps []platform.Service) ownerSet {
-	out := ownerSet{ids: s.ids, appIndex: s.appIndex, owner: maps.Clone(s.owner)}
+func (s ownerSet) with(apps []platform.Service) ownerSet { return s.withOwners(apps, true) }
+func (s ownerSet) withOwners(apps []platform.Service, clone bool) ownerSet {
+	out := ownerSet{ids: s.ids, appIndex: s.appIndex, owner: s.owner}
+	if clone {
+		out.owner = maps.Clone(s.owner)
+	}
 	out.place(apps)
 	return out
 }

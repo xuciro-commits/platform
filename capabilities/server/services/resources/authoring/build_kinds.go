@@ -221,6 +221,7 @@ func (k *resourceKind[T, D]) installRecord(b *Build, c platform.Caller, f T) err
 		return err
 	}
 	k.records(b)[family.Name] = f
+	b.invalidateManifest()
 	return nil
 }
 

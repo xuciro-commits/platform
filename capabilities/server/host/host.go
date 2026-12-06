@@ -182,6 +182,8 @@ func (t *Tenant) caller(m platform.Member, app platform.Service, replaying bool)
 
 func (t *Tenant) translator() transport.Translator {
 	return transport.NewTranslator(func() []platform.Service { return t.apps },
-		func(a platform.Service) platform.Manifest { return transport.ManifestOf(a, t.definitionsFingerprint()) },
+		func(a platform.Service) platform.Manifest {
+			return t.viewCache().ManifestOf(a, t.definitionsFingerprint())
+		},
 		t.words.Clone, PlatformLanguages)
 }

@@ -200,7 +200,12 @@ func (v *postgresSnapshotRead) StateCount(ctx context.Context, tenant, typ strin
 }
 func (v *postgresSnapshotRead) StateWindow(ctx context.Context, tenant, typ string, window StateWindow) (StateWindowResult, error) {
 	return readState(v.postgresStateRead, ctx, tenant, func(db stateQueries) (StateWindowResult, error) {
-		return stateWindow(ctx, db, tenant, typ, window, &v.snapshot, -1)
+		include := window.Limit > 0 && window.Limit <= pointReadMemory
+		result, err := stateWindow(ctx, db, tenant, typ, window, &v.snapshot, -1, include)
+		if err == nil {
+			v.cacheWindowRecords(typ, &result)
+		}
+		return result, err
 	})
 }
 func (v *postgresSnapshotRead) StateCandidates(ctx context.Context, tenant, typ string, _ []StateFilter, after string, limit int, applied int64) ([]string, error) {

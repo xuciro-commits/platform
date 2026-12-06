@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"platformserver/platform"
@@ -53,8 +54,13 @@ func liveOperationRead(p string) bool {
 
 func (v LiveVersions) Of(query string, global, meta, seq, published int64, owners, ops map[string]int64) string {
 	target, body, _ := strings.Cut(query, "\n")
-	u, _ := url.Parse(target)
-	p := u.Path
+	var p string
+	if strings.HasPrefix(target, "/") {
+		p, _, _ = strings.Cut(target, "?")
+	} else {
+		u, _ := url.Parse(target)
+		p = u.Path
+	}
 	if p == "/v1/page-model/read" {
 		return fmt.Sprintf("%d/%d/%d", global, meta, v.Generation())
 	}
@@ -68,7 +74,7 @@ func (v LiveVersions) Of(query string, global, meta, seq, published int64, owner
 		return fmt.Sprintf("%d/%d/%d/%d", global, meta, owners["ai"], owners["agent"])
 	}
 	if strings.HasPrefix(p, "/v1/queries/") {
-		unlock := v.Lock()
+		unlock := v.lock()
 		generation := v.Generation()
 		unlock()
 		return fmt.Sprintf("%d/%d/%d", global, meta, generation)
@@ -89,7 +95,7 @@ func (v LiveVersions) Of(query string, global, meta, seq, published int64, owner
 		for _, owner := range relevant {
 			operationVersion += ops[owner]
 		}
-		unlock := v.Lock()
+		unlock := v.lock()
 		a, b := v.LiveVersion("flow.instance"), v.LiveVersion("agent.run")
 		unlock()
 		return fmt.Sprintf("%d/%d/%d/%d/%d/%d", global, meta, a, b, operationVersion, published)
@@ -119,7 +125,7 @@ func (v LiveVersions) Of(query string, global, meta, seq, published int64, owner
 			}
 			return true
 		}
-		defer v.Lock()()
+		defer v.lock()()
 		version := v.Generation()
 		if json.Unmarshal([]byte(body), &request) == nil && walk(request.Set) && request.Collection == nil {
 			if exists, scoped := v.Scoped(typ); exists && !scoped {
@@ -129,7 +135,7 @@ func (v LiveVersions) Of(query string, global, meta, seq, published int64, owner
 		return fmt.Sprintf("%d/%d/%d", global, meta, version)
 	}
 	if p == "/v1/branches" || strings.HasPrefix(p, "/v1/branches/") || p == "/v1/resources" || strings.HasPrefix(p, "/v1/resources/") || strings.HasPrefix(p, "/v1/working-state/") {
-		defer v.Lock()()
+		defer v.lock()()
 		if strings.HasSuffix(p, "/changes") {
 			return fmt.Sprintf("%d/%d/%d", global, meta, v.LiveVersion(v.BranchType))
 		}
@@ -137,15 +143,21 @@ func (v LiveVersions) Of(query string, global, meta, seq, published int64, owner
 	}
 	if rest, ok := strings.CutPrefix(p, "/v1/records/"); ok {
 		typ, tail, _ := strings.Cut(rest, "/")
-		defer v.Lock()()
+		defer v.lock()()
 		version := v.LiveVersion(typ)
 		if exists, scoped := v.Scoped(typ); exists && (scoped || tail != "") {
 			version = v.Generation()
 		}
-		return fmt.Sprintf("%d/%d/%d", global, meta, version)
+		var buf [64]byte
+		b := strconv.AppendInt(buf[:0], global, 10)
+		b = append(b, '/')
+		b = strconv.AppendInt(b, meta, 10)
+		b = append(b, '/')
+		b = strconv.AppendUint(b, version, 10)
+		return string(b)
 	}
 	if p == "/v1/enterprise" || p == "/v1/enterprise-references" || p == "/v1/enterprise-usage" {
-		unlock := v.Lock()
+		unlock := v.lock()
 		generation := v.Generation()
 		unlock()
 		return fmt.Sprintf("%d/%d/%d/%d", global, meta, owners["enterprise"], generation)
@@ -172,4 +184,11 @@ func (v LiveVersions) Of(query string, global, meta, seq, published int64, owner
 		return fmt.Sprintf("%d/%d", global, meta)
 	}
 	return fmt.Sprintf("%d/%d/%d", global, meta, owners[owner])
+}
+
+func (v LiveVersions) lock() func() {
+	if v.Lock == nil {
+		return func() {}
+	}
+	return v.Lock()
 }

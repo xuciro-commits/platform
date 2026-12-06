@@ -36,43 +36,45 @@ func (t *Tenant) storeDefinition(index int, def platform.Definition) {
 }
 
 func (t *Tenant) installDefinitions(app string, info platform.RecordTypeInfo, actions []platform.Action, pages []platform.Page, protocols ...platform.Provision) error {
-	var err error
+	next := slices.Clone(t.definitions)
 	for _, definition := range releaseowner.ObjectDefinitions(app, info, actions, pages, protocols...) {
-		var def platform.Definition
-		if def, err = t.describer().DescribeDefinition(definition); err != nil {
-			break
+		def, err := t.describer().DescribeDefinition(definition)
+		if err != nil {
+			return err
 		}
-		if i := slices.IndexFunc(t.definitions, func(x platform.Definition) bool { return x.Ref == def.Ref }); i >= 0 {
-			next := slices.Clone(t.definitions)
+		if i := slices.IndexFunc(next, func(x platform.Definition) bool { return x.Ref == def.Ref }); i >= 0 {
 			next[i] = def
-			t.setDefinitions(next)
-			continue
+		} else {
+			next = append(next, def)
 		}
-		t.setDefinitions(append(t.definitions, def))
 	}
-	slices.SortFunc(t.definitions, func(a, b platform.Definition) int { return strings.Compare(a.Ref.String(), b.Ref.String()) })
-	return err
+	slices.SortFunc(next, func(a, b platform.Definition) int { return strings.Compare(a.Ref.String(), b.Ref.String()) })
+	t.setDefinitions(next)
+	return nil
 }
 
-func (t *Tenant) reinstall() error {
+func (t *Tenant) reinstall() (err error) {
 	before := t.installingSet
 	t.installingSet = true
-	defer func() { t.installingSet = before }()
-	if err := t.registerOwnedAssetMetadata(); err != nil {
+	defer func() {
+		t.installingSet = before
+		if err == nil && !before {
+			t.i18n.InstallApplications(t.definitions)
+		}
+	}()
+	if err = t.registerOwnedAssetMetadata(); err != nil {
 		return err
 	}
 	if owner := t.App(build.ID); owner != nil {
-		if err := owner.(interface{ Reinstall() error }).Reinstall(); err != nil {
+		if err = owner.(interface{ Reinstall() error }).Reinstall(); err != nil {
 			return fmt.Errorf("tenant %s: %s: %v", t.ID, build.ID, err)
 		}
 	}
-	if err := t.registerOwnedAssetMetadata(); err != nil {
+	if err = t.registerOwnedAssetMetadata(); err != nil {
 		return err
 	}
-	t.installingSet = before
 	return t.validateAssetSet()
 }
-
 func (t *Tenant) InstallPage(app platform.Service, p platform.Page) error {
 	return t.installPage(app, p, true)
 }
@@ -84,7 +86,6 @@ func (t *Tenant) installPage(app platform.Service, p platform.Page, targets bool
 	}
 	return t.installDefinitions(app.Manifest().ID, info, nil, []platform.Page{canonical})
 }
-
 func (t *Tenant) checkSections(p platform.Page, page platform.RecordTypeInfo) error {
 	return t.pageBindings().CheckSections(p, page)
 }
@@ -140,16 +141,12 @@ func (t *Tenant) InstallApplication(app platform.Service, a platform.Application
 }
 
 func (t *Tenant) storeApplication(app platform.Service, a platform.Application) error {
-	id := app.Manifest().ID
 	installed := a
-	def := platform.Definition{Ref: platform.AssetRef{App: id, Kind: platform.AssetApp, Name: a.Name}, Source: "tenant", Version: "1",
-		ContractVersion: 1, Application: &installed}
-	def, err := t.describer().DescribeDefinition(def)
-	if err != nil {
-		return err
+	def, err := t.describer().DescribeDefinition(platform.Definition{Ref: platform.AssetRef{App: app.Manifest().ID, Kind: platform.AssetApp, Name: a.Name}, Source: "tenant", Version: "1", ContractVersion: 1, Application: &installed})
+	if err == nil {
+		t.storeDefinition(slices.IndexFunc(t.definitions, func(x platform.Definition) bool { return x.Ref == def.Ref }), def)
 	}
-	t.storeDefinition(slices.IndexFunc(t.definitions, func(x platform.Definition) bool { return x.Ref == def.Ref }), def)
-	return nil
+	return err
 }
 
 func (t *Tenant) checkPageQueries(p platform.Page) error {

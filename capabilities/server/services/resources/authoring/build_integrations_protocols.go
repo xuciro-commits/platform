@@ -105,8 +105,12 @@ func (b *Build) installedConsumedProtocols() []platform.Consumption {
 			}
 		}
 	}
-	if b.authority != nil {
-		for action := range b.authority.Catalog().Actions() {
+	catalog := b.installationCatalog
+	if catalog == nil && b.authority != nil {
+		catalog = b.authority.Catalog()
+	}
+	if catalog != nil {
+		for action := range catalog.Actions() {
 			for _, used := range action.Uses {
 				protocol, _, _ := strings.Cut(used, "#")
 				if !slices.ContainsFunc(out, func(c platform.Consumption) bool { return c.Protocol == protocol }) {

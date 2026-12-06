@@ -236,7 +236,11 @@ func (b *sqlBuilder) sortExpr(s StateSort) (string, bool, error) {
 	return expr, false, nil
 }
 
-func stateWindowPushed(ctx context.Context, db stateQueries, tenant, typ string, window StateWindow, snapshot *int64, includeRecords bool) (StateWindowResult, error) {
+func stateWindowPushed(ctx context.Context, db stateQueries, tenant, typ string, window StateWindow, snapshot *int64, includeRecords bool, knownTotal ...int) (StateWindowResult, error) {
+	preTotal := -1
+	if len(knownTotal) > 0 {
+		preTotal = knownTotal[0]
+	}
 	if window.Limit < 0 {
 		window.Limit = 0
 	}
@@ -282,6 +286,9 @@ func stateWindowPushed(ctx context.Context, db stateQueries, tenant, typ string,
 		fullWhere += " and " + visPosSQL
 	}
 	if window.Limit == 0 {
+		if preTotal >= 0 && hiddenExpr == "false" {
+			return StateWindowResult{Total: preTotal}, nil
+		}
 		var out StateWindowResult
 		query := fmt.Sprintf("select (select count(*) from %s where %s), %s", table, fullWhere, hiddenExpr)
 		err := db.QueryRow(ctx, query, b.args...).Scan(&out.Total, &out.Hidden)
@@ -307,6 +314,10 @@ func stateWindowPushed(ctx context.Context, db stateQueries, tenant, typ string,
 	}
 	offArg := b.arg(max(window.Offset, 0))
 	limArg := b.arg(window.Limit)
+	totalExpr := "(select count(*) from matched)"
+	if preTotal >= 0 {
+		totalExpr = b.arg(preTotal) + "::int"
+	}
 	var selectMatched string
 	if isIDSort {
 		selectMatched = fmt.Sprintf("select id from %s where %s", table, fullWhere)
@@ -320,11 +331,11 @@ func stateWindowPushed(ctx context.Context, db stateQueries, tenant, typ string,
 				select id, row_number() over () as ord
 				from (select id from matched order by %s offset %s limit %s) s
 			)
-			select (select count(*) from matched), %s, p.id
+			select %s, %s, p.id
 			from (select 1) as one
 			left join paged p on true
 			order by p.ord`,
-			selectMatched, orderClause, offArg, limArg, hiddenExpr,
+			selectMatched, orderClause, offArg, limArg, totalExpr, hiddenExpr,
 		)
 		rows, err := db.Query(ctx, query, b.args...)
 		if err != nil {
@@ -349,7 +360,7 @@ func stateWindowPushed(ctx context.Context, db stateQueries, tenant, typ string,
 			select id, row_number() over () as ord
 			from (select id from matched order by %s offset %s limit %s) s
 		)
-		select (select count(*) from matched), %s, pr.id, pr.image, pr.history_count, pr.history_head, pr.seq
+		select %s, %s, pr.id, pr.image, pr.history_count, pr.history_head, pr.seq
 		from (select 1) as one
 		left join (
 			select p.id, p.ord, r.image, r.history_count, r.history_head, r.seq
@@ -361,7 +372,7 @@ func stateWindowPushed(ctx context.Context, db stateQueries, tenant, typ string,
 			) r
 		) pr on true
 		order by pr.ord`,
-		selectMatched, orderClause, offArg, limArg, hiddenExpr, table, tenantArg, typeArg, snapJoin,
+		selectMatched, orderClause, offArg, limArg, totalExpr, hiddenExpr, table, tenantArg, typeArg, snapJoin,
 	)
 	rows, err := db.Query(ctx, query, b.args...)
 	if err != nil {

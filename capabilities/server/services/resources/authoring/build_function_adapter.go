@@ -24,6 +24,7 @@ func (e functionEnvironment) CallRoles() []string { return []string{Builder, Use
 func (e functionEnvironment) AllRoles() []string  { return e.b.manifestRoles() }
 func (e functionEnvironment) AddActions(actions ...platform.Action) {
 	e.b.authority.Catalog().Add(actions...)
+	e.b.invalidateManifest()
 }
 func (e functionEnvironment) InstalledObject(typ string) (platform.RecordType, bool) {
 	entity, ok := e.b.installed[typ]

@@ -197,6 +197,7 @@ func (j *Postgres) appendInOneTrip(ctx context.Context, tenant string, seq int64
 	j.next[tenant] = seq + 1
 	j.mu.Unlock()
 	j.rememberTips(tenant, seq, delta, written)
+	j.totals.advance(tenant, seq, len(delta.Replacements), priors, written)
 	j.committedInOneTrip.Add(1)
 	return &AcceptedWrite{Body: body, Delta: &delta, Fresh: true, AuditSaved: auditSaved, Scope: scope, PriorRecords: priors}, true, nil
 }

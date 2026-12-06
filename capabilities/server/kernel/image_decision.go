@@ -12,8 +12,12 @@ type ImageVersion struct {
 	Position                          int64
 }
 
-func (s *Sequence) ImageVersionLocked() ImageVersion {
-	return ImageVersion{Epoch: s.StateEpoch.Load(), Definitions: s.DefinitionEpoch.Load(), Records: s.Projection.Generation(), Work: s.WorkEpoch.Load(), Position: s.Projection.Current().Applied()}
+func (s *Sequence) ImageVersionLocked(extraDefinitions ...uint64) ImageVersion {
+	defs := s.DefinitionEpoch.Load()
+	for _, extra := range extraDefinitions {
+		defs += extra
+	}
+	return ImageVersion{Epoch: s.StateEpoch.Load(), Definitions: defs, Records: s.Projection.Generation(), Work: s.WorkEpoch.Load(), Position: s.Projection.Current().Applied()}
 }
 
 func (v ImageVersion) Conflict(now ImageVersion, work bool) string {

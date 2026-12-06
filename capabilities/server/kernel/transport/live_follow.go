@@ -121,17 +121,26 @@ func (f LiveFollow) Serve(w http.ResponseWriter, r *http.Request) {
 	digests := make(map[string][32]byte)
 	versions := make(map[string]string)
 	previousSequence := int64(-1)
-	coalesce := 20 * time.Millisecond
+	coalesce := 16 * time.Millisecond
+	waitTimer := time.NewTimer(time.Hour)
+	if !waitTimer.Stop() {
+		<-waitTimer.C
+	}
+	defer waitTimer.Stop()
+	pingTimer := time.NewTimer(25 * time.Second)
+	defer pingTimer.Stop()
 	closing := streamClosing(r)
+	var lastPush time.Time
+	var frame []byte
 	for {
 		seq, wake := f.State()
 		if previousSequence >= 0 && seq-previousSequence > 1 {
 			coalesce = min(coalesce*2, 100*time.Millisecond)
 		} else {
-			coalesce = 20 * time.Millisecond
+			coalesce = 16 * time.Millisecond
 		}
 		previousSequence = seq
-		var frame []byte
+		frame = frame[:0]
 		for _, query := range queries {
 			request := requests[query]
 			version := f.Version(query)
@@ -168,7 +177,10 @@ func (f LiveFollow) Serve(w http.ResponseWriter, r *http.Request) {
 				result = encodeLiveResult(query, status, body)
 			}
 			if previous, seen := digests[query]; !seen || previous != result.digest {
-				if frame == nil {
+				if len(frame) == 0 {
+					if cap(frame) < len(result.raw)+96 {
+						frame = make([]byte, 0, len(result.raw)+96)
+					}
 					frame = append(frame, "event: snapshot\ndata: {\"sequence\":"...)
 					frame = strconv.AppendInt(frame, seq, 10)
 					frame = append(frame, ",\"results\":["...)
@@ -179,24 +191,36 @@ func (f LiveFollow) Serve(w http.ResponseWriter, r *http.Request) {
 				digests[query] = result.digest
 			}
 		}
-		if frame != nil {
-			_, _ = w.Write(append(frame, "]}\n\n"...))
+		if len(frame) > 0 {
+			frame = append(frame, "]}\n\n"...)
+			_, _ = w.Write(frame)
 			flusher.Flush()
+			lastPush = time.Now()
 		}
+		if !pingTimer.Stop() {
+			select {
+			case <-pingTimer.C:
+			default:
+			}
+		}
+		pingTimer.Reset(25 * time.Second)
 		select {
 		case <-r.Context().Done():
 			return
 		case <-closing:
 			return
 		case <-wake:
-			select {
-			case <-r.Context().Done():
-				return
-			case <-closing:
-				return
-			case <-time.After(coalesce):
+			if since := time.Since(lastPush); !lastPush.IsZero() && since < coalesce {
+				waitTimer.Reset(coalesce - since)
+				select {
+				case <-r.Context().Done():
+					return
+				case <-closing:
+					return
+				case <-waitTimer.C:
+				}
 			}
-		case <-time.After(25 * time.Second):
+		case <-pingTimer.C:
 			fmt.Fprint(w, ": keep-alive\n\n")
 			flusher.Flush()
 		}

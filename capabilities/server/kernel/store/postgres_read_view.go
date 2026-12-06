@@ -181,21 +181,27 @@ func (v *postgresStateRead) cacheWindowRecords(typ string, result *StateWindowRe
 
 func (v *postgresStateRead) StateWindow(ctx context.Context, tenant, typ string, window StateWindow) (StateWindowResult, error) {
 	return readState(v, ctx, tenant, func(db stateQueries) (StateWindowResult, error) {
-		if !window.UnfilteredIDOrder() {
-			include := window.Limit > 0 && window.Limit <= pointReadMemory
-			result, err := stateWindowPushed(ctx, db, tenant, typ, window, nil, include)
-			if err == nil {
-				v.cacheWindowRecords(typ, &result)
-			}
-			return result, err
-		}
+		include := window.Limit > 0 && window.Limit <= pointReadMemory
+		unfiltered := window.Filter == nil && window.Visibility == nil
 		key := windowTotalKey{tenant: tenant, typ: typ, archived: window.Archived}
-		if total, known := v.totals.at(key, v.position); known {
-			return stateWindow(ctx, db, tenant, typ, window, nil, total)
+		total := -1
+		if unfiltered {
+			if known, ok := v.totals.at(key, v.position); ok {
+				total = known
+			}
 		}
-		result, err := stateWindow(ctx, db, tenant, typ, window, nil, -1)
+		var result StateWindowResult
+		var err error
+		if window.UnfilteredIDOrder() {
+			result, err = stateWindow(ctx, db, tenant, typ, window, nil, total, include)
+		} else {
+			result, err = stateWindowPushed(ctx, db, tenant, typ, window, nil, include, total)
+		}
 		if err == nil {
-			v.totals.remember(key, v.position, result.Total)
+			if unfiltered && total < 0 {
+				v.totals.remember(key, v.position, result.Total)
+			}
+			v.cacheWindowRecords(typ, &result)
 		}
 		return result, err
 	})

@@ -191,7 +191,8 @@ func (h hostView) InstallPage(c platform.Caller, p platform.Page) error {
 	return h.t.installPage(h.app, p, true, c.Rules())
 }
 func (h hostView) ValidateInstallPage(p platform.Page) error {
-	return h.installationDraft().InstallPage(h.app, p)
+	_, _, err := h.t.pageBindings().CheckInstall(p, h.app.Manifest().ID, true)
+	return err
 }
 
 func (h hostView) InstallApplication(c platform.Caller, a platform.Application) error {

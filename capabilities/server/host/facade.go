@@ -29,7 +29,7 @@ func (t *Tenant) manifests() []platform.Manifest {
 	gen := t.definitionsFingerprint()
 	out := []platform.Manifest{}
 	for _, a := range t.LiveApps() {
-		out = append(out, transport.ManifestOf(a, gen))
+		out = append(out, t.viewCache().ManifestOf(a, gen))
 	}
 	return out
 }
@@ -57,5 +57,5 @@ func (t *Tenant) manifestById(id string) platform.Manifest {
 	if a == nil {
 		return platform.Manifest{}
 	}
-	return transport.ManifestOf(a, t.definitionsFingerprint())
+	return t.viewCache().ManifestOf(a, t.definitionsFingerprint())
 }

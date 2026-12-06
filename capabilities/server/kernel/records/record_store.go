@@ -72,6 +72,20 @@ func (s *Store) ForkRecords() *Store {
 	return s.ForkRecordsLocked()
 }
 
+func (s *Store) ForkReadOnly() *Store {
+	draft := &Store{rules: s.rules, liveVersions: s.liveVersions, contents: s.contents, uniqueLinks: s.uniqueLinks, archiveLinks: s.archiveLinks, parent: s, generation: s.generation, baseGeneration: s.generation, mutation: s.mutation, types: make(map[string]*Type, len(s.types)), byGo: make(map[reflect.Type]*Type, len(s.byGo)), recentChanges: s.recentChanges, reads: s.reads}
+	draft.current = s.current.Fork(func(typ string) platform.RecordTypeInfo { return s.types[typ].info })
+	for typ, et := range s.types {
+		copied := &Type{store: draft, ledgerPlan: et.ledgerPlan, ledgerImage: et.ledgerImage, ledgerReady: et.ledgerReady, indexes: et.indexes, info: et.info, knowledge: et.knowledge, rows: et.rows.WithReads(typ, s.reads), fullImage: et.fullImage, retainedProjection: et.retainedProjection, narrowed: et.narrowed, formats: et.formats, authMeta: et.authMeta}
+		if copied.rows.Sourced() {
+			copied.rows = copied.rows.Rebind(draft.current.Source(typ, nil))
+		}
+		draft.types[typ] = copied
+		draft.byGo[et.info.Go] = copied
+	}
+	return draft
+}
+
 func (s *Store) ForkRecordsLocked() *Store {
 	s.PrepareUniqueIndexes()
 	draft := &Store{rules: s.rules, liveVersions: maps.Clone(s.liveVersions), contents: maps.Clone(s.contents), uniqueLinks: maps.Clone(s.uniqueLinks), archiveLinks: maps.Clone(s.archiveLinks), parent: s, generation: s.generation, baseGeneration: s.generation, mutation: s.mutation, types: make(map[string]*Type, len(s.types)),
@@ -160,6 +174,10 @@ func (s *Store) PromoteRecords(draft *Store) error {
 func (s *Store) EntityInfo(name string) (platform.RecordTypeInfo, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.EntityInfoUnlocked(name)
+}
+
+func (s *Store) EntityInfoUnlocked(name string) (platform.RecordTypeInfo, bool) {
 	et := s.types[name]
 	if et == nil {
 		return platform.RecordTypeInfo{}, false

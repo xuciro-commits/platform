@@ -89,7 +89,11 @@ func (s *Sequence) InstallRuntimeHistory(store AcceptedStateReader, position fun
 		ctx = s.Projection.Current().Context()
 	}
 	for _, a := range apps {
-		a.Authority().UseChangeArchive(NewChangeArchive(ctx, store, s.ID, a.Manifest().ID, s.isFreshChangeKey))
+		id := a.Authority().ID()
+		if id == "" {
+			id = a.Manifest().ID
+		}
+		a.Authority().UseChangeArchive(NewChangeArchive(ctx, store, s.ID, id, s.isFreshChangeKey))
 	}
 	s.Committed.UseStorage(ctx, store, s.ID, position)
 }

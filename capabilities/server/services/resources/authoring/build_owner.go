@@ -256,29 +256,10 @@ func (b *Build) Manifest() platform.Manifest {
 	if b.installationCatalog != nil {
 		catalog = b.installationCatalog
 	}
-	entities, roles, sequences, provisions, reads, readSources, consumes := b.cachedManifestState()
+	entities, roles, sequences, provisions, reads, readSources, consumes, languages := b.cachedManifestState()
 	pages := b.manifestPages
 	if pages == nil {
 		pages = b.buildManifestPages()
-	}
-	var languages platform.Languages
-	for _, contract := range b.ProtocolContracts() {
-		for lang, dict := range contract.Languages {
-			if len(dict) == 0 {
-				continue
-			}
-			if languages == nil {
-				languages = platform.Languages{}
-			}
-			if languages[lang] == nil {
-				languages[lang] = map[string]string{}
-			}
-			for k, v := range dict {
-				if v != "" && languages[lang][k] == "" {
-					languages[lang][k] = v
-				}
-			}
-		}
 	}
 	return platform.Manifest{ID: ID, Title: platform.BuiltinManifestTitle(ID), Version: ValueDefinitionVersion, Sequences: sequences, Actions: catalog, Entities: entities, Roles: roles, Settings: b.settings(), Jobs: buildManifestJobs, Provides: provisions, Consumes: b.consumedProtocols(consumes), Reads: slices.Concat(reads, dataowner.OptionReads), ReadInputs: dataowner.OptionReadInputs, ReadSources: readSources, Queries: b.queries.Declarations(), Functions: b.functions.Declarations(), Operations: b.functions.OperationDeclarations(), Pages: pages, Languages: languages, Subscribes: []string{ontology.SchemaPublish}}
 }
@@ -590,7 +571,7 @@ func (b *Build) Fork(authority platform.Authority) (platform.Service, error) {
 	fork := *b
 	fork.authority = authority
 	fork.installationCatalog = catalog
-	fork.manifestCache = new(buildManifestCache)
+	fork.manifestCache = b.manifestCache.fork()
 	fork.installed = maps.Clone(b.installed)
 	fork.jointEntities = maps.Clone(b.jointEntities)
 	fork.jointAssets = maps.Clone(b.jointAssets)
@@ -704,4 +685,27 @@ type ConstructionSandbox interface {
 	ProcessFromAsset(platform.ReleaseAsset) (runtimeprotocol.Process, error)
 	InstallDefinitionAsset(platform.ReleaseAsset) error
 	InstallOperationAsset(platform.ReleaseAsset) error
+}
+
+func (b *Build) contractLanguages() platform.Languages {
+	var languages platform.Languages
+	for _, contract := range b.ProtocolContracts() {
+		for lang, dict := range contract.Languages {
+			if len(dict) == 0 {
+				continue
+			}
+			if languages == nil {
+				languages = platform.Languages{}
+			}
+			if languages[lang] == nil {
+				languages[lang] = map[string]string{}
+			}
+			for k, v := range dict {
+				if v != "" && languages[lang][k] == "" {
+					languages[lang][k] = v
+				}
+			}
+		}
+	}
+	return languages
 }
