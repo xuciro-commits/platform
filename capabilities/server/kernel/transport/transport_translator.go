@@ -315,6 +315,7 @@ var ReadTranslationPolicies = map[string]ReadTranslationPolicy{
 	"enterprise-published":   ReadTranslateRawData,
 	"links":                  ReadTranslateRawData,
 	"views":                  ReadTranslateRawData,
+	"messages":               ReadTranslateRawData,
 	"source-tables":          ReadTranslateRawData,
 	"source-fields":          ReadTranslateRawData,
 	"source-columns":         ReadTranslateRawData,
