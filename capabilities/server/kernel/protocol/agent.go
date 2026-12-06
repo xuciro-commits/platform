@@ -18,6 +18,7 @@ type AgentHost interface {
 	LoadDelegationRecords(platform.Member, string, json.RawMessage, time.Time) []map[string]any
 	Entity(string) (platform.RecordTypeInfo, bool)
 	EventHops() int
+	Units(string, string, platform.Date) []string
 }
 
 type AgentReads func(func(AgentHost))

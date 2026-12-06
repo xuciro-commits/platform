@@ -181,6 +181,10 @@
 | Reference | 引用 | 指向另一类对象的字段 | domain |
 | Attachment | 附件 | 挂在记录上的文件 | domain |
 | Activity | 活动 | 记录页上的时间线：评论、字段变更与状态流转 | ux |
+| Channel | 频道 | 围绕主题、部门或项目的多人对话空间 | domain |
+| Direct message | 私信 | 成员之间或个人随手记的直连会话 | ux |
+| Thread | 话题 | 挂在主时间线某条消息下、在右侧面板展开的讨论串 | ux |
+| Object card | 对象卡 | 消息中内联展示、按读者实时权限裁剪并可直接执行动作的业务记录卡 | ux |
 | State | 状态 | 类型声明的流程位置；转换只由动作执行 | domain |
 | Draft | 草稿 | 已保存、尚未发布的定义 | domain |
 | Publish | 发布 | 把已保存的定义冻结并激活，业务用户此后才用到 | domain |

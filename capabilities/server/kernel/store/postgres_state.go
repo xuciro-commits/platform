@@ -32,6 +32,7 @@ func init() {
 	stateSchema = append(stateSchema, uniqueStateSchema...)
 	stateSchema = append(stateSchema, stateSnapshotSchema...)
 	stateSchema = append(stateSchema, valueSelectionSchema...)
+	stateSchema = append(stateSchema, workMessagesSchema...)
 	stateSchema = append(stateSchema, `alter table runtime_tenants add column if not exists format integer not null default 1`)
 }
 
@@ -512,6 +513,9 @@ func (j *Postgres) writeStateInternal(ctx context.Context, tx stateTx, tenant st
 		}
 	}
 	if err := j.queueUnique(queue, tenant, position, d.Unique); err != nil {
+		return nil, nil, err
+	}
+	if err := j.queueWorkMessages(queue, tenant, d.Records); err != nil {
 		return nil, nil, err
 	}
 	if after != nil {

@@ -57,6 +57,7 @@ type ProcessExecution struct {
 	FunctionAction    string
 	FunctionResult    func(platform.Caller, string) (protocol.FunctionOutcome, bool)
 	StateField        string
+	DisplayField      string
 	Refused           func(platform.Caller, *platform.Error, time.Time)
 	Notify            func(platform.Caller, *platform.Run, string, protocol.NotificationEffect, json.RawMessage) (json.RawMessage, *platform.Error)
 	Balance           func(platform.Caller, *platform.Run, string, protocol.BalanceRule) (string, *platform.Error)

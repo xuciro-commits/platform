@@ -3,6 +3,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Icon } from "@astryxdesign/core/Icon";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
+import { Link } from "@astryxdesign/core/Link";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Switch } from "@astryxdesign/core/Switch";
@@ -11,7 +12,15 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Token } from "@astryxdesign/core/Token";
 import { colorVars, radiusVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
-import { ChatBubbleLeftIcon, ChevronDownIcon, ChevronRightIcon, DocumentTextIcon, NoSymbolIcon, PencilSquareIcon } from "@heroicons/react/24/outline";
+import {
+  ChatBubbleLeftIcon,
+  ChatBubbleLeftRightIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  DocumentTextIcon,
+  NoSymbolIcon,
+  PencilSquareIcon,
+} from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
 import { type KeyboardEvent, useRef, useState } from "react";
 import { type Api, type Read, useRead, reasonOf, send } from "../host";
@@ -24,11 +33,14 @@ import { plain, present } from "./values";
 
 type Comment = { id: string; text: string; by: string; created: { at: string } };
 type Note = { at: string; title: string; text: string; by: string };
+type MentionEntry = { id: string; channel: string; channelName?: string; threadRoot?: string; by: string; at: string; body?: string };
+type MentionSectionView = Api.RecordSectionView & { mentions?: MentionEntry[] };
 type ChangeLine = { field: string; before?: string; after: string };
 type ChangeEvent = { kind: "change"; key: string; at: string; by: string; title: string; changes: ChangeLine[]; ai?: Api.AICaller };
 type Event =
   | ChangeEvent
   | { kind: "comment"; key: string; at: string; by: string; text: string }
+  | { kind: "mention"; key: string; at: string; by: string; channel: string; channelName: string; threadRoot?: string; text: string }
   | { kind: "activity"; key: string; at: string; by: string; title: string; text: string }
   | { kind: "refusal"; key: string; at: string; by: string; title: string; text: string }
   | { kind: "followup"; key: string; at: string; by: string; item: FollowUp };
@@ -95,6 +107,7 @@ export function RecordActivity({ described, id, comments, catalog, entities }: {
   const root = `/v1/records/${described.type}/${encodeURIComponent(id)}/sections`;
   const activity = useRead<Api.RecordSectionView>(`${root}/activity`);
   const history = useRead<Api.RecordSectionView>(`${root}/history`);
+  const mentions = useRead<MentionSectionView>(`${root}/mentions`);
   const refusals = useRead<Api.BusinessRefusalPage>(`/v1/business-refusals?type=${encodeURIComponent(described.type)}&id=${encodeURIComponent(id)}`);
   const comment = catalog.find((action) => action.schema === "platform.comment.add");
   const directory = useRead<Api.MemberOption[]>(comment ? "/v1/member-directory" : null);
@@ -180,7 +193,7 @@ export function RecordActivity({ described, id, comments, catalog, entities }: {
     }
   };
   const refs = history.status === "ready" ? history.data.refs : undefined;
-  const people = Object.assign({}, follow.people, ...[activity, history, comments].map((section) => section.status === "ready" ? section.data.people : undefined));
+  const people = Object.assign({}, follow.people, ...[activity, history, comments, mentions].map((section) => section.status === "ready" ? section.data.people : undefined));
   const say = (field: Api.FieldInfo, value: unknown) => {
     const given = plain(value);
     const name = typeof given === "string" ? refs?.[field.name]?.[given] : undefined;
@@ -232,12 +245,32 @@ export function RecordActivity({ described, id, comments, catalog, entities }: {
       events.push({ kind: "comment", key: message.id, at: message.created.at, by: message.by, text: message.text });
     }
   }
+  if (mentions.status === "ready") {
+    for (const entry of mentions.data.mentions ?? []) {
+      events.push({
+        kind: "mention",
+        key: `mention-${entry.id}`,
+        at: entry.at,
+        by: entry.by,
+        channel: entry.channel,
+        channelName: entry.channelName || entry.channel,
+        threadRoot: entry.threadRoot,
+        text: entry.body ?? "",
+      });
+    }
+  }
+  const hasMentions = mentions.status === "ready" && (mentions.data.mentions?.length ?? 0) > 0;
   const pinned = follow.items.filter((item) => item.pinned && (only === "all" || only === item.type));
   for (const item of follow.items) if (!item.pinned) events.push({ kind: "followup", key: item.key, at: item.at, by: item.by, item });
   events.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  const sort = (event: Event) => event.kind === "followup" ? event.item.type : event.kind === "comment" ? "comments" : "changes";
+  const sort = (event: Event) => event.kind === "followup" ? event.item.type : event.kind === "comment" || event.kind === "mention" ? "comments" : "changes";
   const items = collapse(only === "all" ? events : events.filter((event) => sort(event) === only));
-  const filters = [{ value: "all", label: t("All") }, ...follow.kinds, { value: "changes", label: t("Changes") }, ...(comments.status === "ready" ? [{ value: "comments", label: t("Comments") }] : [])];
+  const filters = [
+    { value: "all", label: t("All") },
+    ...follow.kinds,
+    { value: "changes", label: t("Changes") },
+    ...(comments.status === "ready" || hasMentions ? [{ value: "comments", label: t("Comments") }] : []),
+  ];
   const sources = [activity, history, comments];
   const unavailable = sources.find((entry) => entry.status === "error" || entry.status === "refused");
   const loading = sources.some((entry) => entry.status === "loading") || follow.loading;
@@ -338,7 +371,7 @@ export function RecordActivity({ described, id, comments, catalog, entities }: {
         {items.map((item, position) => {
           const last = position === items.length - 1;
           const actor = person(item.by);
-          const glyph = item.kind === "comment" ? ChatBubbleLeftIcon : item.kind === "activity" ? DocumentTextIcon : item.kind === "refusal" ? NoSymbolIcon : item.kind === "followup" ? item.item.icon : PencilSquareIcon;
+          const glyph = item.kind === "comment" ? ChatBubbleLeftIcon : item.kind === "mention" ? ChatBubbleLeftRightIcon : item.kind === "activity" ? DocumentTextIcon : item.kind === "refusal" ? NoSymbolIcon : item.kind === "followup" ? item.item.icon : PencilSquareIcon;
           const open = (item.kind === "group" || (item.kind === "change" && Boolean(item.ai))) && expanded.has(item.key);
           const ai = item.kind === "change" ? item.ai : undefined;
           const aiUsage = ai ? formatAIUsage(locale, ai) : "";
@@ -355,7 +388,18 @@ export function RecordActivity({ described, id, comments, catalog, entities }: {
                   <HStack gap={2} vAlign="center" wrap="wrap">
                     <HStack gap={1} vAlign="center" wrap="wrap">
                       {item.kind === "comment" ? <Text type="body" weight="medium">{actor}</Text> : <PersonLabel id={item.by} name={actor} size="xsm" weight="medium" />}
-                      <Text type="body" color="secondary">{item.kind === "comment" ? t("Commented") : item.kind === "group" ? item.items[0].title : item.kind === "followup" ? item.item.kind : item.title}</Text>
+                      <Text type="body" color="secondary">{item.kind === "comment" ? t("Commented") : item.kind === "mention" ? t("Mentioned in conversation") : item.kind === "group" ? item.items[0].title : item.kind === "followup" ? item.item.kind : item.title}</Text>
+                      {item.kind === "mention" && (
+                        <Link
+                          href={"/messages/channels?" + new URLSearchParams({
+                            channel: item.channel,
+                            ...(item.threadRoot ? { thread: item.threadRoot } : { focus: item.key.slice("mention-".length) }),
+                          }).toString()}
+                          type="supporting"
+                        >
+                          {`#${item.channelName}`}
+                        </Link>
+                      )}
                       {ai && <Token size="sm" color="blue" label={t("AI")} />}
                       {item.kind === "refusal" && <Token size="sm" color="red" label={t("Refused")} />}
                     </HStack>
@@ -430,7 +474,7 @@ export function RecordActivity({ described, id, comments, catalog, entities }: {
                     </VStack>
                   )}
                   {item.kind === "followup" && <FollowUpBody item={item.item} />}
-                  {item.kind === "comment" && (
+                  {(item.kind === "comment" || item.kind === "mention") && item.text && (
                     <VStack xstyle={styles.bubble}>
                       <Text type="body">{item.text}</Text>
                     </VStack>

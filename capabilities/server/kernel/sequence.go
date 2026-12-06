@@ -13,34 +13,35 @@ import (
 )
 
 type Sequence struct {
-	ID                string
-	Store             persistence.Store
-	memory            persistence.Memory
-	Lane              Lane
-	LastSlowHold      atomic.Pointer[LaneHold]
-	Committed         Committed
-	Projection        *records.Store
-	Claims            SourceClaims
-	Notices           NoticeBoard
-	Sequences         Sequences
-	ConnectorRoster   *ConnectorRoster
-	Works             *protocol.Works
-	AuditLog          AuditLog
-	ObservationBuffer ObservationBuffer
-	Fault             atomic.Pointer[Fault]
-	StateEpoch        atomic.Uint64
-	Commits           CommitHistory
-	freshKeys         atomic.Pointer[map[[2]string]bool]
-	auditSaved        bool
-	WorkEpoch         atomic.Uint64
-	DefinitionEpoch   atomic.Uint64
-	StateReader       AcceptedStateReader
-	SnapshotPosition  int64
-	RuntimePosition   func() int64
-	JournalEntries    func(context.Context, int64) ([]persistence.Entry, error)
-	Record            func(persistence.Entry)
-	AcceptResult      func(context.Context, persistence.Entry, string, string) (*persistence.AcceptedWrite, error)
-	AcceptResults     func([]persistence.AcceptedAppend) ([][]byte, error)
+	ID                 string
+	Store              persistence.Store
+	memory             persistence.Memory
+	Lane               Lane
+	LastSlowHold       atomic.Pointer[LaneHold]
+	Committed          Committed
+	Projection         *records.Store
+	Claims             SourceClaims
+	Notices            NoticeBoard
+	Sequences          Sequences
+	ConnectorRoster    *ConnectorRoster
+	Works              *protocol.Works
+	AuditLog           AuditLog
+	ObservationBuffer  ObservationBuffer
+	Fault              atomic.Pointer[Fault]
+	StateEpoch         atomic.Uint64
+	Commits            CommitHistory
+	freshKeys          atomic.Pointer[map[[2]string]bool]
+	auditSaved         bool
+	WorkEpoch          atomic.Uint64
+	DefinitionEpoch    atomic.Uint64
+	StateReader        AcceptedStateReader
+	SnapshotPosition   int64
+	RuntimePosition    func() int64
+	JournalEntries     func(context.Context, int64) ([]persistence.Entry, error)
+	SearchWorkMessages func(context.Context, []string, string, bool, int) ([]string, bool)
+	Record             func(persistence.Entry)
+	AcceptResult       func(context.Context, persistence.Entry, string, string) (*persistence.AcceptedWrite, error)
+	AcceptResults      func([]persistence.AcceptedAppend) ([][]byte, error)
 }
 
 type LaneHold struct {

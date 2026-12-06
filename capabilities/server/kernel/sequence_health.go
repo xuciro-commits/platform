@@ -63,6 +63,13 @@ func (s *Sequence) AttachJournal(ctx context.Context, journal persistence.Journa
 		return journal.Entries(readCtx, s.ID, after)
 	}
 	s.Store = journal
+	switch search := journal.(type) {
+	case persistence.WorkMessageSearchStorage:
+		s.SearchWorkMessages = func(readCtx context.Context, channels []string, q string, filesOnly bool, limit int) ([]string, bool) {
+			ids, err := search.SearchWorkMessages(readCtx, s.ID, channels, q, filesOnly, limit)
+			return ids, err == nil
+		}
+	}
 	s.AuditLog.Backfill()
 	id := s.ID
 	s.AcceptResult = func(request context.Context, e persistence.Entry, key, hash string) (*persistence.AcceptedWrite, error) {

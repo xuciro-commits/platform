@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -58,7 +59,11 @@ func FollowChanges(w http.ResponseWriter, r *http.Request, src ChangeFeedSources
 				if seenOwners != nil {
 					for owner, ver := range owners {
 						if owner != "" && seenOwners[owner] != ver {
-							payload.Scopes = append(payload.Scopes, "owner:"+owner)
+							if strings.HasPrefix(owner, "channel:") || owner == "messages" {
+								payload.Scopes = append(payload.Scopes, owner)
+							} else {
+								payload.Scopes = append(payload.Scopes, "owner:"+owner)
+							}
 						}
 					}
 				}

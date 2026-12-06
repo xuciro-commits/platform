@@ -250,6 +250,9 @@ func profileActions() []platform.Action {
 				{Name: "inApp", Type: "boolean", Description: "Notify in the workspace"}, {Name: "mail", Type: "boolean", Description: "Notify by mail"},
 				{Name: "digest", Type: "string", Description: "instant, hourly or daily"},
 				{Name: "quietFrom", Type: "string", Description: "HH:MM: no mail from"}, {Name: "quietTo", Type: "string", Description: "HH:MM: until"},
+				{Name: "statusText", Type: "string", Description: "Personal presence status text"},
+				{Name: "statusTone", Type: "string", Choices: []string{"neutral", "info", "warning"}, Description: "Status indicator tone"},
+				{Name: "statusUntil", Type: "datetime", Description: "RFC 3339 status expiration timestamp"},
 				{Name: "homePage", Type: "string", Description: "The app the workspace opens on"},
 				{Name: "theme", Type: "string", Description: "system, light or dark"}, {Name: "density", Type: "string", Description: "comfortable or compact"},
 			}, Roles: []string{platform.AnyMember}},
@@ -438,7 +441,8 @@ func (d *Console) decideProfile(c platform.Caller, s *pb.Submission) (func(*pb.C
 			return nil, invalid
 		case !oneOf(p.DateFormat, "ymd", "dmy", "mdy"), !oneOf(p.NumberFormat, "1,234.56", "1.234,56", "1 234,56"),
 			!oneOf(p.WeekStart, "monday", "sunday", "saturday"), !oneOf(p.Digest, "instant", "hourly", "daily"),
-			!oneOf(p.Theme, "system", "light", "dark"), !oneOf(p.Density, "comfortable", "compact"):
+			!oneOf(p.Theme, "system", "light", "dark"), !oneOf(p.Density, "comfortable", "compact"),
+			!oneOf(p.StatusTone, "neutral", "info", "warning"), len([]rune(p.StatusText)) > 80:
 			return nil, invalid
 		case !validClock(p.QuietFrom) || !validClock(p.QuietTo):
 			return nil, invalid
@@ -475,6 +479,16 @@ func (d *Console) decideProfile(c platform.Caller, s *pb.Submission) (func(*pb.C
 		set("digest", &cur.Digest, p.Digest)
 		set("quietFrom", &cur.QuietFrom, p.QuietFrom)
 		set("quietTo", &cur.QuietTo, p.QuietTo)
+		set("statusText", &cur.StatusText, strings.TrimSpace(p.StatusText))
+		set("statusTone", &cur.StatusTone, p.StatusTone)
+		if rawUntil, hasUntil := fields["statusUntil"]; hasUntil {
+			var strUntil string
+			if json.Unmarshal(rawUntil, &strUntil) == nil && strings.TrimSpace(strUntil) == "" {
+				cur.StatusUntil = time.Time{}
+			} else {
+				cur.StatusUntil = p.StatusUntil.UTC()
+			}
+		}
 		set("homePage", &cur.HomePage, p.HomePage)
 		set("theme", &cur.Theme, p.Theme)
 		set("density", &cur.Density, p.Density)
@@ -708,4 +722,49 @@ func (d *Console) checkTeamAdminRetention(s *pb.Submission, now time.Time) *plat
 		}
 	}
 	return platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "A workspace must retain an administrator.")
+}
+
+func (d *Console) MessageDirectory(now time.Time) []runtimeprotocol.MessageMemberEntry {
+	def := d.defaults()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := make([]runtimeprotocol.MessageMemberEntry, 0, d.members.Len())
+	for _, member := range d.members.All() {
+		if member == nil || (!member.Active() && !(member.Agent && member.Status != platform.MemberLeft)) {
+			continue
+		}
+		acc := d.account(member.ID, def)
+		name := acc.DisplayName
+		if name == "" {
+			name = acc.Email
+		}
+		if name == "" {
+			name = member.ID
+		}
+		statusText, statusTone, statusUntil := acc.Profile.ActiveStatus(now)
+		loc := time.UTC
+		if parsedLoc, err := time.LoadLocation(acc.Effective.Timezone); err == nil && acc.Effective.Timezone != "" {
+			loc = parsedLoc
+		}
+		reach := runtimeprotocol.Reach{QuietFrom: acc.QuietFrom, QuietTo: acc.QuietTo, Location: loc}
+		lastSeen := d.lastSeen[member.ID]
+		out = append(out, runtimeprotocol.MessageMemberEntry{
+			ID:          member.ID,
+			Name:        name,
+			Avatar:      acc.Effective.Avatar,
+			Agent:       member.Agent,
+			Online:      member.Agent || (!lastSeen.IsZero() && now.Sub(lastSeen) <= 5*time.Minute),
+			StatusText:  statusText,
+			StatusTone:  statusTone,
+			StatusUntil: statusUntil,
+			QuietActive: reach.InQuietHours(now),
+		})
+	}
+	slices.SortFunc(out, func(a, b runtimeprotocol.MessageMemberEntry) int {
+		if c := strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out
 }

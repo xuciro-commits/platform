@@ -25,7 +25,7 @@ func LiveReadAllowed(p string) bool {
 	if strings.HasPrefix(p, "/v1/packages/") && (strings.HasSuffix(p, "/preparation") || strings.HasSuffix(p, "/ownership")) {
 		return true
 	}
-	if strings.HasPrefix(p, "/v1/queries/") || strings.HasPrefix(p, "/v1/object-sets/") {
+	if strings.HasPrefix(p, "/v1/queries/") || strings.HasPrefix(p, "/v1/object-sets/") || strings.HasPrefix(p, "/v1/messages/") && p != "/v1/messages/ephemeral" {
 		return true
 	}
 	if p == "/v1/page-model/read" {
@@ -60,6 +60,21 @@ func (v LiveVersions) Of(query string, global, meta, seq, published int64, owner
 	} else {
 		u, _ := url.Parse(target)
 		p = u.Path
+	}
+	if p == "/v1/messages/object-cards" {
+		defer v.lock()()
+		return fmt.Sprintf("%d/%d/%d", global, meta, v.Generation())
+	}
+	if p == "/v1/messages/stream" {
+		u, _ := url.Parse(target)
+		ch := ""
+		if u != nil {
+			ch = u.Query().Get("channel")
+		}
+		return fmt.Sprintf("%d/%d/%d/%d/%d/%d", global, meta, owners["work"], owners["messages"], owners["channel:"+ch], published)
+	}
+	if strings.HasPrefix(p, "/v1/messages/") {
+		return fmt.Sprintf("%d/%d/%d/%d/%d", global, meta, owners["work"], owners["messages"], published)
 	}
 	if p == "/v1/page-model/read" {
 		return fmt.Sprintf("%d/%d/%d", global, meta, v.Generation())
@@ -142,6 +157,10 @@ func (v LiveVersions) Of(query string, global, meta, seq, published int64, owner
 		return fmt.Sprintf("%d/%d/%d", global, meta, v.Generation())
 	}
 	if rest, ok := strings.CutPrefix(p, "/v1/records/"); ok {
+		if strings.HasSuffix(p, "/sections/mentions") {
+			defer v.lock()()
+			return fmt.Sprintf("%d/%d/%d/%d/%d", global, meta, v.Generation(), owners["work"], owners["messages"])
+		}
 		typ, tail, _ := strings.Cut(rest, "/")
 		defer v.lock()()
 		version := v.LiveVersion(typ)

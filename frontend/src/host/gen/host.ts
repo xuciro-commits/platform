@@ -18,6 +18,8 @@ export type AICaller = {
   model?: string;
   event?: string;
   run?: string;
+  channel?: string;
+  threadRoot?: string;
   input?: number;
   output?: number;
   cached?: number;
@@ -202,6 +204,9 @@ export type Account = {
   digest?: string;
   quietFrom?: string;
   quietTo?: string;
+  statusText?: string;
+  statusTone?: string;
+  statusUntil?: string;
   homePage?: string;
   theme?: string;
   density?: string;
@@ -375,6 +380,7 @@ export type AlertRule = {
   threshold: number;
   unit: string;
   windowSeconds?: number;
+  channel?: string;
   enabled: boolean;
 };
 
@@ -382,6 +388,7 @@ export type AlertRuleRequest = {
   id: string;
   threshold?: number;
   windowSeconds?: number;
+  channel?: string;
   enabled?: boolean;
   reason?: string;
 };
@@ -1352,6 +1359,35 @@ export type ChainNode = {
 
 export type ChangeRecord = Record<string, unknown>;
 
+export type ChannelMemberPref = {
+  role?: string;
+  lastReadSeq: number;
+  unreadOverrideSeq?: number;
+  muted?: boolean;
+  pinned?: boolean;
+  group?: string;
+};
+
+export type ChannelNavItem = {
+  id: string;
+  name: string;
+  description?: string;
+  kind: string;
+  orgUnit?: string;
+  archived?: boolean;
+  pinned?: boolean;
+  muted?: boolean;
+  group?: string;
+  joined?: boolean;
+  unreadCount: number;
+  mentionCount: number;
+  lastMainSeq: number;
+  lastMessageAt?: string;
+  lastPreview?: string;
+  participants?: string[];
+  pinnedMessages?: string[];
+};
+
 export type ChatAnswer = {
   content: string;
   toolCalls?: ToolCall[];
@@ -1877,6 +1913,20 @@ export type DependencyView = {
   usedBy: AssetRef[];
 };
 
+export type DirectNavItem = {
+  channelId: string;
+  memberId: string;
+  name: string;
+  avatar?: string;
+  agent?: boolean;
+  online?: boolean;
+  statusText?: string;
+  statusTone?: string;
+  statusUntil?: string;
+  quietActive?: boolean;
+  unreadCount: number;
+};
+
 export type DirectoryEnumeration = {
   name: string;
   literals: string[];
@@ -2256,6 +2306,11 @@ export type EntityInfo = {
 };
 
 export type EntityRef = Record<string, unknown>;
+
+export type EphemeralRequest = {
+  channel: string;
+  kind: string;
+};
 
 export type ErrorBody = {
   currentRevision?: number;
@@ -3401,11 +3456,121 @@ export type Membership = {
   until?: string;
 };
 
+export type MentionEntry = {
+  id: string;
+  channel: string;
+  channelName?: string;
+  threadRoot?: string;
+  by: string;
+  at: string;
+  body?: string;
+};
+
 export type Message = {
   role: string;
   content: string;
   toolCalls?: ToolCall[];
   toolCallId?: string;
+};
+
+export type MessageAttachment = {
+  mediaSet?: string;
+  item?: string;
+  hash?: string;
+  id?: string;
+  name: string;
+  mime: string;
+  size: number;
+  width?: number;
+  height?: number;
+};
+
+export type MessageEffect = {
+  channel: string;
+  body?: string;
+  includeRecord?: boolean;
+  refs?: string[];
+  mentions?: string[];
+};
+
+export type MessageFeedItem = {
+  id: string;
+  channel: string;
+  channelName: string;
+  channelKind: string;
+  message: MessageItemView;
+  unread?: boolean;
+};
+
+export type MessageFeedPage = {
+  items: MessageFeedItem[];
+  people?: Record<string, string>;
+  nextCursor?: string;
+};
+
+export type MessageItemView = {
+  id: string;
+  channel: string;
+  seq: number;
+  by: string;
+  at: string;
+  kind: string;
+  body?: string;
+  replyTo?: string;
+  replyPreview?: MessageReplyPreview;
+  threadRoot?: string;
+  replyCount?: number;
+  lastReplyAt?: string;
+  repliers?: string[];
+  refs?: string[];
+  mentions?: string[];
+  attachments?: MessageAttachment[];
+  reactions?: Record<string, string[]>;
+  pollId?: string;
+  questionId?: string;
+  caller?: AICaller;
+  editedAt?: string;
+  retractedAt?: string;
+  pinned?: boolean;
+};
+
+export type MessageReplyPreview = {
+  by: string;
+  body: string;
+};
+
+export type MessageSearchHit = {
+  id: string;
+  channel: string;
+  channelName?: string;
+  threadRoot?: string;
+  by: string;
+  at: string;
+  body?: string;
+};
+
+export type MessageStreamView = {
+  channel: ChannelNavItem;
+  member?: ChannelMemberPref;
+  lastReadSeq: number;
+  messages: MessageItemView[];
+  polls?: Record<string, PollView>;
+  people?: Record<string, string>;
+  typing?: string[];
+  hasOlder?: boolean;
+  hasNewer?: boolean;
+};
+
+export type MessagesSidebarView = {
+  selfChannelId: string;
+  channels: ChannelNavItem[];
+  directs: DirectNavItem[];
+};
+
+export type MessagesSummaryView = {
+  unreadChannels: number;
+  unreadDirect: number;
+  unreadMentions: number;
 };
 
 export type Metamodel = {
@@ -3669,6 +3834,35 @@ export type NotificationEffect = {
   body: string;
   role?: string;
   field?: string;
+};
+
+export type ObjectCardAction = {
+  schema: string;
+  allowed: boolean;
+  reason?: string;
+  inputs?: Record<string, unknown>;
+};
+
+export type ObjectCardItem = {
+  ref: string;
+  type: string;
+  id: string;
+  readable: boolean;
+  reason?: string;
+  archived?: boolean;
+  revision?: number;
+  values?: Record<string, unknown>;
+  refs?: Record<string, Record<string, string>>;
+  restricted?: string[];
+  actions?: ObjectCardAction[];
+};
+
+export type ObjectCardsAnswer = {
+  cards: Record<string, ObjectCardItem>;
+};
+
+export type ObjectCardsRequest = {
+  refs: string[];
 };
 
 export type ObjectChange = {
@@ -4882,6 +5076,27 @@ export type PolicyRecord = {
   until?: string;
 };
 
+export type PollOptionView = {
+  id: string;
+  label: string;
+  count: number;
+  voters?: string[];
+};
+
+export type PollView = {
+  id: string;
+  channel: string;
+  messageId: string;
+  question: string;
+  options: PollOptionView[];
+  maxChoices: number;
+  anonymous?: boolean;
+  closesAt?: string;
+  closed?: boolean;
+  totalVotes: number;
+  myVotes?: string[];
+};
+
 export type Precheck = {
   id: string;
   version: string;
@@ -4942,7 +5157,8 @@ export type ProcessStep = {
   name: string;
   title?: string;
   notify?: NotificationEffect;
-  kind: "payload" | "query" | "notify" | "action" | "transform" | "branch" | "switch" | "foreach" | "while" | "fork" | "join" | "ask" | "wait" | "subflow" | "ai" | "compute" | "end" | "fail" | "break" | "continue";
+  message?: MessageEffect;
+  kind: "payload" | "query" | "notify" | "post_message" | "action" | "transform" | "branch" | "switch" | "foreach" | "while" | "fork" | "join" | "ask" | "wait" | "subflow" | "ai" | "compute" | "end" | "fail" | "break" | "continue";
   lane?: string;
   inputs?: Record<string, Binding>;
   balance?: Record<string, BalanceRule>;
@@ -4996,6 +5212,9 @@ export type Profile = {
   digest?: string;
   quietFrom?: string;
   quietTo?: string;
+  statusText?: string;
+  statusTone?: string;
+  statusUntil?: string;
   homePage?: string;
   theme?: string;
   density?: string;
@@ -5251,6 +5470,7 @@ export type RecordSectionView = {
   tasks?: unknown[];
   files?: unknown[];
   comments?: unknown[];
+  mentions?: MentionEntry[];
   following?: boolean;
   linked?: Related[];
   activity?: unknown[];

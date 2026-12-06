@@ -25,6 +25,9 @@ const rules = [
   [/^frontend\/src\/apps\/admin\//, ["rebac", "workspace"]],
   [/^frontend\/src\/apps\/(ontology|logic|apps)\//, ["builder", "records", "package-extension"]],
   [/^frontend\/src\/apps\/(home|ai)\//, ["workspace"]],
+  [/^frontend\/src\/apps\/messages\//, ["messages"]],
+  [/^frontend\/src\/pages\/(ConversationPage|ObjectCard|MessageRow|MessageComposer|MessageThreadPane|ChannelContextPane|ChannelDialogs|MessageActionDialogs|MessagesFeedViews|messagesModel)\.(ts|tsx)$/, ["messages"]],
+  [/^capabilities\/server\/services\/work\/(channels|messages|messages_http|messages_read|polls|contracts)\.go$/, ["messages"]],
   [/^frontend\/src\/apps\/data\//, ["data", "workspace"]],
   [/^capabilities\/server\/services\/data\//, ["data"]],
   [/^capabilities\/server\/services\/ai\/gateway\//, ["agents"]],
@@ -39,7 +42,7 @@ const rules = [
   [/^frontend\/src\/pages\/(ActionTypeDialog|ConditionBuilder|ExpressionEditor)\.tsx$/, ["builder", "package-extension"]],
   [/^frontend\/src\/pages\/(Package[A-Za-z]*|FormWizard|MemberRoles)\.tsx$/, ["ecosystem-gate", "package-lifecycle", "package-extension", "marketplace", "package-upgrade", "party-upgrade", "package-library", "package-apps", "official"]],
   [/^frontend\/src\/pages\/(CalendarView|AppDashboard|DashboardPage|ImportWizard)\.tsx$/, ["crm", "crm-records", "workspace"]],
-  [/^frontend\/src\/pages\/(SettingsTables|RecordFollowUps|RecordActivity|BoardView|DotMark)\.tsx$/, ["crm", "crm-records", "official", "records", "package-extension"]],
+  [/^frontend\/src\/pages\/(SettingsTables|RecordFollowUps|RecordActivity|BoardView|DotMark)\.tsx$/, ["crm", "crm-records", "official", "records", "package-extension", "messages"]],
   [/^capabilities\/server\/cmd\/pkg\//, []],
   [/^capabilities\/voice\//, ["phone"]],
 ];

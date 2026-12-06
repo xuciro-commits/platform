@@ -30,6 +30,7 @@ type Owner struct {
 	VisibleLink            func(platform.Member, platform.AssetBinding) *platform.LinkType
 	HasProcesses           func() bool
 	Follows                func(platform.Member, string) bool
+	RecordMentions         func(platform.Member, string, time.Time) ([]protocol.MentionEntry, map[string]string)
 	MemberDisplayName      func(string) string
 	Deliveries             func(string, time.Time) []RecordDelivery
 	AuditPersonal          func(protocol.PersonalRead)

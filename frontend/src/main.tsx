@@ -1,3 +1,8 @@
+if (typeof crypto !== "undefined" && typeof crypto.randomUUID !== "function") {
+  Object.defineProperty(crypto, "randomUUID", {
+    value: () => "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (+c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (+c / 4)))).toString(16)),
+  });
+}
 import "./globals.css";
 import { InternationalizationProvider } from "@astryxdesign/core/i18n";
 import astryxZhCN from "@astryxdesign/core/locales/zh-CN.generated.js";

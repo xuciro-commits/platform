@@ -303,6 +303,10 @@ func ReconcileAlertSubmissions(tenant string, store *records.Store, sig AlertSig
 		now = time.Now().UTC()
 	}
 	rules := CurrentAlertRules(store)
+	ruleByID := map[string]protocol.AlertRule{}
+	for _, r := range rules {
+		ruleByID[r.ID] = r
+	}
 	fired := EvaluateAlertRules(rules, sig)
 
 	existing := map[string]protocol.WorkspaceAlert{}
@@ -320,6 +324,15 @@ func ReconcileAlertSubmissions(tenant string, store *records.Store, sig AlertSig
 		if ok && !cur.Archived && cur.State == "open" && cur.NoticeKey != "" {
 			noticeKey = cur.NoticeKey
 		}
+		channel := strings.TrimSpace(ruleByID[id].Channel)
+		msgID := ""
+		wasOpen := ok && !cur.Archived && cur.State == "open"
+		if wasOpen && cur.MessageID != "" {
+			msgID = cur.MessageID
+			channel = cmp.Or(channel, cur.Channel)
+		} else if channel != "" {
+			msgID = fmt.Sprintf("msg-alert-%s-%d", id, now.UnixNano())
+		}
 		payload := map[string]any{
 			"kind":      ev.Kind,
 			"severity":  ev.Severity,
@@ -329,6 +342,8 @@ func ReconcileAlertSubmissions(tenant string, store *records.Store, sig AlertSig
 			"value":     ev.Value,
 			"threshold": ev.Threshold,
 			"unit":      ev.Unit,
+			"channel":   channel,
+			"messageId": msgID,
 			"noticeKey": noticeKey,
 			"admins":    adminsFn(),
 		}
@@ -341,6 +356,23 @@ func ReconcileAlertSubmissions(tenant string, store *records.Store, sig AlertSig
 			Schema:         &pb.SchemaRef{Name: SchemaAlertSync, Version: 1},
 			Payload:        platform.Raw(payload),
 		})
+		if channel != "" && !wasOpen && msgID != "" {
+			subs = append(subs, &pb.Submission{
+				TenantId:       tenant,
+				PrincipalId:    caller.ID,
+				Authority:      protocol.WorkApp,
+				IdempotencyKey: fmt.Sprintf("alert-msg-open:%s:%s:%d", tenant, id, now.UnixNano()),
+				Target:         &pb.EntityRef{Type: protocol.WorkMessageType, Id: msgID},
+				Schema:         &pb.SchemaRef{Name: protocol.SchemaMessagePost, Version: 1},
+				Payload: platform.Raw(map[string]any{
+					"channel":       channel,
+					"kind":          "system",
+					"body":          fmt.Sprintf("[%s] %s — %s", strings.ToUpper(ev.Severity), ev.Title, ev.Message),
+					"refs":          []string{AlertType + "/" + id},
+					"clientBatchId": "alert-open:" + noticeKey,
+				}),
+			})
+		}
 	}
 	for id, cur := range existing {
 		if cur.Archived || cur.State != "open" {
@@ -362,6 +394,7 @@ func ReconcileAlertSubmissions(tenant string, store *records.Store, sig AlertSig
 			}
 		}
 		resolveKey := fmt.Sprintf("alert-resolve:%s:%s:%d", tenant, id, now.UnixNano())
+		channel := cmp.Or(strings.TrimSpace(cur.Channel), strings.TrimSpace(ruleByID[id].Channel))
 		payload := map[string]any{
 			"kind":      cur.Kind,
 			"severity":  cur.Severity,
@@ -371,6 +404,8 @@ func ReconcileAlertSubmissions(tenant string, store *records.Store, sig AlertSig
 			"value":     cur.Value,
 			"threshold": cur.Threshold,
 			"unit":      cur.Unit,
+			"channel":   channel,
+			"messageId": cur.MessageID,
 			"noticeKey": cur.NoticeKey,
 		}
 		subs = append(subs, &pb.Submission{
@@ -382,6 +417,28 @@ func ReconcileAlertSubmissions(tenant string, store *records.Store, sig AlertSig
 			Schema:         &pb.SchemaRef{Name: SchemaAlertSync, Version: 1},
 			Payload:        platform.Raw(payload),
 		})
+		if channel != "" {
+			replyMsgID := fmt.Sprintf("msg-alert-resolved-%s-%d", id, now.UnixNano())
+			msgPayload := map[string]any{
+				"channel":       channel,
+				"kind":          "system",
+				"body":          fmt.Sprintf("Resolved: %s", cur.Title),
+				"refs":          []string{AlertType + "/" + id},
+				"clientBatchId": "alert-resolved:" + resolveKey,
+			}
+			if cur.MessageID != "" {
+				msgPayload["threadRoot"] = cur.MessageID
+			}
+			subs = append(subs, &pb.Submission{
+				TenantId:       tenant,
+				PrincipalId:    caller.ID,
+				Authority:      protocol.WorkApp,
+				IdempotencyKey: fmt.Sprintf("alert-msg-resolved:%s:%s:%d", tenant, id, now.UnixNano()),
+				Target:         &pb.EntityRef{Type: protocol.WorkMessageType, Id: replyMsgID},
+				Schema:         &pb.SchemaRef{Name: protocol.SchemaMessagePost, Version: 1},
+				Payload:        platform.Raw(msgPayload),
+			})
+		}
 	}
 	return caller, subs
 }
@@ -409,12 +466,15 @@ func PrepareHostAlertRule(tenant, subject string, store *records.Store, req prot
 		}
 		rule.WindowSeconds = *req.WindowSeconds
 	}
+	if req.Channel != nil {
+		rule.Channel = strings.TrimSpace(*req.Channel)
+	}
 	if req.Enabled != nil {
 		rule.Enabled = *req.Enabled
 	}
 	actor := "host:" + subject
 	caller := platform.Member{ID: "app:" + ID, Tenant: tenant}
-	digest, _ := protocol.CanonicalDigest([]any{tenant, actor, rule.ID, rule.Threshold, rule.WindowSeconds, rule.Enabled, req.Reason, now.UTC().UnixNano()})
+	digest, _ := protocol.CanonicalDigest([]any{tenant, actor, rule.ID, rule.Threshold, rule.WindowSeconds, rule.Channel, rule.Enabled, req.Reason, now.UTC().UnixNano()})
 	if len(digest) > 24 {
 		digest = digest[:24]
 	}
@@ -431,6 +491,7 @@ func PrepareHostAlertRule(tenant, subject string, store *records.Store, req prot
 			"threshold":     rule.Threshold,
 			"unit":          rule.Unit,
 			"windowSeconds": rule.WindowSeconds,
+			"channel":       rule.Channel,
 			"enabled":       rule.Enabled,
 		}),
 	}
@@ -456,6 +517,7 @@ func (m *Monitoring) decideAlertRule(c platform.Caller, s *pb.Submission) (func(
 		Threshold     float64 `json:"threshold"`
 		Unit          string  `json:"unit"`
 		WindowSeconds int     `json:"windowSeconds"`
+		Channel       string  `json:"channel"`
 		Enabled       bool    `json:"enabled"`
 	}
 	if json.Unmarshal(s.GetPayload(), &payload) != nil || payload.Threshold < 0 || payload.WindowSeconds < 0 || payload.Kind == "" {
@@ -469,6 +531,7 @@ func (m *Monitoring) decideAlertRule(c platform.Caller, s *pb.Submission) (func(
 		Threshold:     payload.Threshold,
 		Unit:          payload.Unit,
 		WindowSeconds: payload.WindowSeconds,
+		Channel:       strings.TrimSpace(payload.Channel),
 		Enabled:       payload.Enabled,
 	}
 	next.ID = id
@@ -496,6 +559,8 @@ func (m *Monitoring) decideAlertSync(c platform.Caller, s *pb.Submission, now ti
 		Value     float64  `json:"value"`
 		Threshold float64  `json:"threshold"`
 		Unit      string   `json:"unit"`
+		Channel   string   `json:"channel"`
+		MessageID string   `json:"messageId"`
 		NoticeKey string   `json:"noticeKey"`
 		Admins    []string `json:"admins"`
 	}
@@ -513,6 +578,8 @@ func (m *Monitoring) decideAlertSync(c platform.Caller, s *pb.Submission, now ti
 		Value:     payload.Value,
 		Threshold: payload.Threshold,
 		Unit:      cmp.Or(payload.Unit, current.Unit),
+		Channel:   cmp.Or(strings.TrimSpace(payload.Channel), current.Channel),
+		MessageID: cmp.Or(strings.TrimSpace(payload.MessageID), current.MessageID),
 		NoticeKey: cmp.Or(payload.NoticeKey, current.NoticeKey),
 		OpenedAt:  current.OpenedAt,
 	}

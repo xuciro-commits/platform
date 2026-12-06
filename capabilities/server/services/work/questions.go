@@ -71,6 +71,10 @@ func (w *Work) RequestQuestion(c platform.Caller, held *pb.Submission, now time.
 	}
 	if caller := runtimeprotocol.ReadAICaller(c.Member); caller != nil {
 		payloadMap["caller"] = caller
+		if caller.Channel != "" {
+			payloadMap["channel"] = caller.Channel
+			payloadMap["threadRoot"] = caller.ThreadRoot
+		}
 	}
 	payload, err := json.Marshal(payloadMap)
 	if err != nil {
@@ -107,6 +111,8 @@ func (w *Work) questionRequest(c platform.Caller, s *pb.Submission, now time.Tim
 		About        string                    `json:"about"`
 		Key          string                    `json:"key"`
 		Delegation   string                    `json:"delegation"`
+		Channel      string                    `json:"channel"`
+		ThreadRoot   string                    `json:"threadRoot"`
 	}
 	if json.Unmarshal(s.GetPayload(), &p) != nil {
 		return nil, invalid
@@ -153,7 +159,19 @@ func (w *Work) questionRequest(c platform.Caller, s *pb.Submission, now time.Tim
 			Key:          p.Key,
 			About:        p.About,
 			Delegation:   p.Delegation,
-			State:        "open",
+			Channel: strings.TrimSpace(cmp.Or(p.Channel, func() string {
+				if p.Caller != nil {
+					return p.Caller.Channel
+				}
+				return ""
+			}())),
+			ThreadRoot: strings.TrimSpace(cmp.Or(p.ThreadRoot, func() string {
+				if p.Caller != nil {
+					return p.Caller.ThreadRoot
+				}
+				return ""
+			}())),
+			State: "open",
 		}
 		if _, exists := platform.Get[AgentQuestion](c, question.ID); exists {
 			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_CONFLICT}
@@ -210,8 +228,20 @@ func (w *Work) questionRequest(c platform.Caller, s *pb.Submission, now time.Tim
 		OptionTitles: []string{"Approve", "Reject"},
 		Recommend:    0,
 		Due:          due,
-		State:        "open",
-		Release:      release,
+		Channel: strings.TrimSpace(cmp.Or(p.Channel, func() string {
+			if p.Caller != nil {
+				return p.Caller.Channel
+			}
+			return ""
+		}())),
+		ThreadRoot: strings.TrimSpace(cmp.Or(p.ThreadRoot, func() string {
+			if p.Caller != nil {
+				return p.Caller.ThreadRoot
+			}
+			return ""
+		}())),
+		State:   "open",
+		Release: release,
 	}
 	if _, exists := platform.Get[AgentQuestion](c, question.ID); exists {
 		return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_CONFLICT}
@@ -223,6 +253,10 @@ func (w *Work) questionRequest(c platform.Caller, s *pb.Submission, now time.Tim
 }
 
 func (w *Work) offerQuestion(c platform.Caller, r *pb.ChangeRecord, q AgentQuestion, body string, now time.Time) {
+	if msgID := w.postInlineQuestionMessage(c, r, q, body, now); msgID != "" {
+		q.MessageID = msgID
+		c.Put(r, q)
+	}
 	task := WorkTask{
 		Record: platform.Record{ID: "question:" + q.ID}, Title: q.Title,
 		Body: body, Ref: QuestionType + "/" + q.ID, App: q.App,
@@ -246,6 +280,9 @@ func (w *Work) closeQuestionTask(c platform.Caller, r *pb.ChangeRecord, qID, sta
 
 func (w *Work) decideQuestion(c platform.Caller, record any, payload json.RawMessage, now time.Time) *platform.Error {
 	q := record.(*AgentQuestion)
+	if q.State != "open" || q.AnsweredBy != "" {
+		return platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "This question has already been answered")
+	}
 	if c.IsAI() {
 		return platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "A person must answer an agent question in the inbox")
 	}

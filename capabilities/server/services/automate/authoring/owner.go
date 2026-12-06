@@ -360,8 +360,9 @@ func (o *Owner) Flow(p protocol.Process) platform.Flow {
 			return o.env.Host().Caller(c, member, app).ReadQueryVersion(app, name, version, input, r.Now)
 		},
 	}
-	if p.Every == "" && !(p.Continuous != nil && p.Continuous.Intake != nil) && !p.Manual {
-		if info, ok := o.env.Entity(p.Object); ok && info.Lifecycle != nil {
+	if info, ok := o.env.Entity(p.Object); ok {
+		execution.DisplayField = info.Display
+		if p.Every == "" && !(p.Continuous != nil && p.Continuous.Intake != nil) && !p.Manual && info.Lifecycle != nil {
 			execution.StateField = info.Lifecycle.Field
 		}
 	}

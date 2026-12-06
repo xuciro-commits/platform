@@ -24,6 +24,7 @@ type WorkHost interface {
 	ApprovalRelease(string, string, string) (string, *platform.Error)
 	ApprovalExecution(platform.Caller, ApprovalRequest) (WorkHost, *platform.Error)
 	Seen(platform.Caller, ...string)
+	Reach(string) Reach
 }
 
 const (
@@ -51,6 +52,8 @@ type AICaller struct {
 	Model      string    `json:"model,omitempty"`
 	Event      string    `json:"event,omitempty"`
 	Run        string    `json:"run,omitempty"`
+	Channel    string    `json:"channel,omitempty"`
+	ThreadRoot string    `json:"threadRoot,omitempty"`
 	Input      int       `json:"input,omitempty"`
 	Output     int       `json:"output,omitempty"`
 	Cached     int       `json:"cached,omitempty"`
@@ -106,6 +109,9 @@ type AgentQuestion struct {
 	Key          string    `json:"key,omitempty" field:"readonly" source:"record"`
 	About        string    `json:"about,omitempty" field:"readonly" type:"longtext" source:"record"`
 	Delegation   string    `json:"delegation,omitempty" field:"readonly" source:"record"`
+	Channel      string    `json:"channel,omitempty" field:"readonly" source:"record"`
+	ThreadRoot   string    `json:"threadRoot,omitempty" field:"readonly" source:"record"`
+	MessageID    string    `json:"messageId,omitempty" field:"readonly" source:"record"`
 	State        string    `json:"state" field:"readonly" choices:"open,approved,rejected,answered,expired,refused"`
 	Answer       string    `json:"answer,omitempty" field:"readonly" source:"user-input"`
 	AnsweredBy   string    `json:"answeredBy,omitempty" field:"readonly" source:"record"`

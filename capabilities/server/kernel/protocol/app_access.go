@@ -59,10 +59,30 @@ type Profile struct {
 	Digest       string    `json:"digest,omitempty"`
 	QuietFrom    string    `json:"quietFrom,omitempty"`
 	QuietTo      string    `json:"quietTo,omitempty"`
+	StatusText   string    `json:"statusText,omitempty"`
+	StatusTone   string    `json:"statusTone,omitempty"`
+	StatusUntil  time.Time `json:"statusUntil,omitzero"`
 	HomePage     string    `json:"homePage,omitempty"`
 	Theme        string    `json:"theme,omitempty"`
 	Density      string    `json:"density,omitempty"`
 	LastSeen     time.Time `json:"lastSeen,omitzero"`
+}
+
+func (p Profile) ActiveStatus(now time.Time) (text, tone, until string) {
+	if strings.TrimSpace(p.StatusText) == "" {
+		return "", "", ""
+	}
+	if !p.StatusUntil.IsZero() && !now.Before(p.StatusUntil) {
+		return "", "", ""
+	}
+	tone = p.StatusTone
+	if tone == "" {
+		tone = "neutral"
+	}
+	if !p.StatusUntil.IsZero() {
+		until = p.StatusUntil.UTC().Format(time.RFC3339)
+	}
+	return strings.TrimSpace(p.StatusText), tone, until
 }
 
 type Account struct {
@@ -104,6 +124,29 @@ type Reach struct {
 	QuietFrom   string
 	QuietTo     string
 	Location    *time.Location
+}
+
+func (p Reach) InQuietHours(now time.Time) bool {
+	if p.QuietFrom == "" || p.QuietTo == "" || p.QuietFrom == p.QuietTo {
+		return false
+	}
+	from, errFrom := time.Parse("15:04", p.QuietFrom)
+	to, errTo := time.Parse("15:04", p.QuietTo)
+	if errFrom != nil || errTo != nil {
+		return false
+	}
+	loc := p.Location
+	if loc == nil {
+		loc = time.UTC
+	}
+	local := now.In(loc)
+	curMins := local.Hour()*60 + local.Minute()
+	startMins := from.Hour()*60 + from.Minute()
+	endMins := to.Hour()*60 + to.Minute()
+	if startMins < endMins {
+		return curMins >= startMins && curMins < endMins
+	}
+	return curMins >= startMins || curMins < endMins
 }
 
 func (p Reach) Due(now time.Time) time.Time {
@@ -214,6 +257,7 @@ type IdentityProfile interface {
 	Location(string) *time.Location
 	Language(string) string
 	Reach(string) Reach
+	MessageDirectory(time.Time) []MessageMemberEntry
 }
 
 type MemberOption struct {

@@ -170,6 +170,7 @@ type AlertRule struct {
 	Threshold     float64 `json:"threshold"`
 	Unit          string  `json:"unit"`
 	WindowSeconds int     `json:"windowSeconds,omitempty"`
+	Channel       string  `json:"channel,omitempty"`
 	Enabled       bool    `json:"enabled"`
 }
 
@@ -177,6 +178,7 @@ type AlertRuleRequest struct {
 	ID            string   `json:"id"`
 	Threshold     *float64 `json:"threshold,omitempty"`
 	WindowSeconds *int     `json:"windowSeconds,omitempty"`
+	Channel       *string  `json:"channel,omitempty"`
 	Enabled       *bool    `json:"enabled,omitempty"`
 	Reason        string   `json:"reason,omitempty"`
 }
@@ -191,6 +193,8 @@ type WorkspaceAlert struct {
 	Value      float64    `json:"value"`
 	Threshold  float64    `json:"threshold"`
 	Unit       string     `json:"unit"`
+	Channel    string     `json:"channel,omitempty"`
+	MessageID  string     `json:"messageId,omitempty"`
 	NoticeKey  string     `json:"noticeKey,omitempty"`
 	OpenedAt   time.Time  `json:"openedAt"`
 	ResolvedAt *time.Time `json:"resolvedAt,omitempty"`

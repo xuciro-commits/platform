@@ -152,7 +152,7 @@ func (a Authorizer) Authorize(store *records.Store, c platform.Caller, q platfor
 				context.Row = platform.AuthorizationGate{Reason: "The owning record is unavailable or exceeds 16 segments"}
 			} else {
 				info := et.Info()
-				if !slices.Contains([]string{"read", "derive", "export"}, q.Kind) {
+				if !slices.Contains([]string{"read", "derive", "export"}, q.Kind) && q.Type != protocol.WorkChannelType {
 					info.Scope.Share = nil
 				}
 				policy, err := a.ScopePolicy(store, c, info, at, depth, walk)

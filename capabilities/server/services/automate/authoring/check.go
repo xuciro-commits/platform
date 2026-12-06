@@ -123,7 +123,7 @@ func CheckProcess(p protocol.Process, entity platform.RecordType, lookup Process
 	}
 	for _, step := range p.Steps {
 		problem := func(message string) *platform.Error { return refuse("Node " + step.Name + ": " + message) }
-		if !slices.Contains([]string{"payload", "query", "notify", "action", "transform", "branch", "switch", "foreach", "while", "fork", "join", "ask", "wait", "subflow", "ai", "compute", "end", "fail", "break", "continue"}, step.Kind) {
+		if !slices.Contains([]string{"payload", "query", "notify", "post_message", "action", "transform", "branch", "switch", "foreach", "while", "fork", "join", "ask", "wait", "subflow", "ai", "compute", "end", "fail", "break", "continue"}, step.Kind) {
 			return problem("choose one typed block kind")
 		}
 		if step.Lane != "" && !lanes[step.Lane] {
@@ -132,7 +132,7 @@ func CheckProcess(p protocol.Process, entity platform.RecordType, lookup Process
 		if len(step.Inputs) > 64 {
 			return problem("a block accepts at most 64 input bindings")
 		}
-		if step.Notify != nil && step.Kind != "notify" || step.Ask != "" && step.Kind != "ask" || step.Act != "" && step.Kind != "action" || step.Function != nil && step.Kind != "ai" || step.Operation != nil && step.Kind != "compute" || (step.Query != "" || step.QueryVersion != 0) && step.Kind != "query" || len(step.Answers) > 0 && step.Kind != "ask" || len(step.Cases) > 0 && step.Kind != "ask" && step.Kind != "branch" && step.Kind != "switch" || len(step.Branches) > 0 && step.Kind != "fork" || step.Body != "" && step.Kind != "foreach" && step.Kind != "while" {
+		if step.Notify != nil && step.Kind != "notify" || step.Message != nil && step.Kind != "post_message" || step.Ask != "" && step.Kind != "ask" || step.Act != "" && step.Kind != "action" || step.Function != nil && step.Kind != "ai" || step.Operation != nil && step.Kind != "compute" || (step.Query != "" || step.QueryVersion != 0) && step.Kind != "query" || len(step.Answers) > 0 && step.Kind != "ask" || len(step.Cases) > 0 && step.Kind != "ask" && step.Kind != "branch" && step.Kind != "switch" || len(step.Branches) > 0 && step.Kind != "fork" || step.Body != "" && step.Kind != "foreach" && step.Kind != "while" {
 			return problem("configuration must match this block kind")
 		}
 		if len(step.Balance) > 0 && (step.Kind != "action" || p.Object == "" || len(step.Balance) > 8) {
@@ -196,6 +196,16 @@ func CheckProcess(p protocol.Process, entity platform.RecordType, lookup Process
 				if field, err := fieldOf([]string{step.Notify.Field}); p.Object == "" || err != nil || field.Type != "member" {
 					return problem("a notification field must be a member field of the source object")
 				}
+			}
+		case "post_message":
+			if step.Message == nil {
+				return problem("a channel message needs its channel and content")
+			}
+			if err := step.Message.Check(); err != nil {
+				return problem(err.Error())
+			}
+			if step.Message.IncludeRecord && p.Object == "" {
+				return problem("including the source record requires an object process")
 			}
 		case "ask":
 			if step.Ask == "" {
@@ -465,7 +475,7 @@ func CheckAutomation(p protocol.Process) *platform.Error {
 			if s.Cases["true"] != next || (s.Cases["false"] != "" && !ends[s.Cases["false"]]) {
 				return refuse("An automation's condition leads to its first effect when true and ends the run when false")
 			}
-		case "action", "notify", "ai", "compute":
+		case "action", "notify", "post_message", "ai", "compute":
 			if s.Next != next || len(s.Cases) > 0 || len(s.Branches) > 0 || s.Body != "" {
 				return refuse("An automation's effects run one after another; step {name} leaves that line", s.Name)
 			}

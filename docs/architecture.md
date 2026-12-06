@@ -203,6 +203,8 @@ POST /v1/submissions
 - Magpie 作为 OpenAI 兼容模型来源，基址填宿主可达的 `…/v1`。回环 HTTP 用本地模型服务器配置，需要密钥时填写凭据引用。
   启用时按目录原样保存 Magpie 的模型标识，平台再加本工作区的供应商前缀。批准运行阶段时，核对 Magpie 实际可路由的模型与后备出口都在批准范围内。
 - `services/ai` 保留模型配置与网关、检索、函数调用准备与评估集、`/mcp` 工具面及 `delegation`（委派与 `/autoloop` 接单协议）；宿主内运行智能体的 `services/ai/runtime` 已删除，不留两套。
+- 沟通消息写入接受日志并在 PostgreSQL 单往返批次同步维护派生索引表 `runtime_work_messages`（`refs`/`mentions` GIN 与全文检索，不升格式纪元）；`/v1/changes` 按 `channel:<id>` 范围推送，10 秒 TTL 打字与在线态驻留内存零落盘。
+- 频道内点名智能体将对话与引用卡片封装入 `资料:` 上下文（按调用者裁剪禁 AI 字段、跳数 `<= 8`），`ask` 动作就地生成内联提问卡；移动端离线推送与外部 IM 互通分别声明为可选能力契约 `push.delivery/1` 与 `messaging.bridge/1`。
 
 ## 安全
 

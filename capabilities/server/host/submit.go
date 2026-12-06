@@ -31,7 +31,6 @@ type submitOptions struct {
 	contentVersion string
 	stagedDelta    monitoring.StagedQuotaDelta
 }
-
 type acceptOptions struct {
 	automation    bool
 	stagedDelta   monitoring.StagedQuotaDelta
@@ -47,7 +46,6 @@ func (t *Tenant) Submit(m platform.Member, s *pb.Submission, now time.Time) (*pb
 	record, refusal, _ := t.submit(context.Background(), m, s, now, submitOptions{})
 	return record, refusal
 }
-
 func (t *Tenant) submit(ctx context.Context, m platform.Member, s *pb.Submission, now time.Time, opts submitOptions) (record *pb.ChangeRecord, refusal *platform.Error, issues []platform.FieldIssue) {
 	holder := "submit " + s.GetSchema().GetName()
 	ctx, span := monitoring.StartSubmission(ctx, holder, t.ID, m.ID, s)
@@ -127,11 +125,9 @@ func (t *Tenant) prepareSubmission(m platform.Member, s *pb.Submission, now time
 	}
 	return out, err
 }
-
 func (t *Tenant) accept(a platform.Service, m platform.Member, s *pb.Submission, now time.Time, opts acceptOptions) (record *pb.ChangeRecord, refusal *platform.Error) {
 	return t.acceptWithPrior(a, m, s, now, opts, t.PriorOf(a, s.GetIdempotencyKey()))
 }
-
 func (t *Tenant) acceptWithPrior(a platform.Service, m platform.Member, s *pb.Submission, now time.Time, opts acceptOptions, prior runtimekernel.Prior) (record *pb.ChangeRecord, refusal *platform.Error) {
 	binding := opts.binding
 	if binding == nil {
@@ -153,7 +149,6 @@ func (t *Tenant) acceptWithPrior(a platform.Service, m platform.Member, s *pb.Su
 	if refusal := t.checkHardQuota(s, now, opts.stagedDelta); refusal != nil {
 		return nil, refusal
 	}
-
 	if err := t.checkBusinessCorrection(m, s, binding); err != nil {
 		return nil, err
 	}
@@ -211,7 +206,6 @@ func (t *Tenant) acceptWithPrior(a platform.Service, m platform.Member, s *pb.Su
 	}
 	return t.commitSubmission(a, m, entry, s.GetIdempotencyKey(), hash, record, refusal)
 }
-
 func (t *Tenant) commitSubmission(a platform.Service, m platform.Member, entry Entry, key, hash string, record *pb.ChangeRecord, refusal *platform.Error) (*pb.ChangeRecord, *platform.Error) {
 	entry.Audit = runtimekernel.SubmittedAudit(m.ID, a, record, refusal, entry.At)
 	committed, err := t.acceptResult(entry, key, hash)
@@ -220,7 +214,6 @@ func (t *Tenant) commitSubmission(a platform.Service, m platform.Member, entry E
 	}
 	return t.finishCommittedResult(a, m, hash, committed)
 }
-
 func (t *Tenant) finishCommittedResult(a platform.Service, m platform.Member, hash string, committed []byte) (record *pb.ChangeRecord, refusal *platform.Error) {
 	defer func() {
 		if failure := recover(); failure != nil {
@@ -231,7 +224,6 @@ func (t *Tenant) finishCommittedResult(a platform.Service, m platform.Member, ha
 	}()
 	return t.FinishCommitted(t.readContext(), a, m, hash, committed, runtimekernel.CommittedResult{Settlement: t.settlement(), App: t.App, Batch: t.batchApply(), Record: t.recordApply(), Publish: t.publishAccepted})
 }
-
 func decideAcceptedAs(a platform.Service, draft *stagedDecision, m platform.Member, s *pb.Submission, now time.Time, automation bool) (record *pb.ChangeRecord, refusal *platform.Error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -263,7 +255,6 @@ func decideAcceptedAs(a platform.Service, draft *stagedDecision, m platform.Memb
 	}
 	return record, refusal
 }
-
 func (t *Tenant) finishPreparedSubmission(m platform.Member, decision preparedAccepted, record *pb.ChangeRecord, refusal *platform.Error) (*pb.ChangeRecord, *platform.Error) {
 	decision.entry, record = decision.optimistic.Committed(decision.entry, record)
 	if len(decision.entry.Body) == 0 {
@@ -271,7 +262,6 @@ func (t *Tenant) finishPreparedSubmission(m platform.Member, decision preparedAc
 	}
 	return t.commitSubmission(t.App(decision.entry.App), m, decision.entry, decision.key, decision.hash, record, refusal)
 }
-
 func (t *Tenant) submitBackground(m platform.Member, s *pb.Submission, now time.Time) (*pb.ChangeRecord, *platform.Error) {
 	return decideOnImage(t, context.Background(), "submit:background", func(t *Tenant) (*pb.ChangeRecord, *platform.Error) {
 		app := t.App(s.GetAuthority())
@@ -283,7 +273,6 @@ func (t *Tenant) submitBackground(m platform.Member, s *pb.Submission, now time.
 		return t.finishPreparedSubmission(m, decision, record, refusal)
 	})
 }
-
 func (t *Tenant) batchApply() runtimekernel.BatchApply {
 	h := runtimekernel.BatchApply{App: t.App, OwnerLedger: runtimekernel.LedgerOf(t.App), CheckBindings: build.CheckRunApplicationBindings, DefinitionType: protocol.AppType,
 		Claims: t.Claims.BatchPrepare(t.ID),
@@ -307,13 +296,11 @@ func (t *Tenant) batchApply() runtimekernel.BatchApply {
 	}
 	return t.batchState().Hooks(h)
 }
-
 func (t *Tenant) batchState() runtimekernel.BatchState {
 	return runtimekernel.BatchState{App: t.App, States: t.states, Notices: &t.Notices, Sequences: &t.Sequences,
 		CheckControl: t.validateAcceptedControl, ApplyControl: t.applyAcceptedControl, CheckIntents: t.validateAcceptedIntents, InstallIntents: t.installAcceptedIntents,
 		ApplyNotices: t.applyAcceptedNotices, CheckOperations: t.operationCancellations().Validate, ApplyOperations: t.operationCancellations().Apply}
 }
-
 func (t *Tenant) installReleaseDefinitions(installed *Tenant, definitions []platform.ReleaseInstallation) error {
 	t.setDefinitions(installed.definitions)
 	t.owner = maps.Clone(installed.owner)
@@ -323,18 +310,15 @@ func (t *Tenant) installReleaseDefinitions(installed *Tenant, definitions []plat
 	}
 	return releaseowner.ApplyInstallations(registry, definitions)
 }
-
 func (t *Tenant) publishAcceptedBatch(result acceptedformat.Batch) {
 	runtimekernel.PublishBatch(result, t.publishAccepted)
 }
-
 func (t *Tenant) recordApply() runtimekernel.RecordApply {
 	return runtimekernel.RecordApply{App: t.App, CheckBindings: build.CheckRunApplicationBindings, DefinitionType: protocol.AppType,
 		Claims: func(result acceptedformat.Record, receipt *pb.ChangeRecord) (func() error, error) {
 			return t.Claims.RecordClaims(t.ID, result, receipt)
 		}}
 }
-
 func (t *Tenant) acceptResult(entry Entry, key, hash string) ([]byte, error) {
 	if t.quarantined() {
 		return nil, fmt.Errorf("tenant %s is stopped", t.ID)
@@ -344,7 +328,6 @@ func (t *Tenant) acceptResult(entry Entry, key, hash string) ([]byte, error) {
 	}
 	return t.Accept(t.readContext(), entry, key, hash, storageDelta, t.quarantine)
 }
-
 func (t *Tenant) acceptedResultApplied() {
 	t.ResultApplied(t.currentReadScopes)
 	if t.currentReadScopes {
@@ -352,7 +335,6 @@ func (t *Tenant) acceptedResultApplied() {
 		t.openRecordRead(context.Background(), false)
 	}
 }
-
 func (t *Tenant) settlement() runtimekernel.Settlement {
 	return runtimekernel.Settlement{
 		Quarantine:        t.quarantine,
@@ -362,15 +344,12 @@ func (t *Tenant) settlement() runtimekernel.Settlement {
 		OperationsChanged: t.operationsChanged,
 	}
 }
-
 func (t *Tenant) changeApply() runtimekernel.ChangeApply {
 	return t.batchState().Changes(t.batchApply())
 }
-
 func (t *Tenant) prepareAcceptedDirectRows(rows []acceptedformat.InputRow, member string, at time.Time) (*records.Store, error) {
 	return runtimekernel.ApplyDirectRows(t.Projection, rows, member, at, build.CheckRunApplicationBindings)
 }
-
 func (t *Tenant) inputAccepted(a platform.AcceptedInputApp, m platform.Member, name string, body []byte, now time.Time) (any, *platform.Error) {
 	if refusal := t.checkInputHardQuota(a, name, body, now); refusal != nil {
 		return nil, refusal
@@ -392,15 +371,12 @@ func (t *Tenant) inputAccepted(a platform.AcceptedInputApp, m platform.Member, n
 		Stage:  t.stageEntry,
 		Commit: t.acceptResult})
 }
-
 func (t *Tenant) committedInput() runtimekernel.CommittedInput {
 	return runtimekernel.CommittedInput{Settlement: t.settlement(), Apply: t.applyAcceptedInput}
 }
-
 func (t *Tenant) stageEntry(entry Entry, key, hash string) bool {
 	return t.stage(preparedAccepted{entry: entry, key: key, hash: hash})
 }
-
 func (t *Tenant) stage(decision preparedAccepted) bool {
 	if t.preparedResult == nil {
 		return false
@@ -409,7 +385,6 @@ func (t *Tenant) stage(decision preparedAccepted) bool {
 	*t.preparedResult = decision
 	return true
 }
-
 func decideAcceptedInput(a platform.AcceptedInputApp, draft *stagedDecision, m platform.Member, name string, body []byte, at time.Time) (answer any, refusal *platform.Error, unsupported bool) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -425,12 +400,10 @@ func decideAcceptedInput(a platform.AcceptedInputApp, draft *stagedDecision, m p
 		name, slices.Clone(body), at)
 	return answer, refusal, false
 }
-
 func (t *Tenant) applyAcceptedInput(raw []byte) (acceptedformat.Input, bool, error) {
 	return t.ApplyInputResult(raw, runtimekernel.InputApply{Changes: t.changeApply(), Publish: t.publishAccepted, Refused: t.ConnectorRoster.Refused,
 		Input: func(app string) platform.AcceptedInputApp { return t.inputs[app] }})
 }
-
 func (t *Tenant) finishPreparedInput(m platform.Member, name string, decision preparedAccepted, answer any, refusal *platform.Error) (any, *platform.Error) {
 	if len(decision.entry.Body) == 0 {
 		return answer, refusal

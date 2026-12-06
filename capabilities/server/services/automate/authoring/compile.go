@@ -12,6 +12,7 @@ import (
 
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
 	"platformserver/platform"
+	automateowner "platformserver/services/automate"
 )
 
 func CompileProcess(p protocol.Process, execution ProcessExecution) platform.Flow {
@@ -135,6 +136,32 @@ func CompileProcess(p protocol.Process, execution ProcessExecution) platform.Flo
 				}
 				return execution.Notify(c, r, s.Name, *s.Notify, raw)
 			}}
+		case "post_message":
+			buildMsgPayload := func(c platform.Caller, r *platform.Run) (json.RawMessage, *platform.Error) {
+				raw, err := subject(c, r)
+				if err != nil {
+					return nil, err
+				}
+				return automateowner.MessagePayload(r, s.Name, *s.Message, p.Object, execution.DisplayField, raw), nil
+			}
+			step.Act = &platform.Act{
+				Action:   protocol.SchemaMessagePost,
+				AsMember: true,
+				Target: func(_ platform.Caller, r *platform.Run) string {
+					return automateowner.MessageTargetID(cmp.Or(r.ID, r.Key), s.Name, r.Sequence)
+				},
+				TargetValue: func(_ platform.Caller, r *platform.Run) (string, *platform.Error) {
+					return automateowner.MessageTargetID(cmp.Or(r.ID, r.Key), s.Name, r.Sequence), nil
+				},
+				Inputs: buildMsgPayload,
+				Payload: func(c platform.Caller, r *platform.Run) any {
+					raw, err := buildMsgPayload(c, r)
+					if err != nil {
+						return json.RawMessage("null")
+					}
+					return raw
+				},
+			}
 		case "query":
 			step.Evaluate = &platform.Evaluate{Run: func(c platform.Caller, r *platform.Run) (json.RawMessage, *platform.Error) {
 				raw, err := inputs(c, r)

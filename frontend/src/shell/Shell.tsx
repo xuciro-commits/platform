@@ -153,6 +153,7 @@ export function Shell() {
     const operations = admin || host || me.data.apps.some((entry) => entry.id === "flow" || entry.id === "data");
     const granted: Record<string, boolean> = {
       home: true,
+      messages: true,
       data: builder,
       ontology: builder,
       logic: builder,

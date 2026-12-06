@@ -1,4 +1,5 @@
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
+import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Divider } from "@astryxdesign/core/Divider";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
@@ -7,15 +8,29 @@ import { IconButton } from "@astryxdesign/core/IconButton";
 import { Kbd } from "@astryxdesign/core/Kbd";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { SideNav, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav";
+import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { useToast } from "@astryxdesign/core/Toast";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
-import { BookmarkSquareIcon, ChevronDoubleLeftIcon, ChevronDownIcon, ChevronRightIcon, FolderIcon, TrashIcon } from "@heroicons/react/24/outline";
+import {
+  BookmarkSquareIcon,
+  ChevronDoubleLeftIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  FolderIcon,
+  HashtagIcon,
+  LockClosedIcon,
+  PlusIcon,
+  SparklesIcon,
+  TrashIcon,
+  UserIcon,
+} from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
 import { useMemo, useState } from "react";
 import { type App, type NavItem, pathOf, sectionItems } from "../apps";
-import { type Api, reread, useRead, reasonOf, send } from "../host";
+import { type Api, reasonOf, reread, send, useRead } from "../host";
 import { t } from "../i18n";
+import type { MessagesSidebarView, MessagesSummaryView } from "../pages/messagesModel";
 import { navigate, useSearch } from "../router";
 import { TenantSwitcher } from "./TenantSwitcher";
 
@@ -36,7 +51,14 @@ function readCollapsed(storageKey: string): Record<string, boolean> {
 }
 
 export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDrawer }: { app: App; item?: NavItem; apps: App[]; object?: string; listPath?: string; onCollapse?: () => void; inDrawer?: boolean }) {
-  const selected = new URLSearchParams(useSearch()).get("saved");
+  const search = useSearch();
+  const params = useMemo(() => new URLSearchParams(search), [search]);
+  const selected = params.get("saved");
+  const activeChannel = params.get("channel") ?? "";
+  const isMessagesApp = app.id === "messages";
+  const msgSummary = useRead<MessagesSummaryView>(isMessagesApp ? "/v1/messages/summary" : null);
+  const msgSidebar = useRead<MessagesSidebarView>(isMessagesApp ? "/v1/messages/sidebar" : null);
+
   const domain = object ? encodeURIComponent(JSON.stringify([["entity", "=", object]])) : "";
   const views = useRead<Api.RecordPage>(object ? `/v1/records/work.view?domain=${domain}&limit=200` : null);
   const preferences = useRead<Api.RecordPage>(object ? "/v1/records/work.viewpreference?limit=200" : null);
@@ -109,6 +131,25 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
       />
     </VStack>
   ) : undefined;
+
+  const joinedChannels = msgSidebar.status === "ready" ? msgSidebar.data.channels.filter((ch) => ch.joined || ch.kind === "open") : [];
+  const starredChannels = joinedChannels.filter((ch) => ch.pinned);
+  const regularChannels = joinedChannels.filter((ch) => !ch.pinned && !ch.group);
+  const groupedChannels = useMemo(() => {
+    const map = new Map<string, typeof joinedChannels>();
+    for (const ch of joinedChannels) {
+      if (ch.pinned || !ch.group) continue;
+      const list = map.get(ch.group) ?? [];
+      list.push(ch);
+      map.set(ch.group, list);
+    }
+    return [...map.entries()];
+  }, [joinedChannels]);
+  const directs = msgSidebar.status === "ready" ? msgSidebar.data.directs : [];
+  const totalUnreads = msgSummary.status === "ready"
+    ? msgSummary.data.unreadChannels + msgSummary.data.unreadDirect + msgSummary.data.unreadMentions
+    : 0;
+
   return (
     <>
       <SideNav aria-label={t("Primary navigation")} header={header} footer={footer} xstyle={onCollapse && styles.sidebar}>
@@ -131,15 +172,23 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
           ) : undefined;
           return (
             <SideNavSection key={section.id ?? section.title} title={sectionTitle} endContent={sectionToggle}>
-              {!sectionCollapsed && section.items.map((entry) => (
-                <SideNavItem
-                  key={entry.id}
-                  label={t(entry.label)}
-                  icon={entry.icon}
-                  href={pathOf(app, entry)}
-                  isSelected={entry.id === item?.id}
-                />
-              ))}
+              {!sectionCollapsed && section.items.map((entry) => {
+                const isChannelDirectory = isMessagesApp && entry.id === "channels";
+                const itemSelected = entry.id === item?.id && (!isChannelDirectory || !activeChannel);
+                const unreadBadge = isMessagesApp && entry.id === "unreads" && totalUnreads > 0
+                  ? <Badge variant="neutral" label={String(totalUnreads)} />
+                  : undefined;
+                return (
+                  <SideNavItem
+                    key={entry.id}
+                    label={t(entry.label)}
+                    icon={entry.icon}
+                    href={pathOf(app, entry)}
+                    isSelected={itemSelected}
+                    endContent={unreadBadge}
+                  />
+                );
+              })}
               {!sectionCollapsed && (section.groups ?? []).map((group) => {
                 const containsActive = group.items.some((entry) => entry.id === item?.id);
                 const isCollapsed = containsActive ? false : (collapsedMap[group.id] ?? Boolean(group.collapsed));
@@ -165,6 +214,96 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
             </SideNavSection>
           );
         })}
+
+        {isMessagesApp && starredChannels.length > 0 && (
+          <SideNavSection title={t("Starred")}>
+            {starredChannels.map((ch) => (
+              <SideNavItem
+                key={ch.id}
+                label={ch.name}
+                icon={ch.kind === "private" ? LockClosedIcon : HashtagIcon}
+                href={`/messages/channels?channel=${encodeURIComponent(ch.id)}`}
+                isSelected={activeChannel === ch.id}
+                endContent={ch.unreadCount > 0 ? <Badge variant="neutral" label={String(ch.unreadCount)} /> : undefined}
+              />
+            ))}
+          </SideNavSection>
+        )}
+
+        {isMessagesApp && groupedChannels.map(([groupName, groupItems]) => (
+          <SideNavSection key={`custom:${groupName}`} title={groupName}>
+            {groupItems.map((ch) => (
+              <SideNavItem
+                key={ch.id}
+                label={ch.name}
+                icon={ch.kind === "private" ? LockClosedIcon : HashtagIcon}
+                href={`/messages/channels?channel=${encodeURIComponent(ch.id)}`}
+                isSelected={activeChannel === ch.id}
+                endContent={ch.unreadCount > 0 ? <Badge variant="neutral" label={String(ch.unreadCount)} /> : undefined}
+              />
+            ))}
+          </SideNavSection>
+        ))}
+
+        {isMessagesApp && (
+          <SideNavSection
+            title={t("Channels")}
+            endContent={
+              <IconButton
+                variant="ghost"
+                size="sm"
+                label={t("New channel")}
+                tooltip={t("New channel")}
+                icon={<Icon icon={PlusIcon} size="sm" />}
+                onClick={() => void navigate("/messages/channels?create=channel")}
+              />
+            }
+          >
+            {regularChannels.map((ch) => (
+              <SideNavItem
+                key={ch.id}
+                label={ch.name}
+                icon={ch.kind === "private" ? LockClosedIcon : HashtagIcon}
+                href={`/messages/channels?channel=${encodeURIComponent(ch.id)}`}
+                isSelected={activeChannel === ch.id}
+                endContent={ch.unreadCount > 0 ? <Badge variant="neutral" label={String(ch.unreadCount)} /> : undefined}
+              />
+            ))}
+          </SideNavSection>
+        )}
+
+        {isMessagesApp && (
+          <SideNavSection
+            title={t("Direct messages")}
+            endContent={
+              <IconButton
+                variant="ghost"
+                size="sm"
+                label={t("New direct message")}
+                tooltip={t("New direct message")}
+                icon={<Icon icon={PlusIcon} size="sm" />}
+                onClick={() => void navigate("/messages/channels?create=direct")}
+              />
+            }
+          >
+            {directs.map((dm) => (
+              <SideNavItem
+                key={dm.channelId}
+                label={dm.name}
+                icon={dm.agent ? SparklesIcon : UserIcon}
+                href={`/messages/channels?channel=${encodeURIComponent(dm.channelId)}`}
+                isSelected={activeChannel === dm.channelId}
+                endContent={
+                  <HStack gap={1} vAlign="center">
+                    {dm.online && <StatusDot variant="success" label={t("Online")} />}
+                    {dm.unreadCount > 0 && <Badge variant="neutral" label={String(dm.unreadCount)} />}
+                  </HStack>
+                }
+              />
+            ))}
+          </SideNavSection>
+        )}
+
         {object && listPath && saved.length > 0 && (
           <SideNavSection title={t("Saved views")}>
             {saved.map((view) => (

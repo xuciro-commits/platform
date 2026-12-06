@@ -11,6 +11,7 @@ import {
   BriefcaseIcon,
   CalendarDaysIcon,
   ChatBubbleLeftIcon,
+  ChatBubbleOvalLeftEllipsisIcon,
   ClockIcon,
   ComputerDesktopIcon,
   DevicePhoneMobileIcon,
@@ -40,6 +41,11 @@ type Account = ReturnType<typeof useAccount>;
 function text(account: Account, field: keyof Api.Account) {
   const value = account.account?.[field];
   return typeof value === "string" ? value : "";
+}
+
+function extraText(account: Account, field: "statusText" | "statusTone") {
+  const raw = (account.account as Record<string, unknown> | undefined)?.[field];
+  return typeof raw === "string" ? raw : "";
 }
 
 function Choice({
@@ -89,6 +95,38 @@ export function ProfilePanel({ account }: { account: Account }) {
         <SettingsRow title={t("Family name")} icon={UserIcon} control={field("familyName", t("Family name"))} />
         <SettingsRow title={t("Job title")} icon={BriefcaseIcon} control={field("title", t("Job title"))} />
         <SettingsRow title={t("Pronouns")} icon={TagIcon} control={field("pronouns", t("Pronouns"))} />
+      </SettingsCard>
+      <SettingsCard title={t("Presence status")}>
+        <SettingsRow
+          title={t("Status message")}
+          icon={ChatBubbleOvalLeftEllipsisIcon}
+          description={t("Shown in direct messages and channel headers.")}
+          control={
+            <TextSetting
+              label={t("Status message")}
+              value={extraText(account, "statusText")}
+              isDisabled={!account.canSave}
+              onCommit={(value) => account.save({ statusText: value })}
+            />
+          }
+        />
+        <SettingsRow
+          title={t("Status tone")}
+          icon={TagIcon}
+          control={
+            <Choice
+              label={t("Status tone")}
+              value={extraText(account, "statusTone") || "neutral"}
+              isDisabled={!account.canSave}
+              onChange={(value) => account.save({ statusTone: value })}
+              options={[
+                { value: "neutral", label: t("Available") },
+                { value: "info", label: t("Focusing") },
+                { value: "warning", label: t("Away or busy") },
+              ]}
+            />
+          }
+        />
       </SettingsCard>
       <SettingsCard title={t("Contact")}>
         <SettingsRow title={t("Email")} icon={AtSymbolIcon} description={t("Where notifications are mailed.")} control={field("email", t("Email"), "email")} />

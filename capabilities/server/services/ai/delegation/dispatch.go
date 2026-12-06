@@ -54,6 +54,8 @@ func validateTrigger(d Delegation) *platform.Error {
 		if strings.TrimSpace(d.Trigger.Object) == "" || strings.TrimSpace(d.Trigger.Field) == "" {
 			return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Choose the object and its date field")
 		}
+	case "channel":
+		return nil
 	case "schedule":
 		dur, err := time.ParseDuration(strings.TrimSpace(d.Trigger.Every))
 		if err != nil || dur < time.Minute {
@@ -515,6 +517,9 @@ func (a *Service) interestedDelegation(e platform.Event) bool {
 	if e.App == runtimeprotocol.WorkApp && s.GetSchema().GetName() == "work.question.answer" {
 		return true
 	}
+	if e.App == runtimeprotocol.WorkApp && s.GetSchema().GetName() == runtimeprotocol.SchemaMessagePost {
+		return a.interestedChannelMessage(e)
+	}
 	if len(e.Changed) == 0 || a.host == nil {
 		return false
 	}
@@ -537,6 +542,9 @@ func (a *Service) interestedDelegation(e platform.Event) bool {
 func (a *Service) listenDelegation(c platform.Caller, e platform.Event, now time.Time) *platform.Error {
 	ac := a.host.Automation(c, runtimeprotocol.AgentApp)
 	s := e.Record.GetSubmission()
+	if e.App == runtimeprotocol.WorkApp && s.GetSchema().GetName() == runtimeprotocol.SchemaMessagePost {
+		return a.listenChannelMessage(c, e, now)
+	}
 	if e.App == runtimeprotocol.WorkApp && s.GetSchema().GetName() == "work.question.answer" {
 		qid := s.GetTarget().GetId()
 		q, exists := platform.Get[runtimeprotocol.AgentQuestion](a.host.Automation(c, runtimeprotocol.WorkApp), qid)

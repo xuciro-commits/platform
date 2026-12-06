@@ -10,6 +10,7 @@ const SCENARIOS = {
     operations: { tenants: ["acceptance", "publisher"], seed: ["acceptance"] },
     builder: { tenants: ["acceptance"] },
     "i18n-grouping": { tenants: ["acceptance", "phone"] },
+    messages: { tenants: ["acceptance"] },
   },
   business: {
     crm: { tenants: ["crm"] },
@@ -93,6 +94,7 @@ export const SPEC_WEIGHT_SECONDS = {
   phone: 70,
   connector: 69,
   "i18n-grouping": 68,
+  messages: 65,
   data: 64,
   "party-upgrade": 47,
   signup: 43,

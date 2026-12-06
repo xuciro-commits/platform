@@ -227,6 +227,12 @@ PostgresListPushdownParityAndMaterialization|PostgreSQL列表下推单字段排�
 PostgresListPushdown10kDateSortWithRowACL|PostgreSQL一万行按日期排序叠加行权限与等值区间过滤满足P50不超过12毫秒
 DefinitionEpochCache80TypesSuitePerformance|挂载全量官方核心包与三百余对象类型下各定义纪元缓存与裁剪路径守住读取与工具面延迟且无内存CPU反打地鼠
 K13DefinitionEpochSurfaceCachesAndPruning|定义纪元缓存与包审阅裁剪在普通业务写入间复用并在角色策略标记翻译项目与包退役变更时立即失效且守住版本钉住约束
+K66ChannelVisibilityAndArchiveReadOnly|沟通频道五类可见性边界、组织单元私有频道准入、归档频道历史只读与个人随手记隔离
+K67ObjectCardPerViewerAuthorizationAndD5Masking|沟通流业务对象活体卡片按查看者实时重算行级权限、D5受限字段裁剪与对象详情反向提及聚合
+K68ThreadIsolationUnreadWatermarksAndReplayParity|话题回复与主消息流未读水位隔离、提及清零、定时消息确定性投递及日志重放逐字节一致
+K69EphemeralSignalsNeverTouchJournalAndExpire|正在输入与在看瞬态信号严禁写事件日志且对无权成员拒绝读取
+K70PushQuietHoursAndExternalBridgeIdempotency|移动推送遵循成员静音时段门控且外部IM桥接按事件ID幂等入站去重
+K71ChannelAgentDataEnvelopeD5RedactionHopsAndSingleQuestionLock|频道@agent统一资料块包裹、D5禁AI字段剥离与未知实体闭合及内联提问卡单次批准互斥锁
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };

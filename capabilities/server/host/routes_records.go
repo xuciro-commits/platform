@@ -191,7 +191,6 @@ func (h *Host) routesRecords(rt *routes) {
 		return view, err
 	}))
 }
-
 func (t *Tenant) objectDraftRecord(m platform.Member, record any) (any, *platform.Error) {
 	m = t.authorizationMember(m)
 	reader, _ := t.App(build.ID).(build.ConstructionDraftReader)

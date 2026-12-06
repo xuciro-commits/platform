@@ -153,6 +153,24 @@ function watchScope(path: string | null, body?: unknown): WatchScope {
   if (clean === "/v1/words") return { kind: "keys", keys: ["scope:owner:platform", "type:platform.translation"] };
   if (clean === "/v1/inbox/summary" || clean === "/v1/notifications") return { kind: "keys", keys: ["scope:notifications", "scope:owner:work", "type:work.inboxstate"] };
   if (clean === "/v1/inbox" || clean === "/v1/requests") return { kind: "keys", keys: ["scope:owner:work", "type:work.task"] };
+  if (clean === "/v1/messages/summary" || clean === "/v1/messages/sidebar" || clean === "/v1/messages/feed") {
+    return { kind: "keys", keys: ["scope:messages", "scope:owner:work", "type:work.channel", "type:work.message"] };
+  }
+  if (clean === "/v1/messages/stream") {
+    const channel = new URLSearchParams(path.split("?")[1] ?? "").get("channel");
+    return {
+      kind: "keys",
+      keys: [channel ? `scope:channel:${channel}` : "scope:messages", "scope:owner:work", "type:work.message", "type:work.poll"],
+    };
+  }
+  if (clean === "/v1/messages/object-cards") {
+    const refs = (body as { refs?: unknown } | undefined)?.refs;
+    if (Array.isArray(refs) && refs.length > 0) {
+      const types = [...new Set(refs.flatMap((ref) => (typeof ref === "string" && ref.includes("/") ? [`type:${ref.split("/")[0]}`] : [])))];
+      if (types.length > 0) return { kind: "keys", keys: types };
+    }
+    return { kind: "any" };
+  }
   if (clean === "/v1/flows") return { kind: "keys", keys: ["scope:owner:flow"] };
   if (clean === "/v1/agents" || clean === "/v1/runs" || clean === "/v1/memories") return { kind: "keys", keys: ["scope:owner:agent"] };
   if (clean.startsWith("/v1/ai-") || clean.startsWith("/v1/ai/")) return { kind: "keys", keys: ["scope:owner:ai"] };
@@ -171,6 +189,7 @@ function watchScope(path: string | null, body?: unknown): WatchScope {
       const sec = parts[3] ?? "";
       const keys = typ ? [`type:${typ}`] : [];
       if (sec === "comments") keys.push("scope:owner:relations", "scope:owner:work");
+      else if (sec === "mentions") keys.push("scope:messages", "scope:owner:work", "type:work.message");
       else if (sec === "links") keys.push("scope:owner:relations");
       else if (sec === "files") keys.push("scope:owner:files", "type:files.file");
       else return { kind: "any" };

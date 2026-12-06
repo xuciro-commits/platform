@@ -1,10 +1,10 @@
 package host
 
-import automation "platformserver/services/automate/runtime"
-
 import (
 	"platformserver/kernel/protocol"
 	"platformserver/platform"
+	automation "platformserver/services/automate/runtime"
+	"platformserver/services/work"
 )
 
 func (t *Tenant) publish(e platform.Event) {
@@ -14,20 +14,17 @@ func (t *Tenant) publish(e platform.Event) {
 }
 
 func (t *Tenant) planAcceptedEvent(e platform.Event) (protocol.AcceptedEventPlan, *platform.Error) {
-	return automation.AcceptedEventPlanner{
-		Routed: t.router().Events,
-		Effects: func(e platform.Event, names []string) ([]platform.Effect, *platform.Error) {
-			return t.eventEffects(e, names, true)
-		},
-		Apps:      t.LiveApps,
-		Listeners: t.Listeners,
-		Listener:  func(id string) platform.Listener { return t.App(id).(platform.Listener) },
-	}.Plan(e)
+	return automation.AcceptedEventPlanner{Routed: t.router().Events, Effects: func(e platform.Event, names []string) ([]platform.Effect, *platform.Error) {
+		return t.eventEffects(e, names, true)
+	}, Apps: t.LiveApps, Listeners: t.Listeners, Listener: func(id string) platform.Listener { return t.App(id).(platform.Listener) }}.Plan(e)
 }
 
 func (t *Tenant) publishAccepted(e platform.Event, plan protocol.AcceptedEventPlan) {
 	t.acted++
 	t.events = append(t.events, automation.QueuedEvent{Event: e, Hops: plan.Hops, Span: t.current(), Plan: &plan})
+	for _, sc := range work.ChangedMessageScopes(t.Projection, e) {
+		t.markChanged(true, sc)
+	}
 }
 
 func (t *Tenant) Deliveries() []protocol.Delivery { return t.AuditLog.RecentDeliveries() }

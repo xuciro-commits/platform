@@ -4,15 +4,17 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { Kbd } from "@astryxdesign/core/Kbd";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
+import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
-import { ChevronDoubleRightIcon, MagnifyingGlassIcon, SparklesIcon } from "@heroicons/react/24/outline";
+import { ChatBubbleLeftRightIcon, ChevronDoubleRightIcon, MagnifyingGlassIcon, SparklesIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
 import { Fragment, type ReactElement, type ReactNode, useState } from "react";
 import { type App, pathOf, type RailGroup } from "../apps";
 import { useCommandSearch } from "../commandScope";
 import { t } from "../i18n";
 import { AssistantPanel } from "../pages/AssistantPanel";
+import { useMessagesSummary } from "../pages/messagesModel";
 import { motionStyles } from "../pages/motion";
 import { EntityAvatar } from "../semantic";
 import { BellPopover } from "./BellPopover";
@@ -21,6 +23,8 @@ import { MemberMenu } from "./MemberMenu";
 const styles = stylex.create({
   rail: { backgroundColor: colorVars["--color-background-body"] },
   middle: { minHeight: 0, scrollbarWidth: "none" },
+  anchor: { position: "relative" },
+  unread: { position: "absolute", insetBlockStart: 0, insetInlineEnd: 0, pointerEvents: "none" },
 });
 
 const middle: RailGroup[] = ["installed", "build", "run"];
@@ -55,6 +59,9 @@ export function AppRail({
   onExpand?: () => void;
 }) {
   const searchScope = useCommandSearch();
+  const messagesSummary = useMessagesSummary();
+  const unreadMessages = messagesSummary.unreadChannels + messagesSummary.unreadDirect + messagesSummary.unreadMentions;
+  const urgentMessages = messagesSummary.unreadMentions + messagesSummary.unreadDirect;
   const { closeMobileNav } = useAppShellMobile();
   const search = (
     <Tip label={t("Search")} keys="mod+k" below={compact}>
@@ -91,6 +98,24 @@ export function AppRail({
   if (compact) {
     return (
       <HStack gap={1} vAlign="center">
+        <VStack xstyle={styles.anchor}>
+          <Tip label={unreadMessages > 0 ? `${t("Messages")} (${unreadMessages})` : t("Messages")} below>
+            <IconButton
+              label={t("Messages")}
+              variant={current.id === "messages" ? "secondary" : "ghost"}
+              icon={<Icon icon={ChatBubbleLeftRightIcon} />}
+              href="/messages/unreads"
+              onClick={closeMobileNav}
+            />
+          </Tip>
+          {unreadMessages > 0 && (
+            <StatusDot
+              variant={urgentMessages > 0 ? "accent" : "neutral"}
+              label={t("Unread")}
+              xstyle={[styles.unread, motionStyles.popEnter]}
+            />
+          )}
+        </VStack>
         {search}
         {assistant}
         {notifications}
@@ -98,18 +123,35 @@ export function AppRail({
       </HStack>
     );
   }
-  const link = (app: App, icon: ReactNode) => (
-    <Tip key={app.id} label={t(app.label)}>
-      <IconButton
-        label={t(app.label)}
-        variant={app.id === current.id ? "secondary" : "ghost"}
-        icon={icon}
-        href={pathOf(app)}
-        onClick={onExpand}
-        aria-current={app.id === current.id ? "page" : undefined}
-      />
-    </Tip>
-  );
+  const link = (app: App, icon: ReactNode) => {
+    const isMessages = app.id === "messages";
+    const tipLabel = isMessages && unreadMessages > 0 ? `${t(app.label)} (${unreadMessages})` : t(app.label);
+    const btn = (
+      <Tip key={app.id} label={tipLabel}>
+        <IconButton
+          label={t(app.label)}
+          variant={app.id === current.id ? "secondary" : "ghost"}
+          icon={icon}
+          href={pathOf(app)}
+          onClick={onExpand}
+          aria-current={app.id === current.id ? "page" : undefined}
+        />
+      </Tip>
+    );
+    if (!isMessages) return btn;
+    return (
+      <VStack key={app.id} xstyle={styles.anchor}>
+        {btn}
+        {unreadMessages > 0 && (
+          <StatusDot
+            variant={urgentMessages > 0 ? "accent" : "neutral"}
+            label={t("Unread")}
+            xstyle={[styles.unread, motionStyles.popEnter]}
+          />
+        )}
+      </VStack>
+    );
+  };
   const of = (group: RailGroup) =>
     apps
       .filter((app) => app.group === group && app.surface !== "master-data")

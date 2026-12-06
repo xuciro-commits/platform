@@ -17,6 +17,7 @@ import { navigate, usePath, useSearch } from "../router";
 type Result = Command & { subtitle?: string; auxiliaryData: { group: string } };
 type SearchResults = { query: string; items: Result[] };
 type TargetItem = Destination & { subtitle?: string; appId?: string; objectType?: string; keywords: string[] };
+type MessageSearchHit = { id: string; channel: string; channelName?: string; threadRoot?: string; body?: string };
 
 const baseCreatePrefixes = ["new ", "create ", "add "];
 
@@ -438,9 +439,10 @@ export function CommandSearch({
           shown.current = { query, items: immediate };
         }
 
-        const [objects, members] = await Promise.allSettled([
+        const [objects, members, messages] = await Promise.allSettled([
           term && prefix !== ">" && prefix !== "@" ? request<Api.Hit[]>(`/v1/search?q=${encodeURIComponent(rawBody || term)}`, { signal }) : [],
           !scoped || prefix === "@" ? request<Api.MemberOption[]>("/v1/member-directory", { signal }) : [],
+          term && !scoped ? request<MessageSearchHit[]>(`/v1/messages/search?q=${encodeURIComponent(rawBody || term)}`, { signal }).catch(() => []) : [],
         ]);
         const matchesSimple = (text: string) => text.toLocaleLowerCase().includes(rawBody.toLocaleLowerCase());
         const people = (members.status === "fulfilled" ? members.value : [])
@@ -458,7 +460,22 @@ export function CommandSearch({
           .sort((a, b) => Number(b.item.label.toLocaleLowerCase() === rawBody.toLocaleLowerCase()) - Number(a.item.label.toLocaleLowerCase() === rawBody.toLocaleLowerCase()))
           .slice(0, 8).map((hit) => destination(hit.item, t("Resources")));
         const records = unique.filter((hit) => !hit.resource).slice(0, 12).map((hit) => destination(hit.item, t("Objects")));
-        const results = [...commandGroup, ...navItems, ...secondaryCreates, ...resources, ...records, ...people];
+        const messageHits = (messages.status === "fulfilled" ? messages.value : [])
+          .slice(0, 8)
+          .map((hit) => {
+            const queryParams = new URLSearchParams({ channel: hit.channel });
+            if (hit.threadRoot) queryParams.set("thread", hit.threadRoot);
+            else queryParams.set("focus", hit.id);
+            return destination(
+              {
+                href: `/messages/channels?${queryParams.toString()}`,
+                label: (hit.body ?? "").trim().slice(0, 80) || t("Conversation"),
+                subtitle: hit.channelName ? `#${hit.channelName}` : undefined,
+              },
+              t("Messages"),
+            );
+          });
+        const results = [...commandGroup, ...navItems, ...secondaryCreates, ...resources, ...records, ...messageHits, ...people];
         if (!signal.aborted) {
           shown.current = { query, items: results };
           setFailure([

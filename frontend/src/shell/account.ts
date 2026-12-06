@@ -1,8 +1,12 @@
 import { useToast } from "@astryxdesign/core/Toast";
 import { useEffect } from "react";
-import { type Api, rememberAccount, useRead, reasonOf, send } from "../host";
+import { type Api, reasonOf, rememberAccount, send, useRead } from "../host";
 
-export type ProfileValues = Partial<Record<keyof Api.Account, unknown>>;
+export type ProfileValues = Partial<Record<keyof Api.Account, unknown>> & {
+  statusText?: string;
+  statusTone?: string;
+  statusUntil?: string;
+};
 
 export function useAccount() {
   const toast = useToast();

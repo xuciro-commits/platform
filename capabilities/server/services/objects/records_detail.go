@@ -62,6 +62,7 @@ const (
 	RecordSectionWork     = "work"
 	RecordSectionHistory  = "history"
 	RecordSectionComments = "comments"
+	RecordSectionMentions = "mentions"
 )
 
 type RecordSectionView struct {
@@ -77,6 +78,7 @@ type RecordSectionView struct {
 	Tasks      []any                        `json:"tasks,omitempty"`
 	Files      []any                        `json:"files,omitempty"`
 	Comments   []any                        `json:"comments,omitempty"`
+	Mentions   []protocol.MentionEntry      `json:"mentions,omitempty"`
 	Following  bool                         `json:"following,omitempty"`
 	Linked     []Related                    `json:"linked,omitempty"`
 	Activity   []any                        `json:"activity,omitempty"`
@@ -202,6 +204,11 @@ func (t *Owner) recordSection(m platform.Member, typ, id, section string, now ti
 		out.Refs, out.Partial = t.historyNames(m, typ, out.History, now)
 	case RecordSectionComments:
 		out.Comments, out.Following, out.Partial = t.recordComments(m, typ, id, now)
+	case RecordSectionMentions:
+		if t.RecordMentions != nil {
+			out.Mentions, out.People = t.RecordMentions(m, typ+"/"+id, now)
+			return out, nil
+		}
 	default:
 		return RecordSectionView{}, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}
 	}

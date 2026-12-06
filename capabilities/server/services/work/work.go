@@ -115,15 +115,36 @@ func New(tenant string, authorities platform.Authorities) *Work {
 			Description: "End one of your delegations.", Payload: []platform.Field{}, Roles: []string{platform.AnyMember}})
 	actions = append(actions, viewActions()...)
 	actions = append(actions, inboxTriageActions()...)
+	actions = append(actions, channelActions()...)
+	actions = append(actions, messageActions()...)
+	actions = append(actions, messageIngestExternalAction())
+	actions = append(actions, pollActions()...)
 	actions = append(actions, w.policyActions()...)
 	w.authorities = authorities
-	w.authority = authorities(tenant, ID, platform.NewCatalog(actions...), ApprovalType, QuestionType, TaskType, ViewType, ViewPreferenceType, InboxStateType, DelegationType, PolicyType)
+	w.authority = authorities(
+		tenant,
+		ID,
+		platform.NewCatalog(actions...),
+		ApprovalType,
+		QuestionType,
+		TaskType,
+		ViewType,
+		ViewPreferenceType,
+		InboxStateType,
+		ChannelType,
+		ChannelMemberType,
+		MessageType,
+		PollType,
+		ScheduledMessageType,
+		DelegationType,
+		PolicyType,
+	)
 	return w
 }
 
 func (w *Work) entities() []platform.RecordType {
 	everyone := []string{platform.AnyMember}
-	return []platform.RecordType{
+	out := []platform.RecordType{
 		{Type: ApprovalType, Title: "Approval request", Model: ApprovalRequest{},
 			Scope: platform.Scope{Participants: func(record any) []string {
 				a := record.(ApprovalRequest)
@@ -191,6 +212,10 @@ func (w *Work) entities() []platform.RecordType {
 		{Type: DelegationType, Title: "Delegation", Model: Delegation{}, Description: "A member's approvals and tasks handed to another for some days; the delegate decides for them, and the request says so.",
 			Scope: platform.Scope{Participants: func(record any) []string { d := record.(Delegation); return []string{d.From, d.To} }}},
 	}
+	out = append(out, w.channelEntities()...)
+	out = append(out, messageEntities()...)
+	out = append(out, pollEntities()...)
+	return out
 }
 
 func (w *Work) SnapshotFormat() string { return "platform.ledger.v1" }
@@ -201,7 +226,8 @@ func (w *Work) Restore(raw json.RawMessage) error { return w.authority.Restore(r
 
 func (w *Work) Manifest() platform.Manifest {
 	return platform.Manifest{ID: ID, Title: platform.BuiltinManifestTitle(ID), Version: "1", Actions: w.authority.Catalog(), Entities: w.entities(),
-		Reads: []string{"inbox", "requests", "views"}, Everyone: []string{"inbox", "requests", "views"},
+		Consumes: messageBridgeConsumptions(),
+		Reads:    []string{"inbox", "requests", "views", "messages"}, Everyone: []string{"inbox", "requests", "views", "messages"},
 		Jobs: []platform.Job{{Name: "overdue", Title: "Tell people about overdue tasks", Every: time.Minute}, {Name: "refusals", Title: "Escalate repeated business refusals", Every: time.Second}}}
 }
 
@@ -216,28 +242,35 @@ func (w *Work) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*pb.C
 		return record, err
 	}
 	return w.authority.Receive(c, s, now, nil, func() (func(*pb.ChangeRecord), *platform.Error) {
-		switch s.GetSchema().GetName() {
-		case SchemaTaskCreate:
+		schema := s.GetSchema().GetName()
+		switch {
+		case schema == SchemaTaskCreate:
 			return w.createTask(c, s, now)
-		case schemaRefusalEscalation:
+		case schema == schemaRefusalEscalation:
 			return w.escalateRefusal(c, s, now)
-		case SchemaDelegate, SchemaUndelegate:
+		case schema == SchemaDelegate || schema == SchemaUndelegate:
 			return w.delegate(c, s)
-		case SchemaViewSave, SchemaViewRemove, SchemaViewShare:
+		case schema == SchemaViewSave || schema == SchemaViewRemove || schema == SchemaViewShare:
 			return w.view(c, s, now)
-		case SchemaViewPreference:
+		case schema == SchemaViewPreference:
 			return w.viewPreference(c, s, now)
-		case SchemaInboxTriage:
+		case schema == SchemaInboxTriage:
 			return w.triageInbox(c, s, now)
-		case SchemaPolicySave, SchemaPolicyRemove:
+		case strings.HasPrefix(schema, "work.channel."):
+			return w.submitChannel(c, s, now)
+		case strings.HasPrefix(schema, "work.message.") || strings.HasPrefix(schema, "work.scheduledmessage."):
+			return w.submitMessage(c, s, now)
+		case strings.HasPrefix(schema, "work.poll."):
+			return w.submitPoll(c, s, now)
+		case schema == SchemaPolicySave || schema == SchemaPolicyRemove:
 			return w.policy(c, s)
-		case SchemaQuestionRequest:
+		case schema == SchemaQuestionRequest:
 			if w.host == nil {
 				return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_UNKNOWN_SCHEMA}
 			}
 			return w.questionRequest(c, s, now)
 		}
-		if w.host == nil || s.GetSchema().GetName() != SchemaRequest {
+		if w.host == nil || schema != SchemaRequest {
 			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_UNKNOWN_SCHEMA}
 		}
 		return w.request(c, s, now)
@@ -409,14 +442,14 @@ func (w *Work) run(c platform.Caller, r *pb.ChangeRecord, a ApprovalRequest, now
 		requester, _ := execution.Member(a.Requester)
 		_, err = execution.Attempt(execution.Caller(c, requester, a.App), held, now)
 	}
-	if err != nil {
+	if err == nil {
+		a.State = "approved"
+	} else {
 		a.State, a.Outcome = "refused", err.Error()
 		if err.Message != "" {
 			a.Outcome += ": " + err.Message
 		}
 		w.move(c, a, platform.ApprovalReturned, now)
-	} else {
-		a.State = "approved"
 	}
 	c.Put(r, a)
 	c.Notify(platform.Notification{Category: runtimeprotocol.NotificationSystem, Title: fmt.Sprintf("%s %s: %s", a.Title, a.Target, a.State), Body: a.Outcome, Ref: ApprovalType + "/" + a.ID,
@@ -571,6 +604,13 @@ func (w *Work) Read(c platform.Caller, name string) (any, *platform.Error) {
 		}
 		return out, nil
 	}
+	if name == "messages" {
+		out, _, err := platform.Find[WorkChannel](c, platform.Query{Sort: []string{"name"}})
+		if err != nil {
+			return nil, err
+		}
+		return out, nil
+	}
 	mine, _ := json.Marshal([]any{[]any{"requester", "=", c.ID}})
 	out, _, _ := platform.Find[ApprovalRequest](c, platform.Query{Domain: mine, Sort: []string{"-id"}})
 	return out, nil
@@ -581,6 +621,7 @@ func (w *Work) Run(c platform.Caller, name string, now time.Time) *platform.Erro
 		return w.runRefusalEscalations(c, now)
 	}
 	w.expireQuestions(c, now)
+	w.deliverScheduledMessages(c, now)
 	open, _ := json.Marshal([]any{[]any{"state", "=", "open"}})
 	tasks, _, _ := platform.Find[WorkTask](c, platform.Query{Domain: open})
 	for _, t := range tasks {

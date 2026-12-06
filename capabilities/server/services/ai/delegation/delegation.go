@@ -700,14 +700,22 @@ func (a *Service) delegatedMember(c platform.Caller, runNum, attNum int) (platfo
 	if len(job.EventIDs) > 0 {
 		eventID = job.EventIDs[0]
 	}
+	var chID, threadRoot string
+	if eventID != "" {
+		if ev, ok := platform.Get[DelegationEvent](c, eventID); ok && ev.Source == "channel" {
+			chID, threadRoot = ev.SourceName, ev.Link
+		}
+	}
 	member = runtimeprotocol.WithAICaller(member, &runtimeprotocol.AICaller{
-		Kind:    "delegation",
-		Name:    dlg.Name,
-		Version: dlg.Version,
-		Model:   cmp.Or(dlg.Model, "external"),
-		Event:   eventID,
-		Run:     job.RunRecordID,
-		Hops:    job.Hops + 1,
+		Kind:       "delegation",
+		Name:       dlg.Name,
+		Version:    dlg.Version,
+		Model:      cmp.Or(dlg.Model, "external"),
+		Event:      eventID,
+		Run:        job.RunRecordID,
+		Channel:    chID,
+		ThreadRoot: threadRoot,
+		Hops:       job.Hops + 1,
 	})
 	return member, true
 }

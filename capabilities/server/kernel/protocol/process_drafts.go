@@ -62,7 +62,8 @@ type ProcessStep struct {
 	Name           string                      `json:"name"`
 	Title          string                      `json:"title,omitempty"`
 	Notify         *NotificationEffect         `json:"notify,omitempty" type:"json"`
-	Kind           string                      `json:"kind" enum:"payload,query,notify,action,transform,branch,switch,foreach,while,fork,join,ask,wait,subflow,ai,compute,end,fail,break,continue"`
+	Message        *MessageEffect              `json:"message,omitempty" type:"json"`
+	Kind           string                      `json:"kind" enum:"payload,query,notify,post_message,action,transform,branch,switch,foreach,while,fork,join,ask,wait,subflow,ai,compute,end,fail,break,continue"`
 	Lane           string                      `json:"lane,omitempty" title:"Lane" help:"The lane responsible for this step"`
 	Inputs         map[string]platform.Binding `json:"inputs,omitempty" type:"json"`
 	Balance        map[string]BalanceRule      `json:"balance,omitempty" type:"json" title:"Balance" help:"Action inputs filled with the member of a role who has the fewest open records of this object in that field"`
@@ -119,6 +120,21 @@ type NotificationEffect struct {
 func (n NotificationEffect) Check() error {
 	if strings.TrimSpace(n.Title) == "" || strings.TrimSpace(n.Body) == "" || (n.Role == "") == (n.Field == "") {
 		return fmt.Errorf("A notification needs a title, message and one recipient: a role or a member field of its record")
+	}
+	return nil
+}
+
+type MessageEffect struct {
+	Channel       string   `json:"channel"`
+	Body          string   `json:"body,omitempty"`
+	IncludeRecord bool     `json:"includeRecord,omitempty"`
+	Refs          []string `json:"refs,omitempty"`
+	Mentions      []string `json:"mentions,omitempty"`
+}
+
+func (m MessageEffect) Check() error {
+	if strings.TrimSpace(m.Channel) == "" || (strings.TrimSpace(m.Body) == "" && !m.IncludeRecord && len(m.Refs) == 0) {
+		return fmt.Errorf("A channel message needs a target channel and either message text or a record reference")
 	}
 	return nil
 }
