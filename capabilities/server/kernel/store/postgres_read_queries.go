@@ -6,7 +6,7 @@ import (
 )
 
 type stateReadQueries struct {
-	tx        pgx.Tx
+	tx        stateQueries
 	operation context.Context
 }
 

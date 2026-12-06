@@ -109,4 +109,14 @@ func TestTwoLevelNavigationAndNotePageProjection(t *testing.T) {
 	if viewsClerk[0].Menu[0].Groups[0].ID != "guides" {
 		t.Fatalf("clerk remaining subgroup mismatch: %+v", viewsClerk[0].Menu[0].Groups[0])
 	}
+	if ungranted := apps.Applications([]platform.Definition{reg}); len(ungranted) != 0 {
+		t.Fatalf("application with zero visible pages must stay closed despite note entries: %+v", ungranted)
+	}
+	noteOnly := reg
+	noteOnlyApp := *reg.Application
+	noteOnlyApp.Pages = nil
+	noteOnly.Application = &noteOnlyApp
+	if noteViews := apps.Applications([]platform.Definition{noteOnly}); len(noteViews) != 1 || len(noteViews[0].Menu) == 0 {
+		t.Fatalf("note-only application with empty page list should project its menu: %+v", noteViews)
+	}
 }

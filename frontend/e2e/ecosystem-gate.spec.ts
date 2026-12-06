@@ -196,8 +196,7 @@ test("ecosystem stage 7 gate: publish, review, install, upgrade and reconcile fr
     await switchActor(page, buyerAdmin);
     await submit(page, "platform.member.grant", "platform.member", buyerAdmin.principalId, { app: "build", role: "builder" });
     await open(page, "Delivery", "Marketplace");
-    await page.getByRole("button", { name: "More actions", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Manage library", exact: true }).click();
+    await page.getByRole("button", { name: "Manage library", exact: true }).first().click();
     const library = page.getByRole("dialog", { name: "Manage library" });
     await library.getByRole("textbox", { name: /Library URL/ }).fill(new URL(catalogPath, page.url()).href);
     await library.getByRole("textbox", { name: /Library name/ }).fill("Reviewed products");

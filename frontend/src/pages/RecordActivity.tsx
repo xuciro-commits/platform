@@ -125,16 +125,16 @@ export function RecordActivity({ described, id, comments, catalog, entities }: {
     const after = text.slice(mention.end);
     const nextText = `${text.slice(0, mention.start)}${inserted}${after.startsWith(" ") ? after.slice(1) : after}`;
     const nextCaret = mention.start + inserted.length;
+    const node = inputRef.current;
+    if (node) {
+      node.value = nextText;
+      node.focus();
+      node.setSelectionRange(nextCaret, nextCaret);
+    }
     setText(nextText);
     setCaret(nextCaret);
     setActiveMention(0);
     setDismissedAt(null);
-    requestAnimationFrame(() => {
-      const node = inputRef.current;
-      if (!node) return;
-      node.focus();
-      node.setSelectionRange(nextCaret, nextCaret);
-    });
   };
   const post = async () => {
     if (!comment || !text.trim() || busy) return;

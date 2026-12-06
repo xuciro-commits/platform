@@ -215,6 +215,14 @@ export function InboxPage() {
           (directTargetKey ? directItem?.id ?? null : isSingleSurface ? null : (visible[0]?.id ?? null));
   const opened = visible.find((item) => item.id === openId) ?? (directItem?.id === openId ? directItem : null);
   const isPaneFullWidth = isSingleSurface && opened != null;
+  const autoReadKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (!opened) return;
+    const key = inboxItemKey(opened);
+    if (autoReadKey.current === key) return;
+    autoReadKey.current = key;
+    if (opened.unread) void actions.setUnread(opened, false, true);
+  }, [opened, actions]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

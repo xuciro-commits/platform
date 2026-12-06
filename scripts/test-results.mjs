@@ -1,4 +1,14 @@
-const HEAVY_HOST_RE = /Package(Upgrade|Retire|DemoSeed|DataFills)|PackagesWithTheSame|SnapshotRestorePreservesNamespaced|ImportBatchThousand|MonitoringOwnerBoundaries|DataIntegrationsAccept|MultiPackageTranslations|I18nGatePackages|OntologyDefinitionFamiliesInstall|PlatformAcceptanceVisibleOnNextRead|FunctionAuthoringPublishes|InstalledPackageContributes|BranchSavesIsolate|CapabilityContractsStandAlone|ConnectorImplementationsMatch/;
+const SERIAL_BENCH_RE = /(?:Latency|Performance)$|Pushdown10k/;
+const HEAVY_HOST_RE = /Package(Upgrade|Retire|DemoSeed|DataFills)|PackagesWithTheSame|SnapshotRestorePreservesNamespaced|ImportBatchThousand|MonitoringOwnerBoundaries|DataIntegrationsAccept|MultiPackageTranslations|I18nGatePackages|OntologyDefinitionFamiliesInstall|PlatformAcceptanceVisibleOnNextRead|FunctionAuthoringPublishes|InstalledPackageContributes|BranchSavesIsolate|CapabilityContractsStandAlone|ConnectorImplementationsMatch|(?:Latency|Performance)$|Pushdown10k/;
+
+export function splitSerialBenchTests(names, workers = 1) {
+  if (workers <= 1) return { parallel: [...names], serial: [] };
+  const parallel = [];
+  const serial = [];
+  for (const name of names) (SERIAL_BENCH_RE.test(name) ? serial : parallel).push(name);
+  serial.sort((a, b) => Number(/FullSuite/.test(a)) - Number(/FullSuite/.test(b)));
+  return { parallel, serial };
+}
 
 export function selectTests(output, pattern = "") {
   const filter = new RegExp(pattern);

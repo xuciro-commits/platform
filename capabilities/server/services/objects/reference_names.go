@@ -4,12 +4,21 @@ import (
 	"encoding/json"
 	"maps"
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
+	"platformserver/kernel/protocol"
 	"platformserver/kernel/records"
 	"platformserver/platform"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 )
+
+func staticFieldReadAuth(info platform.RecordTypeInfo) bool {
+	if strings.HasPrefix(info.Type, "build.") || info.Type == "enterprise.element" || info.Type == protocol.KnowledgeDocumentType || len(info.Derived) > 0 {
+		return false
+	}
+	return !slices.ContainsFunc(info.Fields, func(f platform.FieldInfo) bool { return f.AliasOf != "" })
+}
 
 func (t *Owner) referenceNames(m platform.Member, typ string, rows []any, now time.Time) (map[string]map[string]string, bool) {
 	if len(rows) == 0 {
@@ -19,10 +28,34 @@ func (t *Owner) referenceNames(m platform.Member, typ string, rows []any, now ti
 	if !ok {
 		return nil, false
 	}
+	fields := referenceFields(source)
+	if len(fields) == 0 {
+		return nil, false
+	}
 	m = t.authorizationMember(m)
 	caller := t.caller(m, source.App)
 	byField := map[string]map[string]bool{}
-	fields := referenceFields(source)
+	if staticFieldReadAuth(source) {
+		visible := caller.Authorize(platform.AuthzRequest{Principal: caller.ID, Tenant: caller.Tenant, Kind: "read", Type: typ, Fields: fields}, now)
+		if visible.Allow {
+			allowed := slices.DeleteFunc(slices.Clone(fields), func(name string) bool { return slices.Contains(visible.Withheld, name) })
+			for _, row := range rows {
+				value := reflect.ValueOf(row)
+				if value.Type() != source.Go {
+					continue
+				}
+				for _, name := range allowed {
+					if id := records.BusinessField(source, value, name); id != "" {
+						if byField[name] == nil {
+							byField[name] = map[string]bool{}
+						}
+						byField[name][id] = true
+					}
+				}
+			}
+			return t.nameReferences(m, source, byField, now)
+		}
+	}
 	ids := make([]string, len(fields))
 	for _, row := range rows {
 		value := reflect.ValueOf(row)
@@ -192,11 +225,20 @@ func (t *Owner) nameReferences(m platform.Member, source platform.RecordTypeInfo
 				partial = partial || (refusal.Code != pb.ErrorCode_ERROR_CODE_POLICY_DENIED && refusal.Code != pb.ErrorCode_ERROR_CODE_NOT_FOUND)
 				continue
 			}
+			staticOK := false
+			if staticFieldReadAuth(info) {
+				d := caller.Authorize(platform.AuthzRequest{Principal: caller.ID, Tenant: caller.Tenant, Kind: "read", Type: target, Fields: []string{info.Display}}, now)
+				staticOK = d.Allow && len(d.Withheld) == 0
+			}
 			for _, row := range page.Records {
 				value := reflect.ValueOf(row)
 				id := value.Field(0).Interface().(platform.Record).ID
-				decision := caller.Authorize(platform.AuthzRequest{Principal: caller.ID, Tenant: caller.Tenant, Kind: "read", Type: target, Record: id, Fields: []string{info.Display}}, now)
-				if decision.Allow && len(decision.Withheld) == 0 {
+				okDisplay := staticOK
+				if !okDisplay && !staticFieldReadAuth(info) {
+					decision := caller.Authorize(platform.AuthzRequest{Principal: caller.ID, Tenant: caller.Tenant, Kind: "read", Type: target, Record: id, Fields: []string{info.Display}}, now)
+					okDisplay = decision.Allow && len(decision.Withheld) == 0
+				}
+				if okDisplay {
 					if name := records.BusinessField(info, value, info.Display); name != "" {
 						labels[target][id] = name
 					}

@@ -302,6 +302,7 @@ await withPostgres(async pg => {
       ...process.env,
       PLATFORM_BENCH_DATABASE: urls[0],
       PLATFORM_BENCH_DATABASES: urls.join(","),
+      PLATFORM_TEST_PG_CONTAINER: pg.name,
     });
     return;
   }

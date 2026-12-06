@@ -121,6 +121,9 @@ func applicationView(definition platform.Definition, visible map[platform.AssetR
 				Description: page.Description, Object: page.Object.Name})
 		}
 	}
+	if len(application.Pages) > 0 && len(pages) == 0 {
+		return view
+	}
 	view.Menu = applicationMenu(application.Groups, pages)
 	json.Unmarshal(application.Dashboard, &view.Dashboard)
 	return view

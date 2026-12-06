@@ -274,7 +274,8 @@ export function RecordLines({ parent, id, set, child, canAddRows, canEditRows }:
     if (lines.length === 0) return;
     const prev = draftsRef.current;
     const activeDraftIdx = active ? prev.findIndex((d) => d.key === active.row) : -1;
-    const startRow = activeDraftIdx >= 0 ? activeDraftIdx : prev.length;
+    let startRow = activeDraftIdx >= 0 ? activeDraftIdx : prev.length;
+    if (activeDraftIdx < 0 && startRow > 0 && !hasContent(prev[startRow - 1], editableFields)) startRow -= 1;
     const next = prev.map((d) => ({ ...d, values: { ...d.values }, raw: { ...d.raw }, names: { ...d.names }, errors: { ...d.errors } }));
     while (next.length < startRow + lines.length) next.push(emptyDraft());
     lines.forEach((cells, r) => {

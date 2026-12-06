@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	pgx "github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"slices"
 	"sync"
 	"time"
@@ -23,7 +24,7 @@ const (
 
 type postgresStateRead struct {
 	mu              sync.Mutex
-	tx              pgx.Tx
+	conn            *pgxpool.Conn
 	ctx             context.Context
 	tenant          string
 	position        int64
@@ -45,15 +46,24 @@ func (j *Postgres) BeginStateReadAtLeast(ctx context.Context, tenant string, min
 }
 
 func (j *Postgres) beginStateRead(ctx context.Context, tenant string, expected int64, atLeast bool) (StateReadView, error) {
-	tx, err := j.readPool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	conn, err := j.readPool.Acquire(ctx)
 	if err != nil {
 		return nil, err
 	}
-	v := &postgresStateRead{tx: tx, ctx: ctx, tenant: tenant, totals: &j.totals}
-	if err = tx.QueryRow(ctx, `select seq from runtime_tenants where tenant=$1`, tenant).Scan(&v.position); err == nil {
-		if (!atLeast && v.position != expected) || (atLeast && v.position < expected) {
-			err = &StatePositionError{Tenant: tenant, Position: v.position, Applied: expected}
-		}
+	v := &postgresStateRead{conn: conn, ctx: ctx, tenant: tenant, totals: &j.totals}
+	var batch pgx.Batch
+	batch.Queue(`begin isolation level repeatable read read only`)
+	batch.Queue(`select seq from runtime_tenants where tenant=$1`, tenant)
+	br := conn.SendBatch(ctx, &batch)
+	_, err = br.Exec()
+	if err == nil {
+		err = br.QueryRow().Scan(&v.position)
+	}
+	if closeErr := br.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil && ((!atLeast && v.position != expected) || (atLeast && v.position < expected)) {
+		err = &StatePositionError{Tenant: tenant, Position: v.position, Applied: expected}
 	}
 	if err != nil {
 		_ = v.Close()
@@ -80,7 +90,8 @@ func (v *postgresStateRead) closeLocked() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	err := v.tx.Rollback(ctx)
+	_, err := v.conn.Exec(ctx, `rollback`)
+	v.conn.Release()
 	if errors.Is(err, pgx.ErrTxClosed) {
 		return nil
 	}
@@ -101,7 +112,7 @@ func readState[T any](v *postgresStateRead, ctx context.Context, tenant string, 
 		_ = v.closeLocked()
 		return zero, fmt.Errorf("state read belongs to tenant %s", v.tenant)
 	}
-	value, err := read(stateReadQueries{tx: v.tx, operation: v.ctx})
+	value, err := read(stateReadQueries{tx: v.conn, operation: v.ctx})
 	if err != nil {
 		_ = v.closeLocked()
 	}

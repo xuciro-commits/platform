@@ -100,7 +100,7 @@ export function ActionDialog({ action, described, heading, confirm, id, revision
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
       const root = formRef.current;
-      if (!root) return;
+      if (!root || root.contains(document.activeElement)) return;
       const focusable = root.querySelector<HTMLElement>(
         "input:not([role=combobox]):not([disabled]):not([type=hidden]), textarea:not([disabled])",
       );
@@ -143,7 +143,9 @@ export function ActionDialog({ action, described, heading, confirm, id, revision
     }
     if (owned) payload.project = effectiveProject;
     const space = projectList.find((entry) => entry.id === effectiveProject)?.name;
-    const named = (owned || action.target.startsWith("build.")) && typeof values.name === "string" ? (space && space !== "workspace" ? `${space}.${values.name}` : values.name) : undefined;
+    const rawName = typeof values.name === "string" ? values.name.trim() : "";
+    const slugNamed = rawName !== "" && described?.display !== "name" && /^[a-z0-9][a-z0-9._-]*$/.test(rawName);
+    const named = (owned || action.target.startsWith("build.") || slugNamed) && rawName !== "" ? (space && space !== "workspace" ? `${space}.${rawName}` : rawName) : undefined;
     const autoNamed = !id && Boolean(described?.naming) && action.schema === `${described?.type}.create`;
     const target = autoNamed ? "" : (id ?? named ?? `${action.idPrefix ?? ""}${crypto.randomUUID()}`);
     try {

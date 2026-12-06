@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { classifySpeeds, extractTimings, filterSmallTests, selectTests, shardTests, summarizeGo, testGate } from "./test-results.mjs";
+import { classifySpeeds, extractTimings, filterSmallTests, selectTests, shardTests, splitSerialBenchTests, summarizeGo, testGate } from "./test-results.mjs";
 
 import { testPurpose } from "./test-purposes.mjs";
 import { createTestProgress } from "./test-progress.mjs";
@@ -69,6 +69,14 @@ test("sharding balances test durations, filters small tier and classifies S/M/L"
   assert.equal(tiers.small, 2);
   assert.equal(tiers.medium, 2);
   assert.deepEqual(tiers.slow, [["TestSlow", 6000]]);
+  assert.deepEqual(splitSerialBenchTests(["TestInvariantK1", "TestPostgresMemberAdd5000Latency", "TestPostgresListPushdown10kDateSortWithRowACL", "TestDefinitionEpochCache80TypesSuitePerformance"], 4), {
+    parallel: ["TestInvariantK1"],
+    serial: ["TestPostgresMemberAdd5000Latency", "TestPostgresListPushdown10kDateSortWithRowACL", "TestDefinitionEpochCache80TypesSuitePerformance"],
+  });
+  assert.deepEqual(splitSerialBenchTests(["TestPostgresMemberAdd5000Latency", "TestPostgresListPushdown10kDateSortWithRowACL"], 4), {
+    parallel: [],
+    serial: ["TestPostgresMemberAdd5000Latency", "TestPostgresListPushdown10kDateSortWithRowACL"],
+  });
 });
 
 test("timed command records actual elapsed time and preserves failure exit code", () => {

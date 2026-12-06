@@ -84,14 +84,6 @@ export function InboxItemPane({
   onClose: () => void;
   isFullWidth: boolean;
 }) {
-  const marked = useRef(new Set<string>());
-  useEffect(() => {
-    const key = inboxItemKey(item);
-    if (!item.unread || marked.current.has(key)) return;
-    marked.current.add(key);
-    void actions.setUnread(item, false, true);
-  }, [item, actions]);
-
   const task = item.task;
   const gutter = useGutter();
   const canToggleUnread = actions.canTriage && (item.kind === "notification" || Boolean(item.note));

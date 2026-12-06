@@ -95,7 +95,7 @@ function RecordReferenceInput({ type, id, name, label, description, required, fo
         return withCreate([], createLabelRef.current);
       }
     };
-    return { bootstrap: () => find(""), search: find };
+    return { bootstrap: async () => { const rows = await find(""); return lastQueryRef.current ? [] : rows; }, search: find };
   }, [type]);
   const selection = id ? { id, label: name ?? (picked?.id === id ? picked.label : known || id) } : null;
   const handleCreated = async (createdId: string) => {
@@ -124,6 +124,7 @@ function RecordReferenceInput({ type, id, name, label, description, required, fo
       controlXstyle={control}
       hasAutoFocus={focused}
       hasEntriesOnFocus
+      debounceMs={0}
       maxMenuItems={11}
       placeholder={t("Find a record")}
       emptySearchText={searchFailed ? t("Records could not be searched") : t("No matching records")}

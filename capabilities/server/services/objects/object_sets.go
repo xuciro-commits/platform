@@ -562,6 +562,7 @@ func (r *setRead) loadObjects(node *setNode, w Window) (RecordPage, *platform.Er
 	out := RecordPage{Records: make([]any, len(page)), Total: total, Partial: matched > total}
 	ids := make([]string, 0, len(page))
 	narrower := t.narrowerIn(store, m, r.now, true)
+	var formatChecked map[string]bool
 	for i, v := range page {
 		record := r.narrowRecord(read, narrower, v)
 		if w.Project != nil {
@@ -570,7 +571,7 @@ func (r *setRead) loadObjects(node *setNode, w Window) (RecordPage, *platform.Er
 		out.Records[i] = record
 		ids = append(ids, records.Header(v).ID)
 		if w.Format {
-			if formats := t.recordFormats(store, r.c, read.entity, records.Header(v).ID, out.Records[i], r.now, true); len(formats) > 0 {
+			if formats := t.recordFormats(store, r.c, read.entity, records.Header(v).ID, out.Records[i], r.now, true, &formatChecked); len(formats) > 0 {
 				if out.Formats == nil {
 					out.Formats = map[string]map[string]platform.FieldFormat{}
 				}

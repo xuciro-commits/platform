@@ -75,8 +75,8 @@ test("blank tenant: an administrator installs CRM from the marketplace after rev
   await expect(page.getByRole("listitem").filter({ hasText: /^CRM/ })).toContainText("active");
   const access = page.getByRole("dialog", { name: "Who can use it" });
   await expect(access).toContainText("Installing grants no access.");
-  await expect(access).toContainText("Nobody holds a role in CRM, Places, Business partners yet");
-  for (const app of ["CRM", "Places", "Business partners"]) {
+  await expect(access).toContainText("Nobody holds a role in CRM, Places, Item master, Business partners, Units of measure yet");
+  for (const app of ["CRM", "Places", "Item master", "Business partners", "Units of measure"]) {
     await expect(access.getByRole("combobox", { name: `Role in ${app}`, exact: true })).toBeVisible();
   }
   await expect(access.getByRole("button", { name: "People", exact: true })).toContainText("(you)");

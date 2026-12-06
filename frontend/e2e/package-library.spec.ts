@@ -27,8 +27,7 @@ test("library tenant: a remote catalog lists its package beside the built-in ind
   try {
     await signIn(page, "admin-1 · library");
     await open(page, "Delivery", "Marketplace");
-    await page.getByRole("button", { name: "More actions", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Manage library", exact: true }).click();
+    await page.getByRole("button", { name: "Manage library", exact: true }).first().click();
     const manager = page.getByRole("dialog", { name: "Manage library" });
     await expect(manager.getByText("Official", { exact: true })).toBeVisible();
     await expect(manager.getByRole("button", { name: "Add official library", exact: true })).toHaveCount(0);

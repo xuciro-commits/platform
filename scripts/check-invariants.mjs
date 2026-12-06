@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { begin, measure, note } from "./timing.mjs";
 import { testPurpose } from "./test-purposes.mjs";
 import { createTestProgress } from "./test-progress.mjs";
-import { classifySpeeds, extractTimings, filterSmallTests, selectTests, shardTests, summarizeGo, testGate } from "./test-results.mjs";
+import { classifySpeeds, extractTimings, filterSmallTests, selectTests, shardTests, splitSerialBenchTests, summarizeGo, testGate } from "./test-results.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const server = root + "capabilities/server";
@@ -109,8 +109,9 @@ const run = (name, args, cwd, expected = [], collectTimings = false, env = proce
   });
   child.stderr.on("data", chunk => appendFileSync(errLog, chunk));
 });
-const shards = shardTests(tests, known, workers);
-emit("选择 " + tests.length + " 项不变量 / " + shards.length + " 个分片");
+const { parallel: parallelTests, serial: serialBench } = splitSerialBenchTests(tests, workers);
+const shards = shardTests(parallelTests, known, workers);
+emit("选择 " + tests.length + " 项不变量 / " + shards.length + " 个并发分片" + (serialBench.length ? ` + ${serialBench.length} 项独占基准` : ""));
 await Promise.all(shards.map((batch, idx) => {
   const shardEnv = benchDatabases[idx] ? { ...process.env, PLATFORM_BENCH_DATABASE: benchDatabases[idx] } : process.env;
   return run(`host shard ${idx + 1}/${shards.length}`, ["tool", "test2json", "-t", "-p", "platformserver/host", binary, "-test.v", "-test.run", `^(${batch.join("|")})$`, "-test.count", "1", "-test.timeout", "10m"], pkg, batch, true, shardEnv);
@@ -120,6 +121,32 @@ if (!pattern) {
     .split("\n").filter(name => name.trim() && name !== "platformserver/host");
   emit("非宿主测试包：" + packages.length + " 个（全部执行，不受 Small 耗时过滤）");
   if (packages.length) await run("other server packages", ["test", "-json", "-count=1", ...packages], server);
+}
+const pgContainer = process.env.PLATFORM_TEST_PG_CONTAINER || "";
+if (serialBench.length && pgContainer && benchDatabases.length) {
+  for (const url of benchDatabases) {
+    const dbName = new URL(url).pathname.slice(1);
+    if (dbName) try { execFileSync("docker", ["exec", pgContainer, "dropdb", "-U", "postgres", "--if-exists", "--force", dbName], { stdio: "ignore", timeout: 30_000 }); } catch {}
+  }
+}
+for (let idx = 0; idx < serialBench.length; idx++) {
+  const name = serialBench[idx];
+  let dbUrl = benchDatabases[0] || process.env.PLATFORM_BENCH_DATABASE || "";
+  let tempDb = "";
+  if (pgContainer && dbUrl) {
+    tempDb = `trunk_bench_serial_${idx}`;
+    const u = new URL(dbUrl);
+    u.pathname = `/${tempDb}`;
+    dbUrl = u.toString();
+    try { execFileSync("docker", ["exec", pgContainer, "dropdb", "-U", "postgres", "--if-exists", "--force", tempDb], { stdio: "ignore", timeout: 30_000 }); } catch {}
+    execFileSync("docker", ["exec", pgContainer, "createdb", "-U", "postgres", tempDb], { stdio: "ignore", timeout: 30_000 });
+    try { execFileSync("docker", ["exec", pgContainer, "psql", "-X", "-U", "postgres", "-d", "postgres", "-Atc", "CHECKPOINT"], { stdio: "ignore", timeout: 30_000 }); } catch {}
+  }
+  const benchEnv = dbUrl ? { ...process.env, PLATFORM_BENCH_DATABASE: dbUrl } : process.env;
+  await run(`host serial bench ${idx + 1}/${serialBench.length}`, ["tool", "test2json", "-t", "-p", "platformserver/host", binary, "-test.v", "-test.run", `^${name}$`, "-test.count", "1", "-test.timeout", "10m"], pkg, [name], true, benchEnv);
+  if (pgContainer && tempDb) {
+    try { execFileSync("docker", ["exec", pgContainer, "dropdb", "-U", "postgres", "--if-exists", "--force", tempDb], { stdio: "ignore", timeout: 30_000 }); } catch {}
+  }
 }
 const mergedTimings = { ...known, ...measured };
 writeFileSync(timings, JSON.stringify(mergedTimings));

@@ -23,7 +23,7 @@ func (b *sqlBuilder) containsJSON(path []string, leaf any, inNot bool) string {
 			obj = map[string]any{path[i]: obj}
 		}
 		raw, _ := json.Marshal(obj)
-		return fmt.Sprintf("coalesce((query -> 'value') @> %s::jsonb, false)", b.arg(raw))
+		return fmt.Sprintf("((query -> 'value') @> %s::jsonb)", b.arg(raw))
 	}
 	var obj any = leaf
 	for i := len(path) - 1; i >= 0; i-- {
@@ -45,7 +45,7 @@ func (b *sqlBuilder) scalarExpr(path []string, kind string, nullable, emptyIsNul
 	}
 	var rawText string
 	if len(path) == 2 && path[0] == "value" {
-		rawText = fmt.Sprintf("(query -> 'value' ->> %s::text)", b.arg(path[1]))
+		rawText = fmt.Sprintf("jsonb_extract_path_text(query, 'value', %s::text)", b.arg(path[1]))
 	} else {
 		rawText = fmt.Sprintf("(query #>> %s::text[])", b.arg(path))
 	}
@@ -181,6 +181,13 @@ func (b *sqlBuilder) predicateSQL(p StatePredicate, inNot bool) (string, error) 
 		}
 		switch p.Kind {
 		case "text":
+			if len(p.Values) <= 4 {
+				parts := make([]string, 0, len(p.Values))
+				for _, v := range p.Values {
+					parts = append(parts, fmt.Sprintf("%s = %s::text", lhs, b.arg(v)))
+				}
+				return wrapTwoValued(strings.Join(parts, " or "), p.Nullable || p.EmptyIsNull), nil
+			}
 			return wrapTwoValued(fmt.Sprintf("%s = any(%s::text[])", lhs, b.arg(p.Values)), p.Nullable || p.EmptyIsNull), nil
 		case "number":
 			return wrapTwoValued(fmt.Sprintf("%s = any((%s::text[])::double precision[])", lhs, b.arg(p.Values)), p.Nullable), nil
@@ -248,8 +255,10 @@ func stateWindowPushed(ctx context.Context, db stateQueries, tenant, typ string,
 	b := &sqlBuilder{}
 	tenantArg := b.arg(tenant)
 	typeArg := b.arg(typ)
-	archArg := b.arg(window.Archived)
-	baseWhere := fmt.Sprintf(`tenant=%s and type=%s and (%s::boolean or not coalesce((query -> 'value') @> '{"archived":true}'::jsonb, false))`, tenantArg, typeArg, archArg)
+	baseWhere := fmt.Sprintf(`tenant=%s and type=%s`, tenantArg, typeArg)
+	if !window.Archived {
+		baseWhere += ` and not coalesce(query @> '{"value":{"archived":true}}'::jsonb, false)`
+	}
 	snapJoin := ""
 	if snapshot != nil {
 		snapArg := b.arg(*snapshot)
