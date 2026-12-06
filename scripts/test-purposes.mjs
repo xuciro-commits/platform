@@ -233,6 +233,10 @@ K68ThreadIsolationUnreadWatermarksAndReplayParity|话题回复与主消息流未
 K69EphemeralSignalsNeverTouchJournalAndExpire|正在输入与在看瞬态信号严禁写事件日志且对无权成员拒绝读取
 K70PushQuietHoursAndExternalBridgeIdempotency|移动推送遵循成员静音时段门控且外部IM桥接按事件ID幂等入站去重
 K71ChannelAgentDataEnvelopeD5RedactionHopsAndSingleQuestionLock|频道@agent统一资料块包裹、D5禁AI字段剥离与未知实体闭合及内联提问卡单次批准互斥锁
+Stage10MessagingContractsAndQuietHours|推送与外部IM桥接契约结构及成员免打扰时段跨午夜窗口判定一致
+ChannelAgentFailClosedD5AndOrgUnit|频道智能体对未知实体默认失败关闭、剥离D5禁AI字段并校验组织单元私密频道准入
+MessagePayloadIncludesLiveRecordRefAndDeterministicID|自动化投递频道消息携带活体业务单据引用并生成确定性消息标识
+MessagesReadViewsSecurityAndEphemeralTTL|沟通读写视图、归档只读、搜索转义与瞬态信号过期清理满足可见性隔离
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };
