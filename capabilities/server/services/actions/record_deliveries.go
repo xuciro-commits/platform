@@ -17,9 +17,12 @@ func (o *Outbox) RecordDeliveries(target string, _ time.Time) []objects.RecordDe
 }
 
 func (o *Outbox) CopyTo(to *Outbox) {
-	var effects []Queued
-	for _, effect := range o.Select(nil) {
-		effects = append(effects, Queued{Effect: effect.Effect, Since: effect.Since})
+	effects := o.Select(nil)
+	if len(effects) == 0 && to.OnChange == nil && len(to.all) == 0 {
+		return
+	}
+	for i, effect := range effects {
+		effects[i] = Queued{Effect: effect.Effect, Since: effect.Since}
 	}
 	to.Restore(effects)
 }

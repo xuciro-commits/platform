@@ -3,6 +3,9 @@ package runtime
 func (b *WorkBoard) ForkInto(view *WorkBoard) {
 	b.Lock()
 	defer b.Unlock()
+	if view.Queues == nil {
+		view.Queues = make(map[string][]*Task, len(b.Queues))
+	}
 	clone := func(tasks []*Task) []*Task {
 		out := make([]*Task, len(tasks))
 		for i, task := range tasks {

@@ -131,10 +131,10 @@ func (t *Tenant) forkReadOwners(ctx context.Context, cloneOwners bool) (*Tenant,
 	view.Sequences.Restore(t.Sequences.Clone())
 	view.staged = compute.NewChannel(t.ID, view.files)
 	view.staged.Restore(t.staged.Snapshot())
+	t.outbound.CopyTo(&view.outbound)
+	t.work.ForkInto(&view.work)
 	if cloneOwners {
 		view.ConnectorRoster, view.Committed = t.ConnectorRoster.Fork(), t.Committed.Fork()
-		t.outbound.CopyTo(&view.outbound)
-		t.work.ForkInto(&view.work)
 		view.Projection = t.Projection.ForkRecords()
 		view.definitions, view.disabledOwners = slices.Clone(t.definitions), maps.Clone(t.disabledOwners)
 		view.releases.Restore(t.releases.SnapshotState())
