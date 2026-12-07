@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"platformserver/platform"
+	"slices"
 )
 
 func LegacyViewpoint(grid string) string {
@@ -41,15 +43,83 @@ func (v *View) UnmarshalJSON(raw []byte) error {
 func (e *Enterprise) Authority() platform.Authority { return e.authority }
 
 func (e *Enterprise) Fork(authority platform.Authority) (platform.Service, error) {
-	raw, err := e.AcceptedState()
-	if err != nil {
-		return nil, err
+	e.mu.Lock()
+	model := cloneModel(e.model)
+	actions := e.actions
+	e.mu.Unlock()
+	if actions != nil {
+		actions = actions.CloneActions()
 	}
-	fork := &Enterprise{tenant: e.tenant, authority: authority, authorities: e.authorities}
-	if err := fork.ApplyAcceptedState(raw); err != nil {
-		return nil, err
+	return &Enterprise{tenant: e.tenant, model: model, actions: actions, authority: authority, authorities: e.authorities}, nil
+}
+
+func cloneAny(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		return cloneMap(x)
+	case []any:
+		out := make([]any, len(x))
+		for i, item := range x {
+			out[i] = cloneAny(item)
+		}
+		return out
+	default:
+		return v
 	}
-	return fork, nil
+}
+
+func cloneMap(src map[string]any) map[string]any {
+	if src == nil {
+		return nil
+	}
+	out := make(map[string]any, len(src))
+	for k, v := range src {
+		out[k] = cloneAny(v)
+	}
+	return out
+}
+
+func cloneModel(m Model) Model {
+	out := Model{
+		UAF:         m.UAF,
+		Scale:       m.Scale,
+		Kinds:       slices.Clone(m.Kinds),
+		TenantLinks: slices.Clone(m.TenantLinks),
+	}
+	if m.Elements != nil {
+		out.Elements = make([]Element, len(m.Elements))
+		for i, el := range m.Elements {
+			el.Periods = slices.Clone(el.Periods)
+			el.Properties = cloneMap(el.Properties)
+			out.Elements[i] = el
+		}
+	}
+	if m.Relationships != nil {
+		out.Relationships = make([]Relationship, len(m.Relationships))
+		for i, rel := range m.Relationships {
+			rel.Periods = slices.Clone(rel.Periods)
+			out.Relationships[i] = rel
+		}
+	}
+	if m.Views != nil {
+		out.Views = make([]View, len(m.Views))
+		for i, view := range m.Views {
+			view.Elements = slices.Clone(view.Elements)
+			view.Layout = maps.Clone(view.Layout)
+			view.Context = slices.Clone(view.Context)
+			view.Pins = slices.Clone(view.Pins)
+			out.Views[i] = view
+		}
+	}
+	if m.Calendars != nil {
+		out.Calendars = make([]platform.Calendar, len(m.Calendars))
+		for i, cal := range m.Calendars {
+			cal.Workdays = slices.Clone(cal.Workdays)
+			cal.Holidays = slices.Clone(cal.Holidays)
+			out.Calendars[i] = cal
+		}
+	}
+	return out
 }
 
 func (e *Enterprise) AcceptedState() (json.RawMessage, error) {

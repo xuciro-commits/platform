@@ -347,13 +347,22 @@ func clone(m *platform.Member) platform.Member {
 	return out
 }
 
+var (
+	consoleRoles       = []string{Admin, runtimeprotocol.Auditor, "confidential", "restricted"}
+	consoleReads       = []string{"members", "member-directory", "tenant", "account", "audit", "deliveries", "work", "connectors", "settings", "notifications", "endpoints", "effects", "health", "personal-reads", "permissions", "access", "access-requests", "packages", "contributions", "credentials", "markings", "support-grants"}
+	consoleReadSources = map[string]string{"members": "record", "member-directory": "record", "tenant": "record", "account": "record", "audit": "record", "deliveries": "record", "connectors": "record", "settings": "record", "endpoints": "record", "health": "record", "personal-reads": "record", "permissions": "record", "access": "record", "access-requests": "record", "packages": "record", "credentials": "record", "contributions": "record", "markings": "record", "support-grants": "record"}
+	consoleEveryone    = []string{"notifications", "member-directory", "tenant", "account", "markings", "access-requests"}
+	consoleInputs      = map[string]bool{"heartbeat": false}
+	consoleSettings    = tenantSettings()
+)
+
 func (d *Console) Manifest() platform.Manifest {
-	return platform.Manifest{ID: PlatformApp, Title: platform.BuiltinManifestTitle(PlatformApp), Version: "1", Actions: d.authority.Catalog(), Roles: []string{Admin, runtimeprotocol.Auditor, "confidential", "restricted"},
+	return platform.Manifest{ID: PlatformApp, Title: platform.BuiltinManifestTitle(PlatformApp), Version: "1", Actions: d.authority.Catalog(), Roles: consoleRoles,
 		Entities:    []platform.RecordType{d.ConsolePackages.ListingType()},
-		Reads:       []string{"members", "member-directory", "tenant", "account", "audit", "deliveries", "work", "connectors", "settings", "notifications", "endpoints", "effects", "health", "personal-reads", "permissions", "access", "access-requests", "packages", "contributions", "credentials", "markings", "support-grants"},
-		ReadSources: map[string]string{"members": "record", "member-directory": "record", "tenant": "record", "account": "record", "audit": "record", "deliveries": "record", "connectors": "record", "settings": "record", "endpoints": "record", "health": "record", "personal-reads": "record", "permissions": "record", "access": "record", "access-requests": "record", "packages": "record", "credentials": "record", "contributions": "record", "markings": "record", "support-grants": "record"},
-		Everyone:    []string{"notifications", "member-directory", "tenant", "account", "markings", "access-requests"}, Inputs: map[string]bool{"heartbeat": false},
-		Settings: tenantSettings()}
+		Reads:       consoleReads,
+		ReadSources: consoleReadSources,
+		Everyone:    consoleEveryone, Inputs: consoleInputs,
+		Settings: consoleSettings}
 }
 
 func (d *Console) Declarations() []*pb.AuthorityDeclaration { return d.authority.Declarations() }
@@ -371,21 +380,37 @@ func (d *Console) Fork(authority platform.Authority) (platform.Service, error) {
 	} else if err := d.syncJSONChunksLocked(); err != nil {
 		return nil, err
 	}
-	policies := d.ConsolePolicies.SnapshotState()
 	credentials := d.Credentials.SnapshotState()
-
-	fork, _ := newBlankConsole(d.tenant, d.authorities, d.newOwners)
-	fork.initialSeats = d.initialSeats
-	fork.authority, fork.host = authority, d.host
-	fork.ConsolePackages = d.ConsolePackages.ForkPackages()
+	var forkedPolicies runtimeprotocol.ConsolePolicies
+	if fp, ok := d.ConsolePolicies.(interface {
+		ForkPolicies() runtimeprotocol.ConsolePolicies
+	}); ok {
+		forkedPolicies = fp.ForkPolicies()
+	} else {
+		policies := d.ConsolePolicies.SnapshotState()
+		owners := d.newOwners(d.tenant)
+		forkedPolicies = owners.Policies
+		forkedPolicies.Restore(policies)
+		forkedPolicies.Attach(d.host)
+	}
+	fork := &Console{
+		tenant:          d.tenant,
+		newOwners:       d.newOwners,
+		initialSeats:    d.initialSeats,
+		authority:       authority,
+		authorities:     d.authorities,
+		host:            d.host,
+		ConsolePolicies: forkedPolicies,
+		ConsolePackages: d.ConsolePackages.ForkPackages(),
+		Credentials:     NewCredentials(d.tenant),
+		sessions:        sessionTable{seen: map[string]map[string]*runtimeprotocol.Session{}, revoked: map[string]bool{}},
+	}
 	fork.members = d.members.Fork()
 	fork.subjects = d.subjects.Fork()
 	fork.profiles = d.profiles.Fork()
 	fork.membersJSON = d.membersJSON
 	fork.subjectsJSON = d.subjectsJSON
 	fork.profilesJSON = d.profilesJSON
-	fork.ConsolePolicies.Restore(policies)
-	fork.ConsolePolicies.Attach(d.host)
 	if credentials != nil {
 		fork.Credentials.Restore(credentials)
 	}

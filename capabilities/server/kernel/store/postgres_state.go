@@ -85,7 +85,9 @@ func (j *Postgres) InitializeState(ctx context.Context, tenant string, position 
 		now := time.Now().UnixNano()
 		prev := j.lastAnalyzeNano.Load()
 		if now-prev >= int64(5*time.Second) && j.lastAnalyzeNano.CompareAndSwap(prev, now) {
-			_, _ = j.pool.Exec(ctx, `analyze runtime_records`)
+			_, _ = j.pool.Exec(ctx, `vacuum analyze runtime_records, runtime_history, runtime_results, runtime_changes, journal`)
+		} else {
+			_, _ = j.pool.Exec(ctx, `vacuum runtime_records`)
 		}
 	}
 	return nil

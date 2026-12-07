@@ -31,6 +31,21 @@ func NewPolicies() *Policies {
 	return &Policies{roles: map[string]*platform.CustomRole{}, policies: map[string]*platform.PolicyRecord{}, teams: map[string]*platform.Team{}, projects: map[string]*platform.BuildProject{}, markings: map[string]*platform.Marking{}}
 }
 func (d *Policies) Attach(host platform.AppCatalog) { d.host = host }
+func (d *Policies) ForkPolicies() protocol.ConsolePolicies {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return &Policies{
+		host:           d.host,
+		roles:          maps.Clone(d.roles),
+		policies:       maps.Clone(d.policies),
+		teams:          maps.Clone(d.teams),
+		projects:       maps.Clone(d.projects),
+		markings:       maps.Clone(d.markings),
+		fingerprint:    d.fingerprint,
+		fingerprintDay: d.fingerprintDay,
+		dirty:          d.dirty,
+	}
+}
 func (d *Policies) SnapshotState() platform.AuthorizationState {
 	d.mu.Lock()
 	defer d.mu.Unlock()

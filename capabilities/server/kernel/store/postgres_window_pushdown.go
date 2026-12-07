@@ -8,12 +8,33 @@ import (
 )
 
 type sqlBuilder struct {
-	args []any
+	args  []any
+	texts map[string]string
 }
 
 func (b *sqlBuilder) arg(v any) string {
 	b.args = append(b.args, v)
 	return fmt.Sprintf("$%d", len(b.args))
+}
+
+func (b *sqlBuilder) textArg(s string) string {
+	if ref, ok := b.texts[s]; ok {
+		return ref
+	}
+	if b.texts == nil {
+		b.texts = map[string]string{}
+	}
+	ref := b.arg(s)
+	b.texts[s] = ref
+	return ref
+}
+
+func (b *sqlBuilder) jsonbLiteralOrArg(raw []byte) string {
+	s := string(raw)
+	if !strings.ContainsAny(s, "'\\") {
+		return "'" + s + "'::jsonb"
+	}
+	return b.arg(raw) + "::jsonb"
 }
 
 func (b *sqlBuilder) containsJSON(path []string, leaf any, inNot bool) string {
@@ -23,14 +44,138 @@ func (b *sqlBuilder) containsJSON(path []string, leaf any, inNot bool) string {
 			obj = map[string]any{path[i]: obj}
 		}
 		raw, _ := json.Marshal(obj)
-		return fmt.Sprintf("((query -> 'value') @> %s::jsonb)", b.arg(raw))
+		return fmt.Sprintf("((query -> 'value') @> %s)", b.jsonbLiteralOrArg(raw))
 	}
 	var obj any = leaf
 	for i := len(path) - 1; i >= 0; i-- {
 		obj = map[string]any{path[i]: obj}
 	}
 	raw, _ := json.Marshal(obj)
-	return fmt.Sprintf("coalesce(query @> %s::jsonb, false)", b.arg(raw))
+	return fmt.Sprintf("coalesce(query @> %s, false)", b.jsonbLiteralOrArg(raw))
+}
+
+func simplifyPredicate(p StatePredicate) (StatePredicate, error) {
+	switch p.Op {
+	case "", "true":
+		return StatePredicate{Op: "true"}, nil
+	case "false":
+		return StatePredicate{Op: "false"}, nil
+	case "and", "or":
+		kept := make([]StatePredicate, 0, len(p.Args))
+		shortCircuit := false
+		for _, child := range p.Args {
+			c, err := simplifyPredicate(child)
+			if err != nil {
+				return StatePredicate{}, err
+			}
+			if p.Op == "and" {
+				if c.Op == "false" {
+					shortCircuit = true
+					continue
+				}
+				if c.Op == "true" {
+					continue
+				}
+			} else {
+				if c.Op == "true" {
+					shortCircuit = true
+					continue
+				}
+				if c.Op == "false" {
+					continue
+				}
+			}
+			kept = append(kept, c)
+		}
+		if shortCircuit {
+			if p.Op == "and" {
+				return StatePredicate{Op: "false"}, nil
+			}
+			return StatePredicate{Op: "true"}, nil
+		}
+		if len(kept) == 0 {
+			if p.Op == "and" {
+				return StatePredicate{Op: "true"}, nil
+			}
+			return StatePredicate{Op: "false"}, nil
+		}
+		if len(kept) == 1 {
+			return kept[0], nil
+		}
+		return StatePredicate{Op: p.Op, Args: kept}, nil
+	case "not":
+		if len(p.Args) != 1 {
+			return StatePredicate{}, fmt.Errorf("state not predicate requires 1 argument")
+		}
+		c, err := simplifyPredicate(p.Args[0])
+		if err != nil {
+			return StatePredicate{}, err
+		}
+		if c.Op == "true" {
+			return StatePredicate{Op: "false"}, nil
+		}
+		if c.Op == "false" {
+			return StatePredicate{Op: "true"}, nil
+		}
+		return StatePredicate{Op: "not", Args: []StatePredicate{c}}, nil
+	case "overlaps":
+		if p.Kind != "list" || len(p.Path) == 0 {
+			return StatePredicate{}, fmt.Errorf("invalid state overlaps predicate")
+		}
+		if len(p.Values) == 0 {
+			return StatePredicate{Op: "false"}, nil
+		}
+		return p, nil
+	case "in":
+		if len(p.Values) == 0 {
+			return StatePredicate{Op: "false"}, nil
+		}
+		if p.Kind == "list" && (len(p.Values) != 1 || len(p.Path) == 0) {
+			return StatePredicate{}, fmt.Errorf("invalid state list membership predicate")
+		}
+		return p, nil
+	case "is-null", "is-not-null", "=", "!=", "<", "<=", ">", ">=":
+		return p, nil
+	default:
+		return StatePredicate{}, fmt.Errorf("unsupported state predicate op %q", p.Op)
+	}
+}
+
+func isGINIndexable(p StatePredicate, inNot bool) bool {
+	if inNot {
+		return false
+	}
+	switch p.Op {
+	case "", "true":
+		return true
+	case "false":
+		return false
+	case "=":
+		return p.Kind == "text" && len(p.Path) >= 2 && p.Path[0] == "value" && len(p.Values) == 1 && p.Values[0] != ""
+	case "in":
+		return p.Kind == "list" && len(p.Values) == 1 && len(p.Path) > 0
+	case "overlaps":
+		return p.Kind == "list" && len(p.Values) > 0 && len(p.Path) > 0
+	case "and":
+		for _, child := range p.Args {
+			if isGINIndexable(child, false) {
+				return true
+			}
+		}
+		return false
+	case "or":
+		if len(p.Args) == 0 {
+			return false
+		}
+		for _, child := range p.Args {
+			if !isGINIndexable(child, false) {
+				return false
+			}
+		}
+		return true
+	default:
+		return false
+	}
 }
 
 func (b *sqlBuilder) scalarExpr(path []string, kind string, nullable, emptyIsNull bool) (string, error) {
@@ -45,7 +190,9 @@ func (b *sqlBuilder) scalarExpr(path []string, kind string, nullable, emptyIsNul
 	}
 	var rawText string
 	if len(path) == 2 && path[0] == "value" {
-		rawText = fmt.Sprintf("jsonb_extract_path_text(query, 'value', %s::text)", b.arg(path[1]))
+		rawText = fmt.Sprintf("(_v.v ->> %s::text)", b.textArg(path[1]))
+	} else if len(path) > 2 && path[0] == "value" {
+		rawText = fmt.Sprintf("(_v.v #>> %s::text[])", b.arg(path[1:]))
 	} else {
 		rawText = fmt.Sprintf("(query #>> %s::text[])", b.arg(path))
 	}
@@ -89,7 +236,7 @@ func (b *sqlBuilder) scalarExpr(path []string, kind string, nullable, emptyIsNul
 func (b *sqlBuilder) literalExpr(kind, raw string) (string, error) {
 	switch kind {
 	case "text":
-		return fmt.Sprintf("%s::text", b.arg(raw)), nil
+		return fmt.Sprintf("%s::text", b.textArg(raw)), nil
 	case "number":
 		return fmt.Sprintf("(%s::text)::double precision", b.arg(raw)), nil
 	case "decimal":
@@ -110,7 +257,7 @@ func wrapTwoValued(expr string, nullable bool) string {
 	return "coalesce(" + expr + ", false)"
 }
 
-func (b *sqlBuilder) predicateSQL(p StatePredicate, inNot bool) (string, error) {
+func (b *sqlBuilder) predicateSQL(p StatePredicate, inNot, allowGIN bool) (string, error) {
 	switch p.Op {
 	case "", "true":
 		return "true", nil
@@ -123,9 +270,13 @@ func (b *sqlBuilder) predicateSQL(p StatePredicate, inNot bool) (string, error) 
 			}
 			return "false", nil
 		}
+		childAllowGIN := allowGIN
+		if p.Op == "or" && allowGIN && !isGINIndexable(p, inNot) {
+			childAllowGIN = false
+		}
 		parts := make([]string, 0, len(p.Args))
 		for _, child := range p.Args {
-			sql, err := b.predicateSQL(child, inNot)
+			sql, err := b.predicateSQL(child, inNot, childAllowGIN)
 			if err != nil {
 				return "", err
 			}
@@ -139,7 +290,7 @@ func (b *sqlBuilder) predicateSQL(p StatePredicate, inNot bool) (string, error) 
 		if len(p.Args) != 1 {
 			return "", fmt.Errorf("state not predicate requires 1 argument")
 		}
-		child, err := b.predicateSQL(p.Args[0], !inNot)
+		child, err := b.predicateSQL(p.Args[0], !inNot, false)
 		if err != nil {
 			return "", err
 		}
@@ -181,13 +332,6 @@ func (b *sqlBuilder) predicateSQL(p StatePredicate, inNot bool) (string, error) 
 		}
 		switch p.Kind {
 		case "text":
-			if len(p.Values) <= 4 {
-				parts := make([]string, 0, len(p.Values))
-				for _, v := range p.Values {
-					parts = append(parts, fmt.Sprintf("%s = %s::text", lhs, b.arg(v)))
-				}
-				return wrapTwoValued(strings.Join(parts, " or "), p.Nullable || p.EmptyIsNull), nil
-			}
 			return wrapTwoValued(fmt.Sprintf("%s = any(%s::text[])", lhs, b.arg(p.Values)), p.Nullable || p.EmptyIsNull), nil
 		case "number":
 			return wrapTwoValued(fmt.Sprintf("%s = any((%s::text[])::double precision[])", lhs, b.arg(p.Values)), p.Nullable), nil
@@ -204,8 +348,8 @@ func (b *sqlBuilder) predicateSQL(p StatePredicate, inNot bool) (string, error) 
 		if len(p.Values) != 1 {
 			return "", fmt.Errorf("state comparison %s requires 1 value", p.Op)
 		}
-		if p.Op == "=" && p.Kind == "text" && len(p.Path) >= 2 && p.Path[0] == "value" && p.Values[0] != "" {
-			return b.containsJSON(p.Path, p.Values[0], inNot), nil
+		if p.Op == "=" && allowGIN && !inNot && p.Kind == "text" && len(p.Path) >= 2 && p.Path[0] == "value" && p.Values[0] != "" {
+			return b.containsJSON(p.Path, p.Values[0], false), nil
 		}
 		lhs, err := b.scalarExpr(p.Path, p.Kind, p.Nullable, p.EmptyIsNull)
 		if err != nil {
@@ -251,13 +395,30 @@ func stateWindowPushed(ctx context.Context, db stateQueries, tenant, typ string,
 	if window.Limit < 0 {
 		window.Limit = 0
 	}
+	flt := StatePredicate{Op: "true"}
+	if window.Filter != nil {
+		var err error
+		flt, err = simplifyPredicate(*window.Filter)
+		if err != nil {
+			return StateWindowResult{}, err
+		}
+	}
+	hasVis := window.Visibility != nil
+	vis := StatePredicate{Op: "true"}
+	if hasVis {
+		var err error
+		vis, err = simplifyPredicate(*window.Visibility)
+		if err != nil {
+			return StateWindowResult{}, err
+		}
+	}
 	table := "runtime_records"
 	b := &sqlBuilder{}
 	tenantArg := b.arg(tenant)
 	typeArg := b.arg(typ)
 	baseWhere := fmt.Sprintf(`tenant=%s and type=%s`, tenantArg, typeArg)
 	if !window.Archived {
-		baseWhere += ` and not coalesce(query @> '{"value":{"archived":true}}'::jsonb, false)`
+		baseWhere += ` and not coalesce((_v.v -> 'archived') = 'true'::jsonb, false)`
 	}
 	snapJoin := ""
 	if snapshot != nil {
@@ -266,40 +427,63 @@ func stateWindowPushed(ctx context.Context, db stateQueries, tenant, typ string,
 		baseWhere += fmt.Sprintf(" and snapshot_seq=%s", snapArg)
 		snapJoin = fmt.Sprintf(" and r.snapshot_seq=%s", snapArg)
 	}
-	if window.Filter != nil {
-		filterSQL, err := b.predicateSQL(*window.Filter, false)
+	fromTable := table + " cross join lateral (select query -> 'value' as v) _v"
+	if hasVis && vis.Op == "false" {
+		hiddenWhere := baseWhere
+		if flt.Op == "false" {
+			hiddenWhere += " and false"
+		} else if flt.Op != "true" {
+			hiddenFilterSQL, err := b.predicateSQL(flt, true, false)
+			if err != nil {
+				return StateWindowResult{}, err
+			}
+			hiddenWhere += " and " + hiddenFilterSQL
+		}
+		var out StateWindowResult
+		query := fmt.Sprintf("select exists(select 1 from %s where %s)", fromTable, hiddenWhere)
+		if err := db.QueryRow(ctx, query, b.args...).Scan(&out.Hidden); err != nil {
+			return out, err
+		}
+		return out, nil
+	}
+	needHidden := hasVis && vis.Op != "true" && flt.Op != "false"
+	if window.Limit == 0 && preTotal >= 0 && !needHidden {
+		return StateWindowResult{Total: preTotal}, nil
+	}
+	hiddenBaseWhere := baseWhere
+	if flt.Op == "false" {
+		baseWhere += " and false"
+	} else if flt.Op != "true" {
+		filterSQL, err := b.predicateSQL(flt, false, true)
 		if err != nil {
 			return StateWindowResult{}, err
 		}
 		baseWhere += " and " + filterSQL
+		if needHidden {
+			hiddenFilterSQL, err := b.predicateSQL(flt, true, false)
+			if err != nil {
+				return StateWindowResult{}, err
+			}
+			hiddenBaseWhere += " and " + hiddenFilterSQL
+		}
 	}
 	hiddenExpr := "false"
 	fullWhere := baseWhere
-	if window.Visibility != nil {
-		visPosSQL, err := b.predicateSQL(*window.Visibility, false)
+	if needHidden {
+		visPosSQL, err := b.predicateSQL(vis, false, true)
 		if err != nil {
 			return StateWindowResult{}, err
 		}
-		visNegSQL, err := b.predicateSQL(*window.Visibility, true)
+		visNegSQL, err := b.predicateSQL(vis, true, false)
 		if err != nil {
 			return StateWindowResult{}, err
 		}
-		hiddenExpr = fmt.Sprintf("exists(select 1 from (select id from %s where %s and not (%s) order by id limit 1) h)", table, baseWhere, visNegSQL)
-		if window.Visibility.Op == "false" {
-			var out StateWindowResult
-			if err := db.QueryRow(ctx, "select "+hiddenExpr, b.args...).Scan(&out.Hidden); err != nil {
-				return out, err
-			}
-			return out, nil
-		}
+		hiddenExpr = fmt.Sprintf("exists(select 1 from %s where %s and not (%s))", fromTable, hiddenBaseWhere, visNegSQL)
 		fullWhere += " and " + visPosSQL
 	}
 	if window.Limit == 0 {
-		if preTotal >= 0 && hiddenExpr == "false" {
-			return StateWindowResult{Total: preTotal}, nil
-		}
 		var out StateWindowResult
-		query := fmt.Sprintf("select (select count(*) from %s where %s), %s", table, fullWhere, hiddenExpr)
+		query := fmt.Sprintf("select (select count(*) from %s where %s), %s", fromTable, fullWhere, hiddenExpr)
 		err := db.QueryRow(ctx, query, b.args...).Scan(&out.Total, &out.Hidden)
 		return out, err
 	}
@@ -329,9 +513,9 @@ func stateWindowPushed(ctx context.Context, db stateQueries, tenant, typ string,
 	}
 	var selectMatched string
 	if isIDSort {
-		selectMatched = fmt.Sprintf("select id from %s where %s", table, fullWhere)
+		selectMatched = fmt.Sprintf("select id from %s where %s", fromTable, fullWhere)
 	} else {
-		selectMatched = fmt.Sprintf("select id, %s as sk from %s where %s", sortExpr, table, fullWhere)
+		selectMatched = fmt.Sprintf("select id, %s as sk from %s where %s", sortExpr, fromTable, fullWhere)
 	}
 	if !includeRecords {
 		query := fmt.Sprintf(

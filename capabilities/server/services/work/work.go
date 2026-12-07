@@ -55,10 +55,12 @@ type WorkTask = runtimeprotocol.WorkTask
 type SavedView = runtimeprotocol.SavedView
 
 type Work struct {
-	mu          sync.Mutex
-	host        runtimeprotocol.WorkHost
-	authority   platform.Authority
-	authorities platform.Authorities
+	mu           sync.Mutex
+	host         runtimeprotocol.WorkHost
+	authority    platform.Authority
+	authorities  platform.Authorities
+	entitiesOnce sync.Once
+	entityList   []platform.RecordType
 }
 
 var _ runtimeprotocol.ApprovalOwner = (*Work)(nil)
@@ -204,19 +206,34 @@ func (w *Work) entities() []platform.RecordType {
 						Rules:       []platform.ActionRule{{Function: w.reopenTask}, {Edit: &platform.PropertyRule{Field: "state", Allowed: []string{"open"}}}}},
 				}}},
 		w.questionEntity(),
-		policyEntity(),
-		savedViewEntity(),
-		inboxStateEntity(),
-		{Type: ViewPreferenceType, Title: "Saved view preference", Model: runtimeprotocol.SavedViewPreference{},
-			Scope: platform.Scope{Default: platform.ScopeOwn, Owner: "member", Participants: func(record any) []string { return []string{record.(runtimeprotocol.SavedViewPreference).Member} }}},
-		{Type: DelegationType, Title: "Delegation", Model: Delegation{}, Description: "A member's approvals and tasks handed to another for some days; the delegate decides for them, and the request says so.",
-			Scope: platform.Scope{Participants: func(record any) []string { d := record.(Delegation); return []string{d.From, d.To} }}},
 	}
+	out = append(out, staticWorkEntities...)
 	out = append(out, w.channelEntities()...)
-	out = append(out, messageEntities()...)
-	out = append(out, pollEntities()...)
 	return out
 }
+
+var (
+	staticWorkEntities = func() []platform.RecordType {
+		out := []platform.RecordType{
+			policyEntity(),
+			savedViewEntity(),
+			inboxStateEntity(),
+			{Type: ViewPreferenceType, Title: "Saved view preference", Model: runtimeprotocol.SavedViewPreference{},
+				Scope: platform.Scope{Default: platform.ScopeOwn, Owner: "member", Participants: func(record any) []string { return []string{record.(runtimeprotocol.SavedViewPreference).Member} }}},
+			{Type: DelegationType, Title: "Delegation", Model: Delegation{}, Description: "A member's approvals and tasks handed to another for some days; the delegate decides for them, and the request says so.",
+				Scope: platform.Scope{Participants: func(record any) []string { d := record.(Delegation); return []string{d.From, d.To} }}},
+		}
+		out = append(out, messageEntities()...)
+		out = append(out, pollEntities()...)
+		return out
+	}()
+	workConsumptions = messageBridgeConsumptions()
+	workReads        = []string{"inbox", "requests", "views", "messages"}
+	workJobs         = []platform.Job{
+		{Name: "overdue", Title: "Tell people about overdue tasks", Every: time.Minute},
+		{Name: "refusals", Title: "Escalate repeated business refusals", Every: time.Second},
+	}
+)
 
 func (w *Work) SnapshotFormat() string { return "platform.ledger.v1" }
 
@@ -224,11 +241,16 @@ func (w *Work) Snapshot() (json.RawMessage, error) { return w.authority.Snapshot
 
 func (w *Work) Restore(raw json.RawMessage) error { return w.authority.Restore(raw) }
 
+func (w *Work) cachedEntities() []platform.RecordType {
+	w.entitiesOnce.Do(func() { w.entityList = w.entities() })
+	return w.entityList
+}
+
 func (w *Work) Manifest() platform.Manifest {
-	return platform.Manifest{ID: ID, Title: platform.BuiltinManifestTitle(ID), Version: "1", Actions: w.authority.Catalog(), Entities: w.entities(),
-		Consumes: messageBridgeConsumptions(),
-		Reads:    []string{"inbox", "requests", "views", "messages"}, Everyone: []string{"inbox", "requests", "views", "messages"},
-		Jobs: []platform.Job{{Name: "overdue", Title: "Tell people about overdue tasks", Every: time.Minute}, {Name: "refusals", Title: "Escalate repeated business refusals", Every: time.Second}}}
+	return platform.Manifest{ID: ID, Title: platform.BuiltinManifestTitle(ID), Version: "1", Actions: w.authority.Catalog(), Entities: w.cachedEntities(),
+		Consumes: workConsumptions,
+		Reads:    workReads, Everyone: workReads,
+		Jobs: workJobs}
 }
 
 func (w *Work) Declarations() []*pb.AuthorityDeclaration { return w.authority.Declarations() }
@@ -238,7 +260,7 @@ func (w *Work) Authority() platform.Authority { return w.authority }
 func (w *Work) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*pb.ChangeRecord, *platform.Error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if record, err, ok := w.authority.Generated(c, s, now, nil, w.entities()...); ok {
+	if record, err, ok := w.authority.Generated(c, s, now, nil, w.cachedEntities()...); ok {
 		return record, err
 	}
 	return w.authority.Receive(c, s, now, nil, func() (func(*pb.ChangeRecord), *platform.Error) {

@@ -46,6 +46,7 @@ type Enterprise struct {
 	mu          sync.Mutex
 	tenant      string
 	model       Model
+	actions     *platform.Catalog
 	authority   platform.Authority
 	authorities platform.Authorities
 	seeds       func(string) ([]json.RawMessage, bool)
@@ -117,9 +118,22 @@ func declarations() []platform.Action {
 	return append(actions, change)
 }
 
+var (
+	declarationsCatalog    = platform.NewCatalog(declarations()...)
+	directoryActionCatalog = platform.NewCatalog(directoryActions()...)
+	enterpriseReads        = []string{ReadOrganization, ReadModel, ReadMetamodel, ReadPublished}
+	enterpriseEveryone     = []string{ReadModel, ReadMetamodel}
+	enterpriseReadSources  = map[string]string{ReadOrganization: "record", ReadModel: "record", ReadMetamodel: "record", ReadPublished: "record"}
+)
+
 func New(tenant string, authorities platform.Authorities, seed platform.OrgSeed) *Enterprise {
-	catalog := platform.NewCatalog(declarations()...)
-	return &Enterprise{tenant: tenant, model: FromOrgSeed(seed), authorities: authorities, authority: authorities(tenant, ID, catalog, ElementType, RelationshipType, ViewType, ModelType, TenantLinkType)}
+	return &Enterprise{
+		tenant:      tenant,
+		model:       FromOrgSeed(seed),
+		actions:     directoryActionCatalog.CloneActions(),
+		authorities: authorities,
+		authority:   authorities(tenant, ID, declarationsCatalog.CloneActions(), ElementType, RelationshipType, ViewType, ModelType, TenantLinkType),
+	}
 }
 
 func (e *Enterprise) NewSimulationOrganization(tenant string, seed platform.OrgSeed) platform.Service {
@@ -142,9 +156,13 @@ func (e *Enterprise) Restore(raw json.RawMessage) error {
 }
 
 func (e *Enterprise) Manifest() platform.Manifest {
-	return platform.Manifest{ID: ID, Title: platform.BuiltinManifestTitle(ID), Version: "1", Actions: platform.NewCatalog(directoryActions()...),
-		Reads: []string{ReadOrganization, ReadModel, ReadMetamodel, ReadPublished}, Everyone: []string{ReadModel, ReadMetamodel},
-		ReadSources: map[string]string{ReadOrganization: "record", ReadModel: "record", ReadMetamodel: "record", ReadPublished: "record"}}
+	actions := e.actions
+	if actions == nil {
+		actions = directoryActionCatalog.CloneActions()
+	}
+	return platform.Manifest{ID: ID, Title: platform.BuiltinManifestTitle(ID), Version: "1", Actions: actions,
+		Reads: enterpriseReads, Everyone: enterpriseEveryone,
+		ReadSources: enterpriseReadSources}
 }
 
 const memberOffboard = "platform.member.offboard"
@@ -193,9 +211,19 @@ func (e *Enterprise) Model() Model {
 }
 
 func copyModel(m Model) Model {
-	raw, _ := json.Marshal(m)
-	out := Model{Kinds: []Kind{}, Elements: []Element{}, Relationships: []Relationship{}, Views: []View{}}
-	json.Unmarshal(raw, &out)
+	out := cloneModel(m)
+	if out.Kinds == nil {
+		out.Kinds = []Kind{}
+	}
+	if out.Elements == nil {
+		out.Elements = []Element{}
+	}
+	if out.Relationships == nil {
+		out.Relationships = []Relationship{}
+	}
+	if out.Views == nil {
+		out.Views = []View{}
+	}
 	return out
 }
 
