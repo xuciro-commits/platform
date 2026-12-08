@@ -236,7 +236,7 @@ type ConsolePackages interface {
 	PackageLibraries() []PackageLibrary
 	Contributions() []Contribution
 	HasRetainedFlowClosure(platform.AssetRef, int, string) bool
-	Precheck(platform.PackageDescriptor) Precheck
+	Precheck(platform.PackageDescriptor) (Precheck, error)
 	Offer(string) (Offer, error)
 	PreparationBlueprint(string, string) (platform.PackageBlueprint, *InstalledPackage, error)
 	PreparationCandidate(platform.PackageBlueprint, func([]platform.ReleaseAsset) ([]platform.ReleaseAsset, error), []platform.ReleaseAsset) (ReleaseCandidate, error)

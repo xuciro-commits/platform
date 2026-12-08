@@ -21,6 +21,7 @@ import (
 
 	"platformserver/kernel/transport"
 	"platformserver/platform"
+	fileowner "platformserver/services/data/blobs"
 	"platformserver/services/devops/packages"
 	build "platformserver/services/resources/authoring"
 )
@@ -55,6 +56,10 @@ func TestInvariantK9PackageRetireAndReinstallPreserveData(t *testing.T) {
 		ID: "package-admin", Roles: map[string]string{"platform": "admin"},
 	}}
 	target := newInvariantTenant(t, "package-lifecycle-target", seat)
+	target.Files, err = fileowner.NewLocalFiles(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	admin, _ := target.Member("package-admin")
 	if admin.Holds(build.ID, build.Builder) {
 		t.Fatal("the installation administrator must not need a builder role")
@@ -72,6 +77,41 @@ func TestInvariantK9PackageRetireAndReinstallPreserveData(t *testing.T) {
 		}
 	}
 	submit(packages.SchemaPackageImport, map[string]any{"id": descriptor.ID, "digest": inspected.Digest})
+	// A recorded offer can be lost or damaged independently of the accepted directory.
+	// Reject unrelated inspections/imports with the exact culprit, then restore by reviewing identical bytes.
+	other := descriptor
+	other.ID, other.Namespace = "another-package", "anotherpackage"
+	otherOffer, err := target.InspectPackage(t.Context(), protocol.PackageInspectRequest{Content: platform.Raw(other)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := packages.OfferKey(target.ID, inspected.Digest)
+	for _, damage := range []string{"missing", "changed"} {
+		if damage == "missing" {
+			err = target.files().Delete(t.Context(), key)
+		} else {
+			err = target.files().Put(t.Context(), key, []byte(`{}`), "application/json")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "imported package lifecycle@1.0.0"
+		if _, err = target.InspectPackage(t.Context(), protocol.PackageInspectRequest{Content: platform.Raw(other)}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("%s offer: inspection must identify the broken source: %v", damage, err)
+		}
+		s := target.submission(packages.SchemaPackageImport, protocol.PackageType, other.ID, map[string]any{"id": other.ID, "digest": otherOffer.Digest})
+		s.Authority, s.PrincipalId = "platform", admin.ID
+		if _, refusal := target.Submit(admin, s, invariantClock); refusal == nil || !strings.Contains(refusal.Message, want) {
+			t.Fatalf("%s offer: import must identify the broken source: %+v", damage, refusal)
+		}
+		repaired, err := target.InspectPackage(t.Context(), protocol.PackageInspectRequest{Content: platform.Raw(descriptor)})
+		if err != nil || repaired.Digest != inspected.Digest {
+			t.Fatalf("%s offer: exact reinspection must restore the recorded bytes: %v", damage, err)
+		}
+		if _, err := target.InspectPackage(t.Context(), protocol.PackageInspectRequest{Content: platform.Raw(other)}); err != nil {
+			t.Fatalf("%s offer: unrelated inspection still blocked after recovery: %v", damage, err)
+		}
+	}
 	prep, prepErr := target.PackagePreparation(t.Context(), admin, descriptor.ID, descriptor.Version, invariantClock)
 	if prepErr != nil || len(prep.Applications) != 1 {
 		t.Fatalf("admin without builder role must read package preparation: %+v err=%#v", prep, prepErr)

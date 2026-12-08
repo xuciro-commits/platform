@@ -266,10 +266,6 @@ func Inspect(ctx context.Context, resolver publication.Resolver, tenant string, 
 	if err := packagedesc.Validate(descriptor, resolver.WithDependencies); err != nil {
 		return preview, err
 	}
-	precheck, err := check(ctx, descriptor)
-	if err != nil {
-		return preview, err
-	}
 	raw, err := json.Marshal(protocol.Offer{Descriptor: descriptor, Origin: origin})
 	if err != nil {
 		return protocol.PackagePreview{}, err
@@ -279,16 +275,21 @@ func Inspect(ctx context.Context, resolver publication.Resolver, tenant string, 
 	if err = files.Put(ctx, OfferKey(tenant, digest), raw, "application/json"); err != nil {
 		return protocol.PackagePreview{}, err
 	}
+	// Re-inspecting the exact same reviewed bytes can restore a missing or damaged offer before reading the catalogue.
+	precheck, err := check(ctx, descriptor)
+	if err != nil {
+		return preview, err
+	}
 	return protocol.PackagePreview{Descriptor: descriptor, Digest: digest, ArtifactSha256: artifactSha256, Origin: origin, Precheck: precheck}, nil
 
 }
 
 type PreparationOwner interface {
+	Precheck(platform.PackageDescriptor) (protocol.Precheck, error)
 	PackageContractStatus(id, version string) ([]protocol.PackageContractStatus, error)
 	PreparationBlueprint(id, version string) (platform.PackageBlueprint, *protocol.InstalledPackage, error)
 	PreparationCandidate(b platform.PackageBlueprint, complete func([]platform.ReleaseAsset) ([]platform.ReleaseAsset, error), code []platform.ReleaseAsset) (protocol.ReleaseCandidate, error)
 	PackagePrerequisites(id, version string) ([]platform.ReleaseAsset, error)
-	Precheck(platform.PackageDescriptor) protocol.Precheck
 	PackageLibraries() []protocol.PackageLibrary
 	InstalledPackages() map[string]*protocol.InstalledPackage
 	PackageSeed(id string) ([]json.RawMessage, bool)

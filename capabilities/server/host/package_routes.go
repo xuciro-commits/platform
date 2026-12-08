@@ -88,10 +88,17 @@ func (t *Tenant) InspectPackage(ctx context.Context, request protocol.PackageIns
 			if t.PackageOwner == nil {
 				return protocol.Precheck{}, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "Package management is unavailable")
 			}
-			return t.PackageOwner.Precheck(descriptor), nil
+			precheck, err := t.PackageOwner.Precheck(descriptor)
+			if err != nil {
+				return protocol.Precheck{}, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "The package index cannot be read: {reason}", err.Error())
+			}
+			return precheck, nil
 		})
 		if refusal != nil {
-			return protocol.Precheck{}, fmt.Errorf("The package dependencies could not be inspected")
+			if refusal.Message == "" {
+				return protocol.Precheck{}, fmt.Errorf("The package dependencies could not be inspected")
+			}
+			return protocol.Precheck{}, fmt.Errorf("%s", refusal.Message)
 		}
 		return precheck, nil
 	})

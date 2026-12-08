@@ -65,7 +65,7 @@ func (d *Owner) decidePackageSource(_ platform.Caller, s *pb.Submission) (func(*
 	}
 	index, err := d.packageIndex()
 	if err != nil {
-		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "The package catalogue cannot be read")
+		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "The package index cannot be read: {reason}", err.Error())
 	}
 	if prior, found := packagedesc.Find(index, offer.Descriptor.ID, offer.Descriptor.Version); found {
 		before, _ := json.Marshal(prior)
@@ -116,7 +116,10 @@ func (d *Owner) sourceIndex(index *runtimeprotocol.PackageIndex) (*runtimeprotoc
 	for _, source := range sources {
 		offer, err := d.Offer(source.Digest)
 		if err != nil {
-			return index, err
+			return index, fmt.Errorf("imported package %s@%s: %w", source.ID, source.Version, err)
+		}
+		if offer.Descriptor.ID != source.ID || offer.Descriptor.Version != source.Version || offer.Origin != source.Origin {
+			return index, fmt.Errorf("imported package %s@%s does not match its recorded source", source.ID, source.Version)
 		}
 		if err := appendDescriptor(offer.Descriptor); err != nil {
 			return index, err
@@ -290,15 +293,15 @@ type Catalog interface {
 	BindPackageIndex(*runtimeprotocol.PackageIndex)
 }
 
-func (d *Owner) Precheck(p platform.PackageDescriptor) runtimeprotocol.Precheck {
+func (d *Owner) Precheck(p platform.PackageDescriptor) (runtimeprotocol.Precheck, error) {
 	index, err := d.packageIndex()
 	if err != nil {
-		return runtimeprotocol.Precheck{ID: p.ID, Version: p.Version, Problems: []string{err.Error()}}
+		return runtimeprotocol.Precheck{}, err
 	}
 	if current, found := packagedesc.Find(index, p.ID, p.Version); found {
 		p = current
 	}
-	return d.precheck(p, index)
+	return d.precheck(p, index), nil
 }
 
 func (d *Owner) Offer(digest string) (runtimeprotocol.Offer, error) {
