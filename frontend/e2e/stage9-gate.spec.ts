@@ -82,7 +82,7 @@ test("Stage 9: a blank workspace installs the core suite and completes CRM, MRP,
 
     const { order, partyBase } = await test.step("Convert a lead and quote the same customer", async () => {
       await submit(page, "crm.lead.create", "crm.lead", "S9-LEAD", {
-        fullname: "林宁", company: "云帆装备", email: "lin@yunfan.test", budget: { amount: 1000, currency: "CNY" },
+        fullname: "林宁", company: "云帆装备", email: "lin@yunfan.test", owner: actor.principalId, budget: { amount: 1000, currency: "CNY" },
       });
       await submit(page, "crm.lead.convert", "crm.lead", "S9-LEAD", { expectedclose: due, nextstep: "发送报价", nextstepdue: date(2) });
       const lead = await read("crm.lead", "S9-LEAD");
