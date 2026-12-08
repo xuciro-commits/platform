@@ -268,12 +268,14 @@ func (b *sqlBuilder) scalarExpr(path []string, kind string, nullable, emptyIsNul
 	var rawText string
 	if len(path) == 2 && path[0] == "value" {
 		if isSafeSQLKeyLiteral(path[1]) {
-			rawText = fmt.Sprintf("jsonb_extract_path_text(query, 'value', '%s')", path[1])
+			rawText = fmt.Sprintf("(_v.v ->> '%s')", path[1])
 		} else {
-			rawText = fmt.Sprintf("jsonb_extract_path_text(query, 'value', %s::text)", b.textArg(path[1]))
+			rawText = fmt.Sprintf("(_v.v ->> %s::text)", b.textArg(path[1]))
 		}
 	} else if len(path) == 3 && path[0] == "value" && isSafeSQLKeyLiteral(path[1]) && isSafeSQLKeyLiteral(path[2]) {
-		rawText = fmt.Sprintf("jsonb_extract_path_text(query, 'value', '%s', '%s')", path[1], path[2])
+		rawText = fmt.Sprintf("jsonb_extract_path_text(_v.v, '%s', '%s')", path[1], path[2])
+	} else if len(path) > 2 && path[0] == "value" {
+		rawText = fmt.Sprintf("(_v.v #>> %s::text[])", b.arg(path[1:]))
 	} else {
 		rawText = fmt.Sprintf("(query #>> %s::text[])", b.arg(path))
 	}
@@ -499,7 +501,7 @@ func stateWindowPushed(ctx context.Context, db stateQueries, tenant, typ string,
 	typeArg := b.arg(typ)
 	baseWhere := fmt.Sprintf(`tenant=%s and type=%s`, tenantArg, typeArg)
 	if !window.Archived {
-		baseWhere += ` and not coalesce(query @> '{"value":{"archived":true}}'::jsonb, false)`
+		baseWhere += ` and not coalesce((_v.v -> 'archived') = 'true'::jsonb, false)`
 	}
 	snapJoin := ""
 	if snapshot != nil {
@@ -508,6 +510,7 @@ func stateWindowPushed(ctx context.Context, db stateQueries, tenant, typ string,
 		baseWhere += fmt.Sprintf(" and snapshot_seq=%s", snapArg)
 		snapJoin = fmt.Sprintf(" and r.snapshot_seq=%s", snapArg)
 	}
+	fromTable := table + " cross join lateral (select query -> 'value' as v) _v"
 	if hasVis && vis.Op == "false" {
 		hiddenWhere := baseWhere
 		if flt.Op == "false" {
@@ -520,7 +523,7 @@ func stateWindowPushed(ctx context.Context, db stateQueries, tenant, typ string,
 			hiddenWhere += " and " + hiddenFilterSQL
 		}
 		var out StateWindowResult
-		query := fmt.Sprintf("select exists(select 1 from %s where %s)", table, hiddenWhere)
+		query := fmt.Sprintf("select exists(select 1 from %s where %s)", fromTable, hiddenWhere)
 		if err := db.QueryRow(ctx, query, b.args...).Scan(&out.Hidden); err != nil {
 			return out, err
 		}
@@ -558,12 +561,12 @@ func stateWindowPushed(ctx context.Context, db stateQueries, tenant, typ string,
 		if err != nil {
 			return StateWindowResult{}, err
 		}
-		hiddenExpr = fmt.Sprintf("exists(select 1 from %s where %s and not (%s))", table, hiddenBaseWhere, visNegSQL)
+		hiddenExpr = fmt.Sprintf("exists(select 1 from %s where %s and not (%s))", fromTable, hiddenBaseWhere, visNegSQL)
 		fullWhere += " and " + visPosSQL
 	}
 	if window.Limit == 0 {
 		var out StateWindowResult
-		query := fmt.Sprintf("select (select count(*) from %s where %s), %s", table, fullWhere, hiddenExpr)
+		query := fmt.Sprintf("select (select count(*) from %s where %s), %s", fromTable, fullWhere, hiddenExpr)
 		err := db.QueryRow(ctx, query, b.args...).Scan(&out.Total, &out.Hidden)
 		return out, err
 	}
@@ -593,9 +596,9 @@ func stateWindowPushed(ctx context.Context, db stateQueries, tenant, typ string,
 	}
 	var selectMatched string
 	if isIDSort {
-		selectMatched = fmt.Sprintf("select id from %s where %s", table, fullWhere)
+		selectMatched = fmt.Sprintf("select id from %s where %s", fromTable, fullWhere)
 	} else {
-		selectMatched = fmt.Sprintf("select id, %s as sk from %s where %s", sortExpr, table, fullWhere)
+		selectMatched = fmt.Sprintf("select id, %s as sk from %s where %s", sortExpr, fromTable, fullWhere)
 	}
 	if !includeRecords {
 		query := fmt.Sprintf(
