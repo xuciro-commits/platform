@@ -3,14 +3,16 @@ package fileio
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 )
 
 func WriteAtomic(path string, data []byte) error {
-	tmp := path + ".tmp"
-	file, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	file, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*.tmp")
 	if err != nil {
 		return fmt.Errorf("journal: %w", err)
 	}
+	tmp := file.Name()
+	defer os.Remove(tmp)
 	if _, err := file.Write(data); err != nil {
 		file.Close()
 		return fmt.Errorf("journal: %w", err)
