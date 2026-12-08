@@ -4,6 +4,7 @@ import type { IconType } from "@astryxdesign/core/Icon";
 import {
   AdjustmentsHorizontalIcon,
   ArchiveBoxIcon,
+  ArrowTopRightOnSquareIcon,
   ArrowUpTrayIcon,
   ArrowsRightLeftIcon,
   BeakerIcon,
@@ -346,9 +347,37 @@ export function pathOf(app: App, item?: NavItem) {
   return entry.href ?? `/${app.id}/${entry.id}`;
 }
 
-function menuEntries(entries: Api.ApplicationPage[] | undefined, entities: Api.EntityInfo[]): NavItem[] {
+const CROSS_APP_LINK_RE = /^\[[^\]]+\]\((\/([a-z0-9_-]+)\/([a-z0-9_.-]+))\)$/;
+
+function findMenuPage(view: Api.ApplicationView, pageName: string): Api.ApplicationPage | undefined {
+  for (const grp of view.menu ?? []) {
+    for (const p of grp.entries ?? []) {
+      if (p.name === pageName) return p;
+    }
+    for (const sub of grp.groups ?? []) {
+      for (const p of sub.entries ?? []) {
+        if (p.name === pageName) return p;
+      }
+    }
+  }
+  return undefined;
+}
+
+function menuEntries(entries: Api.ApplicationPage[] | undefined, entities: Api.EntityInfo[], allViews: Api.ApplicationView[] = []): NavItem[] {
   return (entries ?? []).flatMap((page): NavItem[] => {
     if (page.kind === "note") {
+      const linkMatch = CROSS_APP_LINK_RE.exec((page.body ?? "").trim());
+      if (linkMatch) {
+        const [, targetHref, targetAppId, targetPageId] = linkMatch;
+        const targetView = allViews.find((v) => (v.name || v.app) === targetAppId);
+        if (!targetView) return [];
+        const targetPage = findMenuPage(targetView, targetPageId);
+        const targetObj = targetPage?.object;
+        const resolvedIcon = targetObj
+          ? iconOf(entities.find((entity) => entity.type === targetObj)?.icon, ArrowTopRightOnSquareIcon)
+          : ArrowTopRightOnSquareIcon;
+        return [{ id: page.name, label: page.title, icon: resolvedIcon, href: targetHref, kind: "page" }];
+      }
       return [{ id: page.name, label: page.title, icon: DocumentTextIcon, kind: "note", body: page.body }];
     }
     if (page.kind === "dashboard") {
@@ -377,9 +406,9 @@ export function installedApps(views: Api.ApplicationView[], entities: Api.Entity
         const id = settingsItemId(group.title);
         return settings.length ? [{ id, title: "", items: [{ id, label: group.title || "Settings", icon: Cog6ToothIcon, settings }] }] : [];
       }
-      const items = menuEntries(group.entries, entities);
+      const items = menuEntries(group.entries, entities, views);
       const groups = (group.groups ?? []).flatMap((sub, subIndex): NavGroup[] => {
-        const subItems = menuEntries(sub.entries, entities);
+        const subItems = menuEntries(sub.entries, entities, views);
         if (subItems.length === 0) return [];
         return [{ id: sub.id || subItems[0]?.id || `${group.id || index}-${subIndex}`, title: sub.title || "Pages", collapsed: sub.collapsed, items: subItems }];
       });
@@ -399,11 +428,26 @@ export function installedApps(views: Api.ApplicationView[], entities: Api.Entity
         return [{ id: `${objectType}--${rep.name}`, label: rep.title || rep.name, icon: ChartBarIcon, kind: "report", object: objectType, report: rep.name }];
       });
     });
-    if (declaredReports.length > 0) sections.push({ id: "reports", title: "Reports", items: declaredReports });
+    const isSettingsSection = (sec: NavSection) => sec.title === "" && sec.items.length === 1 && Boolean(sec.items[0]?.settings);
+    const isConfigTailItem = (item: NavItem) => /(?:^|[._-])(?:settings?|configs?|polic(?:y|ies))(?:$|[._-])/i.test(`${item.id} ${item.object ?? ""}`);
+    const isConfigTailSection = (sec: NavSection) => {
+      if (isSettingsSection(sec)) return false;
+      if (/(?:\bpolicy\b|\bconfig\b)/i.test(sec.title)) return true;
+      const pages = sectionItems(sec);
+      return pages.length > 0 && pages.every(isConfigTailItem);
+    };
+    const businessSections = sections.filter((sec) => !isSettingsSection(sec) && !isConfigTailSection(sec));
+    const configSections = sections.filter(isConfigTailSection);
+    const settingsSections = sections.filter(isSettingsSection);
+    const reportSections: NavSection[] = declaredReports.length > 0
+      ? [{ id: "reports", title: "Reports", items: declaredReports }]
+      : [];
+    const orderedCanonical = [...businessSections, ...reportSections, ...configSections, ...settingsSections];
+    sections.splice(0, sections.length, ...orderedCanonical);
     const allItems = sections.flatMap((section) => sectionItems(section));
     const hasDashboardEntry = allItems.some((page) => page.id === "dashboard" || page.kind === "dashboard");
     const dashboard = view.dashboard?.length ? view.dashboard : undefined;
-    if (dashboard && !hasDashboardEntry) {
+    if (dashboard && !hasDashboardEntry && sections[0]) {
       sections[0].items = [{ kind: "dashboard", id: "dashboard", label: "Dashboard", icon: ChartPieIcon }, ...sections[0].items];
     }
     const id = view.name || view.app;

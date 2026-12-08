@@ -61,16 +61,34 @@ function writeOrderMap(storageKey: string, map: OrderMap) {
 
 export function orderSidebarItems<T>(items: T[], getId: (item: T) => string, saved?: string[]): T[] {
   if (!saved || saved.length === 0 || items.length < 2) return items;
-  const rank = new Map(saved.map((id, index) => [id, index]));
-  return items
-    .map((item, index) => ({ item, index, pos: rank.get(getId(item)) }))
-    .sort((left, right) => {
-      if (left.pos !== undefined && right.pos !== undefined) return left.pos - right.pos;
-      if (left.pos !== undefined) return -1;
-      if (right.pos !== undefined) return 1;
-      return left.index - right.index;
-    })
-    .map((entry) => entry.item);
+  const byId = new Map(items.map((item) => [getId(item), item]));
+  const knownSet = new Set(saved.filter((id) => byId.has(id)));
+  if (knownSet.size === 0) return items;
+  const result: T[] = [];
+  for (const id of saved) {
+    if (byId.has(id)) result.push(byId.get(id) as T);
+  }
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    const id = getId(item);
+    if (knownSet.has(id)) continue;
+    let insertAfterId: string | undefined;
+    for (let j = i - 1; j >= 0; j -= 1) {
+      const prevId = getId(items[j]);
+      if (knownSet.has(prevId)) {
+        insertAfterId = prevId;
+        break;
+      }
+    }
+    if (!insertAfterId) {
+      result.unshift(item);
+    } else {
+      const anchorIdx = result.findIndex((x) => getId(x) === insertAfterId);
+      result.splice(anchorIdx + 1, 0, item);
+    }
+    knownSet.add(id);
+  }
+  return result;
 }
 
 function findScrollParent(start: HTMLElement | null): HTMLElement | null {

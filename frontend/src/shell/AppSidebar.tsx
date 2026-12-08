@@ -13,14 +13,29 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
 import {
   AdjustmentsHorizontalIcon,
+  ArchiveBoxIcon,
+  BanknotesIcon,
   BookmarkSquareIcon,
+  BriefcaseIcon,
+  BuildingStorefrontIcon,
   ChartBarIcon,
   ChevronDoubleLeftIcon,
+  ClipboardDocumentCheckIcon,
   Cog6ToothIcon,
+  CubeIcon,
   FolderIcon,
   FolderOpenIcon,
+  IdentificationIcon,
+  LifebuoyIcon,
+  MapIcon,
+  MegaphoneIcon,
+  ServerStackIcon,
+  ShieldCheckIcon,
+  ShoppingBagIcon,
   Squares2X2Icon,
   TrashIcon,
+  UserGroupIcon,
+  WrenchScrewdriverIcon,
 } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
 import { useMemo, useState } from "react";
@@ -77,21 +92,58 @@ function keyOfSection(section: NavSection): string {
   return section.id || section.title || section.items[0]?.id || "main";
 }
 
-function folderIconOf(rawTitle: string, collapsed: boolean): IconType {
+const DOMAIN_SECTION_ICONS: ReadonlyArray<readonly [RegExp, IconType]> = [
+  [/(?:^|[._\s/-])(?:territor(?:y|ies)|regions?)(?:$|[._\s/-])/, MapIcon],
+  [/(?:^|[._\s/-])(?:campaigns?|email_campaigns?|sms_center|sms_logs?|email_groups?|marketing|outreach)(?:$|[._\s/-])/, MegaphoneIcon],
+  [/(?:^|[._\s/-])(?:activities|activity|contracts?|appointments?|communications?|pipeline)(?:$|[._\s/-])/, BriefcaseIcon],
+  [/(?:^|[._\s/-])(?:products?|items?|catalogs?|competitors?)(?:$|[._\s/-])/, CubeIcon],
+  [/(?:^|[._\s/-])(?:maintenance|warrant(?:y|ies)|helpdesk|tickets?|issues?)(?:$|[._\s/-])/, LifebuoyIcon],
+  [/(?:^|[._\s/-])(?:customers?|accounts?|leads?|prospects?)(?:$|[._\s/-])/, UserGroupIcon],
+  [/(?:^|[._\s/-])(?:invoices?|journals?|ledgers?|payments?|taxes?|accounting|finance|gl)(?:$|[._\s/-])/, BanknotesIcon],
+  [/(?:^|[._\s/-])(?:inventory|stocks?|warehouses?|batches|serials?)(?:$|[._\s/-])/, ArchiveBoxIcon],
+  [/(?:^|[._\s/-])(?:purchas(?:e|ing)|suppliers?|rfqs?|buying)(?:$|[._\s/-])/, ShoppingBagIcon],
+  [/(?:^|[._\s/-])(?:manufactur(?:e|ing)|boms?|work_orders?|job_cards?|workstations?|production)(?:$|[._\s/-])/, WrenchScrewdriverIcon],
+  [/(?:^|[._\s/-])(?:projects?|milestones?|timesheets?)(?:$|[._\s/-])/, ClipboardDocumentCheckIcon],
+  [/(?:^|[._\s/-])(?:quality|inspections?|non_conformances?)(?:$|[._\s/-])/, ShieldCheckIcon],
+  [/(?:^|[._\s/-])(?:employees?|leaves?|attendances?|payroll|departments?|hr)(?:$|[._\s/-])/, IdentificationIcon],
+  [/(?:^|[._\s/-])(?:assets?|depreciations?|equipments?)(?:$|[._\s/-])/, ServerStackIcon],
+  [/(?:^|[._\s/-])(?:pos|retail|stores?)(?:$|[._\s/-])/, BuildingStorefrontIcon],
+];
+
+function folderIconOf(rawTitle: string, collapsed: boolean, items: NavItem[] = []): IconType {
   const lower = rawTitle.trim().toLowerCase();
   const translated = t(rawTitle);
-  if (lower === "overview" || lower === "workspace" || translated === t("Overview") || translated === t("Workspace")) {
+  if (
+    lower === "overview" ||
+    lower === "workspace" ||
+    translated === t("Overview") ||
+    translated === t("Workspace") ||
+    items.some((entry) => entry.kind === "dashboard" || entry.id === "dashboard")
+  ) {
     return Squares2X2Icon;
   }
-  if (lower === "reports" || translated === t("Reports")) {
+  if (
+    lower === "reports" ||
+    translated === t("Reports") ||
+    (items.length > 0 && items.every((entry) => entry.kind === "report"))
+  ) {
     return ChartBarIcon;
   }
   if (lower.includes("setting") || translated.includes(t("Settings"))) {
     return Cog6ToothIcon;
   }
-  if (lower.includes("config")) {
+  const itemTokens = items.map((entry) => `${entry.id} ${entry.object ?? ""} ${entry.href ?? ""}`).join(" ").toLowerCase();
+  if (
+    /(?:\bpolicy\b|\bconfig\b)/.test(lower) ||
+    (items.length > 0 && items.every((entry) => /(?:^|[._-])(?:settings?|configs?|polic(?:y|ies))(?:$|[._-])/.test(`${entry.id} ${entry.object ?? ""}`.toLowerCase())))
+  ) {
     return AdjustmentsHorizontalIcon;
   }
+  const combinedTokens = `${lower} ${itemTokens}`;
+  for (const [pattern, icon] of DOMAIN_SECTION_ICONS) {
+    if (pattern.test(combinedTokens)) return icon;
+  }
+  if (items[0]?.icon) return items[0].icon;
   return collapsed ? FolderIcon : FolderOpenIcon;
 }
 
@@ -110,7 +162,7 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
   const me = useRead<Api.MeView>("/v1/me");
   const accordionStorageKey = me.status === "ready" ? `platform:nav-accordion:${me.data.tenantId}:${me.data.principalId}:${app.id}` : "";
   const toggleStorageKey = me.status === "ready" ? `platform:nav-collapsed:${me.data.tenantId}:${me.data.principalId}:${app.id}` : "";
-  const orderKey = me.status === "ready" ? `platform:nav-order:${me.data.tenantId}:${me.data.principalId}:${app.id}` : "";
+  const orderKey = me.status === "ready" ? `platform:nav-order:v2:${me.data.tenantId}:${me.data.principalId}:${app.id}` : "";
   const activeRouteKey = `${app.id}:${item?.id ?? ""}:${activeChannel}:${selected ?? ""}`;
 
   const [revision, setRevision] = useState(0);
@@ -332,7 +384,7 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
                         <SideNavItem
                           size="sm"
                           label={t(group.title)}
-                          icon={folderIconOf(group.title, groupCollapsed)}
+                          icon={folderIconOf(group.title, groupCollapsed, group.items)}
                           collapsible={{
                             isCollapsed: groupCollapsed,
                             onCollapsedChange: (next) => setAccordionItem(groupsScope, group.id, next),
@@ -384,7 +436,7 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
                   <SideNavItem
                     size="sm"
                     label={t(section.title)}
-                    icon={folderIconOf(section.title, sectionCollapsed)}
+                    icon={folderIconOf(section.title, sectionCollapsed, section.items)}
                     collapsible={{
                       isCollapsed: sectionCollapsed,
                       onCollapsedChange: (next) =>
