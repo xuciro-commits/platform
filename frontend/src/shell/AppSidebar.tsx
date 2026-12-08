@@ -3,51 +3,82 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Divider } from "@astryxdesign/core/Divider";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
-import { Icon } from "@astryxdesign/core/Icon";
+import { Icon, type IconType } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { Kbd } from "@astryxdesign/core/Kbd";
-import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
+import { HStack, Stack, StackItem, VStack } from "@astryxdesign/core/Stack";
 import { SideNav, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav";
-import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { useToast } from "@astryxdesign/core/Toast";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
 import {
+  AdjustmentsHorizontalIcon,
   BookmarkSquareIcon,
+  ChartBarIcon,
   ChevronDoubleLeftIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
+  Cog6ToothIcon,
   FolderIcon,
-  HashtagIcon,
-  LockClosedIcon,
-  PlusIcon,
-  SparklesIcon,
+  FolderOpenIcon,
+  Squares2X2Icon,
   TrashIcon,
-  UserIcon,
 } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
 import { useMemo, useState } from "react";
-import { type App, type NavItem, pathOf, sectionItems } from "../apps";
+import { type App, type NavItem, type NavSection, pathOf, sectionItems } from "../apps";
 import { type Api, reasonOf, reread, send, useRead } from "../host";
 import { t } from "../i18n";
 import type { MessagesSidebarView, MessagesSummaryView } from "../pages/messagesModel";
 import { navigate, useSearch } from "../router";
+import { MessagesSidebarSection } from "./MessagesSidebarSection";
 import { TenantSwitcher } from "./TenantSwitcher";
+import { orderSidebarItems, sidebarOrderStyles, useSidebarOrder } from "./useSidebarOrder";
 
 type Preference = { entity: string; pinned?: string[] };
+type AccordionEntry = { openKey: string; route: string };
+type AccordionMap = Record<string, AccordionEntry>;
+
+const closedNone = "__none__";
 
 const styles = stylex.create({
+  compactNav: {
+    "--text-label-size": "calc((var(--font-size-sm) + var(--font-size-base)) / 2)",
+    "--text-label-leading": "1.3846",
+  },
   sidebar: { backgroundColor: colorVars["--color-background-body"] },
 });
 
-function readCollapsed(storageKey: string): Record<string, boolean> {
+function readAccordion(storageKey: string): AccordionMap {
   if (!storageKey) return {};
   try {
     const raw = localStorage.getItem(storageKey);
-    return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as AccordionMap) : {};
   } catch {
     return {};
   }
+}
+
+function keyOfSection(section: NavSection): string {
+  return section.id || section.title || section.items[0]?.id || "main";
+}
+
+function folderIconOf(rawTitle: string, collapsed: boolean): IconType {
+  const lower = rawTitle.trim().toLowerCase();
+  const translated = t(rawTitle);
+  if (lower === "overview" || lower === "workspace" || translated === t("Overview") || translated === t("Workspace")) {
+    return Squares2X2Icon;
+  }
+  if (lower === "reports" || translated === t("Reports")) {
+    return ChartBarIcon;
+  }
+  if (lower.includes("setting") || translated.includes(t("Settings"))) {
+    return Cog6ToothIcon;
+  }
+  if (lower.includes("config")) {
+    return AdjustmentsHorizontalIcon;
+  }
+  return collapsed ? FolderIcon : FolderOpenIcon;
 }
 
 export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDrawer }: { app: App; item?: NavItem; apps: App[]; object?: string; listPath?: string; onCollapse?: () => void; inDrawer?: boolean }) {
@@ -63,14 +94,36 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
   const views = useRead<Api.RecordPage>(object ? `/v1/records/work.view?domain=${domain}&limit=200` : null);
   const preferences = useRead<Api.RecordPage>(object ? "/v1/records/work.viewpreference?limit=200" : null);
   const me = useRead<Api.MeView>("/v1/me");
-  const storageKey = me.status === "ready" ? `platform:nav-collapsed:${me.data.tenantId}:${me.data.principalId}:${app.id}` : "";
+  const accordionStorageKey = me.status === "ready" ? `platform:nav-accordion:${me.data.tenantId}:${me.data.principalId}:${app.id}` : "";
+  const orderKey = me.status === "ready" ? `platform:nav-order:${me.data.tenantId}:${me.data.principalId}:${app.id}` : "";
+  const activeRouteKey = `${app.id}:${item?.id ?? ""}:${activeChannel}:${selected ?? ""}`;
+
   const [revision, setRevision] = useState(0);
-  const collapsedMap = useMemo(() => readCollapsed(storageKey), [storageKey, revision]);
-  const setGroupCollapsed = (groupId: string, next: boolean) => {
-    if (storageKey) {
+  const [memoryAccordion, setMemoryAccordion] = useState<AccordionMap>({});
+  const storedAccordion = useMemo(() => readAccordion(accordionStorageKey), [accordionStorageKey, revision]);
+
+  const resolveOpenKey = (scope: string, activeKey: string, defaultOpenKey: string, validKeys: string[]): string => {
+    const entry = memoryAccordion[scope] ?? storedAccordion[scope];
+    if (entry && entry.route === activeRouteKey && (entry.openKey === closedNone || validKeys.includes(entry.openKey))) {
+      return entry.openKey;
+    }
+    if (activeKey) return activeKey;
+    if (entry && (entry.openKey === closedNone || validKeys.includes(entry.openKey))) {
+      return entry.openKey;
+    }
+    return defaultOpenKey || closedNone;
+  };
+
+  const setAccordionItem = (scope: string, targetKey: string, nextCollapsed: boolean) => {
+    const nextEntry: AccordionEntry = {
+      openKey: nextCollapsed ? closedNone : targetKey,
+      route: activeRouteKey,
+    };
+    setMemoryAccordion((previous) => ({ ...previous, [scope]: nextEntry }));
+    if (accordionStorageKey) {
       try {
-        const updated = { ...readCollapsed(storageKey), [groupId]: next };
-        localStorage.setItem(storageKey, JSON.stringify(updated));
+        const updated = { ...readAccordion(accordionStorageKey), [scope]: nextEntry };
+        localStorage.setItem(accordionStorageKey, JSON.stringify(updated));
       } catch {
         setRevision((value) => value + 1);
         return;
@@ -78,6 +131,10 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
     }
     setRevision((value) => value + 1);
   };
+
+  const order = useSidebarOrder(orderKey);
+  const { orderMap, activeDrag, containerRef, slotRef, startDrag, preventNativeDrag } = order;
+
   const catalog = useRead<Api.Action[]>(app.packageId && app.hasDemo ? "/v1/actions" : null);
   const clearDemo = catalog.status === "ready" ? catalog.data.find((action) => action.schema === "platform.package.clear-demo") : undefined;
   const [confirmClear, setConfirmClear] = useState(false);
@@ -89,6 +146,7 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
   const saved = views.status === "ready"
     ? [...(views.data.records as Api.SavedView[])].sort((left, right) => Number(pinned.has(right.id)) - Number(pinned.has(left.id)))
     : [];
+
   const runClearDemo = async () => {
     if (!clearDemo || !app.packageId) return;
     setClearing(true);
@@ -103,6 +161,7 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
       setClearing(false);
     }
   };
+
   const header = onCollapse ? (
     <HStack gap={1} vAlign="center" minHeight={32} paddingBlockStart={1}>
       <StackItem size="fill">
@@ -118,6 +177,7 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
       items={apps.map((candidate) => ({ label: t(candidate.label), onClick: () => navigate(pathOf(candidate)) }))}
     />
   );
+
   const footer = app.packageId && app.hasDemo && clearDemo ? (
     <VStack gap={1} padding={2}>
       <Divider />
@@ -132,190 +192,221 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
     </VStack>
   ) : undefined;
 
-  const joinedChannels = msgSidebar.status === "ready" ? msgSidebar.data.channels.filter((ch) => ch.joined || ch.kind === "open") : [];
-  const starredChannels = joinedChannels.filter((ch) => ch.pinned);
-  const regularChannels = joinedChannels.filter((ch) => !ch.pinned && !ch.group);
-  const groupedChannels = useMemo(() => {
-    const map = new Map<string, typeof joinedChannels>();
-    for (const ch of joinedChannels) {
-      if (ch.pinned || !ch.group) continue;
-      const list = map.get(ch.group) ?? [];
-      list.push(ch);
-      map.set(ch.group, list);
-    }
-    return [...map.entries()];
-  }, [joinedChannels]);
-  const directs = msgSidebar.status === "ready" ? msgSidebar.data.directs : [];
   const totalUnreads = msgSummary.status === "ready"
     ? msgSummary.data.unreadChannels + msgSummary.data.unreadDirect + msgSummary.data.unreadMentions
     : 0;
 
+  const orderedSections = orderSidebarItems(app.sections, keyOfSection, orderMap.sections);
+  const sectionIds = orderedSections.map(keyOfSection);
+  const orderedSaved = orderSidebarItems(saved, (view) => view.id, orderMap[`saved:${object ?? ""}`]);
+  const savedIds = orderedSaved.map((view) => view.id);
+
+  const sectionFoldable = (section: NavSection) => Boolean(section.title) && (app.sections.length > 1 || Boolean(section.collapsed));
+  const foldableSectionKeys = orderedSections.filter(sectionFoldable).map(keyOfSection);
+  const activeFoldableSectionKey = orderedSections.find((section) => sectionFoldable(section) && sectionItems(section).some((entry) => entry.id === item?.id));
+  const defaultOpenSection = orderedSections.find(
+    (section) => sectionFoldable(section) && !section.collapsed && !(app.group === "installed" && section.title === "Additional operations"),
+  );
+  const openSectionKey = resolveOpenKey(
+    "sections",
+    activeFoldableSectionKey ? keyOfSection(activeFoldableSectionKey) : "",
+    defaultOpenSection ? keyOfSection(defaultOpenSection) : "",
+    foldableSectionKeys,
+  );
+
+  const renderEntry = (entry: NavItem, scope: string, ids: string[]) => {
+    const isChannelDirectory = isMessagesApp && entry.id === "channels";
+    const itemSelected = entry.id === item?.id && (!isChannelDirectory || !activeChannel);
+    const unreadBadge = isMessagesApp && entry.id === "unreads" && totalUnreads > 0
+      ? <Badge variant="neutral" label={String(totalUnreads)} />
+      : undefined;
+    const isDragging = activeDrag?.scope === scope && activeDrag.id === entry.id;
+    return (
+      <Stack
+        key={entry.id}
+        ref={slotRef(scope, entry.id)}
+        xstyle={[sidebarOrderStyles.slot, isDragging && sidebarOrderStyles.draggingSlot]}
+        onDragStart={preventNativeDrag}
+        onPointerDown={(event) => startDrag(event, scope, entry.id, ids)}
+      >
+        <SideNavItem
+          size="sm"
+          label={t(entry.label)}
+          icon={entry.icon}
+          href={pathOf(app, entry)}
+          isSelected={itemSelected}
+          endContent={unreadBadge}
+        />
+      </Stack>
+    );
+  };
+
   return (
     <>
-      <SideNav aria-label={t("Primary navigation")} header={header} footer={footer} xstyle={onCollapse && styles.sidebar}>
-        {app.sections.map((section) => {
-          const sectionKey = `section:${section.id ?? section.title}`;
-          const canFold = Boolean(section.title) && (app.sections.length > 1 || Boolean(section.collapsed));
-          const defaultFolded = Boolean(section.collapsed) || (app.group === "installed" && section.title === "Additional operations");
-          const sectionActive = sectionItems(section).some((entry) => entry.id === item?.id);
-          const sectionCollapsed = canFold && !sectionActive && (collapsedMap[sectionKey] ?? defaultFolded);
-          const sectionTitle = section.title ? t(section.title) : "";
-          const sectionToggle = canFold ? (
-            <IconButton
-              variant="ghost"
-              size="sm"
-              aria-expanded={!sectionCollapsed}
-              label={t(sectionCollapsed ? "Expand {section}" : "Collapse {section}").replace("{section}", sectionTitle)}
-              icon={<Icon icon={sectionCollapsed ? ChevronRightIcon : ChevronDownIcon} size="sm" />}
-              onClick={() => setGroupCollapsed(sectionKey, !sectionCollapsed)}
-            />
-          ) : undefined;
-          return (
-            <SideNavSection key={section.id ?? section.title} title={sectionTitle} endContent={sectionToggle}>
-              {!sectionCollapsed && section.items.map((entry) => {
-                const isChannelDirectory = isMessagesApp && entry.id === "channels";
-                const itemSelected = entry.id === item?.id && (!isChannelDirectory || !activeChannel);
-                const unreadBadge = isMessagesApp && entry.id === "unreads" && totalUnreads > 0
-                  ? <Badge variant="neutral" label={String(totalUnreads)} />
-                  : undefined;
+      <SideNav aria-label={t("Primary navigation")} header={header} footer={footer} xstyle={[styles.compactNav as stylex.StyleXStyles, onCollapse && styles.sidebar]}>
+        <SideNavSection title={t(app.label)} isHeaderHidden>
+          <VStack gap={0.5} ref={containerRef("sections")} xstyle={sidebarOrderStyles.container}>
+            {orderedSections.map((section) => {
+              const sKey = keyOfSection(section);
+              const canFold = sectionFoldable(section);
+              const sectionCollapsed = canFold && openSectionKey !== sKey;
+              const itemsScope = `items:${sKey}`;
+              const orderedItems = orderSidebarItems(section.items, (entry) => entry.id, orderMap[itemsScope]);
+              const itemIds = orderedItems.map((entry) => entry.id);
+              const groupsScope = `groups:${sKey}`;
+              const orderedGroups = orderSidebarItems(section.groups ?? [], (group) => group.id, orderMap[groupsScope]);
+              const groupIds = orderedGroups.map((group) => group.id);
+              const activeSubGroup = orderedGroups.find((group) => group.items.some((entry) => entry.id === item?.id));
+              const defaultOpenSubGroup = orderedGroups.find((group) => !group.collapsed);
+              const openSubGroupKey = resolveOpenKey(
+                groupsScope,
+                activeSubGroup?.id ?? "",
+                defaultOpenSubGroup?.id ?? "",
+                groupIds,
+              );
+              const isSectionDragging = activeDrag?.scope === "sections" && activeDrag.id === sKey;
+
+              const renderGroups = orderedGroups.length > 0 && (
+                <VStack gap={0.5} ref={containerRef(groupsScope)} xstyle={sidebarOrderStyles.container}>
+                  {orderedGroups.map((group) => {
+                    const groupCollapsed = openSubGroupKey !== group.id;
+                    const subScope = `group-items:${group.id}`;
+                    const subItems = orderSidebarItems(group.items, (entry) => entry.id, orderMap[subScope]);
+                    const subIds = subItems.map((entry) => entry.id);
+                    const isGroupDragging = activeDrag?.scope === groupsScope && activeDrag.id === group.id;
+                    return (
+                      <VStack
+                        key={group.id}
+                        ref={slotRef(groupsScope, group.id)}
+                        xstyle={[sidebarOrderStyles.slot, isGroupDragging && sidebarOrderStyles.draggingSlot]}
+                        onDragStart={preventNativeDrag}
+                        onPointerDown={(event) => startDrag(event, groupsScope, group.id, groupIds)}
+                      >
+                        <SideNavItem
+                          size="sm"
+                          label={t(group.title)}
+                          icon={folderIconOf(group.title, groupCollapsed)}
+                          collapsible={{
+                            isCollapsed: groupCollapsed,
+                            onCollapsedChange: (next) => setAccordionItem(groupsScope, group.id, next),
+                          }}
+                        >
+                          <VStack gap={0.5} data-nav-child="true" ref={containerRef(subScope)} xstyle={sidebarOrderStyles.container}>
+                            {subItems.map((entry) => renderEntry(entry, subScope, subIds))}
+                          </VStack>
+                        </SideNavItem>
+                      </VStack>
+                    );
+                  })}
+                </VStack>
+              );
+
+              if (!canFold) {
                 return (
-                  <SideNavItem
-                    key={entry.id}
-                    label={t(entry.label)}
-                    icon={entry.icon}
-                    href={pathOf(app, entry)}
-                    isSelected={itemSelected}
-                    endContent={unreadBadge}
-                  />
-                );
-              })}
-              {!sectionCollapsed && (section.groups ?? []).map((group) => {
-                const containsActive = group.items.some((entry) => entry.id === item?.id);
-                const isCollapsed = containsActive ? false : (collapsedMap[group.id] ?? Boolean(group.collapsed));
-                return (
-                  <SideNavItem
-                    key={group.id}
-                    label={t(group.title)}
-                    icon={FolderIcon}
-                    collapsible={{ isCollapsed, onCollapsedChange: (next) => setGroupCollapsed(group.id, next) }}
+                  <VStack
+                    key={sKey}
+                    gap={0.5}
+                    ref={slotRef("sections", sKey)}
+                    xstyle={[sidebarOrderStyles.slot, isSectionDragging && sidebarOrderStyles.draggingSlot]}
+                    onDragStart={preventNativeDrag}
+                    onPointerDown={(event) => startDrag(event, "sections", sKey, sectionIds)}
                   >
-                    {group.items.map((entry) => (
-                      <SideNavItem
-                        key={entry.id}
-                        label={t(entry.label)}
-                        icon={entry.icon}
-                        href={pathOf(app, entry)}
-                        isSelected={entry.id === item?.id}
-                      />
-                    ))}
-                  </SideNavItem>
+                    {orderedItems.length > 0 && (
+                      <VStack
+                        gap={0.5}
+                        data-nav-child={orderedItems.length > 1 ? "true" : undefined}
+                        ref={containerRef(itemsScope)}
+                        xstyle={sidebarOrderStyles.container}
+                      >
+                        {orderedItems.map((entry) => renderEntry(entry, itemsScope, itemIds))}
+                      </VStack>
+                    )}
+                    {renderGroups}
+                  </VStack>
                 );
-              })}
-            </SideNavSection>
-          );
-        })}
+              }
 
-        {isMessagesApp && starredChannels.length > 0 && (
-          <SideNavSection title={t("Starred")}>
-            {starredChannels.map((ch) => (
-              <SideNavItem
-                key={ch.id}
-                label={ch.name}
-                icon={ch.kind === "private" ? LockClosedIcon : HashtagIcon}
-                href={`/messages/channels?channel=${encodeURIComponent(ch.id)}`}
-                isSelected={activeChannel === ch.id}
-                endContent={ch.unreadCount > 0 ? <Badge variant="neutral" label={String(ch.unreadCount)} /> : undefined}
-              />
-            ))}
-          </SideNavSection>
-        )}
-
-        {isMessagesApp && groupedChannels.map(([groupName, groupItems]) => (
-          <SideNavSection key={`custom:${groupName}`} title={groupName}>
-            {groupItems.map((ch) => (
-              <SideNavItem
-                key={ch.id}
-                label={ch.name}
-                icon={ch.kind === "private" ? LockClosedIcon : HashtagIcon}
-                href={`/messages/channels?channel=${encodeURIComponent(ch.id)}`}
-                isSelected={activeChannel === ch.id}
-                endContent={ch.unreadCount > 0 ? <Badge variant="neutral" label={String(ch.unreadCount)} /> : undefined}
-              />
-            ))}
-          </SideNavSection>
-        ))}
-
-        {isMessagesApp && (
-          <SideNavSection
-            title={t("Channels")}
-            endContent={
-              <IconButton
-                variant="ghost"
-                size="sm"
-                label={t("New channel")}
-                tooltip={t("New channel")}
-                icon={<Icon icon={PlusIcon} size="sm" />}
-                onClick={() => void navigate("/messages/channels?create=channel")}
-              />
-            }
-          >
-            {regularChannels.map((ch) => (
-              <SideNavItem
-                key={ch.id}
-                label={ch.name}
-                icon={ch.kind === "private" ? LockClosedIcon : HashtagIcon}
-                href={`/messages/channels?channel=${encodeURIComponent(ch.id)}`}
-                isSelected={activeChannel === ch.id}
-                endContent={ch.unreadCount > 0 ? <Badge variant="neutral" label={String(ch.unreadCount)} /> : undefined}
-              />
-            ))}
-          </SideNavSection>
-        )}
+              return (
+                <VStack
+                  key={sKey}
+                  ref={slotRef("sections", sKey)}
+                  xstyle={[sidebarOrderStyles.slot, isSectionDragging && sidebarOrderStyles.draggingSlot]}
+                  onDragStart={preventNativeDrag}
+                  onPointerDown={(event) => startDrag(event, "sections", sKey, sectionIds)}
+                >
+                  <SideNavItem
+                    size="sm"
+                    label={t(section.title)}
+                    icon={folderIconOf(section.title, sectionCollapsed)}
+                    collapsible={{
+                      isCollapsed: sectionCollapsed,
+                      onCollapsedChange: (next) => setAccordionItem("sections", sKey, next),
+                    }}
+                  >
+                    <VStack gap={0.5} data-nav-child="true">
+                      {orderedItems.length > 0 && (
+                        <VStack gap={0.5} ref={containerRef(itemsScope)} xstyle={sidebarOrderStyles.container}>
+                          {orderedItems.map((entry) => renderEntry(entry, itemsScope, itemIds))}
+                        </VStack>
+                      )}
+                      {renderGroups}
+                    </VStack>
+                  </SideNavItem>
+                </VStack>
+              );
+            })}
+          </VStack>
+        </SideNavSection>
 
         {isMessagesApp && (
-          <SideNavSection
-            title={t("Direct messages")}
-            endContent={
-              <IconButton
-                variant="ghost"
-                size="sm"
-                label={t("New direct message")}
-                tooltip={t("New direct message")}
-                icon={<Icon icon={PlusIcon} size="sm" />}
-                onClick={() => void navigate("/messages/channels?create=direct")}
-              />
-            }
-          >
-            {directs.map((dm) => (
-              <SideNavItem
-                key={dm.channelId}
-                label={dm.name}
-                icon={dm.agent ? SparklesIcon : UserIcon}
-                href={`/messages/channels?channel=${encodeURIComponent(dm.channelId)}`}
-                isSelected={activeChannel === dm.channelId}
-                endContent={
-                  <HStack gap={1} vAlign="center">
-                    {dm.online && <StatusDot variant="success" label={t("Online")} />}
-                    {dm.unreadCount > 0 && <Badge variant="neutral" label={String(dm.unreadCount)} />}
-                  </HStack>
-                }
-              />
-            ))}
-          </SideNavSection>
+          <MessagesSidebarSection
+            sidebar={msgSidebar.status === "ready" ? msgSidebar.data : undefined}
+            activeChannel={activeChannel}
+            order={order}
+            resolveOpenKey={resolveOpenKey}
+            setAccordionItem={setAccordionItem}
+          />
         )}
 
-        {object && listPath && saved.length > 0 && (
-          <SideNavSection title={t("Saved views")}>
-            {saved.map((view) => (
+        {object && listPath && orderedSaved.length > 0 && (
+          <>
+            <Divider />
+            <SideNavSection title={t("Saved views")} isHeaderHidden>
               <SideNavItem
-                key={view.id}
-                label={view.title}
+                size="sm"
+                label={t("Saved views")}
                 icon={BookmarkSquareIcon}
-                href={`${listPath}?view=${encodeURIComponent(view.state)}&saved=${encodeURIComponent(view.id)}`}
-                isSelected={view.id === selected}
-              />
-            ))}
-          </SideNavSection>
+                collapsible={{
+                  isCollapsed: resolveOpenKey(`saved-group:${object}`, selected ? `saved:${object}` : "", `saved:${object}`, [`saved:${object}`]) !== `saved:${object}`,
+                  onCollapsedChange: (next) => setAccordionItem(`saved-group:${object}`, `saved:${object}`, next),
+                }}
+              >
+                <VStack gap={0.5} data-nav-child="true" ref={containerRef(`saved:${object}`)} xstyle={sidebarOrderStyles.container}>
+                  {orderedSaved.map((view) => {
+                    const scope = `saved:${object}`;
+                    const isDragging = activeDrag?.scope === scope && activeDrag.id === view.id;
+                    return (
+                      <Stack
+                        key={view.id}
+                        ref={slotRef(scope, view.id)}
+                        xstyle={[sidebarOrderStyles.slot, isDragging && sidebarOrderStyles.draggingSlot]}
+                        onDragStart={preventNativeDrag}
+                        onPointerDown={(event) => startDrag(event, scope, view.id, savedIds)}
+                      >
+                        <SideNavItem
+                          size="sm"
+                          label={view.title}
+                          icon={BookmarkSquareIcon}
+                          href={`${listPath}?view=${encodeURIComponent(view.state)}&saved=${encodeURIComponent(view.id)}`}
+                          isSelected={view.id === selected}
+                        />
+                      </Stack>
+                    );
+                  })}
+                </VStack>
+              </SideNavItem>
+            </SideNavSection>
+          </>
         )}
       </SideNav>
       {confirmClear && (

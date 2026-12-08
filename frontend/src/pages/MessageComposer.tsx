@@ -4,8 +4,7 @@ import { Card } from "@astryxdesign/core/Card";
 import { FileInput } from "@astryxdesign/core/FileInput";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
-import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
-import { List, ListItem } from "@astryxdesign/core/List";
+import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Token } from "@astryxdesign/core/Token";
@@ -20,14 +19,22 @@ import {
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { type Api, reasonOf, request, useRead } from "../host";
 import { t } from "../i18n";
-import { PersonAvatar } from "../semantic";
-import { type AsyncDone,
+import {
+  type ComposerSuggestion,
+  MessageComposerPicker,
+  MessageComposerTokens,
+} from "./MessageComposerPicker";
+import {
+  type AsyncDone,
   type MessageAttachment,
   type MessageItemView,
+  type ObjectCardItem,
   readDraft,
   sendTypingSignal,
+  useObjectCards,
   writeDraft,
 } from "./messagesModel";
+import { useRecordSuggestions } from "./useRecordSuggestions";
 
 type TokenTrigger = { kind: "@" | "#" | "/"; start: number; end: number; query: string };
 
@@ -48,18 +55,21 @@ function findComposerTrigger(value: string, cursor: number): TokenTrigger | null
   return null;
 }
 
-type Suggestion =
-  | { id: string; kind: "member"; label: string; subtitle: string; memberId: string }
-  | { id: string; kind: "record"; label: string; subtitle: string; ref: string }
-  | { id: string; kind: "command"; label: string; subtitle: string; action: "poll" | "schedule" };
-
 export function MessageComposer({
   scopeKey,
   channelId,
   threadRoot,
   replyTo,
+  replyAuthorName,
   quietNotice,
   disabled,
+  entities = [],
+  actions = [],
+  channelRefs = [],
+  channelCards,
+  channelParticipants = [],
+  tenantId,
+  principalId,
   onClearReply,
   onSend,
   onOpenPoll,
@@ -69,14 +79,23 @@ export function MessageComposer({
   channelId: string;
   threadRoot?: string;
   replyTo?: MessageItemView | null;
+  replyAuthorName?: string;
   quietNotice?: string;
   disabled?: boolean;
+  entities?: Api.EntityInfo[];
+  actions?: Api.Action[];
+  channelRefs?: string[];
+  channelCards?: Record<string, ObjectCardItem>;
+  channelParticipants?: string[];
+  tenantId?: string;
+  principalId?: string;
   onClearReply?: () => void;
   onSend: (payload: {
     body: string;
     replyTo?: string;
     threadRoot?: string;
     refs: string[];
+    mentions?: string[];
     attachments: MessageAttachment[];
     clientBatchId: string;
   }) => AsyncDone;
@@ -89,9 +108,11 @@ export function MessageComposer({
   const [caret, setCaret] = useState(0);
   const [activeIdx, setActiveIdx] = useState(0);
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
+  const [selectedRecordType, setSelectedRecordType] = useState("all");
   const [refs, setRefs] = useState<string[]>([]);
+  const [refTitles, setRefTitles] = useState<Record<string, string>>({});
+  const [mentionAll, setMentionAll] = useState(false);
   const [attachments, setAttachments] = useState<MessageAttachment[]>([]);
-  const [recordHits, setRecordHits] = useState<Api.Hit[]>([]);
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState("");
@@ -99,64 +120,102 @@ export function MessageComposer({
   useEffect(() => {
     setBody(readDraft(scopeKey));
     setRefs([]);
+    setRefTitles({});
+    setMentionAll(false);
     setAttachments([]);
     setFailure("");
+    setSelectedRecordType("all");
   }, [scopeKey]);
+
+  useEffect(() => {
+    if (replyTo) inputRef.current?.focus();
+  }, [replyTo]);
 
   const directory = useRead<Api.MemberOption[]>("/v1/member-directory");
   const trigger = findComposerTrigger(body, caret);
+  const isPickerOpen = Boolean(trigger) && trigger?.start !== dismissedAt;
+  const isRecordPickerOpen = isPickerOpen && trigger?.kind === "#";
   const needle = trigger?.query.trim().toLocaleLowerCase() ?? "";
 
   useEffect(() => {
-    if (!trigger || trigger.kind !== "#") {
-      setRecordHits([]);
-      return;
-    }
-    const controller = new AbortController();
-    const q = trigger.query.trim();
-    if (!q) {
-      setRecordHits([]);
-      return;
-    }
-    request<Api.Hit[]>(`/v1/search?q=${encodeURIComponent(q)}`, { signal: controller.signal })
-      .then((hits) => {
-        if (!controller.signal.aborted) {
-          setRecordHits(
-            hits.filter((h) => h.id && h.group !== "member" && !h.type.startsWith("work.") && !h.type.startsWith("platform.")).slice(0, 8),
-          );
-        }
-      })
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [trigger?.kind, trigger?.query]);
+    if (!isRecordPickerOpen) setSelectedRecordType("all");
+  }, [isRecordPickerOpen]);
 
-  const suggestions = useMemo<Suggestion[]>(() => {
+  const { typeChips, items: recordItems, loading: recordLoading } = useRecordSuggestions({
+    open: isRecordPickerOpen,
+    query: trigger?.kind === "#" ? trigger.query : "",
+    selectedType: selectedRecordType,
+    entities,
+    actions,
+    channelRefs,
+    channelCards,
+    tenantId,
+    principalId,
+    excludeRefs: refs,
+  });
+
+  const attachedCardsRead = useObjectCards(refs);
+  const attachedCards = attachedCardsRead.status === "ready" ? attachedCardsRead.data.cards : channelCards;
+  const participantSet = useMemo(() => new Set(channelParticipants), [channelParticipants]);
+
+  const suggestions = useMemo<ComposerSuggestion[]>(() => {
     if (!trigger || trigger.start === dismissedAt) return [];
     if (trigger.kind === "@") {
-      const assistantItem: Suggestion = {
-        id: "member:assistant",
-        kind: "member",
-        label: t("Assistant"),
-        subtitle: "@assistant",
-        memberId: "assistant",
-      };
+      const list: ComposerSuggestion[] = [];
+      const peerCount = channelParticipants.filter((id) => id && id !== principalId && !id.startsWith("app:")).length;
+      if (peerCount > 0 && (!needle || "channel".startsWith(needle) || "all".startsWith(needle) || "here".startsWith(needle))) {
+        list.push({
+          id: "member:channel",
+          kind: "member",
+          label: t("Everyone in channel"),
+          subtitle: "@channel",
+          memberId: "channel",
+          isChannelAll: true,
+        });
+      }
+      if (!needle || "assistant".includes(needle) || t("Assistant").toLocaleLowerCase().includes(needle)) {
+        list.push({
+          id: "member:assistant",
+          kind: "member",
+          label: t("Assistant"),
+          subtitle: "@assistant",
+          memberId: "assistant",
+          isAgent: true,
+        });
+      }
       const members = directory.status === "ready" ? directory.data : [];
-      const matched = members
-        .filter((m) => !needle || m.name.toLocaleLowerCase().includes(needle) || m.id.toLocaleLowerCase().includes(needle))
-        .slice(0, 6)
-        .map((m): Suggestion => ({ id: `member:${m.id}`, kind: "member", label: m.name, subtitle: `@${m.id}`, memberId: m.id }));
-      return (!needle || "assistant".includes(needle) ? [assistantItem, ...matched] : matched).slice(0, 7);
+      const sortedMembers = [...members]
+        .filter((m) => m.id !== principalId)
+        .sort((a, b) => Number(participantSet.has(b.id)) - Number(participantSet.has(a.id)));
+      for (const member of sortedMembers) {
+        if (needle && !member.name.toLocaleLowerCase().includes(needle) && !member.id.toLocaleLowerCase().includes(needle)) {
+          continue;
+        }
+        const inChannel = participantSet.has(member.id);
+        list.push({
+          id: `member:${member.id}`,
+          kind: "member",
+          label: member.name,
+          subtitle: inChannel ? `@${member.id} · ${t("In channel")}` : `@${member.id}`,
+          memberId: member.id,
+          inChannel,
+        });
+        if (list.length >= 8) break;
+      }
+      return list;
     }
     if (trigger.kind === "#") {
-      return recordHits.map((hit): Suggestion => ({
-        id: `record:${hit.type}/${hit.id}`,
+      return recordItems.map((hit): ComposerSuggestion => ({
+        id: `record:${hit.ref}`,
         kind: "record",
-        label: hit.title || hit.id,
-        subtitle: hit.typeTitle ? `${t(hit.typeTitle)} · ${hit.id}` : `${hit.type}/${hit.id}`,
-        ref: `${hit.type}/${hit.id}`,
+        label: hit.title,
+        subtitle: hit.subtitle,
+        ref: hit.ref,
+        type: hit.type,
+        badge: hit.source === "channel" ? t("In conversation") : hit.source === "recent" ? t("Recent") : undefined,
       }));
     }
-    const cmds: Suggestion[] = [];
+    const cmds: ComposerSuggestion[] = [];
     if (onOpenPoll && (!needle || "poll".startsWith(needle))) {
       cmds.push({ id: "cmd:poll", kind: "command", label: "/poll", subtitle: t("Create poll"), action: "poll" });
     }
@@ -164,11 +223,43 @@ export function MessageComposer({
       cmds.push({ id: "cmd:schedule", kind: "command", label: "/schedule", subtitle: t("Schedule message"), action: "schedule" });
     }
     return cmds;
-  }, [trigger, dismissedAt, directory, needle, recordHits, onOpenPoll, onOpenSchedule]);
+  }, [trigger, dismissedAt, channelParticipants, principalId, needle, directory, participantSet, recordItems, onOpenPoll, onOpenSchedule]);
 
   const selectedIndex = suggestions.length > 0 ? Math.min(activeIdx, suggestions.length - 1) : 0;
 
-  const applySuggestion = (item: Suggestion) => {
+  const focusAt = (nextText: string, nextCaret: number) => {
+    const node = inputRef.current;
+    if (node) {
+      node.value = nextText;
+      node.focus();
+      node.setSelectionRange(nextCaret, nextCaret);
+    }
+    setBody(nextText);
+    writeDraft(scopeKey, nextText);
+    setCaret(nextCaret);
+    setActiveIdx(0);
+    setDismissedAt(null);
+  };
+
+  const toggleSymbolTrigger = (symbol: "@" | "#") => {
+    if (trigger && trigger.kind === symbol && trigger.start !== dismissedAt) {
+      if (!trigger.query) {
+        const prefixTrim = trigger.start > 0 && body[trigger.start - 1] === " " ? trigger.start - 1 : trigger.start;
+        focusAt(`${body.slice(0, prefixTrim)}${body.slice(trigger.end)}`, prefixTrim);
+      } else {
+        setDismissedAt(trigger.start);
+      }
+      return;
+    }
+    const node = inputRef.current;
+    const pos = node ? (node.selectionStart ?? body.length) : body.length;
+    const before = body.slice(0, pos);
+    const after = body.slice(pos);
+    const inserted = `${before.length > 0 && !/\s$/.test(before) ? " " : ""}${symbol}`;
+    focusAt(`${before}${inserted}${after}`, before.length + inserted.length);
+  };
+
+  const applySuggestion = (item: ComposerSuggestion) => {
     if (!trigger) return;
     if (item.kind === "command") {
       setBody("");
@@ -178,27 +269,18 @@ export function MessageComposer({
       return;
     }
     if (item.kind === "record") {
-      if (!refs.includes(item.ref)) setRefs((prev) => [...prev, item.ref]);
-      const next = `${body.slice(0, trigger.start)}${body.slice(trigger.end).replace(/^\s+/, "")}`;
-      setBody(next);
-      writeDraft(scopeKey, next);
-      setDismissedAt(null);
+      if (!refs.includes(item.ref)) {
+        setRefs((prev) => [...prev, item.ref]);
+        setRefTitles((prev) => ({ ...prev, [item.ref]: item.label }));
+      }
+      const trimStart = trigger.start > 0 && body[trigger.start - 1] === " " && trigger.end === body.length ? trigger.start - 1 : trigger.start;
+      focusAt(`${body.slice(0, trimStart)}${body.slice(trigger.end).replace(/^\s+/, "")}`, trimStart);
       return;
     }
+    if (item.isChannelAll) setMentionAll(true);
     const inserted = `@${item.memberId} `;
     const after = body.slice(trigger.end);
-    const next = `${body.slice(0, trigger.start)}${inserted}${after.startsWith(" ") ? after.slice(1) : after}`;
-    const nextCaret = trigger.start + inserted.length;
-    const node = inputRef.current;
-    if (node) {
-      node.value = next;
-      node.focus();
-      node.setSelectionRange(nextCaret, nextCaret);
-    }
-    setBody(next);
-    writeDraft(scopeKey, next);
-    setCaret(nextCaret);
-    setDismissedAt(null);
+    focusAt(`${body.slice(0, trigger.start)}${inserted}${after.startsWith(" ") ? after.slice(1) : after}`, trigger.start + inserted.length);
   };
 
   const uploadFiles = async (files: FileList | File[]) => {
@@ -210,13 +292,7 @@ export function MessageComposer({
       const uploaded: MessageAttachment[] = [];
       for (const file of list) {
         const res = await request<Api.Upload>(`/v1/files?${new URLSearchParams({ name: file.name })}`, { body: file });
-        uploaded.push({
-          hash: res.hash,
-          id: res.hash,
-          name: res.name,
-          mime: res.contentType,
-          size: res.size,
-        });
+        uploaded.push({ hash: res.hash, id: res.hash, name: res.name, mime: res.contentType, size: res.size });
       }
       setAttachments((prev) => [...prev, ...uploaded]);
     } catch (problem) {
@@ -231,19 +307,24 @@ export function MessageComposer({
     if ((!trimmed && refs.length === 0 && attachments.length === 0) || sending || uploading || disabled) return;
     setSending(true);
     setFailure("");
-    const batchId = crypto.randomUUID();
+    const explicitMentions = mentionAll && trimmed.includes("@channel")
+      ? channelParticipants.filter((id) => id && id !== principalId && !id.startsWith("app:"))
+      : undefined;
     try {
       await onSend({
         body: trimmed,
         replyTo: replyTo?.id,
         threadRoot,
         refs,
+        mentions: explicitMentions,
         attachments,
-        clientBatchId: batchId,
+        clientBatchId: crypto.randomUUID(),
       });
       setBody("");
       writeDraft(scopeKey, "");
       setRefs([]);
+      setRefTitles({});
+      setMentionAll(false);
       setAttachments([]);
       onClearReply?.();
     } catch (problem) {
@@ -255,18 +336,18 @@ export function MessageComposer({
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (suggestions.length > 0 && !(event.metaKey || event.ctrlKey)) {
-      if (event.key === "ArrowDown") {
+    if ((isRecordPickerOpen || suggestions.length > 0) && !(event.metaKey || event.ctrlKey)) {
+      if (event.key === "ArrowDown" && suggestions.length > 0) {
         event.preventDefault();
         setActiveIdx((selectedIndex + 1) % suggestions.length);
         return;
       }
-      if (event.key === "ArrowUp") {
+      if (event.key === "ArrowUp" && suggestions.length > 0) {
         event.preventDefault();
         setActiveIdx((selectedIndex - 1 + suggestions.length) % suggestions.length);
         return;
       }
-      if (event.key === "Enter" || event.key === "Tab") {
+      if ((event.key === "Enter" || event.key === "Tab") && suggestions.length > 0) {
         event.preventDefault();
         applySuggestion(suggestions[selectedIndex]);
         return;
@@ -291,67 +372,53 @@ export function MessageComposer({
       {failure && <Banner status="error" title={t("Not done")} description={failure} />}
 
       {replyTo && (
-        <HStack gap={2} vAlign="center" hAlign="between">
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {`${t("Replying to")} ${replyTo.by}: ${replyTo.body ?? ""}`}
-          </Text>
-          {onClearReply && (
-            <IconButton
-              size="sm"
-              variant="ghost"
-              label={t("Cancel reply")}
-              icon={<Icon icon={XMarkIcon} size="sm" />}
-              onClick={onClearReply}
-            />
-          )}
-        </HStack>
-      )}
-
-      {suggestions.length > 0 && (
         <Card padding={2}>
-          <List density="compact" edge="bleed">
-            {suggestions.map((entry, idx) => (
-              <ListItem
-                key={entry.id}
-                label={entry.label}
-                description={entry.subtitle}
-                startContent={entry.kind === "member" ? <PersonAvatar id={entry.memberId} name={entry.label} size="xs" /> : undefined}
-                isSelected={idx === selectedIndex}
-                onClick={() => applySuggestion(entry)}
+          <HStack gap={2} vAlign="center" hAlign="between">
+            <HStack gap={1.5} vAlign="center">
+              <Token size="sm" color="blue" label={t("Replying to")} />
+              <Text type="supporting" weight="medium">{replyAuthorName || replyTo.by}</Text>
+              <Text type="supporting" color="secondary" maxLines={1}>
+                {replyTo.body || t("Shared an attachment or record")}
+              </Text>
+            </HStack>
+            {onClearReply && (
+              <IconButton
+                size="sm"
+                variant="ghost"
+                label={t("Cancel reply")}
+                icon={<Icon icon={XMarkIcon} size="sm" />}
+                onClick={onClearReply}
               />
-            ))}
-          </List>
+            )}
+          </HStack>
         </Card>
       )}
 
-      {(refs.length > 0 || attachments.length > 0) && (
-        <HStack gap={1.5} wrap="wrap" vAlign="center">
-          {refs.map((ref) => (
-            <HStack key={ref} gap={0.5} vAlign="center">
-              <Token size="sm" color="blue" label={ref} />
-              <IconButton
-                size="sm"
-                variant="ghost"
-                label={t("Remove reference")}
-                icon={<Icon icon={XMarkIcon} size="sm" />}
-                onClick={() => setRefs((prev) => prev.filter((item) => item !== ref))}
-              />
-            </HStack>
-          ))}
-          {attachments.map((att, index) => (
-            <HStack key={`${att.name}-${index}`} gap={0.5} vAlign="center">
-              <Token size="sm" label={att.name} />
-              <IconButton
-                size="sm"
-                variant="ghost"
-                label={t("Remove file")}
-                icon={<Icon icon={XMarkIcon} size="sm" />}
-                onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== index))}
-              />
-            </HStack>
-          ))}
-        </HStack>
-      )}
+      <MessageComposerPicker
+        isRecordPickerOpen={isRecordPickerOpen}
+        typeChips={typeChips}
+        selectedRecordType={selectedRecordType}
+        recordLoading={recordLoading}
+        suggestions={suggestions}
+        selectedIndex={selectedIndex}
+        entities={entities}
+        onSelectRecordType={(type) => {
+          setSelectedRecordType(type);
+          setActiveIdx(0);
+        }}
+        onApplySuggestion={applySuggestion}
+      />
+
+      <MessageComposerTokens
+        refs={refs}
+        refTitles={refTitles}
+        attachments={attachments}
+        attachedCards={attachedCards}
+        entities={entities}
+        actions={actions}
+        onRemoveRef={(ref) => setRefs((prev) => prev.filter((item) => item !== ref))}
+        onRemoveAttachment={(index) => setAttachments((prev) => prev.filter((_, i) => i !== index))}
+      />
 
       <TextArea
         ref={inputRef}
@@ -361,6 +428,14 @@ export function MessageComposer({
         enterKeyHint="send"
         value={body}
         isDisabled={disabled || sending}
+        onClick={(event) => {
+          setCaret((event.target as HTMLTextAreaElement).selectionStart ?? body.length);
+        }}
+        onKeyUp={(event) => {
+          if (event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "Home" || event.key === "End") {
+            setCaret((event.target as HTMLTextAreaElement).selectionStart ?? body.length);
+          }
+        }}
         onChange={(nextValue, event) => {
           setBody(nextValue);
           writeDraft(scopeKey, nextValue);
@@ -393,29 +468,19 @@ export function MessageComposer({
           />
           <IconButton
             size="sm"
-            variant="ghost"
+            variant={isPickerOpen && trigger?.kind === "@" ? "secondary" : "ghost"}
             label={t("Mention a member")}
             tooltip={t("Mention a member")}
             icon={<Icon icon={AtSymbolIcon} size="sm" />}
-            onClick={() => {
-              const next = `${body}${body && !body.endsWith(" ") ? " " : ""}@`;
-              setBody(next);
-              setCaret(next.length);
-              inputRef.current?.focus();
-            }}
+            onClick={() => toggleSymbolTrigger("@")}
           />
           <IconButton
             size="sm"
-            variant="ghost"
+            variant={isRecordPickerOpen ? "secondary" : "ghost"}
             label={t("Attach a record")}
             tooltip={t("Attach a record")}
             icon={<Icon icon={HashtagIcon} size="sm" />}
-            onClick={() => {
-              const next = `${body}${body && !body.endsWith(" ") ? " " : ""}#`;
-              setBody(next);
-              setCaret(next.length);
-              inputRef.current?.focus();
-            }}
+            onClick={() => toggleSymbolTrigger("#")}
           />
           {onOpenPoll && !threadRoot && (
             <IconButton

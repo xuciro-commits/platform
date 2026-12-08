@@ -1,5 +1,6 @@
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
+import { DropdownMenu, DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
 import { useContainerReveal } from "@astryxdesign/core/hooks";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
@@ -15,10 +16,13 @@ import {
   BookmarkIcon,
   ChatBubbleLeftEllipsisIcon,
   CheckIcon,
+  ClipboardDocumentCheckIcon,
   DocumentPlusIcon,
+  FaceSmileIcon,
   HandThumbUpIcon,
   PaperClipIcon,
   PencilSquareIcon,
+  TagIcon,
   TrashIcon,
 } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
@@ -28,7 +32,14 @@ import { t } from "../i18n";
 import { PersonAvatar, TemporalValue } from "../semantic";
 import { InboxQuestionSection } from "./InboxQuestionCard";
 import { MediaPreview } from "./MediaPreview";
-import type { AsyncDone, MessageAttachment, MessageItemView, ObjectCardItem, PollView } from "./messagesModel";
+import {
+  type AsyncDone,
+  type MessageAttachment,
+  type MessageItemView,
+  type ObjectCardItem,
+  type PollView,
+  resolveThreadTopic,
+} from "./messagesModel";
 import { ObjectCard } from "./ObjectCard";
 
 const styles = stylex.create({
@@ -37,6 +48,9 @@ const styles = stylex.create({
     paddingBlock: spacingVars["--spacing-1-5"],
     borderRadius: radiusVars["--radius-element"],
     ":hover": { backgroundColor: colorVars["--color-background-muted"] },
+  },
+  highlightedRow: {
+    backgroundColor: colorVars["--color-background-surface"],
   },
   avatarSlot: { width: 28, flexShrink: 0, alignItems: "center" },
   quoteBar: {
@@ -48,7 +62,14 @@ const styles = stylex.create({
   bodySlot: { minWidth: 0 },
 });
 
-const quickEmojis = ["👍", "✅", "👀"];
+const reactionOptions = [
+  { emoji: "👍", labelKey: "Thumbs up" },
+  { emoji: "✅", labelKey: "Done" },
+  { emoji: "👀", labelKey: "Looking into it" },
+  { emoji: "❤️", labelKey: "Thanks" },
+  { emoji: "🎉", labelKey: "Celebrate" },
+  { emoji: "🚀", labelKey: "Ship it" },
+];
 
 function PollSection({
   poll,
@@ -120,6 +141,7 @@ function PollSection({
 export function MessageRow({
   message,
   groupedWithPrevious,
+  highlighted,
   principalId,
   people,
   poll,
@@ -130,10 +152,14 @@ export function MessageRow({
   hideThreadButton,
   onReplyInline,
   onOpenThread,
+  onEditThreadTitle,
+  onJumpToMessage,
   onReact,
   onEdit,
   onRetract,
   onTogglePin,
+  onSaveMessage,
+  onCreateTodoFromMessage,
   onCreateRecordFromMessage,
   onAttachFileToRecord,
   onVotePoll,
@@ -142,6 +168,7 @@ export function MessageRow({
 }: {
   message: MessageItemView;
   groupedWithPrevious?: boolean;
+  highlighted?: boolean;
   principalId: string;
   people: Record<string, string>;
   poll?: PollView;
@@ -152,10 +179,14 @@ export function MessageRow({
   hideThreadButton?: boolean;
   onReplyInline: (message: MessageItemView) => void;
   onOpenThread?: (message: MessageItemView) => void;
+  onEditThreadTitle?: (message: MessageItemView) => void;
+  onJumpToMessage?: (messageId: string) => void;
   onReact: (messageId: string, emoji: string) => void;
   onEdit: (messageId: string, body: string) => AsyncDone;
   onRetract: (messageId: string) => void;
   onTogglePin?: (messageId: string, nextPinned: boolean) => void;
+  onSaveMessage?: (message: MessageItemView) => void;
+  onCreateTodoFromMessage?: (message: MessageItemView) => void;
   onCreateRecordFromMessage: (message: MessageItemView) => void;
   onAttachFileToRecord: (attachment: MessageAttachment) => void;
   onVotePoll: (pollId: string, choices: string[]) => void;
@@ -171,6 +202,8 @@ export function MessageRow({
   const authorName = people[message.by] ?? message.by;
   const mine = message.by === principalId;
   const retracted = Boolean(message.retractedAt);
+  const threadTopic = resolveThreadTopic(message);
+  const replyCount = message.replyCount ?? 0;
 
   if (message.kind === "system") {
     return (
@@ -198,17 +231,36 @@ export function MessageRow({
   const refs = message.refs ?? [];
 
   const overflowItems = [
-    ...quickEmojis.slice(1).map((emoji) => ({
-      id: `react:${emoji}`,
-      label: `${t("React")} ${emoji}`,
-      onClick: () => onReact(message.id, emoji),
-    })),
+    ...(onEditThreadTitle && !hideThreadButton
+      ? [{
+          id: "thread-title",
+          label: threadTopic ? t("Edit thread title") : t("Set thread title"),
+          icon: TagIcon,
+          onClick: () => onEditThreadTitle(message),
+        }]
+      : []),
+    ...(onSaveMessage
+      ? [{
+          id: "save-message",
+          label: t("Save to bookmarks"),
+          icon: BookmarkIcon,
+          onClick: () => onSaveMessage(message),
+        }]
+      : []),
     ...(onTogglePin
       ? [{
           id: "pin",
           label: message.pinned ? t("Unpin") : t("Pin"),
           icon: BookmarkIcon,
           onClick: () => onTogglePin(message.id, !message.pinned),
+        }]
+      : []),
+    ...(onCreateTodoFromMessage
+      ? [{
+          id: "create-todo",
+          label: t("Create to-do"),
+          icon: ClipboardDocumentCheckIcon,
+          onClick: () => onCreateTodoFromMessage(message),
         }]
       : []),
     {
@@ -244,13 +296,20 @@ export function MessageRow({
       : []),
   ];
 
-  const containerProps = reveal.getContainerProps({ hoverDelay: 60 });
+  const containerProps = reveal.getContainerProps({ hoverDelay: 40 });
+  const showThreadPill = Boolean(onOpenThread) && !hideThreadButton && (replyCount > 0 || Boolean(threadTopic));
+  const replyCountLabel = `${replyCount} ${replyCount === 1 ? t("reply") : t("replies")}`;
+  const threadPillLabel = threadTopic
+    ? replyCount > 0
+      ? `${threadTopic} · ${replyCountLabel}`
+      : `${threadTopic} · ${t("Open thread")}`
+    : replyCountLabel;
 
   return (
     <HStack
       gap={2}
       vAlign="start"
-      xstyle={styles.row}
+      xstyle={[styles.row, highlighted && styles.highlightedRow]}
       {...containerProps}
     >
       <VStack xstyle={styles.avatarSlot}>
@@ -279,12 +338,17 @@ export function MessageRow({
           )}
 
           {message.replyPreview && !retracted && (
-            <HStack xstyle={styles.quoteBar} gap={1.5} vAlign="center">
+            <HStack
+              xstyle={styles.quoteBar}
+              gap={1.5}
+              vAlign="center"
+              onClick={message.replyTo && onJumpToMessage ? () => onJumpToMessage(message.replyTo!) : undefined}
+            >
               <Text type="supporting" weight="medium" color="secondary">
                 {people[message.replyPreview.by] ?? message.replyPreview.by}
               </Text>
               <Text type="supporting" color="secondary" maxLines={1}>
-                {message.replyPreview.body}
+                {message.replyPreview.body || t("Shared an attachment or record")}
               </Text>
             </HStack>
           )}
@@ -355,7 +419,7 @@ export function MessageRow({
             </HStack>
           )}
 
-          {!retracted && (reactionEntries.length > 0 || (Boolean(onOpenThread) && !hideThreadButton && (message.replyCount ?? 0) > 0)) && (
+          {!retracted && (reactionEntries.length > 0 || showThreadPill) && (
             <HStack gap={1.5} vAlign="center" wrap="wrap">
               {reactionEntries.map(([emoji, members]) => {
                 const reacted = members.includes(principalId);
@@ -369,12 +433,12 @@ export function MessageRow({
                   />
                 );
               })}
-              {onOpenThread && !hideThreadButton && (message.replyCount ?? 0) > 0 && (
+              {showThreadPill && onOpenThread && (
                 <Button
                   size="sm"
-                  variant="ghost"
+                  variant={threadTopic ? "secondary" : "ghost"}
                   icon={<Icon icon={ChatBubbleLeftEllipsisIcon} size="sm" />}
-                  label={`${message.replyCount} ${message.replyCount === 1 ? t("reply") : t("replies")}`}
+                  label={threadPillLabel}
                   onClick={() => onOpenThread(message)}
                 />
               )}
@@ -389,10 +453,34 @@ export function MessageRow({
             size="sm"
             variant="ghost"
             label={t("React")}
-            tooltip={t("React")}
+            tooltip={`${t("React")} 👍`}
             icon={<Icon icon={HandThumbUpIcon} size="sm" />}
-            onClick={() => onReact(message.id, quickEmojis[0])}
+            onClick={() => onReact(message.id, "👍")}
           />
+          <DropdownMenu
+            hasChevron={false}
+            placement="below"
+            alignment="end"
+            menuWidth={180}
+            renderTrigger={(props) => (
+              <IconButton
+                {...props}
+                size="sm"
+                variant="ghost"
+                label={t("Add reaction")}
+                tooltip={t("Add reaction")}
+                icon={<Icon icon={FaceSmileIcon} size="sm" />}
+              />
+            )}
+          >
+            {reactionOptions.map((opt) => (
+              <DropdownMenuItem
+                key={opt.emoji}
+                label={`${opt.emoji}  ${t(opt.labelKey)}`}
+                onClick={() => onReact(message.id, opt.emoji)}
+              />
+            ))}
+          </DropdownMenu>
           <IconButton
             size="sm"
             variant="ghost"
@@ -409,6 +497,26 @@ export function MessageRow({
               tooltip={t("Reply in thread")}
               icon={<Icon icon={ChatBubbleLeftEllipsisIcon} size="sm" />}
               onClick={() => onOpenThread(message)}
+            />
+          )}
+          {onCreateTodoFromMessage && (
+            <IconButton
+              size="sm"
+              variant="ghost"
+              label={t("Create to-do")}
+              tooltip={t("Create to-do")}
+              icon={<Icon icon={ClipboardDocumentCheckIcon} size="sm" />}
+              onClick={() => onCreateTodoFromMessage(message)}
+            />
+          )}
+          {onSaveMessage && (
+            <IconButton
+              size="sm"
+              variant="ghost"
+              label={t("Save to bookmarks")}
+              tooltip={t("Save to bookmarks")}
+              icon={<Icon icon={BookmarkIcon} size="sm" />}
+              onClick={() => onSaveMessage(message)}
             />
           )}
           <MoreMenu size="sm" label={t("More options")} items={overflowItems} />

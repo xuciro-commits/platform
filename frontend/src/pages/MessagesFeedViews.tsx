@@ -16,6 +16,7 @@ import {
   HashtagIcon,
   LockClosedIcon,
   PlusIcon,
+  TagIcon,
   UserPlusIcon,
 } from "@heroicons/react/24/outline";
 import { useMemo, useState } from "react";
@@ -23,9 +24,11 @@ import { t } from "../i18n";
 import { navigate } from "../router";
 import { PersonAvatar, TemporalValue } from "../semantic";
 import { PageTitle, useGutter } from "./frame";
-import { type AsyncDone,
+import {
+  type AsyncDone,
   type ChannelNavItem,
   type DirectNavItem,
+  resolveThreadTopic,
   useMessageCatalogActions,
   useMessageFeed,
   useMessagesSidebar,
@@ -107,6 +110,8 @@ export function MessagesFeedView({ mode }: { mode: "unreads" | "threads" }) {
             {items.map((entry) => {
               const author = people[entry.message.by] ?? entry.message.by;
               const targetThread = entry.message.threadRoot || (mode === "threads" ? entry.message.id : "");
+              const topic = resolveThreadTopic(entry.message);
+              const replyCount = entry.message.replyCount ?? 0;
               const params = new URLSearchParams({ channel: entry.channel });
               if (targetThread) params.set("thread", targetThread);
               else params.set("focus", entry.message.id);
@@ -114,13 +119,22 @@ export function MessagesFeedView({ mode }: { mode: "unreads" | "threads" }) {
                 <Card key={entry.id} padding={3}>
                   <VStack gap={2}>
                     <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap">
-                      <HStack gap={1.5} vAlign="center">
+                      <HStack gap={1.5} vAlign="center" wrap="wrap">
                         <Icon
                           icon={entry.channelKind === "private" ? LockClosedIcon : HashtagIcon}
                           size="sm"
                           color="secondary"
                         />
                         <Text weight="medium">{entry.channelName}</Text>
+                        {topic && (
+                          <HStack gap={1} vAlign="center">
+                            <Icon icon={TagIcon} size="sm" color="secondary" />
+                            <Text weight="semibold">{topic}</Text>
+                          </HStack>
+                        )}
+                        {mode === "threads" && replyCount > 0 && (
+                          <Badge variant="neutral" label={`${replyCount} ${replyCount === 1 ? t("reply") : t("replies")}`} />
+                        )}
                         {entry.unread && <Token size="sm" color="blue" label={t("Unread")} />}
                       </HStack>
                       <TemporalValue value={entry.message.at} kind="datetime" mode="relative" size="xs" surface="inline" />

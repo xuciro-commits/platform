@@ -42,7 +42,19 @@ export async function signIn(page: Page, seat = "admin-1 · acceptance") {
 
 export async function open(page: Page, app: string, entry: string) {
   await page.getByRole("link", { name: app, exact: true }).first().click();
-  await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: entry, exact: true }).click();
+  const nav = page.getByRole("navigation", { name: "Primary navigation" });
+  const target = nav.getByRole("link", { name: entry, exact: true });
+  if (!(await target.count())) {
+    const groups = nav.locator("button.astryx-side-nav-item[aria-expanded]");
+    const count = await groups.count();
+    for (let index = 0; index < count; index += 1) {
+      if ((await groups.nth(index).getAttribute("aria-expanded")) === "false") {
+        await groups.nth(index).click();
+        if (await target.count()) break;
+      }
+    }
+  }
+  await target.click();
 }
 
 export const property = (scope: Page | Locator, name: string) => scope.getByRole("group", { name, exact: true });

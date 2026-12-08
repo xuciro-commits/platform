@@ -26,6 +26,7 @@ const (
 	SchemaMessageEdit             = "work.message.edit"
 	SchemaMessageRetract          = "work.message.retract"
 	SchemaMessageReact            = "work.message.react"
+	SchemaMessageTopic            = "work.message.topic"
 	SchemaMessageForward          = "work.message.forward"
 	SchemaPollCreate              = "work.poll.create"
 	SchemaPollVote                = "work.poll.vote"
@@ -83,6 +84,7 @@ type WorkMessage struct {
 	Body          string              `json:"body,omitempty" type:"longtext" field:"search" source:"user-input"`
 	ReplyTo       string              `json:"replyTo,omitempty" field:"readonly"`
 	ThreadRoot    string              `json:"threadRoot,omitempty" field:"readonly"`
+	ThreadTopic   string              `json:"threadTopic,omitempty" field:"readonly,search"`
 	ReplyCount    int                 `json:"replyCount,omitempty" field:"readonly"`
 	LastReplyAt   time.Time           `json:"lastReplyAt,omitzero" field:"readonly"`
 	Repliers      []string            `json:"repliers,omitempty" field:"readonly"`
@@ -201,6 +203,7 @@ type MessageItemView struct {
 	ReplyTo      string               `json:"replyTo,omitempty"`
 	ReplyPreview *MessageReplyPreview `json:"replyPreview,omitempty"`
 	ThreadRoot   string               `json:"threadRoot,omitempty"`
+	ThreadTopic  string               `json:"threadTopic,omitempty"`
 	ReplyCount   int                  `json:"replyCount,omitempty"`
 	LastReplyAt  *time.Time           `json:"lastReplyAt,omitempty"`
 	Repliers     []string             `json:"repliers,omitempty"`

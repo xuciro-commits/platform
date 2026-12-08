@@ -3519,6 +3519,7 @@ export type MessageItemView = {
   replyTo?: string;
   replyPreview?: MessageReplyPreview;
   threadRoot?: string;
+  threadTopic?: string;
   replyCount?: number;
   lastReplyAt?: string;
   repliers?: string[];

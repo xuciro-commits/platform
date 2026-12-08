@@ -44,6 +44,7 @@ func (j *Postgres) queueWorkMessages(queue func(string, ...any) error, tenant st
 				Channel     string    `json:"channel"`
 				Seq         int       `json:"seq"`
 				ThreadRoot  string    `json:"threadRoot"`
+				ThreadTopic string    `json:"threadTopic"`
 				By          string    `json:"by"`
 				At          time.Time `json:"at"`
 				Body        string    `json:"body"`
@@ -61,6 +62,9 @@ func (j *Postgres) queueWorkMessages(queue func(string, ...any) error, tenant st
 			continue
 		}
 		parts := []string{env.Value.Body}
+		if strings.TrimSpace(env.Value.ThreadTopic) != "" {
+			parts = append(parts, env.Value.ThreadTopic)
+		}
 		for _, att := range env.Value.Attachments {
 			if strings.TrimSpace(att.Name) != "" {
 				parts = append(parts, att.Name)

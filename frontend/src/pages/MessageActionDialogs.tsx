@@ -1,3 +1,4 @@
+import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { DateInput } from "@astryxdesign/core/DateInput";
@@ -11,12 +12,13 @@ import { Switch } from "@astryxdesign/core/Switch";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { type ComponentProps, useEffect, useMemo, useState } from "react";
-import { type Api, reasonOf, request, reread, send } from "../host";
+import { type ComponentProps, useMemo, useState } from "react";
+import { type Api, reasonOf, reread, send, useRead } from "../host";
 import { t } from "../i18n";
 import { ActionDialog } from "./ActionDialog";
 import { enterable } from "./fieldRules";
-import type { AsyncDone, MessageAttachment, MessageItemView } from "./messagesModel";
+import type { AsyncDone, MessageAttachment, MessageItemView, ObjectCardItem } from "./messagesModel";
+import { formatRecordChipLabel, useRecordSuggestions } from "./useRecordSuggestions";
 
 export function CreatePollDialog({
   onClose,
@@ -209,6 +211,175 @@ export function ScheduleMessageDialog({
   );
 }
 
+export function MessageToTodoDialog({
+  message,
+  channelName,
+  principalId,
+  entities,
+  actions,
+  cards,
+  onClose,
+  onCreated,
+}: {
+  message: MessageItemView;
+  channelName?: string;
+  principalId: string;
+  entities: Api.EntityInfo[];
+  actions: Api.Action[];
+  cards?: Record<string, ObjectCardItem>;
+  onClose: () => void;
+  onCreated: (taskId: string, title: string) => void;
+}) {
+  const directory = useRead<Api.MemberOption[]>("/v1/member-directory");
+  const createTaskAction = useMemo(
+    () => actions.find((entry) => entry.schema === "work.task.create"),
+    [actions],
+  );
+
+  const rawBody = (message.body ?? "").trim();
+  const initialTitle = useMemo(() => {
+    const cleaned = rawBody.replace(/(?:^|\s)@[A-Za-z0-9_.:-]+/g, " ").replace(/\s+/g, " ").trim();
+    const firstLine = (cleaned || rawBody).split("\n")[0]?.slice(0, 120) ?? "";
+    return firstLine || (channelName ? `#${channelName}` : t("Follow up on message"));
+  }, [rawBody, channelName]);
+
+  const readableCitedRefs = useMemo(
+    () => (message.refs ?? []).filter((ref) => ref.includes("/") && cards?.[ref]?.readable !== false),
+    [message.refs, cards],
+  );
+  const defaultRef = readableCitedRefs[0] ?? `work.message/${message.id}`;
+  const defaultAssignee = useMemo(() => {
+    const mentioned = (message.mentions ?? []).find((id) => id && id !== "assistant" && id !== "channel" && !id.startsWith("app:"));
+    return mentioned || principalId;
+  }, [message.mentions, principalId]);
+
+  const [title, setTitle] = useState(initialTitle);
+  const [assignee, setAssignee] = useState(defaultAssignee);
+  const [subjectRef, setSubjectRef] = useState(defaultRef);
+  const [dueDate, setDueDate] = useState("");
+  const [notes, setNotes] = useState(() => (channelName && rawBody ? `[#${channelName}] ${rawBody}` : rawBody));
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState("");
+
+  const members = directory.status === "ready" ? directory.data : [];
+  const memberOptions = useMemo(() => {
+    const opts = members.map((m) => ({ value: m.id, label: m.name, description: `@${m.id}` }));
+    if (principalId && !opts.some((o) => o.value === principalId)) {
+      opts.unshift({ value: principalId, label: principalId, description: `@${principalId}` });
+    }
+    return opts;
+  }, [members, principalId]);
+
+  const subjectOptions = useMemo(() => {
+    const opts = readableCitedRefs.map((ref) => ({
+      value: ref,
+      label: formatRecordChipLabel(ref, cards?.[ref], entities, actions),
+      description: ref,
+    }));
+    opts.push({
+      value: `work.message/${message.id}`,
+      label: t("Current message"),
+      description: channelName ? `#${channelName}` : message.channel,
+    });
+    return opts;
+  }, [readableCitedRefs, cards, entities, actions, message.id, message.channel, channelName]);
+
+  const submitTodo = async () => {
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle || !createTaskAction || busy) return;
+    setBusy(true);
+    setFailure("");
+    const taskId = `TASK-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    const payload: Record<string, unknown> = {
+      title: trimmedTitle,
+      body: notes.trim() || undefined,
+      ref: subjectRef,
+      assignee: assignee || principalId,
+      candidates: [assignee || principalId],
+    };
+    if (dueDate) {
+      const dueTs = Date.parse(`${dueDate}T18:00:00`);
+      if (Number.isFinite(dueTs)) {
+        payload.due = new Date(dueTs).toISOString();
+      }
+    }
+    try {
+      await send(createTaskAction, taskId, payload, 0);
+      reread();
+      onCreated(taskId, trimmedTitle);
+    } catch (problem) {
+      setFailure(reasonOf(problem));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog isOpen onOpenChange={onClose} width={480} purpose="form">
+      <Layout
+        height="fill"
+        padding={4}
+        header={<DialogHeader title={t("Create to-do")} onOpenChange={onClose} />}
+        content={
+          <LayoutContent>
+            <FormLayout defaultOptionality="optional">
+              {failure && <Banner status="error" title={t("Not done")} description={failure} />}
+              <TextInput
+                label={t("To-do title")}
+                isRequired
+                hasAutoFocus
+                value={title}
+                onChange={setTitle}
+              />
+              <Selector
+                label={t("Assignee")}
+                hasSearch
+                value={assignee}
+                onChange={setAssignee}
+                options={memberOptions}
+              />
+              {subjectOptions.length > 1 && (
+                <Selector
+                  label={t("Linked record")}
+                  value={subjectRef}
+                  onChange={setSubjectRef}
+                  options={subjectOptions}
+                />
+              )}
+              <DateInput
+                label={t("Due date")}
+                aria-label={t("Due date")}
+                format="date"
+                value={dueDate ? (dueDate as ComponentProps<typeof DateInput>["value"]) : undefined}
+                onChange={(next) => setDueDate(next ?? "")}
+              />
+              <TextArea
+                label={t("Notes")}
+                rows={3}
+                value={notes}
+                onChange={setNotes}
+              />
+            </FormLayout>
+          </LayoutContent>
+        }
+        footer={
+          <LayoutFooter>
+            <HStack gap={2} hAlign="end">
+              <Button label={t("Cancel")} variant="secondary" onClick={onClose} />
+              <Button
+                label={t("Create to-do")}
+                variant="primary"
+                isDisabled={!title.trim() || !createTaskAction || busy}
+                isLoading={busy}
+                onClick={() => void submitTodo()}
+              />
+            </HStack>
+          </LayoutFooter>
+        }
+      />
+    </Dialog>
+  );
+}
+
 export function MessageToRecordDialog({
   message,
   entities,
@@ -302,54 +473,58 @@ export function MessageToRecordDialog({
 
 export function AttachFileToRecordDialog({
   attachment,
+  entities,
   actions,
+  channelRefs = [],
+  channelCards,
+  tenantId,
+  principalId,
   onClose,
   onAttached,
 }: {
   attachment: MessageAttachment;
+  entities: Api.EntityInfo[];
   actions: Api.Action[];
+  channelRefs?: string[];
+  channelCards?: Record<string, ObjectCardItem>;
+  tenantId?: string;
+  principalId?: string;
   onClose: () => void;
   onAttached: (target: string) => void;
 }) {
   const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<Api.Hit[]>([]);
+  const [selectedType, setSelectedType] = useState("all");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const attachAction = actions.find((entry) => entry.schema === "files.file.attach");
   const hash = attachment.hash || attachment.id || attachment.item || "";
 
-  useEffect(() => {
-    const trimmed = query.trim();
-    if (!trimmed) {
-      setHits([]);
-      return;
-    }
-    const controller = new AbortController();
-    request<Api.Hit[]>(`/v1/search?q=${encodeURIComponent(trimmed)}`, { signal: controller.signal })
-      .then((list) => {
-        if (!controller.signal.aborted) {
-          setHits(list.filter((h) => h.id && h.group !== "member" && !h.type.startsWith("work.") && !h.type.startsWith("platform.")).slice(0, 10));
-        }
-      })
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [query]);
+  const { typeChips, items } = useRecordSuggestions({
+    open: true,
+    query,
+    selectedType,
+    entities,
+    actions,
+    channelRefs,
+    channelCards,
+    tenantId,
+    principalId,
+  });
 
-  const attachTo = async (hit: Api.Hit) => {
+  const attachTo = async (ref: string) => {
     if (!attachAction || !hash || busy) return;
     setBusy(true);
     setFailure("");
-    const target = `${hit.type}/${hit.id}`;
     try {
       await send(attachAction, crypto.randomUUID(), {
         hash,
         name: attachment.name,
         contentType: attachment.mime,
         size: attachment.size,
-        target,
+        target: ref,
       }, 0);
       reread();
-      onAttached(target);
+      onAttached(ref);
     } catch (problem) {
       setFailure(reasonOf(problem));
       setBusy(false);
@@ -357,7 +532,7 @@ export function AttachFileToRecordDialog({
   };
 
   return (
-    <Dialog isOpen onOpenChange={onClose} width={500} purpose="form">
+    <Dialog isOpen onOpenChange={onClose} width={520} purpose="form">
       <Layout
         height="fill"
         padding={4}
@@ -374,21 +549,35 @@ export function AttachFileToRecordDialog({
                 value={query}
                 onChange={setQuery}
               />
-              {hits.length > 0 && (
+              <HStack gap={1} wrap="wrap">
+                {typeChips.map((chip) => (
+                  <Button
+                    key={chip.type}
+                    size="sm"
+                    variant={selectedType === chip.type ? "secondary" : "ghost"}
+                    label={chip.label}
+                    onClick={() => setSelectedType(chip.type)}
+                  />
+                ))}
+              </HStack>
+              {items.length > 0 && (
                 <List density="compact">
-                  {hits.map((hit) => (
+                  {items.map((hit) => (
                     <ListItem
-                      key={`${hit.type}/${hit.id}`}
-                      label={hit.title || hit.id}
-                      description={hit.typeTitle ? `${t(hit.typeTitle)} · ${hit.id}` : `${hit.type}/${hit.id}`}
+                      key={hit.ref}
+                      label={hit.title}
+                      description={hit.subtitle}
                       endContent={
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          label={t("Attach")}
-                          isDisabled={!attachAction || !hash || busy}
-                          onClick={() => void attachTo(hit)}
-                        />
+                        <HStack gap={1.5} vAlign="center">
+                          {hit.source === "channel" && <Badge variant="neutral" label={t("In conversation")} />}
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            label={t("Attach")}
+                            isDisabled={!attachAction || !hash || busy}
+                            onClick={() => void attachTo(hit.ref)}
+                          />
+                        </HStack>
                       }
                     />
                   ))}

@@ -3158,5 +3158,9 @@
   "Schedule a message for future delivery in a channel.": "设置消息在未来指定时间发送到频道。",
   "Schedule message": "定时发送消息",
   "Mark a scheduled message delivered after its message post is accepted.": "在消息落账后标记定时消息已投递。",
-  "Record scheduled message delivery": "记录定时消息已投递"
+  "Record scheduled message delivery": "记录定时消息已投递",
+  "Set thread title": "设置话题标题",
+  "Set or update the discussion title on a thread root message.": "在话题根消息上设置或更新讨论标题。",
+  "Thread title": "话题标题",
+  "Optional discussion topic for the thread": "可选的话题讨论标题"
 }

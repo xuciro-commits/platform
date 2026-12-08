@@ -207,6 +207,7 @@ func messageActions() []platform.Action {
 				{Name: "kind", Type: "string", Choices: []string{"text", "poll", "system", "question"}, Description: "Message kind"},
 				{Name: "replyTo", Type: "string", Description: "Quoted message ID"},
 				{Name: "threadRoot", Type: "string", Description: "Thread root message ID"},
+				{Name: "threadTopic", Type: "string", Description: "Optional discussion topic for the thread"},
 				{Name: "refs", Type: "string[]", Description: "Referenced <type>/<id> business objects"},
 				{Name: "mentions", Type: "member[]", Description: "Explicitly mentioned members"},
 				{Name: "attachments", Type: "json", Description: "Uploaded file descriptors"},
@@ -244,6 +245,17 @@ func messageActions() []platform.Action {
 			Roles:       any,
 			Payload: []platform.Field{
 				{Name: "emoji", Type: "string", Required: true, Description: "Reaction emoji"},
+			},
+		},
+		{
+			Schema:      runtimeprotocol.SchemaMessageTopic,
+			Target:      MessageType,
+			Capability:  "messages",
+			Title:       "Set thread title",
+			Description: "Set or update the discussion title on a thread root message.",
+			Roles:       any,
+			Payload: []platform.Field{
+				{Name: "topic", Type: "string", Description: "Thread title"},
 			},
 		},
 		{
@@ -325,6 +337,7 @@ func (w *Work) submitMessage(c platform.Caller, s *pb.Submission, now time.Time)
 			Kind          string                              `json:"kind"`
 			ReplyTo       string                              `json:"replyTo"`
 			ThreadRoot    string                              `json:"threadRoot"`
+			ThreadTopic   string                              `json:"threadTopic"`
 			Refs          []string                            `json:"refs"`
 			Mentions      []string                            `json:"mentions"`
 			Attachments   []runtimeprotocol.MessageAttachment `json:"attachments"`
@@ -379,6 +392,7 @@ func (w *Work) submitMessage(c platform.Caller, s *pb.Submission, now time.Time)
 
 		var rootToUpdate *WorkMessage
 		threadRootID := strings.TrimSpace(p.ThreadRoot)
+		topic := previewText(p.ThreadTopic)
 		if threadRootID != "" {
 			rootMsg, rootExists := platform.Get[WorkMessage](c, threadRootID)
 			if !rootExists || rootMsg.Channel != channelID || rootMsg.ThreadRoot != "" {
@@ -386,6 +400,9 @@ func (w *Work) submitMessage(c platform.Caller, s *pb.Submission, now time.Time)
 			}
 			rootMsg.ReplyCount++
 			rootMsg.LastReplyAt = now.UTC()
+			if topic != "" && rootMsg.ThreadTopic == "" && rootMsg.RetractedAt.IsZero() {
+				rootMsg.ThreadTopic = topic
+			}
 			if !slices.Contains(rootMsg.Repliers, c.ID) && len(rootMsg.Repliers) < 8 {
 				rootMsg.Repliers = append(rootMsg.Repliers, c.ID)
 			}
@@ -408,6 +425,10 @@ func (w *Work) submitMessage(c platform.Caller, s *pb.Submission, now time.Time)
 		}
 
 		mentions := extractMentions(body, p.Mentions)
+		rootTopic := ""
+		if threadRootID == "" {
+			rootTopic = topic
+		}
 		msg := WorkMessage{
 			Record:        platform.Record{ID: targetID},
 			Channel:       channelID,
@@ -418,6 +439,7 @@ func (w *Work) submitMessage(c platform.Caller, s *pb.Submission, now time.Time)
 			Body:          body,
 			ReplyTo:       replyToID,
 			ThreadRoot:    threadRootID,
+			ThreadTopic:   rootTopic,
 			Refs:          refs,
 			Mentions:      mentions,
 			Attachments:   p.Attachments,
@@ -561,6 +583,7 @@ func (w *Work) submitMessage(c platform.Caller, s *pb.Submission, now time.Time)
 			return func(*pb.ChangeRecord) {}, nil
 		}
 		msg.Body = ""
+		msg.ThreadTopic = ""
 		msg.Refs = nil
 		msg.Attachments = nil
 		msg.Pinned = false
@@ -599,6 +622,22 @@ func (w *Work) submitMessage(c platform.Caller, s *pb.Submission, now time.Time)
 		} else {
 			msg.Reactions[emoji] = normalizeMembers(append(current, c.ID))
 		}
+		return func(r *pb.ChangeRecord) { c.Put(r, msg) }, nil
+
+	case runtimeprotocol.SchemaMessageTopic:
+		if !c.Replaying && !w.canPostToChannel(ch, c.ID, now) {
+			return nil, denied
+		}
+		if !msg.RetractedAt.IsZero() || msg.ThreadRoot != "" {
+			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_CONFLICT}
+		}
+		var p struct {
+			Topic string `json:"topic"`
+		}
+		if json.Unmarshal(s.GetPayload(), &p) != nil {
+			return nil, invalid
+		}
+		msg.ThreadTopic = previewText(p.Topic)
 		return func(r *pb.ChangeRecord) { c.Put(r, msg) }, nil
 	}
 

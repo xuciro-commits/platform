@@ -195,4 +195,81 @@ test.describe("messages · stage 10 object-centric communication gate", () => {
     await expect(page.getByText("Mentioned in conversation")).toBeVisible();
     await expect(page.getByRole("link", { name: `#${roomName}` })).toBeVisible();
   });
+
+  test("instant # record picker with type chips, @ mention picker, multi-emoji reactions, quote-reply, thread title, one-click to-do, and saved bookmarks", async ({ page }) => {
+    await signIn(page, "admin-1 · acceptance");
+    await open(page, "Messages", "Channels");
+
+    const roomName = `raven-ux-${crypto.randomUUID().slice(0, 6)}`;
+    await page.getByRole("button", { name: "New channel" }).first().click();
+    const createDialog = page.getByRole("dialog");
+    await createDialog.getByRole("textbox", { name: "Channel name" }).fill(roomName);
+    await createDialog.getByRole("button", { name: "Create" }).click();
+    await expect(page.getByRole("heading", { name: roomName, exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: "Attach a record", exact: true }).click();
+    await expect(page.getByRole("button", { name: "All types", exact: true })).toBeVisible();
+    await expect(page.getByText("冲压线改造").first()).toBeVisible();
+    await page.getByText("冲压线改造").first().click();
+    await expect(page.getByText("Opportunity · 冲压线改造")).toBeVisible();
+
+    await page.getByRole("button", { name: "Mention a member", exact: true }).click();
+    await expect(page.getByText("@assistant")).toBeVisible();
+    await page.getByText("@user-1").first().click();
+
+    const composer = page.getByRole("textbox", { name: "Message" });
+    await composer.pressSequentially("Confirm retrofit schedule by Friday");
+    await composer.press("Enter");
+
+    await expect(page.getByText("Confirm retrofit schedule by Friday")).toBeVisible();
+    await expect(page.getByRole("button", { name: "冲压线改造", exact: true })).toBeVisible();
+
+    const firstRow = page.getByText("Confirm retrofit schedule by Friday").first();
+    await firstRow.hover();
+    await page.getByRole("button", { name: "Add reaction" }).first().click();
+    await page.getByRole("menuitem", { name: /Celebrate/ }).click();
+    await expect(page.getByRole("button", { name: "🎉 1", exact: true })).toBeVisible();
+
+    await firstRow.hover();
+    await page.getByRole("button", { name: "Reply", exact: true }).first().click();
+    await expect(page.getByText("Replying to")).toBeVisible();
+    await composer.fill("Field team confirmed slot.");
+    await composer.press("Enter");
+    await expect(page.getByText("Field team confirmed slot.")).toBeVisible();
+
+    await firstRow.hover();
+    await page.getByRole("button", { name: "Create to-do", exact: true }).first().click();
+    const todoDialog = page.getByRole("dialog", { name: "Create to-do" });
+    await expect(todoDialog).toBeVisible();
+    await expect(todoDialog.getByRole("textbox", { name: "To-do title" })).toHaveValue("Confirm retrofit schedule by Friday");
+    await todoDialog.getByRole("button", { name: "Create to-do", exact: true }).click();
+    await expect(todoDialog).toBeHidden();
+    await expect(page.getByText("Created to-do from message")).toBeVisible();
+
+    await firstRow.hover();
+    await page.getByRole("button", { name: "Reply in thread", exact: true }).first().click();
+    const threadPanel = page.getByRole("complementary", { name: "Thread" });
+    await expect(threadPanel).toBeVisible();
+    await threadPanel.getByRole("button", { name: "Set thread title", exact: true }).click();
+    const topicInput = threadPanel.getByRole("textbox", { name: "Thread title" });
+    await topicInput.fill("Stamping retrofit sign-off");
+    await topicInput.press("Enter");
+    await expect(threadPanel.getByText("Stamping retrofit sign-off").first()).toBeVisible();
+
+    const threadComposer = threadPanel.getByRole("textbox", { name: "Message" });
+    await threadComposer.fill("Payment milestone clause verified.");
+    await threadComposer.press("Enter");
+    await expect(threadPanel.getByText("Payment milestone clause verified.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Stamping retrofit sign-off · 1 reply", exact: true })).toBeVisible();
+
+    await firstRow.hover();
+    await page.getByRole("button", { name: "Save to bookmarks", exact: true }).first().click();
+
+    await open(page, "Messages", "Threads");
+    await expect(page.getByText("Stamping retrofit sign-off")).toBeVisible();
+
+    await open(page, "Messages", "Saved messages");
+    await expect(page.getByText(/Confirm retrofit schedule by Friday/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "冲压线改造", exact: true })).toBeVisible();
+  });
 });

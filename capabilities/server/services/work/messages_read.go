@@ -398,6 +398,7 @@ func toMessageItemView(m WorkMessage, byID map[string]WorkMessage) protocol.Mess
 		ReplyTo:      m.ReplyTo,
 		ReplyPreview: preview,
 		ThreadRoot:   m.ThreadRoot,
+		ThreadTopic:  m.ThreadTopic,
 		ReplyCount:   m.ReplyCount,
 		LastReplyAt:  lastReply,
 		Repliers:     slices.Clone(m.Repliers),
@@ -677,7 +678,7 @@ func (s MessagesSources) Feed(q url.Values) (protocol.MessageFeedPage, *platform
 				Unread:      true,
 			})
 		} else {
-			if m.ThreadRoot != "" || m.ReplyCount == 0 {
+			if m.ThreadRoot != "" || (m.ReplyCount == 0 && m.ThreadTopic == "") {
 				continue
 			}
 			participated := m.By == s.Member || slices.Contains(m.Repliers, s.Member) || slices.Contains(m.Mentions, s.Member)
@@ -808,7 +809,7 @@ func (s MessagesSources) Search(q url.Values) ([]protocol.MessageSearchHit, *pla
 				continue
 			}
 		} else if needle != "" {
-			matched := strings.Contains(strings.ToLower(m.Body), needle)
+			matched := strings.Contains(strings.ToLower(m.Body), needle) || strings.Contains(strings.ToLower(m.ThreadTopic), needle)
 			if !matched {
 				for _, att := range m.Attachments {
 					if strings.Contains(strings.ToLower(att.Name), needle) {

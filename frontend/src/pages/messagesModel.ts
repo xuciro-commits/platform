@@ -92,6 +92,7 @@ export type MessageItemView = {
   replyTo?: string;
   replyPreview?: { by: string; body: string };
   threadRoot?: string;
+  threadTopic?: string;
   replyCount?: number;
   lastReplyAt?: string;
   repliers?: string[];
@@ -160,6 +161,41 @@ export type ObjectCardItem = {
 export type ObjectCardsAnswer = {
   cards: Record<string, ObjectCardItem>;
 };
+
+export function isCiteableRecordType(type: string): boolean {
+  if (!type || type.startsWith("platform.") || type.startsWith("build.") || type.startsWith("files.") || type.startsWith("enterprise.")) {
+    return false;
+  }
+  if (type.startsWith("work.")) {
+    return type === "work.task" || type === "work.approval";
+  }
+  return true;
+}
+
+export function readLocalThreadTopic(messageId: string): string {
+  if (!messageId) return "";
+  try {
+    return localStorage.getItem(`platform:thread-topic:${messageId}`) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function writeLocalThreadTopic(messageId: string, topic: string) {
+  if (!messageId) return;
+  try {
+    const trimmed = topic.trim();
+    if (trimmed) localStorage.setItem(`platform:thread-topic:${messageId}`, trimmed);
+    else localStorage.removeItem(`platform:thread-topic:${messageId}`);
+  } catch {
+    return;
+  }
+}
+
+export function resolveThreadTopic(message: MessageItemView | undefined): string {
+  if (!message) return "";
+  return message.threadTopic || readLocalThreadTopic(message.id);
+}
 
 export function useMessagesSummary(): MessagesSummaryView {
   const read = useRead<MessagesSummaryView>("/v1/messages/summary");

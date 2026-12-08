@@ -62,16 +62,17 @@ function installedApps(views: Api.ApplicationView[], entities: Api.EntityInfo[])
     const sections = (view.menu ?? []).flatMap((group, index): NavSection[] => {
       if (group.layout === "settings") {
         const types = (group.entries ?? []).flatMap((page) => (page.object ? [page.object] : []));
-        return types.length ? [{ title: "", items: [{ id: settingsItemId(group.title), label: group.title || "Settings", icon: Cog6ToothIcon, settings: types }] }] : [];
+        const id = settingsItemId(group.title);
+        return types.length ? [{ id, title: "", items: [{ id, label: group.title || "Settings", icon: Cog6ToothIcon, settings: types }] }] : [];
       }
       const items = menuEntries(group.entries, entities);
       const groups = (group.groups ?? []).flatMap((sub, subIndex): NavGroup[] => {
         const subItems = menuEntries(sub.entries, entities);
         if (subItems.length === 0) return [];
-        return [{ id: sub.id || `${group.id || index}-${subIndex}-${sub.title || "group"}`, title: sub.title || "Pages", collapsed: sub.collapsed, items: subItems }];
+        return [{ id: sub.id || subItems[0]?.id || `${group.id || index}-${subIndex}`, title: sub.title || "Pages", collapsed: sub.collapsed, items: subItems }];
       });
       return items.length || groups.length
-        ? [{ id: group.id || `${index}-${group.title || "section"}`, title: group.title || "Pages", collapsed: group.collapsed, items, groups: groups.length ? groups : undefined }]
+        ? [{ id: group.id || items[0]?.id || groups[0]?.id || `section-${index}`, title: group.title || "Pages", collapsed: group.collapsed, items, groups: groups.length ? groups : undefined }]
         : [];
     });
     if (!sections.length) return [];

@@ -1159,13 +1159,74 @@ test("multi-app shell and command palette: 11 active business apps and 80+ objec
 
   await page.goto("/acctx/acctx.obj1");
   const nav = page.getByRole("navigation", { name: "Primary navigation" });
-  const expandAdditional = nav.getByRole("button", { name: "Expand Additional operations", exact: true });
-  await expect(expandAdditional).toBeVisible();
+  const overviewGroup = nav.getByRole("button", { name: "Overview", exact: true });
+  const expandAdditional = nav.getByRole("button", { name: "Additional operations", exact: true });
+  await expect(overviewGroup).toHaveAttribute("aria-expanded", "true");
+  await expect(expandAdditional).toHaveAttribute("aria-expanded", "false");
   await expect(nav.getByRole("link", { name: "Accounting Suite Record 5s", exact: true })).toHaveCount(0);
+
+  await overviewGroup.click();
+  await expect(overviewGroup).toHaveAttribute("aria-expanded", "false");
+  await expect(nav.getByRole("link", { name: "Accounting Suite Record 1s", exact: true })).toHaveCount(0);
+  await overviewGroup.click();
+  await expect(overviewGroup).toHaveAttribute("aria-expanded", "true");
+  await expect(nav.getByRole("link", { name: "Accounting Suite Record 1s", exact: true })).toBeVisible();
+
+  await expandAdditional.click();
+  await expect(expandAdditional).toHaveAttribute("aria-expanded", "true");
+  await expect(overviewGroup).toHaveAttribute("aria-expanded", "false");
+  await expect(nav.getByRole("link", { name: "Accounting Suite Record 5s", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Accounting Suite Record 1s", exact: true })).toHaveCount(0);
+
+  await overviewGroup.click();
+  await expect(overviewGroup).toHaveAttribute("aria-expanded", "true");
+  await expect(expandAdditional).toHaveAttribute("aria-expanded", "false");
+  await expect(nav.getByRole("link", { name: "Accounting Suite Record 1s", exact: true })).toBeVisible();
+
+  const item1 = nav.getByRole("link", { name: "Accounting Suite Record 1s", exact: true });
+  const item3 = nav.getByRole("link", { name: "Accounting Suite Record 3s", exact: true });
+  const box1 = (await item1.boundingBox())!;
+  const box3 = (await item3.boundingBox())!;
+  expect(box1.y).toBeLessThan(box3.y);
+  await page.mouse.move(box3.x + box3.width / 2, box3.y + box3.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box3.x + box3.width / 2, box1.y - 6, { steps: 10 });
+  await page.mouse.up();
+  await expect.poll(async () => {
+    const b1 = await item1.boundingBox();
+    const b3 = await item3.boundingBox();
+    return b1 && b3 ? b3.y < b1.y : false;
+  }).toBe(true);
+
+  await overviewGroup.click();
+  await expect(overviewGroup).toHaveAttribute("aria-expanded", "false");
+  await expect(expandAdditional).toHaveAttribute("aria-expanded", "false");
+  await expect.poll(async () => {
+    const oBox = await overviewGroup.boundingBox();
+    const aBox = await expandAdditional.boundingBox();
+    return oBox && aBox ? aBox.y - (oBox.y + oBox.height) : 999;
+  }).toBeLessThan(12);
+  const overviewBoxBefore = (await overviewGroup.boundingBox())!;
+  const addBoxBefore = (await expandAdditional.boundingBox())!;
+  expect(overviewBoxBefore.y).toBeLessThan(addBoxBefore.y);
+  await page.mouse.move(addBoxBefore.x + addBoxBefore.width / 2, addBoxBefore.y + addBoxBefore.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(addBoxBefore.x + addBoxBefore.width / 2, overviewBoxBefore.y - 8, { steps: 12 });
+  await page.mouse.up();
+  await expect.poll(async () => {
+    const oBox = await overviewGroup.boundingBox();
+    const aBox = await expandAdditional.boundingBox();
+    return oBox && aBox ? aBox.y < oBox.y : false;
+  }).toBe(true);
+
   await expandAdditional.click();
   await expect(nav.getByRole("link", { name: "Accounting Suite Record 5s", exact: true })).toBeVisible();
   await page.reload();
   await expect(nav.getByRole("link", { name: "Accounting Suite Record 5s", exact: true })).toBeVisible();
+  expect((await expandAdditional.boundingBox())!.y).toBeLessThan((await overviewGroup.boundingBox())!.y);
+  await overviewGroup.click();
+  await expect(item1).toBeVisible();
+  expect((await item3.boundingBox())!.y).toBeLessThan((await item1.boundingBox())!.y);
 
   await page.goto("/deskx/deskx.ticket");
   await expect(nav.getByRole("button", { name: "Archive & audit", exact: true })).toBeVisible();
