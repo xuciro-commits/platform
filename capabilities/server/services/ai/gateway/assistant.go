@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -81,9 +82,11 @@ func release(owner, token string, now time.Time) (platform.ToolCall, bool) {
 }
 
 type AssistantTurn struct {
-	Messages []platform.Message `json:"messages"`
-	Confirm  string             `json:"confirm,omitempty"`
-	Page     string             `json:"page,omitempty"`
+	Messages   []platform.Message `json:"messages"`
+	Confirm    string             `json:"confirm,omitempty"`
+	Page       string             `json:"page,omitempty"`
+	Channel    string             `json:"channel,omitempty"`
+	ThreadRoot string             `json:"threadRoot,omitempty"`
 }
 
 type AssistantChange struct {
@@ -124,12 +127,57 @@ type Assistant struct {
 	Said    func(*platform.Error) string
 }
 
+func (a Assistant) postChannelReply(ctx context.Context, m platform.Member, model, channelID, threadRoot, body string) {
+	cleanBody := strings.TrimSpace(body)
+	if channelID == "" || cleanBody == "" || a.Tools.Host == nil {
+		return
+	}
+	b := make([]byte, 12)
+	_, _ = rand.Read(b)
+	token := base64.RawURLEncoding.EncodeToString(b)
+	msgID := "MSG-AST-" + token
+	postCaller := runtimeprotocol.WithAICaller(m, &runtimeprotocol.AICaller{
+		Kind:       "assistant",
+		Name:       "assistant",
+		Model:      model,
+		Tool:       runtimeprotocol.SchemaMessagePost,
+		Channel:    channelID,
+		ThreadRoot: threadRoot,
+	})
+	sub := &pb.Submission{
+		TenantId:       a.Tools.Host.TenantID(),
+		PrincipalId:    m.ID,
+		Authority:      runtimeprotocol.WorkApp,
+		IdempotencyKey: "assistant-reply:" + token,
+		Target:         &pb.EntityRef{Type: runtimeprotocol.WorkMessageType, Id: msgID},
+		Schema:         &pb.SchemaRef{Name: runtimeprotocol.SchemaMessagePost, Version: 1},
+		Payload: platform.Raw(map[string]any{
+			"channel":       channelID,
+			"threadRoot":    threadRoot,
+			"body":          cleanBody,
+			"clientBatchId": "assistant:" + token,
+		}),
+	}
+	_, _, _ = a.Tools.Host.SubmitModelAction(ctx, postCaller, sub, a.Tools.Now())
+}
+
 func (a Assistant) Turn(ctx context.Context, m platform.Member, turn AssistantTurn) (AssistantReply, *platform.Error) {
+	ch := strings.TrimSpace(turn.Channel)
+	tr := strings.TrimSpace(turn.ThreadRoot)
 	model := a.Runtime.Settings(runtimeprotocol.AIApp, runtimeprotocol.AISettingAppModel)
 	if model == "" {
-		return AssistantReply{}, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "Choose a default model in AI configuration")
+		refusal := platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "Choose a default model in AI configuration")
+		if ch != "" {
+			msg := refusal.Message
+			if a.Said != nil {
+				msg = a.Said(refusal)
+			}
+			a.postChannelReply(ctx, m, "", ch, tr, msg)
+			return AssistantReply{Messages: append(slices.Clone(turn.Messages), platform.Message{Role: "assistant", Content: msg}), Problem: msg}, nil
+		}
+		return AssistantReply{}, refusal
 	}
-	caller := runtimeprotocol.WithAICaller(m, &runtimeprotocol.AICaller{Kind: "assistant", Name: "assistant", Model: model})
+	caller := runtimeprotocol.WithAICaller(m, &runtimeprotocol.AICaller{Kind: "assistant", Name: "assistant", Model: model, Channel: ch, ThreadRoot: tr})
 	owner := a.Tools.Host.TenantID() + "\x00" + m.ID
 	_, tools, order := a.Tools.compile(caller)
 	messages := slices.DeleteFunc(slices.Clone(turn.Messages), func(message platform.Message) bool { return message.Role == "system" })
@@ -182,6 +230,9 @@ func (a Assistant) Turn(ctx context.Context, m platform.Member, turn AssistantTu
 		}
 		messages = append(messages, platform.Message{Role: "assistant", Content: answer.Content, ToolCalls: answer.ToolCalls})
 		if len(answer.ToolCalls) == 0 {
+			if ch != "" {
+				a.postChannelReply(ctx, m, model, ch, tr, answer.Content)
+			}
 			return AssistantReply{Messages: messages}, nil
 		}
 		var write *AssistantWrite
@@ -191,6 +242,8 @@ func (a Assistant) Turn(ctx context.Context, m platform.Member, turn AssistantTu
 			switch {
 			case json.Unmarshal(call.Arguments, &args) != nil:
 				messages = append(messages, toolResult(call.ID, map[string]any{"error": "the arguments must be a JSON object"}))
+			case known && tool.kind == "action" && ch != "" && tool.action.Ask:
+				messages = append(messages, a.run(ctx, caller, call))
 			case known && tool.kind == "action" && write == nil:
 				write = describeWrite(call, args, tool)
 				write.Call = hold(owner, call, a.Tools.Now())
@@ -201,6 +254,13 @@ func (a Assistant) Turn(ctx context.Context, m platform.Member, turn AssistantTu
 			}
 		}
 		if write != nil {
+			if ch != "" {
+				summary := strings.TrimSpace(answer.Content)
+				if summary == "" {
+					summary = write.Title
+				}
+				a.postChannelReply(ctx, m, model, ch, tr, summary)
+			}
 			return AssistantReply{Messages: messages, Pending: write}, nil
 		}
 	}

@@ -11,7 +11,13 @@ import { useMemo, useState } from "react";
 import { type Api, reasonOf, reread, send, useRead } from "../host";
 import { t } from "../i18n";
 import { PersonAvatar } from "../semantic";
-import type { ChannelKind, DirectNavItem } from "./messagesModel";
+import {
+  type AsyncDone,
+  type ChannelKind,
+  directChannelIdFor,
+  type DirectNavItem,
+  useCommunicableDirectory,
+} from "./messagesModel";
 
 export function CreateChannelDialog({
   onClose,
@@ -21,7 +27,7 @@ export function CreateChannelDialog({
   onCreated: (channelId: string) => void;
 }) {
   const catalog = useRead<Api.Action[]>("/v1/actions");
-  const directory = useRead<Api.MemberOption[]>("/v1/member-directory");
+  const communicable = useCommunicableDirectory();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [kind, setKind] = useState<ChannelKind>("public");
@@ -33,14 +39,13 @@ export function CreateChannelDialog({
   const createAction = catalog.status === "ready" ? catalog.data.find((entry) => entry.schema === "work.channel.create") : undefined;
   const memberOptions = useMemo(
     () =>
-      directory.status === "ready"
-        ? directory.data.map((m) => ({
-            value: m.id,
-            label: m.name,
-            icon: <PersonAvatar id={m.id} name={m.name} size="xs" />,
-          }))
-        : [],
-    [directory],
+      communicable.map((m) => ({
+        value: m.id,
+        label: m.name,
+        description: m.agent ? t("AI Agent") : undefined,
+        icon: <PersonAvatar id={m.id} name={m.name} avatar={m.avatar} agent={m.agent} size="xs" />,
+      })),
+    [communicable],
   );
 
   const submit = async () => {
@@ -144,6 +149,106 @@ export function CreateChannelDialog({
   );
 }
 
+export function EditChannelDialog({
+  initialName,
+  initialDescription,
+  initialOrgUnit,
+  isGroupDirect,
+  canEditOrgUnit,
+  onClose,
+  onSave,
+}: {
+  initialName: string;
+  initialDescription?: string;
+  initialOrgUnit?: string;
+  isGroupDirect?: boolean;
+  canEditOrgUnit?: boolean;
+  onClose: () => void;
+  onSave: (patch: { name: string; description: string; orgUnit?: string }) => AsyncDone;
+}) {
+  const [name, setName] = useState(initialName);
+  const [description, setDescription] = useState(initialDescription ?? "");
+  const [orgUnit, setOrgUnit] = useState(initialOrgUnit ?? "");
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState("");
+
+  const submit = async () => {
+    const trimmed = name.trim();
+    if (!trimmed || busy) return;
+    setBusy(true);
+    setFailure("");
+    try {
+      const patch: { name: string; description: string; orgUnit?: string } = {
+        name: trimmed,
+        description: description.trim(),
+      };
+      if (canEditOrgUnit && !isGroupDirect) {
+        patch.orgUnit = orgUnit.trim();
+      }
+      await onSave(patch);
+      onClose();
+    } catch (problem) {
+      setFailure(reasonOf(problem));
+      setBusy(false);
+    }
+  };
+
+  const title = isGroupDirect ? t("Edit group conversation") : t("Edit channel");
+  const nameLabel = isGroupDirect ? t("Group conversation name") : t("Channel name");
+
+  return (
+    <Dialog isOpen onOpenChange={onClose} width={480} purpose="form">
+      <Layout
+        height="fill"
+        padding={4}
+        header={<DialogHeader title={title} onOpenChange={onClose} />}
+        content={
+          <LayoutContent>
+            <FormLayout defaultOptionality="optional">
+              {failure && <Banner status="error" title={t("Not done")} description={failure} />}
+              <TextInput
+                label={nameLabel}
+                isRequired
+                hasAutoFocus
+                value={name}
+                onChange={setName}
+              />
+              <TextArea
+                label={t("Channel description")}
+                rows={3}
+                value={description}
+                onChange={setDescription}
+              />
+              {canEditOrgUnit && !isGroupDirect && (
+                <TextInput
+                  label={t("Organization unit")}
+                  placeholder={t("Optional department ID for automatic membership")}
+                  value={orgUnit}
+                  onChange={setOrgUnit}
+                />
+              )}
+            </FormLayout>
+          </LayoutContent>
+        }
+        footer={
+          <LayoutFooter>
+            <HStack gap={2} hAlign="end">
+              <Button label={t("Cancel")} variant="secondary" onClick={onClose} />
+              <Button
+                label={t("Save changes")}
+                variant="primary"
+                isDisabled={!name.trim() || busy}
+                isLoading={busy}
+                onClick={() => void submit()}
+              />
+            </HStack>
+          </LayoutFooter>
+        }
+      />
+    </Dialog>
+  );
+}
+
 export function NewDirectDialog({
   existingDirects,
   principalId,
@@ -156,46 +261,47 @@ export function NewDirectDialog({
   onOpened: (channelId: string) => void;
 }) {
   const catalog = useRead<Api.Action[]>("/v1/actions");
-  const directory = useRead<Api.MemberOption[]>("/v1/member-directory");
+  const communicable = useCommunicableDirectory([principalId]);
   const [selected, setSelected] = useState<string[]>([]);
   const [groupTitle, setGroupTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
 
   const createAction = catalog.status === "ready" ? catalog.data.find((entry) => entry.schema === "work.channel.create") : undefined;
-  const options = useMemo(() => {
-    const base = [
-      {
-        value: "assistant",
-        label: t("Assistant"),
-        icon: <PersonAvatar id="assistant" name={t("Assistant")} size="xs" />,
-      },
-    ];
-    if (directory.status !== "ready") return base;
-    const peers = directory.data
-      .filter((m) => m.id !== principalId)
-      .map((m) => ({
+  const options = useMemo(
+    () =>
+      communicable.map((m) => ({
         value: m.id,
         label: m.name,
-        icon: <PersonAvatar id={m.id} name={m.name} size="xs" />,
-      }));
-    return [...base, ...peers];
-  }, [directory, principalId]);
+        description: m.agent ? t("AI Agent") : undefined,
+        icon: <PersonAvatar id={m.id} name={m.name} avatar={m.avatar} agent={m.agent} size="xs" />,
+      })),
+    [communicable],
+  );
 
   const submit = async () => {
     if (selected.length === 0 || busy) return;
     if (selected.length === 1) {
-      const existing = existingDirects.find((item) => item.memberId === selected[0]);
+      const existing = existingDirects.find((item) => !item.isGroup && item.memberId === selected[0]);
       if (existing) {
         onOpened(existing.channelId);
+        return;
+      }
+    } else if (!groupTitle.trim()) {
+      const expected = [...new Set([...selected, principalId])].filter(Boolean).sort().join("|");
+      const existingGroup = existingDirects.find(
+        (item) => item.isGroup && (item.participants ?? []).slice().sort().join("|") === expected,
+      );
+      if (existingGroup) {
+        onOpened(existingGroup.channelId);
         return;
       }
     }
     if (!createAction) return;
     setBusy(true);
     setFailure("");
-    const isDirect = selected.length === 1;
-    const targetId = `CH-${crypto.randomUUID()}`;
+    const isOneOnOne = selected.length === 1;
+    const targetId = isOneOnOne ? directChannelIdFor(principalId, selected[0]) : `GDM-${crypto.randomUUID()}`;
     const fallbackName = selected
       .map((id) => options.find((opt) => opt.value === id)?.label ?? id)
       .join(", ");
@@ -204,8 +310,8 @@ export function NewDirectDialog({
         createAction,
         targetId,
         {
-          name: isDirect ? fallbackName : groupTitle.trim() || fallbackName,
-          kind: isDirect ? "direct" : "private",
+          name: isOneOnOne ? fallbackName : groupTitle.trim() || fallbackName,
+          kind: "direct",
           participants: selected,
         },
         0,
@@ -241,6 +347,7 @@ export function NewDirectDialog({
               {selected.length > 1 && (
                 <TextInput
                   label={t("Group conversation name")}
+                  placeholder={t("Optional custom name for this group")}
                   value={groupTitle}
                   onChange={setGroupTitle}
                 />
@@ -255,7 +362,7 @@ export function NewDirectDialog({
               <Button
                 label={t("Start conversation")}
                 variant="primary"
-                isDisabled={selected.length === 0 || (!createAction && selected.length > 1) || busy}
+                isDisabled={selected.length === 0 || !createAction || busy}
                 isLoading={busy}
                 onClick={() => void submit()}
               />
@@ -279,25 +386,21 @@ export function InviteChannelMembersDialog({
   onDone: () => void;
 }) {
   const catalog = useRead<Api.Action[]>("/v1/actions");
-  const directory = useRead<Api.MemberOption[]>("/v1/member-directory");
+  const communicable = useCommunicableDirectory(existingMembers);
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
 
   const inviteAction = catalog.status === "ready" ? catalog.data.find((entry) => entry.schema === "work.channel.invite") : undefined;
-  const existingSet = useMemo(() => new Set(existingMembers), [existingMembers]);
   const options = useMemo(
     () =>
-      directory.status === "ready"
-        ? directory.data
-            .filter((m) => !existingSet.has(m.id))
-            .map((m) => ({
-              value: m.id,
-              label: m.name,
-              icon: <PersonAvatar id={m.id} name={m.name} size="xs" />,
-            }))
-        : [],
-    [directory, existingSet],
+      communicable.map((m) => ({
+        value: m.id,
+        label: m.name,
+        description: m.agent ? t("AI Agent") : undefined,
+        icon: <PersonAvatar id={m.id} name={m.name} avatar={m.avatar} agent={m.agent} size="xs" />,
+      })),
+    [communicable],
   );
 
   const submit = async () => {

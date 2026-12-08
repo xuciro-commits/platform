@@ -20,6 +20,7 @@ import {
 import { useState } from "react";
 import { type Api, useRead, reasonOf, send } from "../host";
 import { currentTimeZone, dateText, dayText, t, useFormatConfig } from "../i18n";
+import { MediaThumbnail } from "../pages/AttachmentGallery";
 import { kindOf, MediaPreview } from "../pages/MediaPreview";
 import { motionStyles } from "../pages/motion";
 import { extractUrlDisplay, normalizeExternalUrl } from "./format";
@@ -305,9 +306,11 @@ export function parseAttachment(value: unknown): AttachmentRef | undefined {
 export function AttachmentValue({
   value,
   size = "sm",
+  surface = "cell",
 }: {
   value: unknown;
   size?: SemanticSize;
+  surface?: SemanticSurface;
 }) {
   const toast = useToast();
   const [previewing, setPreviewing] = useState(false);
@@ -319,6 +322,9 @@ export function AttachmentValue({
   const fileName = matched?.name ?? `${parsed.item.slice(0, 10)}…`;
   const mediaKind = kindOf({ name: fileName });
   const FileIcon = mediaKind === "image" ? PhotoIcon : DocumentIcon;
+  const filePath = parsed.mediaSet
+    ? `/v1/media-sets/${encodeURIComponent(parsed.mediaSet)}/items/${encodeURIComponent(parsed.item)}`
+    : `/v1/files/${encodeURIComponent(parsed.item)}`;
 
   return (
     <>
@@ -328,17 +334,25 @@ export function AttachmentValue({
         onClick={(event) => event.stopPropagation()}
         onPointerDown={(event) => event.stopPropagation()}
       >
-        <Token
-          size={tokenSizeOf(size)}
-          color="default"
-          icon={<Icon icon={FileIcon} size={iconSizeOf(size)} />}
-          label={fileName}
-          onClick={mediaKind ? () => setPreviewing(true) : undefined}
-        />
+        {mediaKind === "image" && surface === "detail" ? (
+          <MediaThumbnail
+            item={{ id: parsed.item, path: filePath, name: fileName }}
+            scale="md"
+            onClick={() => setPreviewing(true)}
+          />
+        ) : (
+          <Token
+            size={tokenSizeOf(size)}
+            color="default"
+            icon={<Icon icon={FileIcon} size={iconSizeOf(size)} />}
+            label={fileName}
+            onClick={mediaKind ? () => setPreviewing(true) : undefined}
+          />
+        )}
       </HStack>
       {previewing && (
         <MediaPreview
-          media={{ path: `/v1/files/${encodeURIComponent(parsed.item)}`, name: fileName }}
+          media={{ path: filePath, name: fileName }}
           onClose={() => setPreviewing(false)}
           onFailure={(reason) => toast({ body: reason, type: "error" })}
         />

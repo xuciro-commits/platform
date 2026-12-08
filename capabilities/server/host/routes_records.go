@@ -71,13 +71,14 @@ func (h *Host) routesRecords(rt *routes) {
 		WriteJSON(w, http.StatusOK, up)
 	})
 	rt.recordRead(transport.Route{Pattern: "GET /v1/files/{id}", Summary: "Download a file attached to a record the caller may read"}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
-		view, refusal := t.recordOf(m, platform.FileType, r.PathValue("id"), h.Now())
-		if refusal != nil {
+		if view, refusal := t.recordOf(m, platform.FileType, r.PathValue("id"), h.Now()); refusal == nil {
+			f := view.Record.(platform.File)
+			t.downloadBytes(w, f.Hash, f.Name, f.ContentType)
+		} else if att, err := t.authedMessages(m, h.Now()).AttachmentRead(r.PathValue("id")); err == nil && att.Hash != "" {
+			t.downloadBytes(w, att.Hash, att.Name, att.Mime)
+		} else {
 			Reply(w, nil, refusal)
-			return
 		}
-		file := view.Record.(platform.File)
-		t.downloadBytes(w, file.Hash, file.Name, file.ContentType)
 	})
 	rt.handle(transport.Route{Pattern: "POST /v1/avatars", Summary: "Upload an avatar image (AVIF, WebP, PNG or JPEG, max 2 MiB); transcodes to 256x256 AVIF when supported and stores in tenant object storage", Body: []byte{}, Answer: blobs.AvatarUpload{}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) (blobs.AvatarUpload, *platform.Error) {
 		return blobs.UploadAvatar(t.Admits(m), t.files(), t.ID, r.Body)

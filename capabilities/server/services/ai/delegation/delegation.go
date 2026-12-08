@@ -553,6 +553,7 @@ func delegationInputs(create bool) []platform.Field {
 type delegationInput struct {
 	Name        string          `json:"name"`
 	Title       string          `json:"title"`
+	Channel     string          `json:"channel,omitempty"`
 	Object      string          `json:"object"`
 	Field       string          `json:"field"`
 	State       string          `json:"state"`
@@ -570,13 +571,30 @@ type delegationInput struct {
 }
 
 func inputOf(d Delegation) delegationInput {
-	return delegationInput{Name: d.Name, Title: d.Title, Object: d.Trigger.Object, Field: d.Trigger.Field, State: d.Trigger.State, Every: d.Trigger.Every, Domain: d.Trigger.Domain,
+	ch := ""
+	obj := d.Trigger.Object
+	if d.Trigger.Kind == "channel" {
+		ch = cmp.Or(d.Trigger.Object, "*")
+		obj = ""
+	}
+	return delegationInput{Name: d.Name, Title: d.Title, Channel: ch, Object: obj, Field: d.Trigger.Field, State: d.Trigger.State, Every: d.Trigger.Every, Domain: d.Trigger.Domain,
 		Agent: d.Agent, Model: d.Model, Prompt: d.Prompt, Cwd: d.Cwd, Program: d.Program, OnBehalf: d.OnBehalf, Actions: d.Actions, Notify: d.Notify, DailyTokens: d.DailyTokens}
 }
 
 func (in delegationInput) delegation(id string) Delegation {
+	ch := strings.TrimSpace(in.Channel)
 	t := DelegationTrigger{Object: strings.TrimSpace(in.Object), Field: strings.TrimSpace(in.Field), State: strings.TrimSpace(in.State), Every: strings.TrimSpace(in.Every), Domain: in.Domain}
 	switch {
+	case ch != "":
+		t.Kind = "channel"
+		if ch == "*" {
+			t.Object = ""
+		} else {
+			t.Object = strings.TrimPrefix(ch, "work.channel/")
+		}
+	case strings.HasPrefix(t.Object, "work.channel/"):
+		t.Kind = "channel"
+		t.Object = strings.TrimPrefix(t.Object, "work.channel/")
 	case t.Every != "":
 		t.Kind = "schedule"
 	case t.Field != "":

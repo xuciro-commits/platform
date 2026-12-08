@@ -2,7 +2,10 @@ import { expect, test } from "@playwright/test";
 import type { Api } from "../src/host";
 import { open, signIn, submit } from "./support";
 
-test.describe("messages · stage 10 object-centric communication gate", () => {
+const SAMPLE_PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+test.describe("messages · stage 10 & P10.1 enterprise communication gate", () => {
   test("channels, polls, heterogeneous object card redaction & inline transition, inline agent question once-only approval, threads, and record back-citations", async ({ browser, page }) => {
     await signIn(page, "admin-1 · acceptance");
 
@@ -196,9 +199,15 @@ test.describe("messages · stage 10 object-centric communication gate", () => {
     await expect(page.getByRole("link", { name: `#${roomName}` })).toBeVisible();
   });
 
-  test("instant # record picker with type chips, @ mention picker, multi-emoji reactions, quote-reply, thread title, one-click to-do, and saved bookmarks", async ({ page }) => {
+  test("instant # record picker with type chips, @ real-name mention capsule, searchable emoji reaction popover zero-drift, quote-reply, thread title, one-click to-do, and saved bookmarks", async ({ page }) => {
     await signIn(page, "admin-1 · acceptance");
     await open(page, "Messages", "Channels");
+
+    const session = await page.evaluate(() => JSON.parse(sessionStorage.getItem("platform:session")!) as { token: string; tenant: string });
+    const members = await (await page.request.get("/v1/member-directory", {
+      headers: { authorization: `Bearer ${session.token}`, "platform-tenant": session.tenant },
+    })).json() as Api.MemberOption[];
+    const user1Name = members.find((m) => m.id === "user-1")?.name ?? "user-1";
 
     const roomName = `raven-ux-${crypto.randomUUID().slice(0, 6)}`;
     await page.getByRole("button", { name: "New channel" }).first().click();
@@ -216,19 +225,47 @@ test.describe("messages · stage 10 object-centric communication gate", () => {
     await page.getByRole("button", { name: "Mention a member", exact: true }).click();
     await expect(page.getByText("@assistant")).toBeVisible();
     await page.getByText("@user-1").first().click();
+    await expect(page.getByText(`@${user1Name}`).first()).toBeVisible();
 
     const composer = page.getByRole("textbox", { name: "Message" });
     await composer.pressSequentially("Confirm retrofit schedule by Friday");
     await composer.press("Enter");
 
     await expect(page.getByText("Confirm retrofit schedule by Friday")).toBeVisible();
+    await expect(page.getByText(`@${user1Name}`).first()).toBeVisible();
+    await expect(page.getByText("@user-1")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "冲压线改造", exact: true })).toBeVisible();
 
     const firstRow = page.getByText("Confirm retrofit schedule by Friday").first();
     await firstRow.hover();
     await page.getByRole("button", { name: "Add reaction" }).first().click();
-    await page.getByRole("menuitem", { name: /Celebrate/ }).click();
+    const reactionPopover = page.getByRole("dialog", { name: "Add reaction" });
+    await expect(reactionPopover).toBeVisible();
+    await page.waitForTimeout(220);
+    const reactionBoxBefore = (await reactionPopover.boundingBox())!;
+    expect(reactionBoxBefore.x).toBeGreaterThan(350);
+    await page.mouse.move(reactionBoxBefore.x + reactionBoxBefore.width / 2, reactionBoxBefore.y + reactionBoxBefore.height / 2);
+    await page.waitForTimeout(260);
+    const reactionBoxAfter = (await reactionPopover.boundingBox())!;
+    expect(Math.abs(reactionBoxAfter.x - reactionBoxBefore.x)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(reactionBoxAfter.y - reactionBoxBefore.y)).toBeLessThanOrEqual(0.5);
+    await reactionPopover.getByRole("button", { name: "🎉 Celebrate" }).first().click();
     await expect(page.getByRole("button", { name: "🎉 1", exact: true })).toBeVisible();
+
+    await firstRow.hover();
+    await page.getByRole("button", { name: "More options" }).first().click();
+    const moreMenu = page.getByRole("menu", { name: "More options" });
+    await expect(moreMenu).toBeVisible();
+    await page.waitForTimeout(220);
+    const moreBoxBefore = (await moreMenu.boundingBox())!;
+    expect(moreBoxBefore.x).toBeGreaterThan(400);
+    await page.mouse.move(moreBoxBefore.x + moreBoxBefore.width / 2, moreBoxBefore.y + moreBoxBefore.height / 2);
+    await page.waitForTimeout(260);
+    const moreBoxAfter = (await moreMenu.boundingBox())!;
+    expect(Math.abs(moreBoxAfter.x - moreBoxBefore.x)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(moreBoxAfter.y - moreBoxBefore.y)).toBeLessThanOrEqual(0.5);
+    await page.keyboard.press("Escape");
+    await expect(moreMenu).toBeHidden();
 
     await firstRow.hover();
     await page.getByRole("button", { name: "Reply", exact: true }).first().click();
@@ -271,5 +308,169 @@ test.describe("messages · stage 10 object-centric communication gate", () => {
     await open(page, "Messages", "Saved messages");
     await expect(page.getByText(/Confirm retrofit schedule by Friday/)).toBeVisible();
     await expect(page.getByRole("button", { name: "冲压线改造", exact: true })).toBeVisible();
+  });
+
+  test("P10.1 enterprise IM: clipboard screenshot paste + inline thumbnail & lightbox, emoji search, scheduled queue & restore, mark unread, forward, channel edit & kick, and 3-person group DM", async ({ page }) => {
+    await signIn(page, "admin-1 · acceptance");
+    await open(page, "Messages", "Channels");
+
+    const sourceRoom = `p10-src-${crypto.randomUUID().slice(0, 6)}`;
+    const destRoom = `p10-dst-${crypto.randomUUID().slice(0, 6)}`;
+
+    await page.getByRole("button", { name: "New channel" }).first().click();
+    let createDialog = page.getByRole("dialog");
+    await createDialog.getByRole("textbox", { name: "Channel name" }).fill(destRoom);
+    await createDialog.getByRole("button", { name: "Create" }).click();
+    await expect(page.getByRole("heading", { name: destRoom, exact: true })).toBeVisible();
+    const destChannelId = new URL(page.url()).searchParams.get("channel")!;
+
+    await page.getByRole("button", { name: "New channel" }).first().click();
+    createDialog = page.getByRole("dialog");
+    await createDialog.getByRole("textbox", { name: "Channel name" }).fill(sourceRoom);
+    await createDialog.getByRole("button", { name: /^Initial members/ }).click();
+    await page.getByRole("option", { name: /田雪|user-1/ }).first().click();
+    await page.keyboard.press("Escape");
+    await createDialog.getByRole("button", { name: "Create" }).click();
+    await expect(page.getByRole("heading", { name: sourceRoom, exact: true })).toBeVisible();
+
+    const composer = page.getByRole("textbox", { name: "Message" });
+    await composer.focus();
+    await composer.evaluate((el, b64) => {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      const file = new File([bytes], "image.png", { type: "image/png" });
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      const evt = new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: dt });
+      el.dispatchEvent(evt);
+    }, SAMPLE_PNG_BASE64);
+
+    await expect(page.locator("img[alt^='screenshot-']").first()).toBeVisible();
+
+    await page.getByRole("button", { name: "Insert emoji", exact: true }).click();
+    const emojiDialog = page.getByRole("dialog", { name: "Insert emoji" });
+    await expect(emojiDialog).toBeVisible();
+    await emojiDialog.getByRole("textbox", { name: "Search emoji" }).fill("factory");
+    await emojiDialog.getByRole("button", { name: "🏭 Factory" }).click();
+
+    await composer.pressSequentially(" Visual inspection ready");
+    await composer.press("Enter");
+
+    await expect(page.getByText(/🏭 Visual inspection ready/)).toBeVisible();
+    const streamImg = page.locator("img[alt^='screenshot-']").first();
+    await expect(streamImg).toBeVisible();
+    await expect.poll(async () => streamImg.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+
+    await streamImg.click();
+    const lightbox = page.getByRole("dialog");
+    await expect(lightbox).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await composer.fill("Scheduled vendor cutoff reminder");
+    await page.getByRole("button", { name: "Schedule message", exact: true }).click();
+    const schedDialog = page.getByRole("dialog", { name: "Schedule message" });
+    await expect(schedDialog).toBeVisible();
+    await schedDialog.getByRole("button", { name: "Schedule message", exact: true }).click();
+    await expect(schedDialog).toBeHidden();
+    await expect(composer).toHaveValue("");
+
+    await expect(page.getByText("1 scheduled")).toBeVisible();
+    await page.getByRole("button", { name: "Manage scheduled", exact: true }).click();
+    const manageDialog = page.getByRole("dialog", { name: "Scheduled messages" });
+    await expect(manageDialog.getByText("Scheduled vendor cutoff reminder")).toBeVisible();
+    await manageDialog.getByRole("button", { name: "Restore to draft", exact: true }).click();
+    await expect(manageDialog).toBeHidden();
+    await expect(page.getByText("1 scheduled")).toHaveCount(0);
+    await expect(composer).toHaveValue("Scheduled vendor cutoff reminder");
+    await composer.fill("");
+
+    const targetRow = page.getByText(/🏭 Visual inspection ready/).first();
+    await targetRow.hover();
+    await page.getByRole("button", { name: "More options" }).first().click();
+    await page.getByRole("menuitem", { name: "Mark as unread", exact: true }).click();
+    await expect(page.getByText("New messages", { exact: true })).toBeVisible();
+    await page.waitForTimeout(1050);
+    await expect(page.getByText("New messages", { exact: true })).toBeVisible();
+
+    await targetRow.hover();
+    await page.getByRole("button", { name: "More options" }).first().click();
+    await page.getByRole("menuitem", { name: "Forward message", exact: true }).click();
+    const fwdDialog = page.getByRole("dialog", { name: "Forward message" });
+    await fwdDialog.getByRole("combobox", { name: /^Destination/ }).or(fwdDialog.getByRole("button", { name: /^Destination/ })).click();
+    await page.getByRole("option", { name: new RegExp(`#${destRoom}`) }).click();
+    await fwdDialog.getByRole("textbox", { name: "Add a note" }).fill("FYI cross-channel handoff");
+    await fwdDialog.getByRole("button", { name: "Forward", exact: true }).click();
+    await expect(fwdDialog).toBeHidden();
+
+    await page.getByRole("button", { name: "Channel details", exact: true }).click();
+    const detailsPane = page.getByRole("complementary", { name: "Channel details" });
+    await expect(detailsPane).toBeVisible();
+    await detailsPane.getByRole("button", { name: "Edit channel", exact: true }).click();
+    const editDialog = page.getByRole("dialog", { name: "Edit channel" });
+    await editDialog.getByRole("textbox", { name: "Channel description" }).fill("Updated quality gate charter");
+    await editDialog.getByRole("button", { name: "Save changes", exact: true }).click();
+    await expect(editDialog).toBeHidden();
+    await expect(page.getByText("Updated quality gate charter").first()).toBeVisible();
+
+    await expect(detailsPane.getByText("Members (2)")).toBeVisible();
+    await detailsPane.getByRole("button", { name: "Remove member" }).first().click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Remove member", exact: true }).click();
+    await expect(detailsPane.getByText("Members (1)")).toBeVisible();
+
+    await page.goto(`/messages/channels?channel=${encodeURIComponent(destChannelId)}`);
+    await expect(page.getByText(/FYI cross-channel handoff/)).toBeVisible();
+    await expect(page.getByText(/Visual inspection ready/)).toBeVisible();
+
+    await page.goto("/messages/channels?create=direct");
+    const dmDialog = page.getByRole("dialog", { name: "New direct message" });
+    await expect(dmDialog).toBeVisible();
+    await dmDialog.getByRole("button", { name: /^Members/ }).click();
+    const dmOptions = page.getByRole("listbox").getByRole("option");
+    await dmOptions.nth(0).click();
+    await dmOptions.nth(1).click();
+    await page.keyboard.press("Escape");
+    await dmDialog.getByRole("textbox", { name: "Group conversation name" }).fill("Launch War Room");
+    await dmDialog.getByRole("button", { name: "Start conversation", exact: true }).click();
+    await expect(dmDialog).toBeHidden();
+
+    await expect(page.getByRole("heading", { name: "Launch War Room", exact: true })).toBeVisible();
+    await expect(page.getByText("3 members", { exact: true })).toBeVisible();
+    const gdmChannelId = new URL(page.url()).searchParams.get("channel")!;
+    expect(gdmChannelId).toMatch(/^GDM-/);
+
+    const botName = `release-bot-${crypto.randomUUID().slice(0, 5)}`;
+    const dlgId = `DLG-IM-${crypto.randomUUID().slice(0, 6)}`;
+    await submit(page, "agent.delegation.create", "agent.delegation", dlgId, {
+      name: botName,
+      title: "Release Sentinel",
+      channel: gdmChannelId,
+      agent: "claude",
+      prompt: "Watch release war room questions and assist operators.",
+      onBehalf: "admin-1",
+      notify: "needed",
+    }, 0);
+    await submit(page, "agent.delegation.publish", "agent.delegation", dlgId, {});
+
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Launch War Room", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Mention a member", exact: true }).click();
+    await expect(page.getByText("Release Sentinel")).toBeVisible();
+    await expect(page.getByText(`@agent:${botName}`)).toBeVisible();
+    await page.getByText("@assistant").first().click();
+
+    const gdmComposer = page.getByRole("textbox", { name: "Message" });
+    await gdmComposer.pressSequentially("Summarize war room readiness");
+    await gdmComposer.press("Enter");
+
+    await expect(page.getByText(/Summarize war room readiness/)).toBeVisible();
+    const session = await page.evaluate(() => JSON.parse(sessionStorage.getItem("platform:session")!) as { token: string; tenant: string });
+    await expect.poll(async () => {
+      const streamRes = await page.request.get(`/v1/messages/stream?channel=${encodeURIComponent(gdmChannelId)}`, {
+        headers: { authorization: `Bearer ${session.token}`, "platform-tenant": session.tenant },
+      });
+      const streamData = (await streamRes.json()) as Api.MessageStreamView;
+      return streamData.messages.some((m) => m.by === "assistant" && Boolean(m.body?.trim()));
+    }, { timeout: 15_000 }).toBe(true);
   });
 });

@@ -152,6 +152,82 @@ func storeGet[T any](store *records.Store, typ, id string) (T, bool) {
 	return storeGetWithArchived[T](store, typ, id, false)
 }
 
+func storeAgentIdentities(store *records.Store) ([]protocol.MessageMemberEntry, map[string]string) {
+	names := map[string]string{
+		"assistant":      "Assistant",
+		"app:ai":         "Assistant",
+		"app:agent":      "Assistant",
+		"app:automate":   "Automation",
+		"app:monitoring": "Monitoring",
+	}
+	agents := []protocol.MessageMemberEntry{
+		{ID: "assistant", Name: "Assistant", Agent: true, Online: true},
+	}
+	if store != nil {
+		store.Lock()
+		if et := store.Type(protocol.DelegationType); et != nil {
+			for _, r := range et.Rows().All() {
+				v := reflect.Indirect(r.Value)
+				if v.Kind() != reflect.Struct || v.Field(0).Interface().(platform.Record).Archived {
+					continue
+				}
+				nameField := v.FieldByName("Name")
+				titleField := v.FieldByName("Title")
+				stateField := v.FieldByName("State")
+				if !nameField.IsValid() || !stateField.IsValid() {
+					continue
+				}
+				name := strings.TrimSpace(nameField.String())
+				if name == "" {
+					continue
+				}
+				label := name
+				if titleField.IsValid() && strings.TrimSpace(titleField.String()) != "" {
+					label = strings.TrimSpace(titleField.String())
+				}
+				handle := "agent:" + name
+				names[handle] = label
+				if _, exists := names[name]; !exists {
+					names[name] = label
+				}
+				if stateField.String() == "active" {
+					agents = append(agents, protocol.MessageMemberEntry{
+						ID:     handle,
+						Name:   label,
+						Agent:  true,
+						Online: true,
+					})
+				}
+			}
+		}
+		store.Unlock()
+	}
+	return agents, names
+}
+
+func (s MessagesSources) resolvePeople(ids []string) map[string]string {
+	clean := normalizeMembers(ids)
+	if len(clean) == 0 {
+		return nil
+	}
+	var out map[string]string
+	if s.People != nil {
+		out = s.People(clean)
+	}
+	if out == nil {
+		out = make(map[string]string, len(clean))
+	}
+	_, agentNames := storeAgentIdentities(s.Store)
+	for _, id := range clean {
+		if out[id] == "" {
+			if label, ok := agentNames[id]; ok {
+				out[id] = label
+			}
+		}
+	}
+	return out
+}
+
 func (s MessagesSources) canRead(ch WorkChannel) bool {
 	if s.Member == "" {
 		return false
@@ -195,6 +271,39 @@ func (s MessagesSources) memberPrefsByChannel() map[string]WorkChannelMember {
 	return out
 }
 
+func isGroupDirectChannel(ch WorkChannel) bool {
+	return ch.Kind == "direct" && (len(ch.Participants) > 2 || strings.HasPrefix(ch.ID, "GDM-"))
+}
+
+func resolveGroupDirectTitle(ch WorkChannel, viewer string, resolveName func(string) string) string {
+	var peers []string
+	for _, p := range ch.Participants {
+		if p != viewer {
+			peers = append(peers, p)
+		}
+	}
+	rawDefault := strings.Join(peers, ", ")
+	if ch.Name != "" && ch.Name != rawDefault {
+		return ch.Name
+	}
+	var names []string
+	for _, p := range peers {
+		label := resolveName(p)
+		if label == "" {
+			if p == "assistant" {
+				label = "Assistant"
+			} else {
+				label = p
+			}
+		}
+		names = append(names, label)
+	}
+	if len(names) > 0 {
+		return strings.Join(names, ", ")
+	}
+	return cmp.Or(ch.Name, ch.ID)
+}
+
 func effectiveReadSeq(pref WorkChannelMember) int {
 	if pref.UnreadOverrideSeq > 0 && pref.UnreadOverrideSeq <= pref.LastReadSeq {
 		return pref.UnreadOverrideSeq - 1
@@ -206,6 +315,7 @@ func (s MessagesSources) channelUnreadCounts(channels []WorkChannel, prefs map[s
 	unreadByCh := map[string]int{}
 	mentionsByCh := map[string]int{}
 	joinedSet := map[string]int{}
+	overrideSet := map[string]int{}
 	mutedSet := map[string]bool{}
 	for _, ch := range channels {
 		if !s.isJoined(ch) {
@@ -213,21 +323,26 @@ func (s MessagesSources) channelUnreadCounts(channels []WorkChannel, prefs map[s
 		}
 		pref := prefs[ch.ID]
 		joinedSet[ch.ID] = effectiveReadSeq(pref)
+		overrideSet[ch.ID] = pref.UnreadOverrideSeq
 		mutedSet[ch.ID] = pref.Muted
 	}
 	for _, m := range allMessages {
 		readSeq, tracked := joinedSet[m.Channel]
-		if !tracked || !m.RetractedAt.IsZero() || m.By == s.Member {
+		if !tracked || !m.RetractedAt.IsZero() {
+			continue
+		}
+		manualUnread := overrideSet[m.Channel] > 0 && m.Seq >= overrideSet[m.Channel]
+		if m.By == s.Member && !manualUnread {
 			continue
 		}
 		if m.ThreadRoot == "" && m.Seq > readSeq {
-			if !mutedSet[m.Channel] {
+			if !mutedSet[m.Channel] || manualUnread {
 				unreadByCh[m.Channel]++
 			}
-			if slices.Contains(m.Mentions, s.Member) {
+			if m.By != s.Member && slices.Contains(m.Mentions, s.Member) {
 				mentionsByCh[m.Channel]++
 			}
-		} else if m.ThreadRoot != "" && m.Seq > readSeq && slices.Contains(m.Mentions, s.Member) {
+		} else if m.ThreadRoot != "" && m.Seq > readSeq && m.By != s.Member && slices.Contains(m.Mentions, s.Member) {
 			mentionsByCh[m.Channel]++
 		}
 	}
@@ -288,11 +403,30 @@ func (s MessagesSources) Sidebar() protocol.MessagesSidebarView {
 	unreadByCh, mentionsByCh := s.channelUnreadCounts(channels, prefs, messages)
 
 	directoryByID := map[string]protocol.MessageMemberEntry{}
+	storeAgents, agentNames := storeAgentIdentities(s.Store)
+	for _, ag := range storeAgents {
+		directoryByID[ag.ID] = ag
+	}
 	if s.Directory != nil {
 		for _, entry := range s.Directory() {
 			directoryByID[entry.ID] = entry
 		}
 	}
+	var agentsOut []protocol.MessageMemberEntry
+	for _, entry := range directoryByID {
+		if entry.Agent && entry.ID != s.Member {
+			agentsOut = append(agentsOut, entry)
+		}
+	}
+	slices.SortFunc(agentsOut, func(a, b protocol.MessageMemberEntry) int {
+		if (a.ID == "assistant") != (b.ID == "assistant") {
+			if a.ID == "assistant" {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
 
 	var navChannels []protocol.ChannelNavItem
 	var directs []protocol.DirectNavItem
@@ -302,6 +436,20 @@ func (s MessagesSources) Sidebar() protocol.MessagesSidebarView {
 		}
 		pref := prefs[ch.ID]
 		if ch.Kind == "direct" {
+			if isGroupDirectChannel(ch) {
+				groupName := resolveGroupDirectTitle(ch, s.Member, func(id string) string {
+					return cmp.Or(directoryByID[id].Name, agentNames[id])
+				})
+				directs = append(directs, protocol.DirectNavItem{
+					ChannelID:    ch.ID,
+					Name:         groupName,
+					UnreadCount:  unreadByCh[ch.ID],
+					IsGroup:      true,
+					Participants: slices.Clone(ch.Participants),
+					MemberCount:  len(ch.Participants),
+				})
+				continue
+			}
 			peerID := s.Member
 			for _, p := range ch.Participants {
 				if p != s.Member {
@@ -310,26 +458,22 @@ func (s MessagesSources) Sidebar() protocol.MessagesSidebarView {
 				}
 			}
 			meta, hasMeta := directoryByID[peerID]
-			name := meta.Name
-			if name == "" {
-				if peerID == "assistant" {
-					name = "Assistant"
-				} else {
-					name = ch.Name
-				}
-			}
+			name := cmp.Or(meta.Name, agentNames[peerID], ch.Name)
+			isAgent := (hasMeta && meta.Agent) || peerID == "assistant" || strings.HasPrefix(peerID, "agent:")
 			directs = append(directs, protocol.DirectNavItem{
-				ChannelID:   ch.ID,
-				MemberID:    peerID,
-				Name:        name,
-				Avatar:      meta.Avatar,
-				Agent:       hasMeta && meta.Agent || peerID == "assistant",
-				Online:      meta.Online,
-				StatusText:  meta.StatusText,
-				StatusTone:  meta.StatusTone,
-				StatusUntil: meta.StatusUntil,
-				QuietActive: meta.QuietActive,
-				UnreadCount: unreadByCh[ch.ID],
+				ChannelID:    ch.ID,
+				MemberID:     peerID,
+				Name:         name,
+				Avatar:       meta.Avatar,
+				Agent:        isAgent,
+				Online:       meta.Online || isAgent,
+				StatusText:   meta.StatusText,
+				StatusTone:   meta.StatusTone,
+				StatusUntil:  meta.StatusUntil,
+				QuietActive:  meta.QuietActive,
+				UnreadCount:  unreadByCh[ch.ID],
+				Participants: slices.Clone(ch.Participants),
+				MemberCount:  len(ch.Participants),
 			})
 			continue
 		}
@@ -362,6 +506,7 @@ func (s MessagesSources) Sidebar() protocol.MessagesSidebarView {
 		SelfChannelID: selfChannelIDFor(s.Member),
 		Channels:      navChannels,
 		Directs:       directs,
+		Agents:        agentsOut,
 	}
 }
 
@@ -591,16 +736,44 @@ func (s MessagesSources) Stream(q url.Values) (protocol.MessageStreamView, *plat
 	typing := s.hub().Typing(s.Tenant, channelID, s.Now)
 	memberIDs = append(memberIDs, typing...)
 
-	var people map[string]string
-	if s.People != nil {
-		people = s.People(normalizeMembers(memberIDs))
+	var scheduledOut []protocol.ScheduledMessageView
+	if threadRoot == "" && beforeSeq == 0 && afterSeq == 0 {
+		for _, sm := range storeRows[WorkScheduledMessage](s.Store, ScheduledMessageType) {
+			if sm.Channel != channelID || sm.By != s.Member || sm.State != "pending" {
+				continue
+			}
+			scheduledOut = append(scheduledOut, protocol.ScheduledMessageView{
+				ID:          sm.ID,
+				Channel:     sm.Channel,
+				Body:        sm.Body,
+				Refs:        slices.Clone(sm.Refs),
+				Attachments: slices.Clone(sm.Attachments),
+				SendAt:      sm.SendAt,
+			})
+		}
+		slices.SortFunc(scheduledOut, func(a, b protocol.ScheduledMessageView) int {
+			if order := a.SendAt.Compare(b.SendAt); order != 0 {
+				return order
+			}
+			return cmp.Compare(a.ID, b.ID)
+		})
+	}
+
+	people := s.resolvePeople(memberIDs)
+
+	navCh := toChannelNav(ch, pref, s.isJoined(ch), 0, 0)
+	if isGroupDirectChannel(ch) {
+		navCh.Name = resolveGroupDirectTitle(ch, s.Member, func(id string) string {
+			return people[id]
+		})
 	}
 
 	return protocol.MessageStreamView{
-		Channel:     toChannelNav(ch, pref, s.isJoined(ch), 0, 0),
+		Channel:     navCh,
 		Member:      prefView,
 		LastReadSeq: effectiveReadSeq(pref),
 		Messages:    views,
+		Scheduled:   scheduledOut,
 		Polls:       pollsOut,
 		People:      people,
 		Typing:      typing,
@@ -661,11 +834,12 @@ func (s MessagesSources) Feed(q url.Values) (protocol.MessageFeedPage, *platform
 		pref := prefs[ch.ID]
 		readSeq := effectiveReadSeq(pref)
 		if tab == "unreads" {
-			if !s.isJoined(ch) || m.By == s.Member {
+			manualUnread := pref.UnreadOverrideSeq > 0 && m.Seq >= pref.UnreadOverrideSeq
+			if !s.isJoined(ch) || (m.By == s.Member && !manualUnread) {
 				continue
 			}
-			isMention := slices.Contains(m.Mentions, s.Member)
-			isUnreadMain := m.ThreadRoot == "" && m.Seq > readSeq && !pref.Muted
+			isMention := m.By != s.Member && slices.Contains(m.Mentions, s.Member)
+			isUnreadMain := m.ThreadRoot == "" && m.Seq > readSeq && (!pref.Muted || manualUnread)
 			if !isUnreadMain && !(isMention && m.Seq > readSeq) {
 				continue
 			}
@@ -720,10 +894,7 @@ func (s MessagesSources) Feed(q url.Values) (protocol.MessageFeedPage, *platform
 		memberIDs = append(memberIDs, item.Message.By)
 	}
 
-	var people map[string]string
-	if s.People != nil && len(memberIDs) > 0 {
-		people = s.People(normalizeMembers(memberIDs))
-	}
+	people := s.resolvePeople(memberIDs)
 
 	return protocol.MessageFeedPage{
 		Items:      nonNilSlice(page),
@@ -892,11 +1063,54 @@ func (s MessagesSources) RecordMentions(ref string) ([]protocol.MentionEntry, ma
 		}
 		return cmp.Compare(b.ID, a.ID)
 	})
-	var people map[string]string
-	if s.People != nil && len(memberIDs) > 0 {
-		people = s.People(normalizeMembers(memberIDs))
-	}
+	people := s.resolvePeople(memberIDs)
 	return nonNilSlice(out), people
+}
+
+func (s MessagesSources) Attachment(id string) (protocol.MessageAttachment, *platform.Error) {
+	notFound := &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}
+	clean := strings.TrimSpace(id)
+	if clean == "" || s.Member == "" {
+		return protocol.MessageAttachment{}, notFound
+	}
+	channels := storeRowsWithArchived[WorkChannel](s.Store, ChannelType, true)
+	readableByID := map[string]bool{
+		selfChannelIDFor(s.Member): true,
+	}
+	for _, ch := range channels {
+		if s.canRead(ch) {
+			readableByID[ch.ID] = true
+		}
+	}
+	match := func(items []protocol.MessageAttachment) (protocol.MessageAttachment, bool) {
+		for _, att := range items {
+			if att.ID == clean || att.Hash == clean || att.Item == clean {
+				hash := cmp.Or(att.Hash, att.Item, att.ID)
+				if hash != "" {
+					att.Hash = hash
+					return att, true
+				}
+			}
+		}
+		return protocol.MessageAttachment{}, false
+	}
+	for _, m := range storeRows[WorkMessage](s.Store, MessageType) {
+		if !m.RetractedAt.IsZero() || !readableByID[m.Channel] {
+			continue
+		}
+		if att, ok := match(m.Attachments); ok {
+			return att, nil
+		}
+	}
+	for _, sm := range storeRows[WorkScheduledMessage](s.Store, ScheduledMessageType) {
+		if sm.By != s.Member || sm.State != "pending" || !readableByID[sm.Channel] {
+			continue
+		}
+		if att, ok := match(sm.Attachments); ok {
+			return att, nil
+		}
+	}
+	return protocol.MessageAttachment{}, notFound
 }
 
 func (s MessagesSources) PostEphemeral(channel, kind string) *platform.Error {

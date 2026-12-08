@@ -237,6 +237,10 @@ Stage10MessagingContractsAndQuietHours|推送与外部IM桥接契约结构及成
 ChannelAgentFailClosedD5AndOrgUnit|频道智能体对未知实体默认失败关闭、剥离D5禁AI字段并校验组织单元私密频道准入
 MessagePayloadIncludesLiveRecordRefAndDeterministicID|自动化投递频道消息携带活体业务单据引用并生成确定性消息标识
 MessagesReadViewsSecurityAndEphemeralTTL|沟通读写视图、归档只读、搜索转义与瞬态信号过期清理满足可见性隔离
+K9DurableJournalRequiresFilePersistence|持久化事件日志要求同时配置文件存储以防制品丢失
+K9PackageArtifactsSurviveRestart|产品包制品经宿主重启与目录损坏恢复后保持可运行
+WriteAtomicConcurrent|并发原子文件写入无临时文件碰撞且落盘内容完整
+K72GroupDirectScheduledAttachmentsAndUnreadOverride|多人临时群聊资料与踢人、定时消息队列附件保留、跨会话转发、撤回权限回收及手动未读覆盖
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };

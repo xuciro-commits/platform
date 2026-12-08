@@ -28,13 +28,19 @@ export {
 export { MoneyValue, NumberValue, PercentValue, QuantityValue } from "./MoneyValue";
 export {
   EntityAvatar,
+  formatMentionsText,
+  isAgentIdentity,
   MemberLabel,
   PersonAvatar,
-  ResolvedPersonAvatar,
   type PersonItem,
   PersonLabel,
+  PersonMention,
   PersonStack,
   PersonValue,
+  ResolvedPersonAvatar,
+  resolveBuiltinIdentityName,
+  resolveMentionDisplayName,
+  useMentionInlinePlugins,
   usePersonDirectory,
 } from "./PersonValue";
 export {

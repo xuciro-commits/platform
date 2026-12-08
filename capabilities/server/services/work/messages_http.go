@@ -2,12 +2,15 @@ package work
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
 	"net/url"
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
 	"platformserver/kernel/protocol"
 	"platformserver/kernel/records"
 	"platformserver/platform"
 	"strings"
+	"time"
 )
 
 type ObjectCardsRequest struct {
@@ -17,6 +20,30 @@ type ObjectCardsRequest struct {
 type EphemeralRequest struct {
 	Channel string `json:"channel"`
 	Kind    string `json:"kind"`
+}
+
+func SummaryGuarded(admit func() *platform.Error, allowed bool, store *records.Store, member string, notices []platform.Notification, now time.Time) (InboxSummary, *platform.Error) {
+	if err := admit(); err != nil {
+		return InboxSummary{}, err
+	}
+	if !allowed {
+		return InboxSummary{}, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED}
+	}
+	return SummaryFor(store, member, notices, now), nil
+}
+
+func decodeBounded[T any](w http.ResponseWriter, r *http.Request, maxBytes int64) (*T, bool) {
+	var out T
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBytes))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&out) != nil {
+		return nil, false
+	}
+	var extra any
+	if dec.Decode(&extra) != io.EOF {
+		return nil, false
+	}
+	return &out, true
 }
 
 func (s MessagesSources) Guarded(admit func() *platform.Error, allowed bool) (MessagesSources, *platform.Error) {
@@ -98,6 +125,10 @@ func ChangedMessageScopes(store *records.Store, e platform.Event) []string {
 			if pl, ok := storeGetWithArchived[WorkPoll](store, PollType, id, true); ok {
 				ch = pl.Channel
 			}
+		case "work.scheduledmessage":
+			if sm, ok := storeGetWithArchived[WorkScheduledMessage](store, ScheduledMessageType, id, true); ok {
+				ch = sm.Channel
+			}
 		case protocol.WorkQuestionType:
 			if q, ok := storeGetWithArchived[AgentQuestion](store, QuestionType, id, true); ok {
 				ch = q.Channel
@@ -153,11 +184,23 @@ func (a AuthedMessages) ObjectCardsRead(req *ObjectCardsRequest, ok bool) (proto
 	return a.Src.ObjectCards(req.Refs)
 }
 
+func (a AuthedMessages) ObjectCardsHTTP(w http.ResponseWriter, r *http.Request) (protocol.ObjectCardsAnswer, *platform.Error) {
+	req, ok := decodeBounded[ObjectCardsRequest](w, r, 64<<10)
+	return a.ObjectCardsRead(req, ok)
+}
+
 func (a AuthedMessages) SearchRead(q url.Values) ([]protocol.MessageSearchHit, *platform.Error) {
 	if a.Err != nil {
 		return nil, a.Err
 	}
 	return a.Src.Search(q)
+}
+
+func (a AuthedMessages) AttachmentRead(id string) (protocol.MessageAttachment, *platform.Error) {
+	if a.Err != nil {
+		return protocol.MessageAttachment{}, a.Err
+	}
+	return a.Src.Attachment(id)
 }
 
 func (a AuthedMessages) EphemeralWrite(req *EphemeralRequest, ok bool) (map[string]bool, *platform.Error) {
@@ -168,4 +211,9 @@ func (a AuthedMessages) EphemeralWrite(req *EphemeralRequest, ok bool) (map[stri
 		return nil, a.Err
 	}
 	return a.Src.PublishEphemeral(*req)
+}
+
+func (a AuthedMessages) EphemeralHTTP(w http.ResponseWriter, r *http.Request) (map[string]bool, *platform.Error) {
+	req, ok := decodeBounded[EphemeralRequest](w, r, 4<<10)
+	return a.EphemeralWrite(req, ok)
 }

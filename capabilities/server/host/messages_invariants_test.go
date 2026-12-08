@@ -15,11 +15,17 @@ import (
 	"platformserver/platform"
 	"platformserver/services/actions"
 	build "platformserver/services/resources/authoring"
+	filesowner "platformserver/services/resources/files"
 	enterprisemodel "platformserver/services/security/organization"
 	"platformserver/services/work"
 )
 
 func newMessagesTestTenant(t *testing.T, id string) (*invariantTenant, http.Handler) {
+	t.Helper()
+	return newMessagesTenantWithExtra(t, id)
+}
+
+func newMessagesTenantWithExtra(t *testing.T, id string, extra ...platform.Service) (*invariantTenant, http.Handler) {
 	t.Helper()
 	seed := platform.OrgSeed{
 		Structures: []platform.Structure{{ID: "reporting", Name: "Reporting", Kind: "reporting"}},
@@ -35,10 +41,10 @@ func newMessagesTestTenant(t *testing.T, id string) (*invariantTenant, http.Hand
 		{Subjects: []string{"fin-1"}, Member: platform.Member{ID: "fin-1", Tenant: id, Roles: map[string]string{"invariantproject": "viewer"}}},
 		{Subjects: []string{"sales-1"}, Member: platform.Member{ID: "sales-1", Tenant: id, Roles: map[string]string{}}},
 	}
-	svc := []platform.Service{
+	svc := append([]platform.Service{
 		work.New(id, actions.NewAuthority),
 		enterprisemodel.New(id, actions.NewAuthority, seed),
-	}
+	}, extra...)
 	live := newInvariantTenantWithApps(t, id, svc, seats...)
 	h := NewHost(Tokens(map[string]string{"admin": "admin", "fin-1": "fin-1", "sales-1": "sales-1"}), live.Tenant)
 	handler := h.Handler()
@@ -283,5 +289,131 @@ func TestInvariantK69EphemeralSignalsNeverTouchJournalAndExpire(t *testing.T) {
 	_ = json.Unmarshal(streamRes.Body.Bytes(), &view)
 	if len(view.Typing) != 1 || view.Typing[0] != "fin-1" {
 		t.Fatalf("expected typing=[fin-1], got %+v", view.Typing)
+	}
+}
+
+func TestInvariantK72GroupDirectScheduledAttachmentsAndUnreadOverride(t *testing.T) {
+	id := "invariant-k72-p101"
+	live, handler := newMessagesTenantWithExtra(t, id, filesowner.New(id, actions.NewAuthority))
+
+	if err := submitWorkAs(t, live, "admin", protocol.SchemaChannelCreate, protocol.WorkChannelType, "GDM-WARROOM", map[string]any{
+		"name": "Q4 订单紧急对齐", "kind": "direct", "participants": []string{"fin-1", "sales-1"},
+	}, invariantClock); err != nil {
+		t.Fatalf("create 3-person group DM failed: %v", err)
+	}
+	sbRes := msgHTTP(t, handler, live.ID, "fin-1", http.MethodGet, "/v1/messages/sidebar", nil)
+	var sb protocol.MessagesSidebarView
+	_ = json.Unmarshal(sbRes.Body.Bytes(), &sb)
+	if len(sb.Directs) != 1 || !sb.Directs[0].IsGroup || sb.Directs[0].MemberCount != 3 || sb.Directs[0].Name != "Q4 订单紧急对齐" {
+		t.Fatalf("expected 3-person group DM in sidebar directs, got %+v", sb.Directs)
+	}
+
+	if err := submitWorkAs(t, live, "fin-1", protocol.SchemaChannelEdit, protocol.WorkChannelType, "GDM-WARROOM", map[string]any{
+		"name": "Q4 履约战情群", "description": "跨部门临时对齐",
+	}, invariantClock.Add(time.Second)); err != nil {
+		t.Fatalf("group DM edit failed: %v", err)
+	}
+	if err := submitWorkAs(t, live, "admin", protocol.SchemaChannelRemoveMember, protocol.WorkChannelType, "GDM-WARROOM", map[string]any{
+		"member": "sales-1",
+	}, invariantClock.Add(2*time.Second)); err != nil {
+		t.Fatalf("owner remove member from group DM failed: %v", err)
+	}
+	if res := msgHTTP(t, handler, live.ID, "sales-1", http.MethodGet, "/v1/messages/stream?channel=GDM-WARROOM", nil); res.Code != http.StatusNotFound {
+		t.Fatalf("removed member must lose group DM read access, got %d", res.Code)
+	}
+
+	pngBytes := []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52}
+	upReq := httptest.NewRequest(http.MethodPost, "/v1/files?name=screenshot.png", bytes.NewReader(pngBytes))
+	upReq.Header.Set("Authorization", "Bearer admin")
+	upReq.Header.Set(TenantHeader, live.ID)
+	upReq.Header.Set("Content-Type", "image/png")
+	upRec := httptest.NewRecorder()
+	handler.ServeHTTP(upRec, upReq)
+	if upRec.Code != http.StatusOK {
+		t.Fatalf("upload screenshot failed: %d %s", upRec.Code, upRec.Body.String())
+	}
+	var uploaded Upload
+	_ = json.Unmarshal(upRec.Body.Bytes(), &uploaded)
+
+	att := map[string]any{"hash": uploaded.Hash, "id": uploaded.Hash, "name": "screenshot.png", "mime": "image/png", "size": uploaded.Size}
+	sendAt := invariantClock.Add(15 * time.Minute)
+	if err := submitWorkAs(t, live, "admin", protocol.SchemaScheduledMessageCreate, protocol.WorkScheduledMessageType, "SMSG-1", map[string]any{
+		"channel": "GDM-WARROOM", "body": "", "attachments": []map[string]any{att}, "sendAt": sendAt.Format(time.RFC3339),
+	}, invariantClock.Add(3*time.Second)); err != nil {
+		t.Fatalf("schedule attachment-only message failed: %v", err)
+	}
+
+	if res := msgHTTP(t, handler, live.ID, "admin", http.MethodGet, "/v1/files/"+uploaded.Hash, nil); res.Code != http.StatusOK {
+		t.Fatalf("scheduled owner should read pending attachment: %d %s", res.Code, res.Body.String())
+	}
+	if res := msgHTTP(t, handler, live.ID, "sales-1", http.MethodGet, "/v1/files/"+uploaded.Hash, nil); res.Code != http.StatusNotFound {
+		t.Fatalf("outsider must not read pending or private attachment: %d", res.Code)
+	}
+
+	stRes := msgHTTP(t, handler, live.ID, "admin", http.MethodGet, "/v1/messages/stream?channel=GDM-WARROOM", nil)
+	var st protocol.MessageStreamView
+	_ = json.Unmarshal(stRes.Body.Bytes(), &st)
+	if len(st.Scheduled) != 1 || st.Scheduled[0].ID != "SMSG-1" {
+		t.Fatalf("expected 1 pending scheduled message in stream view, got %+v", st.Scheduled)
+	}
+	if err := submitWorkAs(t, live, "admin", protocol.SchemaScheduledMessageCancel, protocol.WorkScheduledMessageType, "SMSG-1", map[string]any{}, invariantClock.Add(4*time.Second)); err != nil {
+		t.Fatalf("cancel scheduled message failed: %v", err)
+	}
+	stAfterCancel := msgHTTP(t, handler, live.ID, "admin", http.MethodGet, "/v1/messages/stream?channel=GDM-WARROOM", nil)
+	var stCleared protocol.MessageStreamView
+	_ = json.Unmarshal(stAfterCancel.Body.Bytes(), &stCleared)
+	if len(stCleared.Scheduled) != 0 {
+		t.Fatalf("expected 0 pending scheduled messages after cancel, got %+v", stCleared.Scheduled)
+	}
+
+	if err := submitWorkAs(t, live, "admin", protocol.SchemaMessagePost, protocol.WorkMessageType, "MSG-IMG-1", map[string]any{
+		"channel": "GDM-WARROOM", "body": "Pasted screenshot @fin-1", "attachments": []map[string]any{att},
+	}, invariantClock.Add(5*time.Second)); err != nil {
+		t.Fatalf("post screenshot message failed: %v", err)
+	}
+	live.SweepUploads(invariantClock.Add(48 * time.Hour))
+	if res := msgHTTP(t, handler, live.ID, "fin-1", http.MethodGet, "/v1/files/"+uploaded.Hash, nil); res.Code != http.StatusOK {
+		t.Fatalf("group DM peer must read retained message attachment after 48h sweep: %d %s", res.Code, res.Body.String())
+	}
+	if res := msgHTTP(t, handler, live.ID, "sales-1", http.MethodGet, "/v1/files/"+uploaded.Hash, nil); res.Code != http.StatusNotFound {
+		t.Fatalf("non-member must not read group DM message attachment: %d", res.Code)
+	}
+
+	if err := submitWorkAs(t, live, "admin", protocol.SchemaChannelPreference, protocol.WorkChannelType, "GDM-WARROOM", map[string]any{
+		"unreadOverrideSeq": 1,
+	}, invariantClock.Add(6*time.Second)); err != nil {
+		t.Fatalf("set unreadOverrideSeq failed: %v", err)
+	}
+	sumRes := msgHTTP(t, handler, live.ID, "admin", http.MethodGet, "/v1/messages/summary", nil)
+	var sum protocol.MessagesSummaryView
+	_ = json.Unmarshal(sumRes.Body.Bytes(), &sum)
+	if sum.UnreadDirect != 1 {
+		t.Fatalf("expected UnreadDirect=1 after manual unread override on own message, got %+v", sum)
+	}
+
+	if err := submitWorkAs(t, live, "admin", protocol.SchemaChannelCreate, protocol.WorkChannelType, "CH-SALES-PUBLIC", map[string]any{
+		"name": "sales-handoff", "kind": "open",
+	}, invariantClock.Add(7*time.Second)); err != nil {
+		t.Fatalf("create open channel failed: %v", err)
+	}
+	if err := submitWorkAs(t, live, "fin-1", protocol.SchemaMessageForward, protocol.WorkMessageType, "MSG-FWD-1", map[string]any{
+		"sourceMessageId": "MSG-IMG-1", "channel": "CH-SALES-PUBLIC", "comment": "FYI @sales-1",
+	}, invariantClock.Add(8*time.Second)); err != nil {
+		t.Fatalf("forward message with attachment failed: %v", err)
+	}
+	if res := msgHTTP(t, handler, live.ID, "sales-1", http.MethodGet, "/v1/files/"+uploaded.Hash, nil); res.Code != http.StatusOK {
+		t.Fatalf("recipient in destination channel must read forwarded attachment: %d %s", res.Code, res.Body.String())
+	}
+	if err := submitWorkAs(t, live, "fin-1", protocol.SchemaMessageRetract, protocol.WorkMessageType, "MSG-FWD-1", map[string]any{}, invariantClock.Add(9*time.Second)); err != nil {
+		t.Fatalf("retract forwarded message failed: %v", err)
+	}
+	if res := msgHTTP(t, handler, live.ID, "sales-1", http.MethodGet, "/v1/files/"+uploaded.Hash, nil); res.Code != http.StatusNotFound {
+		t.Fatalf("retracting forwarded message must revoke outsider attachment access: %d", res.Code)
+	}
+	if err := submitWorkAs(t, live, "admin", protocol.SchemaMessageRetract, protocol.WorkMessageType, "MSG-IMG-1", map[string]any{}, invariantClock.Add(10*time.Second)); err != nil {
+		t.Fatalf("retract source message failed: %v", err)
+	}
+	if res := msgHTTP(t, handler, live.ID, "fin-1", http.MethodGet, "/v1/files/"+uploaded.Hash, nil); res.Code != http.StatusNotFound {
+		t.Fatalf("retracting last message must revoke attachment read: %d", res.Code)
 	}
 }

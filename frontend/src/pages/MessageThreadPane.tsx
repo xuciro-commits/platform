@@ -39,6 +39,7 @@ export function MessageThreadPane({
   onReact,
   onEdit,
   onRetract,
+  onForwardMessage,
   onSaveMessage,
   onCreateTodoFromMessage,
   onCreateRecordFromMessage,
@@ -69,6 +70,7 @@ export function MessageThreadPane({
   onReact: (messageId: string, emoji: string) => void;
   onEdit: (messageId: string, body: string) => AsyncDone;
   onRetract: (messageId: string) => void;
+  onForwardMessage?: (message: MessageItemView) => void;
   onSaveMessage?: (message: MessageItemView) => void;
   onCreateTodoFromMessage?: (message: MessageItemView) => void;
   onCreateRecordFromMessage: (message: MessageItemView) => void;
@@ -216,6 +218,7 @@ export function MessageThreadPane({
                 onReact={onReact}
                 onEdit={onEdit}
                 onRetract={onRetract}
+                onForwardMessage={onForwardMessage}
                 onSaveMessage={onSaveMessage}
                 onCreateTodoFromMessage={onCreateTodoFromMessage}
                 onCreateRecordFromMessage={onCreateRecordFromMessage}
@@ -245,6 +248,7 @@ export function MessageThreadPane({
                     onReact={onReact}
                     onEdit={onEdit}
                     onRetract={onRetract}
+                    onForwardMessage={onForwardMessage}
                     onSaveMessage={onSaveMessage}
                     onCreateTodoFromMessage={onCreateTodoFromMessage}
                     onCreateRecordFromMessage={onCreateRecordFromMessage}
@@ -266,6 +270,7 @@ export function MessageThreadPane({
             threadRoot={threadRootId}
             replyTo={replyTarget}
             replyAuthorName={replyTarget ? (people[replyTarget.by] ?? replyTarget.by) : undefined}
+            people={people}
             entities={entities}
             actions={actions}
             channelRefs={allRefs}

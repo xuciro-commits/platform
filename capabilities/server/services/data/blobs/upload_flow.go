@@ -15,8 +15,16 @@ import (
 	"time"
 
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
+	"platformserver/kernel/protocol"
 	"platformserver/platform"
 )
+
+type Upload struct {
+	Hash        string `json:"hash"`
+	Size        int    `json:"size"`
+	ContentType string `json:"contentType"`
+	Name        string `json:"name"`
+}
 
 type Received struct {
 	Hash        string
@@ -105,26 +113,66 @@ func Receive(uploads *Uploads, files platform.FileStore, tenant string, limit in
 	return Received{Hash: hash, Size: len(data), ContentType: contentType}, http.StatusOK, nil
 }
 
+func ReceiveUpload(readLimit func() (int, *platform.Error), uploads *Uploads, files platform.FileStore, tenant, name, contentType string, body io.Reader, now time.Time) (Upload, int, error) {
+	limit, refusal := readLimit()
+	if refusal != nil {
+		return Upload{}, RefusalStatus(refusal), refusal
+	}
+	received, status, err := Receive(uploads, files, tenant, limit, contentType, body, now)
+	if err != nil {
+		return Upload{}, status, err
+	}
+	return Upload{Hash: received.Hash, Size: received.Size, ContentType: received.ContentType, Name: name}, status, nil
+}
+
 type Retention struct {
 	File  func() (platform.Caller, bool)
 	Build func() (platform.Caller, bool)
+	Work  func() (platform.Caller, bool)
 }
 
 func (r Retention) Hashes() (map[string]bool, *platform.Error) {
 	retained := map[string]bool{}
-	if caller, ok := r.File(); ok {
-		if !retainHashes[platform.File](caller, func(file platform.File) { retained[file.Hash] = true }) {
-			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_CONFLICT}
-		}
-	}
-	if caller, ok := r.Build(); ok {
-		keep := func(items []platform.MediaItem) {
-			for _, item := range items {
-				retained[item.Hash] = true
+	if r.File != nil {
+		if caller, ok := r.File(); ok {
+			if !retainHashes[platform.File](caller, func(file platform.File) { retained[file.Hash] = true }) {
+				return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_CONFLICT}
 			}
 		}
-		if !retainHashes[platform.MediaSet](caller, func(set platform.MediaSet) { keep(set.Items) }) || !retainHashes[platform.MediaSetVersion](caller, func(version platform.MediaSetVersion) { keep(version.Items) }) {
-			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_CONFLICT}
+	}
+	if r.Build != nil {
+		if caller, ok := r.Build(); ok {
+			keep := func(items []platform.MediaItem) {
+				for _, item := range items {
+					retained[item.Hash] = true
+				}
+			}
+			if !retainHashes[platform.MediaSet](caller, func(set platform.MediaSet) { keep(set.Items) }) || !retainHashes[platform.MediaSetVersion](caller, func(version platform.MediaSetVersion) { keep(version.Items) }) {
+				return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_CONFLICT}
+			}
+		}
+	}
+	if r.Work != nil {
+		if caller, ok := r.Work(); ok {
+			keepAttachments := func(items []protocol.MessageAttachment) {
+				for _, item := range items {
+					if item.Hash != "" {
+						retained[item.Hash] = true
+					}
+				}
+			}
+			if !retainHashes[protocol.WorkMessage](caller, func(m protocol.WorkMessage) {
+				if !m.Archived && m.RetractedAt.IsZero() {
+					keepAttachments(m.Attachments)
+				}
+			}) ||
+				!retainHashes[protocol.WorkScheduledMessage](caller, func(m protocol.WorkScheduledMessage) {
+					if !m.Archived && m.State == "pending" {
+						keepAttachments(m.Attachments)
+					}
+				}) {
+				return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_CONFLICT}
+			}
 		}
 	}
 	return retained, nil
@@ -140,6 +188,38 @@ func (u *Uploads) ReserveDeletes(old []string, retained map[string]bool, now tim
 		}
 	}
 	return pending
+}
+
+func (u *Uploads) Sweep(files platform.FileStore, tenant string, now time.Time, onReserved func(), decide func(prepare func(isOrigin bool) (map[string]bool, *platform.Error), finish func(map[string]bool, *platform.Error) (map[string]bool, *platform.Error)) (map[string]bool, *platform.Error), retentionFor func() Retention) {
+	old := u.OlderThan(now, 24*time.Hour)
+	if len(old) == 0 {
+		return
+	}
+	reserve := func(retained map[string]bool) map[string]bool {
+		pending := u.ReserveDeletes(old, retained, now)
+		if len(pending) > 0 && onReserved != nil {
+			onReserved()
+		}
+		return pending
+	}
+	pending, refusal := decide(func(isOrigin bool) (map[string]bool, *platform.Error) {
+		retained, refusal := retentionFor().Hashes()
+		if refusal != nil {
+			return nil, refusal
+		}
+		if isOrigin {
+			return reserve(retained), nil
+		}
+		return retained, nil
+	}, func(retained map[string]bool, refusal *platform.Error) (map[string]bool, *platform.Error) {
+		if refusal != nil {
+			return nil, refusal
+		}
+		return reserve(retained), nil
+	})
+	if refusal == nil {
+		u.Purge(files, tenant, pending)
+	}
 }
 
 func retainHashes[T any](caller platform.Caller, keep func(T)) bool {

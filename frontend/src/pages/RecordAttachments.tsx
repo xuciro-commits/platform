@@ -11,6 +11,7 @@ import { useState } from "react";
 import { useRecordHref } from "../recordRoutes";
 import { type Api, type Read, request, requestBlob, reread, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
+import { AttachmentGallery, useFilePasteAndDrop } from "./AttachmentGallery";
 import { kindOf, MediaPreview } from "./MediaPreview";
 import type { Values } from "./describe";
 import { shown } from "./values";
@@ -66,13 +67,15 @@ export function RecordFiles({ read, attach, detach, target }: { read: Section; a
   const [preview, setPreview] = useState<Attached>();
   const files = read.status === "ready" ? (read.data.files ?? []) as Attached[] : [];
   const path = (id: string) => `/v1/files/${encodeURIComponent(id)}`;
-  const upload = async (file: File) => {
-    if (!attach || busy) return;
+  const uploadBatch = async (batch: File[]) => {
+    if (!attach || busy || batch.length === 0) return;
     setBusy(true);
     setFailure("");
     try {
-      const uploaded = await request<Api.Upload>(`/v1/files?${new URLSearchParams({ name: file.name })}`, { body: file });
-      await send(attach, crypto.randomUUID(), { ...uploaded, target }, 0);
+      for (const file of batch) {
+        const uploaded = await request<Api.Upload>(`/v1/files?${new URLSearchParams({ name: file.name })}`, { body: file });
+        await send(attach, crypto.randomUUID(), { ...uploaded, target }, 0);
+      }
       reread();
     } catch (problem) {
       setFailure(reasonOf(problem));
@@ -80,6 +83,10 @@ export function RecordFiles({ read, attach, detach, target }: { read: Section; a
       setBusy(false);
     }
   };
+  const pasteDrop = useFilePasteAndDrop({
+    enabled: Boolean(attach) && !busy,
+    onFiles: (incoming) => void uploadBatch(incoming),
+  });
   const download = async (file: Attached) => {
     setFailure("");
     try {
@@ -105,15 +112,23 @@ export function RecordFiles({ read, attach, detach, target }: { read: Section; a
       setBusy(false);
     }
   };
+  const imageItems = files
+    .filter((file) => kindOf({ name: file.name, contentType: file.contentType }) === "image")
+    .map((file) => ({ id: file.id, path: path(file.id), name: file.name, contentType: file.contentType, size: file.size }));
+  const imageGallery = imageItems.map((item) => ({ path: item.path, name: item.name, contentType: item.contentType }));
   return (
-    <VStack gap={4}>
-      {attach && <FileInput label={t("Attach a file")} placeholder={t("Choose file")} value={null} mode="dropzone" isLoading={busy} isDisabled={busy}
-        onChange={(file) => { if (file instanceof File) void upload(file); }} />}
+    <VStack gap={4} onPaste={pasteDrop.onPaste} {...pasteDrop.dropProps}>
+      {attach && <FileInput label={t("Attach a file")} placeholder={t("Choose file")} value={null} mode="dropzone" isMultiple isLoading={busy} isDisabled={busy}
+        onChange={(selected) => {
+          if (!selected) return;
+          void uploadBatch(Array.isArray(selected) ? selected : [selected]);
+        }} />}
       {failure && <Banner status="error" title={t("The file operation did not finish")} description={failure} />}
       {read.status === "loading" && <Text type="supporting">{t("Loading…")}</Text>}
       {read.status === "ready" && read.data.partial && <Banner status="warning" title={t("Some files are unavailable")} />}
       {(read.status === "error" || read.status === "refused") && <Banner status="warning" title={t("Files could not be loaded")} description={read.reason} />}
       {read.status === "ready" && !files.length && <EmptyState headingLevel={3} title={t("No attached files")} />}
+      {imageItems.length > 0 && <AttachmentGallery items={imageItems} scale="md" onFailure={setFailure} />}
       {files.length > 0 && (
         <List header={t("Attached files")}>
           {files.map((file) => {
@@ -142,7 +157,14 @@ export function RecordFiles({ read, attach, detach, target }: { read: Section; a
           onAction={() => void remove(removing)}
         />
       )}
-      {preview && <MediaPreview media={{ path: path(preview.id), name: preview.name, contentType: preview.contentType }} onClose={() => setPreview(undefined)} onFailure={setFailure} />}
+      {preview && (
+        <MediaPreview
+          media={{ path: path(preview.id), name: preview.name, contentType: preview.contentType }}
+          gallery={kindOf(preview) === "image" ? imageGallery : undefined}
+          onClose={() => setPreview(undefined)}
+          onFailure={setFailure}
+        />
+      )}
     </VStack>
   );
 }

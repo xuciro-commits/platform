@@ -114,10 +114,17 @@ func FormatChannelAgentContext(host runtimeprotocol.AgentHost, member platform.M
 
 func delegationMatchesChannelMessage(d Delegation, ch runtimeprotocol.WorkChannel, msg runtimeprotocol.WorkMessage) bool {
 	agentHandle := "agent:" + d.Name
+	if msg.By == agentHandle || (msg.Caller != nil && msg.Caller.Kind == "delegation" && msg.Caller.Name == d.Name) {
+		return false
+	}
 	if slices.Contains(msg.Mentions, d.Name) || slices.Contains(msg.Mentions, agentHandle) {
 		if d.Trigger.Kind == "channel" && d.Trigger.Object != "" && d.Trigger.Object != ch.ID && d.Trigger.Object != ch.Name {
 			return false
 		}
+		return true
+	}
+	isOneOnOneDirect := ch.Kind == "direct" && !strings.HasPrefix(ch.ID, "GDM-") && len(ch.Participants) == 2
+	if isOneOnOneDirect && (slices.Contains(ch.Participants, agentHandle) || slices.Contains(ch.Participants, d.Name)) {
 		return true
 	}
 	if d.Trigger.Kind == "channel" {

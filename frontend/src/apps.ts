@@ -404,7 +404,7 @@ export function installedApps(views: Api.ApplicationView[], entities: Api.Entity
     const hasDashboardEntry = allItems.some((page) => page.id === "dashboard" || page.kind === "dashboard");
     const dashboard = view.dashboard?.length ? view.dashboard : undefined;
     if (dashboard && !hasDashboardEntry) {
-      sections[0].items = [{ id: "dashboard", label: "Dashboard", icon: ChartPieIcon, kind: "dashboard" }, ...sections[0].items];
+      sections[0].items = [{ kind: "dashboard", id: "dashboard", label: "Dashboard", icon: ChartPieIcon }, ...sections[0].items];
     }
     const id = view.name || view.app;
     const builtinIcon = id === "build" ? WrenchScrewdriverIcon : undefined;
@@ -412,11 +412,9 @@ export function installedApps(views: Api.ApplicationView[], entities: Api.Entity
   });
 }
 
-
 export const MASTER_DATA_PATH = "/master-data/overview";
 export const settingsHref = (href: string, type: string) => `${href}#${encodeURIComponent(type)}`;
 
-// The center is a projection of authorized package menus, not an installed package or a second set of records.
 export function masterDataCenter(installed: App[]): App {
   return {
     id: "master-data", label: "Master data", description: "Shared records from the master data available in this workspace.", icon: ArchiveBoxIcon, group: "installed",

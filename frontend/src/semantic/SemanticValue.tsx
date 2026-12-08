@@ -19,7 +19,7 @@ import {
   unwrapPlain,
 } from "./format";
 import { MoneyValue, NumberValue, PercentValue, QuantityValue } from "./MoneyValue";
-import { personName, PersonStack, PersonValue } from "./PersonValue";
+import { personName, PersonStack, PersonValue, useMentionInlinePlugins } from "./PersonValue";
 import { ReferenceListValue, ReferenceValue } from "./ReferenceValue";
 import { ChoiceValue, StatusValue, TagListValue } from "./StatusAndTags";
 import { AttachmentValue, BooleanValue, CodeValue, ContactValue, parseAttachment, TemporalValue, UrlValue } from "./TemporalAndScalar";
@@ -189,7 +189,7 @@ export function SemanticValue({
   }
 
   if (field.type === "attachment" || parseAttachment(given)) {
-    return <AttachmentValue value={given} size={size} />;
+    return <AttachmentValue value={given} size={size} surface={surface} />;
   }
 
   if (isEmailField(field)) {
@@ -230,7 +230,12 @@ export function SemanticValue({
   const text = formatSemanticText(field, given, name);
   if (!text) return null;
   if (field.type === "longtext" && surface === "detail") {
-    return <Markdown density="compact" headingLevelStart={4}>{text}</Markdown>;
+    return <SemanticLongText text={text} people={refs} />;
   }
   return <Text type={textTypeOf(size)} maxLines={surface === "detail" ? undefined : 1}>{text}</Text>;
+}
+
+function SemanticLongText({ text, people }: { text: string; people?: Record<string, string> }) {
+  const inlinePlugins = useMentionInlinePlugins({ people });
+  return <Markdown density="compact" headingLevelStart={4} inlinePlugins={inlinePlugins}>{text}</Markdown>;
 }

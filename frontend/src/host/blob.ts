@@ -16,24 +16,30 @@ function acquire(session: Session, path: string) {
     entries = new Map();
     resources.set(session, entries);
   }
-  let resource = entries.get(path);
+  const owned = entries;
+  let resource = owned.get(path);
   if (!resource) {
     const controller = new AbortController();
     const next: Resource = {
       users: 0,
       controller,
-      pending: requestBlob(path, controller.signal).then(blob => {
-        if (controller.signal.aborted || currentSession() !== session || !next.users) return "";
-        next.url = URL.createObjectURL(blob);
-        return next.url;
-      }),
+      pending: requestBlob(path, controller.signal).then(
+        (blob) => {
+          if (controller.signal.aborted || currentSession() !== session || !next.users) return "";
+          next.url = URL.createObjectURL(blob);
+          return next.url;
+        },
+        (problem) => {
+          if (owned.get(path) === next) owned.delete(path);
+          throw problem;
+        },
+      ),
     };
-    entries.set(path, next);
+    owned.set(path, next);
     resource = next;
   }
   resource.users += 1;
   const leased = resource;
-  const owned = entries;
   return {
     resource: leased,
     pending: leased.pending,
@@ -49,24 +55,45 @@ function acquire(session: Session, path: string) {
   };
 }
 
-type Resolved = { session: Session; path: string; url: string; resource: Resource };
+type Settled =
+  | { kind: "ready"; session: Session; path: string; url: string; resource: Resource }
+  | { kind: "failed"; session: Session; path: string };
 
-export function useBlobUrl(path: string | null) {
+export function useBlobState(path: string | null): { url?: string; loading: boolean; failed: boolean } {
   const session = useSession();
-  const [resolved, setResolved] = useState<Resolved>();
+  const [settled, setSettled] = useState<Settled>();
   useEffect(() => {
     if (!path || !session || currentSession() !== session) return;
     const lease = acquire(session, path);
     let active = true;
-    void lease.pending.then(url => {
-      if (active && currentSession() === session) setResolved({ session, path, url, resource: lease.resource });
-    }, () => {
-      if (active) setResolved(undefined);
-    });
+    void lease.pending.then(
+      (url) => {
+        if (active && currentSession() === session) {
+          setSettled({ kind: "ready", session, path, url, resource: lease.resource });
+        }
+      },
+      () => {
+        if (active && currentSession() === session) {
+          setSettled({ kind: "failed", session, path });
+        }
+      },
+    );
     return () => {
       active = false;
       lease.release();
     };
   }, [session, path]);
-  return session && path && resolved?.session === session && resolved.path === path && resources.get(session)?.get(path) === resolved.resource ? resolved.url || undefined : undefined;
+
+  if (!session || !path) return { url: undefined, loading: false, failed: false };
+  if (settled?.session === session && settled.path === path) {
+    if (settled.kind === "failed") return { url: undefined, loading: false, failed: true };
+    if (resources.get(session)?.get(path) === settled.resource) {
+      return { url: settled.url || undefined, loading: false, failed: !settled.url };
+    }
+  }
+  return { url: undefined, loading: true, failed: false };
+}
+
+export function useBlobUrl(path: string | null) {
+  return useBlobState(path).url;
 }

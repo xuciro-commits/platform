@@ -117,9 +117,11 @@
 - 通知由动作副作用与自动化效果产生，站内与邮件投递；个人收件箱分诊状态（`work.inboxstate`）经 `work.inbox.triage` 持久化每位成员的已读水位、单条未读覆盖、归档、稍后提醒与类别静音偏好。
   内核通知板在全局上限（2000 条）内为每位成员保留保底配额（32 条）优先淘汰超配额已读与被动通知；每小时与每日邮件摘要按窗口合并投递单封仍未读汇总邮件，全部已读即跳过发信，管理员可经 `platform.effect.send` 立即发送排队外发。
 - 通知生产方写入 `category`：点名与评论为 `mention`，工作项、审批与指派为 `assignment`，记录变更、告警与状态更新为 `system`（缺省按 `system`）；运行阈值规则经 `monitoring.alertrule.set` 配置，`GET /v1/monitoring/alerts` 按 `source` 区分事件与规则。
-- 沟通（`work.channel`、`work.channelmember`、`work.message`、`work.poll`、`work.scheduledmessage`）：支持全员默认（`open`）、公开（`public`）、私密（`private`）、私信（`direct`）与个人随手记（`self`），绑定组织单元的频道随成员组织关系自动同步。
-- 消息按频道分配单调序号（`seq`），主信息流与可命名右侧话题回复（`threadRoot`、`threadTopic`，经 `work.message.topic` 维护）分离，支持定时发送、撤回与投票；频道已读水位与单条未读覆盖独立于被动通知，直接点名与话题回复同步唤醒收件箱，免打扰时段内静默抑制外部提醒。
-- 对象卡与双向溯源：消息引用的 `<类型>/<主键>` 按每位读者的实时对象与字段授权（D5）独立裁剪并附可执行动作（D6），无权限只显示受限占位；业务记录页独立投影获授权频道中的对话引用（`mentions`），自动化、告警与频道点名智能体共用同一会话面。
+- 沟通（`work.channel`、`work.channelmember`、`work.message`、`work.poll`、`work.scheduledmessage`）：支持 `open`、`public`、`private`、单聊与多人临时群聊（`direct`，`GDM-*`）及 `self`，支持编辑与拥有者踢人，组织单元频道自动同步成员。
+- 消息按频道分配单调序号（`seq`），主信息流与可命名右侧话题（`threadRoot`、`threadTopic`，经 `work.message.topic` 维护）分离，支持跨会话转发（`work.message.forward`）、带引用与附件的定时队列、撤回与投票。
+  消息附件下载按调用者当前可读且未撤回的消息（或本人仍可读该会话的 `pending` 定时消息）授权并纳入 24 小时上传保留清扫；频道已读水位与手动未读覆盖（`unreadOverrideSeq`）独立于被动通知，直接点名与话题回复唤醒收件箱，免打扰时段静默外部提醒。
+- 对象卡、双向溯源与人机同席：消息引用的 `<类型>/<主键>` 按每位读者的实时对象与字段授权（D5）独立裁剪并附可执行动作（D6），无权限只显示受限占位；业务记录页独立投影获授权频道中的对话引用（`mentions`）。
+  内置助手（`assistant`）与已发布委派智能体（`agent:<名>`，含 `channel` 触发与一对一私信）同席入驻频道、群聊、私信与话题，写操作遇 `ask` 就地投递内联提问审批卡（`kind: "question"`），智能体自身回帖不自激循环。
 
 ## Expr 与对象集
 

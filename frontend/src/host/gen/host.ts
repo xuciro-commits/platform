@@ -801,6 +801,8 @@ export type AssistantTurn = {
   messages: Message[];
   confirm?: string;
   page?: string;
+  channel?: string;
+  threadRoot?: string;
 };
 
 export type AssistantWrite = {
@@ -1925,6 +1927,9 @@ export type DirectNavItem = {
   statusUntil?: string;
   quietActive?: boolean;
   unreadCount: number;
+  isGroup?: boolean;
+  participants?: string[];
+  memberCount?: number;
 };
 
 export type DirectoryEnumeration = {
@@ -3535,6 +3540,18 @@ export type MessageItemView = {
   pinned?: boolean;
 };
 
+export type MessageMemberEntry = {
+  id: string;
+  name: string;
+  avatar?: string;
+  agent?: boolean;
+  online?: boolean;
+  statusText?: string;
+  statusTone?: string;
+  statusUntil?: string;
+  quietActive?: boolean;
+};
+
 export type MessageReplyPreview = {
   by: string;
   body: string;
@@ -3555,6 +3572,7 @@ export type MessageStreamView = {
   member?: ChannelMemberPref;
   lastReadSeq: number;
   messages: MessageItemView[];
+  scheduled?: ScheduledMessageView[];
   polls?: Record<string, PollView>;
   people?: Record<string, string>;
   typing?: string[];
@@ -3566,6 +3584,7 @@ export type MessagesSidebarView = {
   selfChannelId: string;
   channels: ChannelNavItem[];
   directs: DirectNavItem[];
+  agents?: MessageMemberEntry[];
 };
 
 export type MessagesSummaryView = {
@@ -5936,6 +5955,15 @@ export type Schedule = {
   definitionVersion?: number;
   published?: string;
   definitionVersions?: string[];
+};
+
+export type ScheduledMessageView = {
+  id: string;
+  channel: string;
+  body?: string;
+  refs?: string[];
+  attachments?: MessageAttachment[];
+  sendAt: string;
 };
 
 export type SchemaVersion = {

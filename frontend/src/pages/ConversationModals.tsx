@@ -1,26 +1,43 @@
 import type { Api } from "../host";
 import { t } from "../i18n";
 import { navigate } from "../router";
-import { CreateChannelDialog, InviteChannelMembersDialog, NewDirectDialog } from "./ChannelDialogs";
+import { CreateChannelDialog, EditChannelDialog, InviteChannelMembersDialog, NewDirectDialog } from "./ChannelDialogs";
+import { ForwardMessageDialog, ScheduledMessagesDialog, ScheduleMessageDialog } from "./ForwardAndScheduleDialogs";
 import {
   AttachFileToRecordDialog,
   CreatePollDialog,
   MessageToRecordDialog,
   MessageToTodoDialog,
-  ScheduleMessageDialog,
 } from "./MessageActionDialogs";
 import type {
   AsyncDone,
+  ChannelNavItem,
   DirectNavItem,
   MessageAttachment,
   MessageItemView,
   ObjectCardItem,
+  ScheduledMessageView,
 } from "./messagesModel";
+
+export type ScheduleDraftSeed = {
+  body: string;
+  refs: string[];
+  attachments: MessageAttachment[];
+};
 
 export function ConversationActionModals({
   channelId,
   channelName,
+  channelDescription,
+  channelOrgUnit,
+  isGroupDirect,
+  isChannelOwner,
   participants,
+  people,
+  channels,
+  directs,
+  selfChannelId,
+  scheduled,
   tenantId,
   principalId,
   entities,
@@ -28,14 +45,22 @@ export function ConversationActionModals({
   allRefs,
   cards,
   pollOpen,
-  scheduleInitial,
+  scheduleSeed,
+  scheduledListOpen,
+  editChannelOpen,
   inviteOpen,
+  forwardSeed,
   todoSeed,
   recordSeed,
   attachSeed,
   onClosePoll,
   onCloseSchedule,
+  onScheduledCreated,
+  onCloseScheduledList,
+  onRestoreScheduledDraft,
+  onCloseEditChannel,
   onCloseInvite,
+  onCloseForward,
   onCloseTodo,
   onCloseRecord,
   onCloseAttach,
@@ -45,7 +70,16 @@ export function ConversationActionModals({
 }: {
   channelId: string;
   channelName?: string;
+  channelDescription?: string;
+  channelOrgUnit?: string;
+  isGroupDirect?: boolean;
+  isChannelOwner?: boolean;
   participants: string[];
+  people?: Record<string, string>;
+  channels: ChannelNavItem[];
+  directs: DirectNavItem[];
+  selfChannelId: string;
+  scheduled: ScheduledMessageView[];
   tenantId: string;
   principalId: string;
   entities: Api.EntityInfo[];
@@ -53,14 +87,22 @@ export function ConversationActionModals({
   allRefs: string[];
   cards?: Record<string, ObjectCardItem>;
   pollOpen: boolean;
-  scheduleInitial: string | null;
+  scheduleSeed: ScheduleDraftSeed | null;
+  scheduledListOpen: boolean;
+  editChannelOpen: boolean;
   inviteOpen: boolean;
+  forwardSeed: MessageItemView | null;
   todoSeed: MessageItemView | null;
   recordSeed: MessageItemView | null;
   attachSeed: MessageAttachment | null;
   onClosePoll: () => void;
   onCloseSchedule: () => void;
+  onScheduledCreated: () => void;
+  onCloseScheduledList: () => void;
+  onRestoreScheduledDraft: (item: ScheduledMessageView) => AsyncDone;
+  onCloseEditChannel: () => void;
   onCloseInvite: () => void;
+  onCloseForward: () => void;
   onCloseTodo: () => void;
   onCloseRecord: () => void;
   onCloseAttach: () => void;
@@ -85,12 +127,53 @@ export function ConversationActionModals({
           }}
         />
       )}
-      {scheduleInitial !== null && (
+      {scheduleSeed !== null && (
         <ScheduleMessageDialog
-          initialBody={scheduleInitial}
+          initialBody={scheduleSeed.body}
+          initialRefs={scheduleSeed.refs}
+          initialAttachments={scheduleSeed.attachments}
+          entities={entities}
+          actions={actions}
+          cards={cards}
           onClose={onCloseSchedule}
-          onSubmit={async ({ body, sendAt }) => {
-            await onRunAction("work.scheduledmessage.create", `SMSG-${crypto.randomUUID()}`, { channel: channelId, body, sendAt }, 0);
+          onSubmit={async ({ body, refs, attachments, sendAt }) => {
+            await onRunAction(
+              "work.scheduledmessage.create",
+              `SMSG-${crypto.randomUUID()}`,
+              { channel: channelId, body, refs, attachments, sendAt },
+              0,
+            );
+            onScheduledCreated();
+            onToast(t("Message scheduled"));
+          }}
+        />
+      )}
+      {scheduledListOpen && (
+        <ScheduledMessagesDialog
+          items={scheduled}
+          people={people}
+          entities={entities}
+          actions={actions}
+          cards={cards}
+          onClose={onCloseScheduledList}
+          onCancelItem={async (id) => {
+            await onRunAction("work.scheduledmessage.cancel", id, {});
+            onToast(t("Scheduled message canceled"));
+          }}
+          onRestoreToDraft={onRestoreScheduledDraft}
+        />
+      )}
+      {editChannelOpen && (
+        <EditChannelDialog
+          initialName={channelName ?? ""}
+          initialDescription={channelDescription}
+          initialOrgUnit={channelOrgUnit}
+          isGroupDirect={isGroupDirect}
+          canEditOrgUnit={isChannelOwner}
+          onClose={onCloseEditChannel}
+          onSave={async (patch) => {
+            await onRunAction("work.channel.edit", channelId, patch);
+            onToast(t("Saved"));
           }}
         />
       )}
@@ -100,6 +183,34 @@ export function ConversationActionModals({
           existingMembers={participants}
           onClose={onCloseInvite}
           onDone={onCloseInvite}
+        />
+      )}
+      {forwardSeed && (
+        <ForwardMessageDialog
+          message={forwardSeed}
+          people={people}
+          channels={channels}
+          directs={directs}
+          selfChannelId={selfChannelId}
+          principalId={principalId}
+          onClose={onCloseForward}
+          onForward={async ({ destination, createDirectPeer, comment }) => {
+            if (createDirectPeer) {
+              await onRunAction(
+                "work.channel.create",
+                destination,
+                { name: createDirectPeer, kind: "direct", participants: [createDirectPeer] },
+                0,
+              );
+            }
+            await onRunAction(
+              "work.message.forward",
+              `MSG-${crypto.randomUUID()}`,
+              { sourceMessageId: forwardSeed.id, channel: destination, comment },
+              0,
+            );
+            onToast(t("Message forwarded"));
+          }}
         />
       )}
       {todoSeed && (

@@ -2,10 +2,11 @@ import { Avatar } from "@astryxdesign/core/Avatar";
 import { AvatarGroup, AvatarGroupOverflow } from "@astryxdesign/core/AvatarGroup";
 import { HoverCard } from "@astryxdesign/core/HoverCard";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
+import type { MarkdownInlinePlugin } from "@astryxdesign/core/Markdown";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import { Token } from "@astryxdesign/core/Token";
-import { type ComponentProps, useState } from "react";
+import { type ComponentProps, useMemo, useState } from "react";
 import { type Api, readSnapshot, useRead } from "../host";
 import { t } from "../i18n";
 import { defaultAvatarFor, useAvatarDirectory, useAvatarUrl } from "../pages/avatars";
@@ -27,6 +28,26 @@ type DirectoryPerson = {
   unit?: string;
   agent?: boolean;
 };
+
+export function isAgentIdentity(id?: string, explicit?: boolean): boolean {
+  if (explicit != null) return explicit;
+  if (!id) return false;
+  return (
+    id === "assistant" ||
+    id.startsWith("agent:") ||
+    id.startsWith("agent-") ||
+    id.startsWith("bot-") ||
+    id.startsWith("app:")
+  );
+}
+
+export function resolveBuiltinIdentityName(id?: string): string | undefined {
+  if (!id) return undefined;
+  if (id === "assistant" || id === "app:ai" || id === "app:agent") return t("Assistant");
+  if (id === "app:automate") return t("Automation");
+  if (id === "app:monitoring") return t("Monitoring");
+  return undefined;
+}
 
 type Directory = { resolve: (id?: string, name?: string) => DirectoryPerson | undefined };
 type EnterpriseDirectory = Pick<Api.EnterpriseModel, "elements" | "relationships">;
@@ -58,6 +79,7 @@ function buildDirectory(members: Api.MemberOption[], enterprise: EnterpriseDirec
         name: element.name || element.id,
         avatar: element.avatar || defaultAvatarFor(element.id),
         unit: personUnit.get(element.id),
+        agent: isAgentIdentity(element.id),
       };
       byId.set(entry.id, entry);
       if (entry.name && !byName.has(entry.name)) byName.set(entry.name, entry);
@@ -71,7 +93,7 @@ function buildDirectory(members: Api.MemberOption[], enterprise: EnterpriseDirec
         name: member.name || existing?.name || member.id,
         avatar: member.avatar || existing?.avatar || defaultAvatarFor(member.id),
         unit: existing?.unit,
-        agent: member.id.startsWith("agent-") || member.id.startsWith("bot-"),
+        agent: isAgentIdentity(member.id, existing?.agent),
       };
       byId.set(entry.id, entry);
       if (entry.name) byName.set(entry.name, entry);
@@ -98,10 +120,13 @@ function directoryOf(members = emptyMembers, enterprise: EnterpriseDirectory = e
 }
 
 export function personName(id: string): string | undefined {
-  return directoryOf(
-    readSnapshot<Api.MemberOption[]>("/v1/member-directory"),
-    readSnapshot<Api.EnterpriseModel>("/v1/enterprise"),
-  ).resolve(id)?.name;
+  return (
+    resolveBuiltinIdentityName(id) ??
+    directoryOf(
+      readSnapshot<Api.MemberOption[]>("/v1/member-directory"),
+      readSnapshot<Api.EnterpriseModel>("/v1/enterprise"),
+    ).resolve(id)?.name
+  );
 }
 
 export function usePersonDirectory() {
@@ -134,14 +159,15 @@ export function PersonAvatar({
 }) {
   const directory = useAvatarDirectory();
   const resolved = avatar ?? directory.of(id, name);
-  return <ResolvedPersonAvatar name={name} id={id} avatar={resolved} agent={agent} size={size} tooltip={tooltip} />;
+  return <ResolvedPersonAvatar name={name} id={id} avatar={resolved} agent={isAgentIdentity(id, agent)} size={size} tooltip={tooltip} />;
 }
 
 export function ResolvedPersonAvatar({ name, id, avatar, agent, size = "sm", tooltip = false }: {
   name: string; id?: string; avatar?: string; agent?: boolean; size?: SemanticSize | AvatarPropSize; tooltip?: boolean | string;
 }) {
   const src = useAvatarUrl(avatar, id || name);
-  return <Avatar name={name} src={src} size={toAvatarSize(size)} shape={agent ? "rounded" : "circle"} tooltip={tooltip} aria-hidden={!tooltip} />;
+  const isAgent = isAgentIdentity(id, agent);
+  return <Avatar name={name} src={src} size={toAvatarSize(size)} shape={isAgent ? "rounded" : "circle"} tooltip={tooltip} aria-hidden={!tooltip} />;
 }
 
 export function EntityAvatar({
@@ -177,7 +203,7 @@ function PersonCardContent({
   const matched = members.status === "ready" ? members.data.find((entry) => entry.id === id) : undefined;
   const email = matched?.profile.email;
   const jobTitle = matched?.profile.title;
-  const isAgent = Boolean(agent || matched?.agent);
+  const isAgent = isAgentIdentity(id, agent ?? matched?.agent);
   const roleSummary = matched
     ? Object.entries(matched.roles)
         .filter(([, role]) => Boolean(role))
@@ -234,16 +260,18 @@ export function PersonValue({
   const directory = usePersonDirectory();
   const normalizedSize: SemanticSize = size === "xsm" ? "xs" : size;
   const resolved = directory.resolve(id, name);
+  const builtinName = resolveBuiltinIdentityName(id);
   const fallbackUnknown = t("Unnamed member");
   const effectiveName =
     (name && name !== fallbackUnknown && name !== id ? name : undefined) ??
     resolved?.name ??
+    builtinName ??
     (name && name !== fallbackUnknown ? name : undefined) ??
     id ??
     fallbackUnknown;
   const effectiveId = id ?? resolved?.id;
   const effectiveAvatar = avatar ?? resolved?.avatar;
-  const isAgent = Boolean(agent ?? resolved?.agent);
+  const isAgent = isAgentIdentity(effectiveId, agent ?? resolved?.agent);
 
   const trigger = variant === "avatar-only" ? (
     <PersonAvatar
@@ -342,7 +370,7 @@ export function PersonStack({
   const resolved = list
     .map((entry) => {
       const found = directory.resolve(entry.id, entry.name);
-      const label = entry.name || found?.name || entry.id || "";
+      const label = entry.name || found?.name || resolveBuiltinIdentityName(entry.id) || entry.id || "";
       if (!label) return undefined;
       return {
         id: entry.id ?? found?.id,
@@ -393,5 +421,95 @@ export function PersonStack({
 
 function GroupFace({ name, id, avatar }: { name: string; id?: string; avatar?: string }) {
   const src = useAvatarUrl(avatar, id || name);
-  return <Avatar name={name} src={src} tooltip={name} />;
+  return <Avatar name={name} src={src} shape={isAgentIdentity(id) ? "rounded" : "circle"} tooltip={name} />;
+}
+
+export function resolveMentionDisplayName(
+  id: string,
+  people?: Record<string, string>,
+  fallbackResolve?: (memberId: string) => DirectoryPerson | undefined,
+): string {
+  if (id === "channel" || id === "all" || id === "here") return t("Everyone in channel");
+  const builtin = resolveBuiltinIdentityName(id);
+  if (builtin) return builtin;
+  const explicit = people?.[id];
+  if (explicit && explicit !== id) return explicit;
+  const fromDir = fallbackResolve ? fallbackResolve(id)?.name : personName(id);
+  if (fromDir) return fromDir;
+  if (id.startsWith("agent:") && id.length > "agent:".length) return id.slice("agent:".length);
+  return explicit || id;
+}
+
+export function formatMentionsText(text: string | undefined, people?: Record<string, string>): string {
+  if (!text) return "";
+  return text.replace(/(^|[^A-Za-z0-9_.:/-])@([A-Za-z0-9_.:-]+)/g, (full, prefix: string, memberId: string) => {
+    const label = resolveMentionDisplayName(memberId, people);
+    if (!label) return full;
+    return `${prefix}@${label}`;
+  });
+}
+
+export function PersonMention({
+  id,
+  people,
+  principalId,
+}: {
+  id: string;
+  people?: Record<string, string>;
+  principalId?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const directory = usePersonDirectory();
+  if (id === "channel" || id === "all" || id === "here") {
+    return <Token size="sm" color="blue" label={`@${t("Everyone in channel")}`} />;
+  }
+  const resolved = directory.resolve(id, people?.[id]);
+  const displayName = resolveMentionDisplayName(id, people, (memberId) => directory.resolve(memberId));
+  const highlight = Boolean(principalId && id === principalId);
+  const isAgent = isAgentIdentity(id, resolved?.agent);
+  const chip = <Token size="sm" color={highlight ? "blue" : isAgent ? "purple" : "default"} label={`@${displayName}`} />;
+  return (
+    <HoverCard
+      onOpenChange={setOpen}
+      placement="below"
+      content={
+        open ? (
+          <PersonCardContent
+            id={resolved?.id ?? id}
+            name={displayName}
+            avatar={resolved?.avatar}
+            unit={resolved?.unit}
+            agent={isAgent}
+          />
+        ) : null
+      }
+    >
+      {chip}
+    </HoverCard>
+  );
+}
+
+export function useMentionInlinePlugins({
+  people,
+  principalId,
+}: {
+  people?: Record<string, string>;
+  principalId?: string;
+}): MarkdownInlinePlugin[] {
+  return useMemo(
+    () => [
+      {
+        pattern: /@([A-Za-z0-9_.:-]+)/g,
+        getEndIndex: (text, match) => {
+          const idx = match.index ?? 0;
+          if (idx > 0 && /[A-Za-z0-9_.:/-]/.test(text[idx - 1])) return false;
+          return idx + match[0].length;
+        },
+        render: (match, key) => (
+          <PersonMention key={key} id={match[1]} people={people} principalId={principalId} />
+        ),
+      },
+    ],
+    [people, principalId],
+  );
 }

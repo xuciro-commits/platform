@@ -153,17 +153,20 @@ type ChannelNavItem struct {
 }
 
 type DirectNavItem struct {
-	ChannelID   string `json:"channelId"`
-	MemberID    string `json:"memberId"`
-	Name        string `json:"name"`
-	Avatar      string `json:"avatar,omitempty"`
-	Agent       bool   `json:"agent,omitempty"`
-	Online      bool   `json:"online,omitempty"`
-	StatusText  string `json:"statusText,omitempty"`
-	StatusTone  string `json:"statusTone,omitempty"`
-	StatusUntil string `json:"statusUntil,omitempty"`
-	QuietActive bool   `json:"quietActive,omitempty"`
-	UnreadCount int    `json:"unreadCount"`
+	ChannelID    string   `json:"channelId"`
+	MemberID     string   `json:"memberId"`
+	Name         string   `json:"name"`
+	Avatar       string   `json:"avatar,omitempty"`
+	Agent        bool     `json:"agent,omitempty"`
+	Online       bool     `json:"online,omitempty"`
+	StatusText   string   `json:"statusText,omitempty"`
+	StatusTone   string   `json:"statusTone,omitempty"`
+	StatusUntil  string   `json:"statusUntil,omitempty"`
+	QuietActive  bool     `json:"quietActive,omitempty"`
+	UnreadCount  int      `json:"unreadCount"`
+	IsGroup      bool     `json:"isGroup,omitempty"`
+	Participants []string `json:"participants,omitempty"`
+	MemberCount  int      `json:"memberCount,omitempty"`
 }
 
 type MessagesSummaryView struct {
@@ -173,9 +176,10 @@ type MessagesSummaryView struct {
 }
 
 type MessagesSidebarView struct {
-	SelfChannelID string           `json:"selfChannelId"`
-	Channels      []ChannelNavItem `json:"channels"`
-	Directs       []DirectNavItem  `json:"directs"`
+	SelfChannelID string               `json:"selfChannelId"`
+	Channels      []ChannelNavItem     `json:"channels"`
+	Directs       []DirectNavItem      `json:"directs"`
+	Agents        []MessageMemberEntry `json:"agents,omitempty"`
 }
 
 type ChannelMemberPref struct {
@@ -240,16 +244,26 @@ type PollView struct {
 	MyVotes    []string         `json:"myVotes,omitempty"`
 }
 
+type ScheduledMessageView struct {
+	ID          string              `json:"id"`
+	Channel     string              `json:"channel"`
+	Body        string              `json:"body,omitempty"`
+	Refs        []string            `json:"refs,omitempty"`
+	Attachments []MessageAttachment `json:"attachments,omitempty"`
+	SendAt      time.Time           `json:"sendAt"`
+}
+
 type MessageStreamView struct {
-	Channel     ChannelNavItem      `json:"channel"`
-	Member      *ChannelMemberPref  `json:"member,omitempty"`
-	LastReadSeq int                 `json:"lastReadSeq"`
-	Messages    []MessageItemView   `json:"messages"`
-	Polls       map[string]PollView `json:"polls,omitempty"`
-	People      map[string]string   `json:"people,omitempty"`
-	Typing      []string            `json:"typing,omitempty"`
-	HasOlder    bool                `json:"hasOlder,omitempty"`
-	HasNewer    bool                `json:"hasNewer,omitempty"`
+	Channel     ChannelNavItem         `json:"channel"`
+	Member      *ChannelMemberPref     `json:"member,omitempty"`
+	LastReadSeq int                    `json:"lastReadSeq"`
+	Messages    []MessageItemView      `json:"messages"`
+	Scheduled   []ScheduledMessageView `json:"scheduled,omitempty"`
+	Polls       map[string]PollView    `json:"polls,omitempty"`
+	People      map[string]string      `json:"people,omitempty"`
+	Typing      []string               `json:"typing,omitempty"`
+	HasOlder    bool                   `json:"hasOlder,omitempty"`
+	HasNewer    bool                   `json:"hasNewer,omitempty"`
 }
 
 type MessageFeedItem struct {
@@ -313,13 +327,13 @@ type MentionEntry struct {
 }
 
 type MessageMemberEntry struct {
-	ID          string
-	Name        string
-	Avatar      string
-	Agent       bool
-	Online      bool
-	StatusText  string
-	StatusTone  string
-	StatusUntil string
-	QuietActive bool
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Avatar      string `json:"avatar,omitempty"`
+	Agent       bool   `json:"agent,omitempty"`
+	Online      bool   `json:"online,omitempty"`
+	StatusText  string `json:"statusText,omitempty"`
+	StatusTone  string `json:"statusTone,omitempty"`
+	StatusUntil string `json:"statusUntil,omitempty"`
+	QuietActive bool   `json:"quietActive,omitempty"`
 }

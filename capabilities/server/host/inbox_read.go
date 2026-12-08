@@ -3,7 +3,6 @@ package host
 import (
 	"context"
 	"net/http"
-	pb "platformkernel/gen/platform/kernel/v1alpha1"
 	"platformserver/kernel/protocol"
 	"platformserver/kernel/records"
 	"platformserver/kernel/transport"
@@ -61,13 +60,7 @@ func (t *Tenant) authedMessages(m platform.Member, now time.Time) work.AuthedMes
 func (h *Host) routesInbox(rt *routes) {
 	rt.recordRead(transport.Route{Pattern: "GET /v1/inbox/summary", Summary: "Unread notification count for the caller", Answer: work.InboxSummary{}}, transport.Answering(func(_ *http.Request, m platform.Member, t *Tenant) (work.InboxSummary, *platform.Error) {
 		m = t.authorizationMember(m)
-		if err := t.Admits(m); err != nil {
-			return work.InboxSummary{}, err
-		}
-		if !t.mayCallRead(m, "notifications") {
-			return work.InboxSummary{}, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED}
-		}
-		return work.SummaryFor(t.Projection, m.ID, t.Notices.ForMember(m.ID), h.Now()), nil
+		return work.SummaryGuarded(func() *platform.Error { return t.Admits(m) }, t.mayCallRead(m, "notifications"), t.Projection, m.ID, t.Notices.ForMember(m.ID), h.Now())
 	}))
 	rt.recordRead(transport.Route{Pattern: "GET /v1/inbox/items", Summary: "Unified authorized inbox, newest first; read operational notices grouped", Answer: work.InboxListPage{}, Query: []transport.Param{{Name: "tab", Description: "all, todo, mentions, notifications, alerts or closed"}, {Name: "limit", Description: "1-100, default 40"}, {Name: "cursor", Description: "opaque cursor from the previous page"}, {Name: "unread", Description: "1 to filter unread items"}, {Name: "q", Description: "case-insensitive search query"}, {Name: "item", Description: "exact authorized kind:id; independent of page and tab"}}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) (work.InboxListPage, *platform.Error) {
 		m, now, lang := t.authorizationMember(m), h.Now(), t.Language(m, r)
@@ -89,16 +82,14 @@ func (h *Host) routesInbox(rt *routes) {
 		return t.authedMessages(m, h.Now()).FeedRead(r.URL.Query())
 	}))
 	rt.recordRead(transport.Route{Pattern: "POST /v1/messages/object-cards", Summary: "Resolve live business object cards per viewer authorization", Body: work.ObjectCardsRequest{}, Answer: protocol.ObjectCardsAnswer{}}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
-		req, ok := transport.DecodeOne[work.ObjectCardsRequest](w, r, 64<<10)
-		ans, err := t.authedMessages(m, h.Now()).ObjectCardsRead(req, ok)
+		ans, err := t.authedMessages(m, h.Now()).ObjectCardsHTTP(w, r)
 		transport.Answer(w, ans, err)
 	})
 	rt.recordRead(transport.Route{Pattern: "GET /v1/messages/search", Summary: "Search messages across readable channels", Answer: []protocol.MessageSearchHit{}, Query: []transport.Param{{Name: "q", Description: "Query"}, {Name: "channel", Description: "Channel ID"}, {Name: "files", Description: "1 for files"}}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) ([]protocol.MessageSearchHit, *platform.Error) {
 		return t.authedMessages(m, h.Now()).SearchRead(r.URL.Query())
 	}))
 	rt.recordRead(transport.Route{Pattern: "POST /v1/messages/ephemeral", Summary: "Publish non-journaled typing or viewing signal", Body: work.EphemeralRequest{}, Answer: map[string]bool{}}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
-		req, ok := transport.DecodeOne[work.EphemeralRequest](w, r, 4<<10)
-		ans, err := t.authedMessages(m, h.Now()).EphemeralWrite(req, ok)
+		ans, err := t.authedMessages(m, h.Now()).EphemeralHTTP(w, r)
 		transport.Answer(w, ans, err)
 	})
 }

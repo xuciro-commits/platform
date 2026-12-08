@@ -18,11 +18,12 @@ import {
   PlusIcon,
   TagIcon,
   UserPlusIcon,
+  UsersIcon,
 } from "@heroicons/react/24/outline";
 import { useMemo, useState } from "react";
 import { t } from "../i18n";
 import { navigate } from "../router";
-import { PersonAvatar, TemporalValue } from "../semantic";
+import { formatMentionsText, PersonAvatar, TemporalValue } from "../semantic";
 import { PageTitle, useGutter } from "./frame";
 import {
   type AsyncDone,
@@ -43,17 +44,19 @@ export function MessagesFeedView({ mode }: { mode: "unreads" | "threads" }) {
 
   const items = feed.status === "ready" ? feed.data.items : [];
   const people = feed.status === "ready" ? feed.data.people ?? {} : {};
-  const unreadChannels = useMemo(
-    () => (sidebar.status === "ready" ? sidebar.data.channels.filter((ch) => ch.unreadCount > 0 && ch.lastMainSeq > 0) : []),
-    [sidebar],
-  );
+  const unreadTargets = useMemo(() => {
+    if (sidebar.status !== "ready") return [];
+    const chIds = sidebar.data.channels.filter((ch) => ch.unreadCount > 0).map((ch) => ch.id);
+    const dmIds = sidebar.data.directs.filter((dm) => dm.unreadCount > 0).map((dm) => dm.channelId);
+    return [...chIds, ...dmIds];
+  }, [sidebar]);
 
   const markAllRead = async () => {
-    if (marking || unreadChannels.length === 0) return;
+    if (marking || unreadTargets.length === 0) return;
     setMarking(true);
     try {
-      for (const ch of unreadChannels) {
-        await run("work.channel.read", ch.id, { seq: ch.lastMainSeq });
+      for (const id of unreadTargets) {
+        await run("work.channel.read", id, {});
       }
     } finally {
       setMarking(false);
@@ -77,7 +80,7 @@ export function MessagesFeedView({ mode }: { mode: "unreads" | "threads" }) {
           <PageTitle
             title={title}
             actions={
-              mode === "unreads" && unreadChannels.length > 0 ? (
+              mode === "unreads" && unreadTargets.length > 0 ? (
                 <Button
                   size="sm"
                   variant="secondary"
@@ -115,13 +118,19 @@ export function MessagesFeedView({ mode }: { mode: "unreads" | "threads" }) {
               const params = new URLSearchParams({ channel: entry.channel });
               if (targetThread) params.set("thread", targetThread);
               else params.set("focus", entry.message.id);
+              const ChannelIcon =
+                entry.channelKind === "direct"
+                  ? UsersIcon
+                  : entry.channelKind === "private"
+                    ? LockClosedIcon
+                    : HashtagIcon;
               return (
                 <Card key={entry.id} padding={3}>
                   <VStack gap={2}>
                     <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap">
                       <HStack gap={1.5} vAlign="center" wrap="wrap">
                         <Icon
-                          icon={entry.channelKind === "private" ? LockClosedIcon : HashtagIcon}
+                          icon={ChannelIcon}
                           size="sm"
                           color="secondary"
                         />
@@ -144,7 +153,9 @@ export function MessagesFeedView({ mode }: { mode: "unreads" | "threads" }) {
                       <StackItem size="fill">
                         <VStack gap={0.5}>
                           <Text weight="medium">{author}</Text>
-                          <Text color="secondary" maxLines={2}>{entry.message.body || t("Shared an attachment or record")}</Text>
+                          <Text color="secondary" maxLines={2}>
+                            {formatMentionsText(entry.message.body, people) || t("Shared an attachment or record")}
+                          </Text>
                         </VStack>
                       </StackItem>
                       <Button
@@ -305,8 +316,16 @@ export function MessagesDirectoryView({
                   <ListItem
                     key={dm.channelId}
                     label={dm.name}
-                    description={dm.statusText}
-                    startContent={<PersonAvatar id={dm.memberId} name={dm.name} size="xs" />}
+                    description={
+                      dm.isGroup && dm.memberCount
+                        ? t("{count} members").replace("{count}", String(dm.memberCount))
+                        : dm.statusText
+                    }
+                    startContent={
+                      dm.isGroup
+                        ? <Icon icon={UsersIcon} size="sm" color="secondary" />
+                        : <PersonAvatar id={dm.memberId} name={dm.name} size="xs" />
+                    }
                     href={`/messages/channels?channel=${encodeURIComponent(dm.channelId)}`}
                     endContent={dm.unreadCount > 0 ? <Badge variant="neutral" label={String(dm.unreadCount)} /> : undefined}
                   />

@@ -1,6 +1,6 @@
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
-import { DropdownMenu, DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
+import { ChatSystemMessage } from "@astryxdesign/core/Chat";
 import { useContainerReveal } from "@astryxdesign/core/hooks";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
@@ -10,14 +10,16 @@ import { MoreMenu } from "@astryxdesign/core/MoreMenu";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Token } from "@astryxdesign/core/Token";
-import { colorVars, radiusVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
+import { borderVars, colorVars, radiusVars, shadowVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
 import {
+  ArrowRightCircleIcon,
   ArrowUturnLeftIcon,
   BookmarkIcon,
   ChatBubbleLeftEllipsisIcon,
   CheckIcon,
   ClipboardDocumentCheckIcon,
   DocumentPlusIcon,
+  EnvelopeIcon,
   FaceSmileIcon,
   HandThumbUpIcon,
   PaperClipIcon,
@@ -26,12 +28,20 @@ import {
   TrashIcon,
 } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { Api } from "../host";
 import { t } from "../i18n";
-import { PersonAvatar, TemporalValue } from "../semantic";
+import {
+  formatMentionsText,
+  isAgentIdentity,
+  PersonAvatar,
+  resolveBuiltinIdentityName,
+  TemporalValue,
+  useMentionInlinePlugins,
+} from "../semantic";
+import { AttachmentGallery } from "./AttachmentGallery";
+import { EmojiPickerPopover } from "./EmojiPicker";
 import { InboxQuestionSection } from "./InboxQuestionCard";
-import { MediaPreview } from "./MediaPreview";
 import {
   type AsyncDone,
   type MessageAttachment,
@@ -39,19 +49,20 @@ import {
   type ObjectCardItem,
   type PollView,
   resolveThreadTopic,
+  toPlatformAttachment,
 } from "./messagesModel";
 import { ObjectCard } from "./ObjectCard";
 
 const styles = stylex.create({
   row: {
+    position: "relative",
     paddingInline: spacingVars["--spacing-3"],
     paddingBlock: spacingVars["--spacing-1-5"],
     borderRadius: radiusVars["--radius-element"],
     ":hover": { backgroundColor: colorVars["--color-background-muted"] },
   },
-  highlightedRow: {
-    backgroundColor: colorVars["--color-background-surface"],
-  },
+  menuOpenRow: { backgroundColor: colorVars["--color-background-muted"] },
+  highlightedRow: { backgroundColor: colorVars["--color-background-surface"] },
   avatarSlot: { width: 28, flexShrink: 0, alignItems: "center" },
   quoteBar: {
     borderInlineStartWidth: 2,
@@ -60,16 +71,24 @@ const styles = stylex.create({
     paddingInlineStart: spacingVars["--spacing-2"],
   },
   bodySlot: { minWidth: 0 },
+  actionBar: {
+    position: { default: "static", "@media (hover: hover)": "absolute" },
+    insetBlockStart: { default: null, "@media (hover: hover)": spacingVars["--spacing-1"] },
+    insetInlineEnd: { default: null, "@media (hover: hover)": spacingVars["--spacing-3"] },
+    zIndex: 2,
+    backgroundColor: colorVars["--color-background-popover"],
+    borderWidth: borderVars["--border-width"],
+    borderStyle: "solid",
+    borderColor: colorVars["--color-border"],
+    borderRadius: radiusVars["--radius-element"],
+    boxShadow: shadowVars["--shadow-low"],
+    paddingInline: spacingVars["--spacing-0-5"],
+    paddingBlock: spacingVars["--spacing-0-5"],
+  },
+  actionBarGrouped: {
+    insetBlockStart: { default: null, "@media (hover: hover)": `calc(-1 * ${spacingVars["--spacing-3"]})` },
+  },
 });
-
-const reactionOptions = [
-  { emoji: "👍", labelKey: "Thumbs up" },
-  { emoji: "✅", labelKey: "Done" },
-  { emoji: "👀", labelKey: "Looking into it" },
-  { emoji: "❤️", labelKey: "Thanks" },
-  { emoji: "🎉", labelKey: "Celebrate" },
-  { emoji: "🚀", labelKey: "Ship it" },
-];
 
 function PollSection({
   poll,
@@ -158,6 +177,8 @@ export function MessageRow({
   onEdit,
   onRetract,
   onTogglePin,
+  onForwardMessage,
+  onMarkUnread,
   onSaveMessage,
   onCreateTodoFromMessage,
   onCreateRecordFromMessage,
@@ -185,6 +206,8 @@ export function MessageRow({
   onEdit: (messageId: string, body: string) => AsyncDone;
   onRetract: (messageId: string) => void;
   onTogglePin?: (messageId: string, nextPinned: boolean) => void;
+  onForwardMessage?: (message: MessageItemView) => void;
+  onMarkUnread?: (message: MessageItemView) => void;
   onSaveMessage?: (message: MessageItemView) => void;
   onCreateTodoFromMessage?: (message: MessageItemView) => void;
   onCreateRecordFromMessage: (message: MessageItemView) => void;
@@ -197,9 +220,19 @@ export function MessageRow({
   const [editing, setEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(message.body ?? "");
   const [savingEdit, setSavingEdit] = useState(false);
-  const [previewFile, setPreviewFile] = useState<MessageAttachment | null>(null);
+  const [reactionMenuOpen, setReactionMenuOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const menuOpen = reactionMenuOpen || moreMenuOpen;
 
-  const authorName = people[message.by] ?? message.by;
+  const mentionPlugins = useMentionInlinePlugins({ people, principalId });
+  const attachments = message.attachments ?? [];
+  const galleryItems = useMemo(
+    () => attachments.map((att, idx) => toPlatformAttachment(att, idx)),
+    [attachments],
+  );
+
+  const authorName = people[message.by] ?? resolveBuiltinIdentityName(message.by) ?? message.by;
+  const isAuthorAgent = isAgentIdentity(message.by) || Boolean(message.caller);
   const mine = message.by === principalId;
   const retracted = Boolean(message.retractedAt);
   const threadTopic = resolveThreadTopic(message);
@@ -207,10 +240,12 @@ export function MessageRow({
 
   if (message.kind === "system") {
     return (
-      <HStack gap={2} vAlign="center" paddingInline={3} paddingBlock={1}>
-        <Text type="supporting" color="secondary">{message.body ?? ""}</Text>
-        <TemporalValue value={message.at} kind="datetime" mode="compact" size="xs" surface="inline" />
-      </HStack>
+      <ChatSystemMessage>
+        <HStack gap={1.5} vAlign="center">
+          <Text type="supporting" color="secondary">{formatMentionsText(message.body, people)}</Text>
+          <TemporalValue value={message.at} kind="datetime" mode="compact" size="xs" surface="inline" />
+        </HStack>
+      </ChatSystemMessage>
     );
   }
 
@@ -227,10 +262,25 @@ export function MessageRow({
   };
 
   const reactionEntries = Object.entries(message.reactions ?? {}).filter(([, members]) => members.length > 0);
-  const attachments = message.attachments ?? [];
   const refs = message.refs ?? [];
 
   const overflowItems = [
+    ...(onForwardMessage
+      ? [{
+          id: "forward-message",
+          label: t("Forward message"),
+          icon: ArrowRightCircleIcon,
+          onClick: () => onForwardMessage(message),
+        }]
+      : []),
+    ...(onMarkUnread && !hideThreadButton
+      ? [{
+          id: "mark-unread",
+          label: t("Mark as unread"),
+          icon: EnvelopeIcon,
+          onClick: () => onMarkUnread(message),
+        }]
+      : []),
     ...(onEditThreadTitle && !hideThreadButton
       ? [{
           id: "thread-title",
@@ -296,7 +346,10 @@ export function MessageRow({
       : []),
   ];
 
-  const containerProps = reveal.getContainerProps({ hoverDelay: 40 });
+  const containerProps = reveal.getContainerProps({
+    hoverDelay: 40,
+    forceState: menuOpen ? "active" : undefined,
+  });
   const showThreadPill = Boolean(onOpenThread) && !hideThreadButton && (replyCount > 0 || Boolean(threadTopic));
   const replyCountLabel = `${replyCount} ${replyCount === 1 ? t("reply") : t("replies")}`;
   const threadPillLabel = threadTopic
@@ -309,14 +362,14 @@ export function MessageRow({
     <HStack
       gap={2}
       vAlign="start"
-      xstyle={[styles.row, highlighted && styles.highlightedRow]}
+      xstyle={[styles.row, menuOpen && styles.menuOpenRow, highlighted && styles.highlightedRow]}
       {...containerProps}
     >
       <VStack xstyle={styles.avatarSlot}>
         {!groupedWithPrevious ? (
-          <PersonAvatar id={message.by} name={authorName} size="sm" />
+          <PersonAvatar id={message.by} name={authorName} agent={isAuthorAgent} size="sm" />
         ) : (
-          <HStack {...reveal.getContentRevealProps()}>
+          <HStack {...reveal.getContentRevealProps({ isLayoutPreserved: true })}>
             <TemporalValue value={message.at} mode="compact" size="xs" surface="inline" />
           </HStack>
         )}
@@ -327,7 +380,7 @@ export function MessageRow({
             <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap">
               <HStack gap={1.5} vAlign="center" wrap="wrap">
                 <Text weight="medium">{authorName}</Text>
-                {message.caller && <Token size="sm" color="blue" label={t("AI")} />}
+                {isAuthorAgent && <Token size="sm" color="purple" label={t("AI")} />}
                 {message.pinned && <Token size="sm" label={t("Pinned")} />}
                 <TemporalValue value={message.at} kind="datetime" mode="relative" size="xs" surface="inline" />
                 {message.editedAt && !retracted && (
@@ -345,10 +398,10 @@ export function MessageRow({
               onClick={message.replyTo && onJumpToMessage ? () => onJumpToMessage(message.replyTo!) : undefined}
             >
               <Text type="supporting" weight="medium" color="secondary">
-                {people[message.replyPreview.by] ?? message.replyPreview.by}
+                {people[message.replyPreview.by] ?? resolveBuiltinIdentityName(message.replyPreview.by) ?? message.replyPreview.by}
               </Text>
               <Text type="supporting" color="secondary" maxLines={1}>
-                {message.replyPreview.body || t("Shared an attachment or record")}
+                {formatMentionsText(message.replyPreview.body, people) || t("Shared an attachment or record")}
               </Text>
             </HStack>
           )}
@@ -370,7 +423,11 @@ export function MessageRow({
               </HStack>
             </VStack>
           ) : (
-            message.body && (!poll || message.body.trim() !== poll.question.trim()) && <Markdown headingLevelStart={3}>{message.body}</Markdown>
+            message.body && (!poll || message.body.trim() !== poll.question.trim()) && (
+              <Markdown headingLevelStart={3} inlinePlugins={mentionPlugins}>
+                {message.body}
+              </Markdown>
+            )
           )}
 
           {!retracted && message.kind === "question" && message.questionId && (
@@ -389,7 +446,7 @@ export function MessageRow({
           )}
 
           {!retracted && refs.length > 0 && (
-            <VStack gap={1.5}>
+            <VStack gap={1.5} maxWidth={640}>
               {refs.map((ref) => (
                 <ObjectCard
                   key={ref}
@@ -404,19 +461,8 @@ export function MessageRow({
             </VStack>
           )}
 
-          {!retracted && attachments.length > 0 && (
-            <HStack gap={1.5} wrap="wrap">
-              {attachments.map((att, index) => (
-                <Button
-                  key={`${att.name}-${index}`}
-                  size="sm"
-                  variant="secondary"
-                  icon={<Icon icon={PaperClipIcon} size="sm" />}
-                  label={att.name}
-                  onClick={() => setPreviewFile(att)}
-                />
-              ))}
-            </HStack>
+          {!retracted && galleryItems.length > 0 && (
+            <AttachmentGallery items={galleryItems} scale="lg" />
           )}
 
           {!retracted && (reactionEntries.length > 0 || showThreadPill) && (
@@ -448,7 +494,12 @@ export function MessageRow({
       </StackItem>
 
       {!retracted && !editing && (
-        <HStack {...reveal.getContentRevealProps()} gap={0.5} vAlign="center">
+        <HStack
+          {...reveal.getContentRevealProps({ isLayoutPreserved: true })}
+          xstyle={[styles.actionBar, groupedWithPrevious && styles.actionBarGrouped]}
+          gap={0.5}
+          vAlign="center"
+        >
           <IconButton
             size="sm"
             variant="ghost"
@@ -457,30 +508,21 @@ export function MessageRow({
             icon={<Icon icon={HandThumbUpIcon} size="sm" />}
             onClick={() => onReact(message.id, "👍")}
           />
-          <DropdownMenu
-            hasChevron={false}
+          <EmojiPickerPopover
+            label={t("Add reaction")}
             placement="below"
             alignment="end"
-            menuWidth={180}
-            renderTrigger={(props) => (
-              <IconButton
-                {...props}
-                size="sm"
-                variant="ghost"
-                label={t("Add reaction")}
-                tooltip={t("Add reaction")}
-                icon={<Icon icon={FaceSmileIcon} size="sm" />}
-              />
-            )}
+            onOpenChange={setReactionMenuOpen}
+            onSelect={(emoji) => onReact(message.id, emoji)}
           >
-            {reactionOptions.map((opt) => (
-              <DropdownMenuItem
-                key={opt.emoji}
-                label={`${opt.emoji}  ${t(opt.labelKey)}`}
-                onClick={() => onReact(message.id, opt.emoji)}
-              />
-            ))}
-          </DropdownMenu>
+            <IconButton
+              size="sm"
+              variant="ghost"
+              label={t("Add reaction")}
+              tooltip={t("Add reaction")}
+              icon={<Icon icon={FaceSmileIcon} size="sm" />}
+            />
+          </EmojiPickerPopover>
           <IconButton
             size="sm"
             variant="ghost"
@@ -497,6 +539,16 @@ export function MessageRow({
               tooltip={t("Reply in thread")}
               icon={<Icon icon={ChatBubbleLeftEllipsisIcon} size="sm" />}
               onClick={() => onOpenThread(message)}
+            />
+          )}
+          {onForwardMessage && (
+            <IconButton
+              size="sm"
+              variant="ghost"
+              label={t("Forward message")}
+              tooltip={t("Forward message")}
+              icon={<Icon icon={ArrowRightCircleIcon} size="sm" />}
+              onClick={() => onForwardMessage(message)}
             />
           )}
           {onCreateTodoFromMessage && (
@@ -519,20 +571,14 @@ export function MessageRow({
               onClick={() => onSaveMessage(message)}
             />
           )}
-          <MoreMenu size="sm" label={t("More options")} items={overflowItems} />
+          <MoreMenu
+            size="sm"
+            alignment="end"
+            label={t("More options")}
+            items={overflowItems}
+            onOpenChange={setMoreMenuOpen}
+          />
         </HStack>
-      )}
-
-      {previewFile && (previewFile.id || previewFile.item || previewFile.hash) && (
-        <MediaPreview
-          media={{
-            name: previewFile.name,
-            contentType: previewFile.mime,
-            path: `/v1/files/${encodeURIComponent(previewFile.id || previewFile.item || previewFile.hash || "")}`,
-          }}
-          onClose={() => setPreviewFile(null)}
-          onFailure={() => undefined}
-        />
       )}
     </HStack>
   );

@@ -282,7 +282,7 @@ func messageActions() []platform.Action {
 			Roles:       any,
 			Payload: []platform.Field{
 				{Name: "channel", Type: "string", Required: true, Description: "Target channel ID"},
-				{Name: "body", Type: "longtext", Required: true, Description: "Message body"},
+				{Name: "body", Type: "longtext", Description: "Message body"},
 				{Name: "refs", Type: "string[]", Description: "Referenced <type>/<id> business objects"},
 				{Name: "attachments", Type: "json", Description: "Uploaded file descriptors"},
 				{Name: "sendAt", Type: "datetime", Required: true, Description: "RFC 3339 delivery timestamp"},
@@ -359,12 +359,17 @@ func (w *Work) submitMessage(c platform.Caller, s *pb.Submission, now time.Time)
 			return nil, denied
 		}
 
+		aiCaller := runtimeprotocol.ReadAICaller(c.Member)
+		senderID := c.ID
+		if aiCaller != nil && aiCaller.Kind == "assistant" && aiCaller.Tool == runtimeprotocol.SchemaMessagePost {
+			senderID = "assistant"
+		}
 		batchID := strings.TrimSpace(p.ClientBatchID)
 		if batchID != "" {
 			domain := platform.Raw([]any{[]any{"channel", "=", channelID}})
 			recent, _, _ := platform.Find[WorkMessage](c, platform.Query{Domain: domain, Limit: 200})
 			for _, candidate := range recent {
-				if candidate.By == c.ID && candidate.ClientBatchID == batchID {
+				if candidate.By == senderID && candidate.ClientBatchID == batchID {
 					return func(*pb.ChangeRecord) {}, nil
 				}
 			}
@@ -403,8 +408,8 @@ func (w *Work) submitMessage(c platform.Caller, s *pb.Submission, now time.Time)
 			if topic != "" && rootMsg.ThreadTopic == "" && rootMsg.RetractedAt.IsZero() {
 				rootMsg.ThreadTopic = topic
 			}
-			if !slices.Contains(rootMsg.Repliers, c.ID) && len(rootMsg.Repliers) < 8 {
-				rootMsg.Repliers = append(rootMsg.Repliers, c.ID)
+			if !slices.Contains(rootMsg.Repliers, senderID) && len(rootMsg.Repliers) < 8 {
+				rootMsg.Repliers = append(rootMsg.Repliers, senderID)
 			}
 			rootToUpdate = &rootMsg
 		}
@@ -433,7 +438,7 @@ func (w *Work) submitMessage(c platform.Caller, s *pb.Submission, now time.Time)
 			Record:        platform.Record{ID: targetID},
 			Channel:       channelID,
 			Seq:           seq,
-			By:            c.ID,
+			By:            senderID,
 			At:            now.UTC(),
 			Kind:          kind,
 			Body:          body,
@@ -444,7 +449,7 @@ func (w *Work) submitMessage(c platform.Caller, s *pb.Submission, now time.Time)
 			Mentions:      mentions,
 			Attachments:   p.Attachments,
 			QuestionID:    strings.TrimSpace(p.QuestionID),
-			Caller:        runtimeprotocol.ReadAICaller(c.Member),
+			Caller:        aiCaller,
 			ClientBatchID: batchID,
 		}
 
@@ -454,10 +459,12 @@ func (w *Work) submitMessage(c platform.Caller, s *pb.Submission, now time.Time)
 				c.Put(r, *rootToUpdate)
 			}
 			c.Put(r, msg)
-			w.advanceSenderRead(c, r, channelID, ch.Creator, seq)
+			if senderID == c.ID {
+				w.advanceSenderRead(c, r, channelID, ch.Creator, seq)
+			}
 			var recipients []platform.Recipient
 			for _, mentioned := range mentions {
-				if mentioned == c.ID || mentioned == "assistant" {
+				if mentioned == senderID || mentioned == "assistant" || strings.HasPrefix(mentioned, "agent:") {
 					continue
 				}
 				if w.canReadChannel(ch, mentioned, now) {
@@ -526,6 +533,7 @@ func (w *Work) submitMessage(c platform.Caller, s *pb.Submission, now time.Time)
 			Kind:        "text",
 			Body:        combinedBody,
 			Refs:        slices.Clone(srcMsg.Refs),
+			Mentions:    extractMentions(p.Comment, nil),
 			Attachments: slices.Clone(srcMsg.Attachments),
 			Caller:      runtimeprotocol.ReadAICaller(c.Member),
 		}
@@ -702,8 +710,9 @@ func (w *Work) submitScheduledMessage(c platform.Caller, s *pb.Submission, now t
 	}
 	channelID := strings.TrimSpace(p.Channel)
 	body := strings.TrimSpace(p.Body)
+	refs := normalizeRefs(p.Refs)
 	sendAt, err := time.Parse(time.RFC3339, strings.TrimSpace(p.SendAt))
-	if err != nil || channelID == "" || body == "" {
+	if err != nil || channelID == "" || (body == "" && len(refs) == 0 && len(p.Attachments) == 0) {
 		return nil, invalid
 	}
 	if !c.Replaying && !sendAt.After(now) {
@@ -720,7 +729,7 @@ func (w *Work) submitScheduledMessage(c platform.Caller, s *pb.Submission, now t
 		Channel:     channelID,
 		By:          c.ID,
 		Body:        body,
-		Refs:        normalizeRefs(p.Refs),
+		Refs:        refs,
 		Attachments: p.Attachments,
 		SendAt:      sendAt.UTC(),
 		State:       "pending",

@@ -2,8 +2,8 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { Divider } from "@astryxdesign/core/Divider";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
-import { HStack, Stack, VStack } from "@astryxdesign/core/Stack";
 import { SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav";
+import { HStack, Stack, VStack } from "@astryxdesign/core/Stack";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import {
   BookmarkIcon,
@@ -14,6 +14,7 @@ import {
   PlusIcon,
   SparklesIcon,
   UserIcon,
+  UsersIcon,
 } from "@heroicons/react/24/outline";
 import { useMemo } from "react";
 import { t } from "../i18n";
@@ -133,7 +134,7 @@ export function MessagesSidebarSection({ sidebar, activeChannel, order, resolveO
                     return (
                       <Stack
                         key={ch.id}
-                        ref={slotRef(scope, ch.id)}
+                        ref={slotRef("msg:custom:" + groupName, ch.id)}
                         xstyle={[sidebarOrderStyles.slot, isDragging && sidebarOrderStyles.draggingSlot]}
                         onDragStart={preventNativeDrag}
                         onPointerDown={(event) => startDrag(event, scope, ch.id, ids)}
@@ -226,6 +227,7 @@ export function MessagesSidebarSection({ sidebar, activeChannel, order, resolveO
               {directs.map((dm) => {
                 const ids = directs.map((entry) => entry.channelId);
                 const isDragging = activeDrag?.scope === "msg:directs" && activeDrag.id === dm.channelId;
+                const dmIcon = dm.isGroup ? UsersIcon : dm.agent ? SparklesIcon : UserIcon;
                 return (
                   <Stack
                     key={dm.channelId}
@@ -237,12 +239,12 @@ export function MessagesSidebarSection({ sidebar, activeChannel, order, resolveO
                     <SideNavItem
                       size="sm"
                       label={dm.name}
-                      icon={dm.agent ? SparklesIcon : UserIcon}
+                      icon={dmIcon}
                       href={`/messages/channels?channel=${encodeURIComponent(dm.channelId)}`}
                       isSelected={activeChannel === dm.channelId}
                       endContent={
                         <HStack gap={1} vAlign="center">
-                          {dm.online && <StatusDot variant="success" label={t("Online")} />}
+                          {dm.online && !dm.isGroup && <StatusDot variant="success" label={t("Online")} />}
                           {dm.unreadCount > 0 ? <Badge variant="neutral" label={String(dm.unreadCount)} /> : undefined}
                         </HStack>
                       }

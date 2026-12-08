@@ -290,25 +290,32 @@ func (w *Work) submitChannel(c platform.Caller, s *pb.Submission, now time.Time)
 			}
 		case "direct":
 			peers := slices.DeleteFunc(slices.Clone(members), func(id string) bool { return id == c.ID })
-			if len(peers) != 1 {
+			if len(peers) == 0 {
 				return nil, invalid
 			}
-			peer := peers[0]
-			canonicalID := directChannelIDFor(c.ID, peer)
-			if existing, ok := platform.Get[WorkChannel](c, canonicalID); ok && !existing.Archived {
-				return func(*pb.ChangeRecord) {}, nil
-			}
-			all, _, _ := platform.Find[WorkChannel](c, platform.Query{Limit: 1000})
-			for _, candidate := range all {
-				if !candidate.Archived && candidate.Kind == "direct" && len(candidate.Participants) == 2 &&
-					slices.Contains(candidate.Participants, c.ID) && slices.Contains(candidate.Participants, peer) {
+			if len(peers) == 1 && !strings.HasPrefix(targetID, "GDM-") {
+				peer := peers[0]
+				canonicalID := directChannelIDFor(c.ID, peer)
+				if existing, ok := platform.Get[WorkChannel](c, canonicalID); ok && !existing.Archived {
 					return func(*pb.ChangeRecord) {}, nil
 				}
+				all, _, _ := platform.Find[WorkChannel](c, platform.Query{Limit: 1000})
+				for _, candidate := range all {
+					if !candidate.Archived && candidate.Kind == "direct" && !strings.HasPrefix(candidate.ID, "GDM-") && len(candidate.Participants) == 2 &&
+						slices.Contains(candidate.Participants, c.ID) && slices.Contains(candidate.Participants, peer) {
+						return func(*pb.ChangeRecord) {}, nil
+					}
+				}
+				if name == "" {
+					name = peer
+				}
+				members = normalizeMembers([]string{c.ID, peer})
+			} else {
+				if name == "" {
+					name = strings.Join(peers, ", ")
+				}
+				members = normalizeMembers(append(peers, c.ID))
 			}
-			if name == "" {
-				name = peer
-			}
-			members = normalizeMembers([]string{c.ID, peer})
 		default:
 			if name == "" {
 				return nil, invalid
@@ -422,6 +429,9 @@ func (w *Work) submitChannel(c platform.Caller, s *pb.Submission, now time.Time)
 		}
 		if p.UnreadOverrideSeq != nil {
 			pref.UnreadOverrideSeq = max(0, *p.UnreadOverrideSeq)
+			if pref.UnreadOverrideSeq > 0 && pref.LastReadSeq < ch.LastMainSeq {
+				pref.LastReadSeq = ch.LastMainSeq
+			}
 		}
 		return func(r *pb.ChangeRecord) { c.Put(r, pref) }, nil
 	}
@@ -435,9 +445,13 @@ func (w *Work) submitChannel(c platform.Caller, s *pb.Submission, now time.Time)
 	}
 	callerPref, hasCallerPref := platform.Get[WorkChannelMember](c, channelMemberID(targetID, c.ID))
 	isOwner := ch.Creator == c.ID || (hasCallerPref && callerPref.Role == "owner")
+	isGroupDirect := ch.Kind == "direct" && (len(ch.Participants) > 2 || strings.HasPrefix(ch.ID, "GDM-"))
 
 	switch schema {
 	case runtimeprotocol.SchemaChannelEdit:
+		if ch.Kind == "self" || (ch.Kind == "direct" && !isGroupDirect) {
+			return nil, denied
+		}
 		if !c.Replaying && !isOwner && !w.canPostToChannel(ch, c.ID, now) {
 			return nil, denied
 		}
@@ -461,7 +475,7 @@ func (w *Work) submitChannel(c platform.Caller, s *pb.Submission, now time.Time)
 			ch.Description = strings.TrimSpace(p.Description)
 		}
 		if _, ok := rawFields["orgUnit"]; ok {
-			if !c.Replaying && !isOwner {
+			if ch.Kind == "direct" || (!c.Replaying && !isOwner) {
 				return nil, denied
 			}
 			ch.OrgUnit = strings.TrimSpace(p.OrgUnit)
@@ -493,14 +507,14 @@ func (w *Work) submitChannel(c platform.Caller, s *pb.Submission, now time.Time)
 		}, nil
 
 	case runtimeprotocol.SchemaChannelLeave:
-		if ch.Kind == "open" || ch.Kind == "self" || ch.Kind == "direct" {
+		if ch.Kind == "open" || ch.Kind == "self" || (ch.Kind == "direct" && !isGroupDirect) {
 			return nil, denied
 		}
 		ch.Participants = slices.DeleteFunc(slices.Clone(ch.Participants), func(m string) bool { return m == c.ID })
 		return func(r *pb.ChangeRecord) { c.Put(r, ch) }, nil
 
 	case runtimeprotocol.SchemaChannelInvite:
-		if ch.Kind == "self" || ch.Kind == "direct" {
+		if ch.Kind == "self" || (ch.Kind == "direct" && !isGroupDirect) {
 			return nil, denied
 		}
 		if !c.Replaying && !w.canPostToChannel(ch, c.ID, now) {
@@ -534,6 +548,9 @@ func (w *Work) submitChannel(c platform.Caller, s *pb.Submission, now time.Time)
 		}, nil
 
 	case runtimeprotocol.SchemaChannelRemoveMember:
+		if ch.Kind == "self" || (ch.Kind == "direct" && !isGroupDirect) {
+			return nil, denied
+		}
 		if !c.Replaying && !isOwner {
 			return nil, denied
 		}
