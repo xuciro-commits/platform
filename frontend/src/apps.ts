@@ -1,4 +1,5 @@
 import type { Api } from "./host";
+import { t } from "./i18n";
 import { iconOf } from "./pages/icons";
 import type { IconType } from "@astryxdesign/core/Icon";
 import {
@@ -436,11 +437,33 @@ export function installedApps(views: Api.ApplicationView[], entities: Api.Entity
       const pages = sectionItems(sec);
       return pages.length > 0 && pages.every(isConfigTailItem);
     };
-    const businessSections = sections.filter((sec) => !isSettingsSection(sec) && !isConfigTailSection(sec));
+    const isReportsSection = (sec: NavSection) => {
+      if (isSettingsSection(sec) || isConfigTailSection(sec)) return false;
+      const rawId = (sec.id ?? "").trim().toLowerCase();
+      const rawTitle = sec.title.trim();
+      const pages = sectionItems(sec);
+      return (
+        rawId === "reports" ||
+        rawTitle.toLowerCase() === "reports" ||
+        rawTitle === t("Reports") ||
+        (pages.length > 0 && pages.every((entry) => entry.kind === "report"))
+      );
+    };
+    const nonTailSections = sections.filter((sec) => !isSettingsSection(sec) && !isConfigTailSection(sec));
+    const existingReportSections = nonTailSections.filter(isReportsSection);
+    const businessSections = nonTailSections.filter((sec) => !isReportsSection(sec));
     const configSections = sections.filter(isConfigTailSection);
     const settingsSections = sections.filter(isSettingsSection);
-    const reportSections: NavSection[] = declaredReports.length > 0
-      ? [{ id: "reports", title: "Reports", items: declaredReports }]
+    const mergedReportGroups = existingReportSections.flatMap((sec) => sec.groups ?? []);
+    const mergedReportItems = [...existingReportSections.flatMap((sec) => sec.items), ...declaredReports];
+    const reportSections: NavSection[] = mergedReportItems.length > 0 || mergedReportGroups.length > 0
+      ? [{
+          id: existingReportSections[0]?.id || "reports",
+          title: existingReportSections[0]?.title || "Reports",
+          collapsed: existingReportSections[0]?.collapsed,
+          items: mergedReportItems,
+          groups: mergedReportGroups.length ? mergedReportGroups : undefined,
+        }]
       : [];
     const orderedCanonical = [...businessSections, ...reportSections, ...configSections, ...settingsSections];
     sections.splice(0, sections.length, ...orderedCanonical);

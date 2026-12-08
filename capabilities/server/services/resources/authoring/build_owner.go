@@ -309,8 +309,8 @@ func (b *Build) Listen(c platform.Caller, e platform.Event, names []string, now 
 	switchPkg := refSeed && !refInstall || slices.ContainsFunc(names, func(name string) bool {
 		return slices.Contains([]string{"platform.package.upgrade", "platform.package.downgrade", "platform.package.rollback"}, name)
 	})
+	lang := cmp.Or(member.Language, b.host.Caller(c, member, "platform").Setting("language"))
 	if reference {
-		lang := cmp.Or(member.Language, b.host.Caller(c, member, "platform").Setting("language"))
 		tag := ""
 		if install && pkgID != "" {
 			tag = "?install=" + pkgID
@@ -341,7 +341,7 @@ func (b *Build) Listen(c platform.Caller, e platform.Event, names []string, now 
 	}
 	if install || continues || switchPkg {
 		if seeds, ok := b.host.PackageSeed(pkgID); ok {
-			if refusal := ontology.FillSeed(seedCaller, pkgID, seeds, install, now, model, seedSubmit); refusal != nil {
+			if refusal := ontology.FillSeed(seedCaller, lang, pkgID, seeds, install, now, model, seedSubmit); refusal != nil {
 				return refusal
 			}
 		}

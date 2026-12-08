@@ -1,7 +1,10 @@
 package ontology
 
 import (
+	"bytes"
+	"cmp"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -144,7 +147,44 @@ func FillReference(c platform.Caller, lang, continuationTag string, model func(s
 	return more, nil
 }
 
-func FillSeed(c platform.Caller, pkgID string, seeds []json.RawMessage, install bool, now time.Time, model func(string) (reflect.Type, bool), submit func(*pb.Submission) *platform.Error) *platform.Error {
+func substituteSeedPrincipal(raw json.RawMessage, memberID string) json.RawMessage {
+	if memberID == "" || (!bytes.Contains(raw, []byte("$member")) && !bytes.Contains(raw, []byte("$installer"))) {
+		return raw
+	}
+	var tree any
+	if json.Unmarshal(raw, &tree) != nil {
+		return raw
+	}
+	var walk func(any) any
+	walk = func(v any) any {
+		switch x := v.(type) {
+		case map[string]any:
+			for k, item := range x {
+				x[k] = walk(item)
+			}
+			return x
+		case []any:
+			for i, item := range x {
+				x[i] = walk(item)
+			}
+			return x
+		case string:
+			if x == "$member" || x == "$installer" {
+				return memberID
+			}
+			return x
+		default:
+			return v
+		}
+	}
+	out, err := json.Marshal(walk(tree))
+	if err != nil {
+		return raw
+	}
+	return out
+}
+
+func FillSeed(c platform.Caller, lang, pkgID string, seeds []json.RawMessage, install bool, now time.Time, model func(string) (reflect.Type, bool), submit func(*pb.Submission) *platform.Error) *platform.Error {
 	type seedRecord struct {
 		Kind   string                       `json:"kind"`
 		Type   string                       `json:"type"`
@@ -164,7 +204,7 @@ func FillSeed(c platform.Caller, pkgID string, seeds []json.RawMessage, install 
 			continue
 		}
 		if seed.Kind == "data" {
-			if filled, refusal := fillData(c, pkgID, seed.Type, seed.Rows, install, model, submit); filled || refusal != nil {
+			if filled, refusal := fillData(c, lang, pkgID, seed.Type, seed.Rows, install, model, submit); filled || refusal != nil {
 				return refusal
 			}
 			continue
@@ -182,24 +222,36 @@ func FillSeed(c platform.Caller, pkgID string, seeds []json.RawMessage, install 
 	if waitingForPeople {
 		return nil
 	}
-	for _, seed := range demos {
+	memberID := cmp.Or(c.Member.ID, c.ID)
+	for idx, seed := range demos {
 		target, installed := model(seed.Type)
 		if !installed {
 			continue
 		}
-		if _, exists := c.RecordValue(target, seed.ID); exists {
+		trimmed := bytes.TrimSpace(seed.Values)
+		actionOnly := len(trimmed) == 0 || string(trimmed) == "null"
+		_, exists := c.RecordValue(target, seed.ID)
+		if !exists {
+			if actionOnly {
+				continue
+			}
+			payload := substituteSeedPrincipal(seed.Values, memberID)
+			if refusal := submit(&pb.Submission{TenantId: c.Tenant, PrincipalId: c.ID, Authority: AppID, IdempotencyKey: "seed:" + pkgID + ":" + seed.Type + "/" + seed.ID,
+				Target: &pb.EntityRef{Type: seed.Type, Id: seed.ID}, Schema: &pb.SchemaRef{Name: seed.Type + ".create", Version: 1}, Payload: payload}); refusal != nil {
+				return refusal
+			}
+		} else if !actionOnly {
 			continue
 		}
-		if refusal := submit(&pb.Submission{TenantId: c.Tenant, PrincipalId: c.ID, Authority: AppID, IdempotencyKey: "seed:" + pkgID + ":" + seed.Type + "/" + seed.ID,
-			Target: &pb.EntityRef{Type: seed.Type, Id: seed.ID}, Schema: &pb.SchemaRef{Name: seed.Type + ".create", Version: 1}, Payload: seed.Values}); refusal != nil {
-			return refusal
-		}
-		for _, step := range seed.Then {
-			payload := step.With
-			if len(payload) == 0 {
+		for stepIdx, step := range seed.Then {
+			payload := bytes.TrimSpace(step.With)
+			if len(payload) == 0 || string(payload) == "null" {
 				payload = []byte("{}")
+			} else {
+				payload = substituteSeedPrincipal(step.With, memberID)
 			}
-			if refusal := submit(&pb.Submission{TenantId: c.Tenant, PrincipalId: c.ID, Authority: AppID, IdempotencyKey: "seed:" + pkgID + ":" + seed.Type + "/" + seed.ID + ":" + step.Action,
+			stepKey := fmt.Sprintf("seed:%s:%d:%s/%s:%d:%s", pkgID, idx, seed.Type, seed.ID, stepIdx, step.Action)
+			if refusal := submit(&pb.Submission{TenantId: c.Tenant, PrincipalId: c.ID, Authority: AppID, IdempotencyKey: stepKey,
 				Target: &pb.EntityRef{Type: seed.Type, Id: seed.ID}, Schema: &pb.SchemaRef{Name: seed.Type + "." + step.Action, Version: 1}, Payload: payload}); refusal != nil {
 				return refusal
 			}
@@ -208,10 +260,30 @@ func FillSeed(c platform.Caller, pkgID string, seeds []json.RawMessage, install 
 	return nil
 }
 
-func fillData(c platform.Caller, pkgID, typ string, rows []map[string]json.RawMessage, install bool, model func(string) (reflect.Type, bool), submit func(*pb.Submission) *platform.Error) (bool, *platform.Error) {
+func fillData(c platform.Caller, lang, pkgID, typ string, rows []map[string]json.RawMessage, install bool, model func(string) (reflect.Type, bool), submit func(*pb.Submission) *platform.Error) (bool, *platform.Error) {
 	target, installed := model(typ)
 	if !installed {
 		return false, nil
+	}
+	var words map[string]string
+	textFields := map[string]bool{}
+	if lang != "" {
+		ns, _, _ := strings.Cut(typ, ".")
+		app, _ := platform.Get[protocol.Application](c, ns)
+		words = app.Languages[lang]
+		if len(words) > 0 {
+			found, _, _ := platform.Find[Object](c, platform.Query{Limit: 500})
+			for _, obj := range found {
+				if !obj.Archived && obj.State == "published" && obj.Type() == typ {
+					for _, f := range obj.Fields {
+						if (f.Type == "text" || f.Type == "longtext") && f.Name != "code" {
+							textFields[f.Name] = true
+						}
+					}
+					break
+				}
+			}
+		}
 	}
 	var pending []*pb.Submission
 	for _, row := range rows {
@@ -225,6 +297,12 @@ func fillData(c platform.Caller, pkgID, typ string, rows []map[string]json.RawMe
 		values := map[string]json.RawMessage{}
 		for name, value := range row {
 			if name != "id" {
+				if textFields[name] {
+					var text string
+					if json.Unmarshal(value, &text) == nil && words[text] != "" {
+						value = platform.Raw(words[text])
+					}
+				}
 				values[name] = value
 			}
 		}
@@ -248,14 +326,29 @@ func fillData(c platform.Caller, pkgID, typ string, rows []map[string]json.RawMe
 }
 
 func ClearSeed(c platform.Caller, pkgID string, seeds []json.RawMessage, model func(string) (reflect.Type, bool), submit func(*pb.Submission) *platform.Error) *platform.Error {
+	ledgers := map[string]bool{}
+	if found, _, refusal := platform.Find[Object](c, platform.Query{Limit: 500}); refusal == nil {
+		for _, obj := range found {
+			if !obj.Archived && obj.Ledger {
+				ledgers[obj.Type()] = true
+			}
+		}
+	}
+	seen := map[string]bool{}
 	for i := len(seeds) - 1; i >= 0; i-- {
 		var seed struct {
+			Kind string `json:"kind"`
 			Type string `json:"type"`
 			ID   string `json:"id"`
 		}
-		if json.Unmarshal(seeds[i], &seed) != nil || seed.Type == "" || seed.ID == "" {
+		if json.Unmarshal(seeds[i], &seed) != nil || seed.Kind == "data" || seed.Type == "" || seed.ID == "" {
 			continue
 		}
+		key := seed.Type + "/" + seed.ID
+		if seen[key] || ledgers[seed.Type] {
+			continue
+		}
+		seen[key] = true
 		target, installed := model(seed.Type)
 		if !installed {
 			continue

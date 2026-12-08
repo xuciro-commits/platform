@@ -796,13 +796,19 @@ func (d *Owner) decide(c platform.Caller, s *pb.Submission) (func(*pb.ChangeReco
 			installed.DemoCleared = prior.DemoCleared
 		} else if descriptor.Blueprint != nil && len(descriptor.Blueprint.Seed) > 0 {
 			demo := make([]string, 0, len(descriptor.Blueprint.Seed))
+			seenDemo := make(map[string]bool, len(descriptor.Blueprint.Seed))
 			for _, raw := range descriptor.Blueprint.Seed {
 				var seed struct {
+					Kind string `json:"kind"`
 					Type string `json:"type"`
 					ID   string `json:"id"`
 				}
-				if json.Unmarshal(raw, &seed) == nil && seed.Type != "" && seed.ID != "" {
-					demo = append(demo, seed.Type+"/"+seed.ID)
+				if json.Unmarshal(raw, &seed) == nil && seed.Kind == "" && seed.Type != "" && seed.ID != "" {
+					ref := seed.Type + "/" + seed.ID
+					if !seenDemo[ref] {
+						seenDemo[ref] = true
+						demo = append(demo, ref)
+					}
 				}
 			}
 			installed.DemoRecords = demo

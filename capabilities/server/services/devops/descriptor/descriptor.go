@@ -94,8 +94,8 @@ func Validate(p platform.PackageDescriptor, withDependencies func(platform.Relea
 			return err
 		}
 	}
-	if len(b.Seed) > 200 {
-		return fmt.Errorf("a package ships at most 200 demo seed records")
+	if len(b.Seed) > 2000 {
+		return fmt.Errorf("a package ships at most 2000 demo seed records")
 	}
 	for _, need := range p.Requires {
 		required, _, _ := strings.Cut(need, "@")
@@ -110,6 +110,10 @@ func Validate(p platform.PackageDescriptor, withDependencies func(platform.Relea
 			ID     string           `json:"id"`
 			Values map[string]any   `json:"values"`
 			Rows   []map[string]any `json:"rows"`
+			Then   []struct {
+				Action string         `json:"action"`
+				With   map[string]any `json:"with"`
+			} `json:"then"`
 		}
 		known := json.Unmarshal(raw, &seed) == nil && (objects[seed.Type] || objects[strings.SplitN(seed.Type, ".", 2)[0]+".*"] || seed.Type == "enterprise.element" && seed.Kind == "")
 		if seed.Kind == "data" {
@@ -126,10 +130,21 @@ func Validate(p platform.PackageDescriptor, withDependencies func(platform.Relea
 			}
 			continue
 		}
-		if len(raw) > 64<<10 || !known || seed.Kind != "" || seed.ID == "" || seed.Values == nil {
+		if len(raw) > 64<<10 || !known || seed.Kind != "" || seed.ID == "" {
 			return fmt.Errorf("seed records need unique object type and id pairs with bounded JSON object values")
 		}
+		for _, step := range seed.Then {
+			if strings.TrimSpace(step.Action) == "" {
+				return fmt.Errorf("seed transition steps need an action name")
+			}
+		}
 		key := seed.Type + "/" + seed.ID
+		if seed.Values == nil {
+			if !seeded[key] || len(seed.Then) == 0 {
+				return fmt.Errorf("seed records need unique object type and id pairs with bounded JSON object values")
+			}
+			continue
+		}
 		if seeded[key] {
 			return fmt.Errorf("seed records need unique object type and id pairs with bounded JSON object values")
 		}
