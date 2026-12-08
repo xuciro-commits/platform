@@ -10,7 +10,7 @@ import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { useState } from "react";
 import type { Api, Read } from "../host";
 import { t } from "../i18n";
-import { kindLabel, kindPlace, sourceMeta } from "./PackageCard";
+import { isOfficialPackageOrigin, kindLabel, kindPlace, sourceMeta } from "./PackageCard";
 import { comparePackageFields, RecordComparison } from "./RecordComparison";
 
 function changeColor(kind: string): "green" | "blue" | "red" | "gray" {
@@ -42,7 +42,7 @@ export function PackageReviewContent({
 }) {
   const [copied, setCopied] = useState(false);
   const { id, version, description, contributions } = view.descriptor;
-  const source = sourceMeta(view.source);
+  const source = sourceMeta(view.source, view.origin);
   const installed = view.installed;
   const impact = review.status === "ready" ? review.data.impact : undefined;
   const changes = review.status === "ready" ? review.data.changes : [];
@@ -78,7 +78,7 @@ export function PackageReviewContent({
 
   return (
     <VStack gap={4}>
-      {view.source === "imported" && (
+      {mode === "install" && view.source === "imported" && !isOfficialPackageOrigin(view.origin) && (
         <Banner status="warning" title={t("Local library")} description={t("Self-declared metadata from an external source")} />
       )}
       {description && <Text type="supporting" color="secondary">{t(description)}</Text>}
@@ -103,7 +103,7 @@ export function PackageReviewContent({
         </MetadataListItem>
         {view.origin && (
           <MetadataListItem label={t("Origin")}>
-            <Text type="code" color="secondary" maxLines={1}>{view.origin}</Text>
+            <Text type="code" color="secondary" maxLines={1}>{view.origin === "local-file" ? t("Local file") : view.origin}</Text>
           </MetadataListItem>
         )}
         {digest && (

@@ -144,9 +144,21 @@ test("blank tenant: retiring CRM removes its entry and keeps the records, reinst
   await signOut();
   await signIn(page, "admin-1 · blank");
   await open(page, "Delivery", "Installations");
+  const partyRow = page.getByRole("listitem").filter({ hasText: /party · / });
+  await partyRow.getByRole("button", { name: "Manage installation", exact: true }).click();
+  const manageParty = page.getByRole("dialog", { name: /Manage installation/ });
+  await expect(manageParty.getByText("Cannot uninstall while in use", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(manageParty.getByText("This version cannot be used as it stands", { exact: true })).toHaveCount(0);
+  await expect(manageParty.getByText("Self-declared metadata from an external source", { exact: true })).toHaveCount(0);
+  await expect(manageParty.getByRole("button", { name: "Mark for uninstall", exact: true })).toBeDisabled();
+  await manageParty.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(manageParty).toBeHidden();
+
   const crmRow = page.getByRole("listitem").filter({ hasText: /^CRM/ });
   await crmRow.getByRole("button", { name: "Manage installation", exact: true }).click();
   const manage = page.getByRole("dialog", { name: /Manage installation/ });
+  await expect(manage.getByText("This version cannot be used as it stands", { exact: true })).toHaveCount(0);
+  await expect(manage.getByText("Self-declared metadata from an external source", { exact: true })).toHaveCount(0);
   await expect(manage.getByRole("button", { name: "Retire package", exact: true })).toBeDisabled();
   const markUninstall = manage.getByRole("button", { name: "Mark for uninstall", exact: true });
   await expect(markUninstall).toBeEnabled({ timeout: 30_000 });

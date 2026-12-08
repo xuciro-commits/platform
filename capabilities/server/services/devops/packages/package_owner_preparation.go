@@ -266,6 +266,16 @@ func Inspect(ctx context.Context, resolver publication.Resolver, tenant string, 
 	if err := packagedesc.Validate(descriptor, resolver.WithDependencies); err != nil {
 		return preview, err
 	}
+	if origin == "local-file" && files != nil {
+		if cached, ok := loadCachedLibrary(ctx, tenant, OfficialLibraryID, files); ok {
+			for _, entry := range cached.Entries {
+				if entry.ID == descriptor.ID && entry.Version == descriptor.Version && strings.EqualFold(entry.Sha256, artifactSha256) && entry.URL != "" {
+					origin = entry.URL
+					break
+				}
+			}
+		}
+	}
 	raw, err := json.Marshal(protocol.Offer{Descriptor: descriptor, Origin: origin})
 	if err != nil {
 		return protocol.PackagePreview{}, err

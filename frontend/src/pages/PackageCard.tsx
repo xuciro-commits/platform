@@ -80,9 +80,22 @@ export function listingLabel(value: string) {
   return t(listingLabels[value] ?? value);
 }
 
-export function sourceMeta(source: string): { label: string; color: "green" | "blue" | "purple" | "gray"; icon: typeof CheckBadgeIcon } {
+export function isOfficialPackageOrigin(origin?: string): boolean {
+  if (!origin || origin === "local-file") return false;
+  try {
+    const parsed = new URL(origin);
+    return parsed.protocol === "https:"
+      && (parsed.hostname === "github.com" || parsed.hostname.endsWith(".githubusercontent.com"))
+      && parsed.pathname.startsWith("/xuciro-commits/platform-packages/");
+  } catch {
+    return false;
+  }
+}
+
+export function sourceMeta(source: string, origin?: string): { label: string; color: "green" | "blue" | "purple" | "gray"; icon: typeof CheckBadgeIcon } {
   if (source === "index") return { label: t("Built-in index"), color: "green", icon: CheckBadgeIcon };
   if (source === "product") return { label: t("Product version"), color: "blue", icon: CubeIcon };
+  if (source === "imported" && isOfficialPackageOrigin(origin)) return { label: t("Official library"), color: "green", icon: CheckBadgeIcon };
   if (source === "imported") return { label: t("Local library"), color: "purple", icon: ArchiveBoxIcon };
   if (source === "installed") return { label: t("Installed"), color: "green", icon: CheckBadgeIcon };
   return { label: t("Retained"), color: "gray", icon: ArchiveBoxIcon };
@@ -128,7 +141,7 @@ export function PackageCard({
   const { id, version, title, description } = view.descriptor;
   const display = t(title || id);
   const summary = description ? t(description) : `${display} (${id})`;
-  const source = sourceMeta(view.source);
+  const source = sourceMeta(view.source, view.origin);
   const counts = packageCounts(view);
   const installed = view.installed;
   const retired = installed?.state === "retired";

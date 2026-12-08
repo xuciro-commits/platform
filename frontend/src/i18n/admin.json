@@ -417,5 +417,8 @@
   "Open connections": "打开连接",
   "Check the source configuration or refresh to sample rows again.": "核对数据源配置，或刷新重新采样数据行。",
   "Ready to preview": "等待预览",
-  "Run a preview to inspect a sample of transformed rows before saving.": "运行预览以在不落库的情况下核对转换后的采样行。"
+  "Run a preview to inspect a sample of transformed rows before saving.": "运行预览以在不落库的情况下核对转换后的采样行。",
+  "Cannot uninstall while in use": "当前正被其他包或运行中任务依赖，暂不可卸载",
+  "The package {pkg} is still required by {by}": "包 {pkg} 仍被 {by} 依赖",
+  "Upgrade dependencies and continue": "安装或升级依赖并继续"
 }

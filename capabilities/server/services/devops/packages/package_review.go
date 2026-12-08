@@ -37,14 +37,49 @@ func FindView(views []protocol.PackageView, id, version string) *protocol.Packag
 	return nil
 }
 
+func synthesizedForRemovedObject(definition platform.Definition, explicit, removed map[platform.AssetRef]bool) bool {
+	if explicit[definition.Ref] || definition.Source != "tenant" {
+		return false
+	}
+	if definition.Action != nil && definition.Action.Target != "" {
+		return removed[platform.AssetRef{App: definition.Ref.App, Kind: platform.AssetObject, Name: definition.Action.Target}]
+	}
+	if definition.Page != nil && definition.Page.Object.Name != "" {
+		return removed[definition.Page.Object]
+	}
+	if definition.Protocol != nil {
+		if len(definition.Protocol.ReadBindings) == 0 && len(definition.Protocol.ActionBindings) == 0 {
+			return false
+		}
+		for _, target := range definition.Protocol.ReadBindings {
+			if !removed[target] {
+				return false
+			}
+		}
+		for _, actionRef := range definition.Protocol.ActionBindings {
+			objName := actionRef.Name
+			if idx := strings.LastIndexByte(objName, '.'); idx > 0 {
+				objName = objName[:idx]
+			}
+			if !removed[actionRef] && !removed[platform.AssetRef{App: actionRef.App, Kind: platform.AssetObject, Name: objName}] {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
 func RemovalImpacts(resources []protocol.Resource, definitions []platform.Definition, active func(string) bool, removed, replaced map[platform.AssetRef]bool) []platform.PackageImpactReference {
 	archived := map[platform.AssetRef]bool{}
+	explicit := map[platform.AssetRef]bool{}
 	for _, resource := range resources {
 		archived[resource.Ref] = resource.Archived
+		explicit[resource.Ref] = true
 	}
 	var out []platform.PackageImpactReference
 	for _, definition := range definitions {
-		if removed[definition.Ref] || replaced[definition.Ref] || archived[definition.Ref] || !active(definition.Ref.App) {
+		if removed[definition.Ref] || replaced[definition.Ref] || archived[definition.Ref] || !active(definition.Ref.App) || synthesizedForRemovedObject(definition, explicit, removed) {
 			continue
 		}
 		for _, dependency := range definition.Requires {
@@ -259,4 +294,27 @@ func (rv Review) ByID(views []protocol.PackageView, chosen *protocol.PackageView
 		return nil, err
 	}
 	return &ans, nil
+}
+
+func (r *PackageReview) Translate(say func(string) string) {
+	if r == nil || say == nil {
+		return
+	}
+	for i := range r.Problems {
+		r.Problems[i] = say(r.Problems[i])
+	}
+	for i := range r.Impact.Dependencies {
+		r.Impact.Dependencies[i] = say(r.Impact.Dependencies[i])
+	}
+	for i := range r.Extensions {
+		r.Extensions[i].Issue = say(r.Extensions[i].Issue)
+	}
+	for i := range r.Impact.Extensions {
+		r.Impact.Extensions[i].Issue = say(r.Impact.Extensions[i].Issue)
+	}
+	for i := range r.Changes {
+		for j := range r.Changes[i].Fields {
+			r.Changes[i].Fields[j].Reason = say(r.Changes[i].Fields[j].Reason)
+		}
+	}
 }

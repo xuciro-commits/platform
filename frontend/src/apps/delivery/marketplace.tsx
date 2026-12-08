@@ -16,7 +16,7 @@ import { type Api, request, reread, useRead, reasonOf } from "../../host";
 import { t } from "../../i18n";
 import { navigate, useSearch } from "../../router";
 import { PageTitle, useGutter } from "../../pages/frame";
-import { CatalogEntryCard, PackageCard, compareVersions, kindLabel, kindPlace, packageKinds, listingLabel } from "../../pages/PackageCard";
+import { CatalogEntryCard, PackageCard, compareVersions, isOfficialPackageOrigin, kindLabel, kindPlace, packageKinds, listingLabel } from "../../pages/PackageCard";
 import { type InitialPackageSource, PackageImportWizard } from "../../pages/PackageImportWizard";
 import { PackageLibraryManager } from "../../pages/PackageLibraryManager";
 import { PackageReview } from "../../pages/PackageReview";
@@ -174,7 +174,8 @@ export default function Marketplace() {
   const baseLocalRaw = useMemo(() => {
     const term = query.trim().toLowerCase();
     return rows.filter((view) => {
-      if (source !== "all" && view.source !== source) return false;
+      const effectiveSource = view.source === "imported" && isOfficialPackageOrigin(view.origin) ? "official" : view.source;
+      if (source !== "all" && effectiveSource !== source) return false;
       if (classified) return false;
       if (kind !== "all" && view.kind !== kind) return false;
       if (!term) return true;

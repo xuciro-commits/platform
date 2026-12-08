@@ -3165,5 +3165,21 @@
   "Set thread title": "设置话题标题",
   "Set or update the discussion title on a thread root message.": "在话题根消息上设置或更新讨论标题。",
   "Thread title": "话题标题",
-  "Optional discussion topic for the thread": "可选的话题讨论标题"
+  "Optional discussion topic for the thread": "可选的话题讨论标题",
+  "Work is still in flight: {work}": "仍有运行中的任务：{work}",
+  "Remove references to {resource} from {consumer} before upgrading the product": "升级产品前，需先移除 {consumer} 对 {resource} 的引用",
+  "Adding required field {field} is incompatible with existing records": "新增必填字段 {field} 与现有记录不兼容",
+  "Changing field {field} from {before} to {after} is incompatible with existing records": "将字段 {field} 从 {before} 改为 {after} 与现有记录不兼容",
+  "Removing field {field} is incompatible with existing records": "删除字段 {field} 与现有记录不兼容",
+  "Extension {extension}: the product removes its base {base}": "扩展 {extension}：新版本移除了其基类对象 {base}",
+  "version {version} is already installed": "版本 {version} 已安装",
+  "requires {package}, which is not installed and not in the index": "依赖包 {package} 尚未安装且不在本地索引中",
+  "requires {requirement}; installed version is {version}": "需要依赖 {requirement}，当前已安装版本为 {version}",
+  "A required package is preparing to uninstall": "所依赖的包正准备卸载",
+  "view {view} is already brought by {owner}": "视图 {view} 已由包 {owner} 提供",
+  "needs platform {required}, this host is {current}": "需要平台版本 {required}，当前宿主为 {current}",
+  "module {module} requires {contract} interface {version} semantics {semantics}": "模块 {module} 需要契约 {contract}（接口 {version} · 语义 {semantics}）",
+  "no available version of product {package} satisfies {constraint}": "产品包 {package} 没有满足 {constraint} 的可用版本",
+  "product {package}@{version} does not satisfy {constraint}": "产品包 {package}@{version} 不满足版本约束 {constraint}",
+  "installed product {package} requires {requirement}; update it before switching {dependency} to {version}": "已安装包 {package} 依赖 {requirement}；将 {dependency} 切换至 {version} 前需先升级该包"
 }

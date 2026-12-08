@@ -136,6 +136,7 @@ func (h *Host) routesPackageReview(rt *routes) {
 		ans, err := (packages.Review{Resolver: PublicationResolver(), Blueprint: t.builders[build.ID].CompleteBlueprintAssets, Impact: func(id string, after []platform.ReleaseAsset) (platform.PackageLifecycleImpact, error) {
 			return t.IdentityOwner.LifecycleImpact(c, id, after)
 		}}).ByID(views, chosen, r.URL.Query().Get("mode") == "uninstall")
+		ans.Translate(func(problem string) string { return t.i18n.Say(t.Language(m, r), problem) })
 		transport.AnswerLookup(w, http.StatusConflict, ans, err, "The exact product version is unavailable")
 	})
 }

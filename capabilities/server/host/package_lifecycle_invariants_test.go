@@ -819,3 +819,110 @@ func TestInvariantK9PackageDirectoryReviewsFrozenVersions(t *testing.T) {
 		t.Fatal("workspace replay changed the approved file")
 	}
 }
+
+func TestInvariantK9PackageUpgradeRemovedObjectAndLocalizedReview(t *testing.T) {
+	buildPkg := func(tag, pkgID, appName string, objects []string, requires []string) platform.PackageDescriptor {
+		t.Helper()
+		src := newInvariantTenant(t, "pkg-rmobj-"+pkgID+"-"+tag)
+		var resRefs []platform.AssetRef
+		var draftRefs []build.JointDraftRef
+		for i, name := range objects {
+			objID := fmt.Sprintf("OBJ%d", i+1)
+			src.accept(t, "build.object.create", build.ObjectType, objID, invariantObject(name, strings.ToUpper(name)))
+			resRefs = append(resRefs, platform.AssetRef{App: build.ID, Kind: platform.AssetObject, Name: "invariantproject." + name})
+			draftRefs = append(draftRefs, build.JointDraftRef{Kind: platform.AssetObject, ID: objID})
+		}
+		src.accept(t, "build.app.create", protocol.AppType, "APP1", map[string]any{
+			"name": appName, "title": appName, "resources": resRefs,
+		})
+		draftRefs = append(draftRefs, build.JointDraftRef{Kind: platform.AssetApp, ID: "APP1"})
+		cid := invariantPublishData(t, src, src.member(t), draftRefs, "cand-"+pkgID+"-"+tag)
+		cand, err := PublicationResolver().ReadCandidate(cid, src.releases.Raw(cid))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return platform.PackageDescriptor{
+			ID: pkgID, Version: tag, Namespace: pkgID, Title: pkgID, Requires: requires,
+			Blueprint: &platform.PackageBlueprint{
+				Roots:  []platform.AssetRef{{App: build.ID, Kind: platform.AssetApp, Name: appName}},
+				Assets: cand.Assets,
+			},
+		}
+	}
+
+	baseV1 := buildPkg("1.0.0", "basepkg", "baseapp", []string{"unit"}, nil)
+	appV1 := buildPkg("1.0.0", "suitepkg", "suiteapp", []string{"deal", "navpending"}, []string{"basepkg@^1.0.0"})
+	appV2 := buildPkg("1.1.0", "suitepkg", "suiteapp", []string{"deal"}, []string{"basepkg@^1.0.0"})
+
+	seat := protocol.Seat{Subjects: []string{"pkg-admin"}, Member: platform.Member{
+		ID: "pkg-admin", Roles: map[string]string{"platform": "admin", build.ID: build.Builder},
+	}}
+	target := newInvariantTenant(t, "pkg-rmobj-target", seat)
+	admin, _ := target.Member("pkg-admin")
+	h := NewHost(Tokens(map[string]string{"pkg-admin": "pkg-admin"}), target.Tenant).Handler()
+
+	submitPkg := func(schema, id string, payload any) *platform.Error {
+		sub := target.submission(schema, protocol.PackageType, id, payload)
+		sub.Authority, sub.PrincipalId = "platform", admin.ID
+		_, refusal := target.Submit(admin, sub, invariantClock)
+		return refusal
+	}
+	importAndInstall := func(desc platform.PackageDescriptor, installSchema string) {
+		t.Helper()
+		prev, err := target.InspectPackage(t.Context(), protocol.PackageInspectRequest{Content: platform.Raw(desc)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if refusal := submitPkg(packages.SchemaPackageImport, desc.ID, map[string]any{"id": desc.ID, "digest": prev.Digest}); refusal != nil {
+			t.Fatalf("import %s@%s: %#v", desc.ID, desc.Version, refusal)
+		}
+		if installSchema != "" {
+			if refusal := submitPkg(installSchema, desc.ID, map[string]any{"id": desc.ID, "version": desc.Version, "namespace": desc.ID}); refusal != nil {
+				t.Fatalf("%s %s@%s: %#v", installSchema, desc.ID, desc.Version, refusal)
+			}
+		}
+	}
+
+	importAndInstall(baseV1, packages.SchemaPackageInstall)
+	importAndInstall(appV1, packages.SchemaPackageInstall)
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/packages/basepkg/review?version=1.0.0&mode=uninstall", nil)
+	req.Header.Set("Authorization", "Bearer pkg-admin")
+	req.Header.Set(TenantHeader, target.ID)
+	req.Header.Set("Accept-Language", "zh-CN")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("uninstall review HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+	var uninstallRev packages.PackageReview
+	if err := json.Unmarshal(rec.Body.Bytes(), &uninstallRev); err != nil {
+		t.Fatal(err)
+	}
+	if len(uninstallRev.Problems) == 0 || !strings.Contains(uninstallRev.Problems[0], "仍依赖包") {
+		t.Fatalf("expected localized zh-CN dependency blocker, got %+v", uninstallRev.Problems)
+	}
+
+	importAndInstall(appV2, "")
+	upgReq := httptest.NewRequest(http.MethodGet, "/v1/packages/suitepkg/review?version=1.1.0", nil)
+	upgReq.Header.Set("Authorization", "Bearer pkg-admin")
+	upgReq.Header.Set(TenantHeader, target.ID)
+	upgRec := httptest.NewRecorder()
+	h.ServeHTTP(upgRec, upgReq)
+	if upgRec.Code != http.StatusOK {
+		t.Fatalf("upgrade review HTTP %d: %s", upgRec.Code, upgRec.Body.String())
+	}
+	var upgRev packages.PackageReview
+	if err := json.Unmarshal(upgRec.Body.Bytes(), &upgRev); err != nil {
+		t.Fatal(err)
+	}
+	if len(upgRev.Problems) != 0 {
+		t.Fatalf("synthesized actions of removed internal object must not self-block upgrade: %+v", upgRev.Problems)
+	}
+	if refusal := submitPkg(packages.SchemaPackageUpgrade, appV2.ID, map[string]any{"id": appV2.ID, "version": appV2.Version}); refusal != nil {
+		t.Fatalf("upgrade removing internal placeholder object failed: %#v", refusal)
+	}
+	if refusal := submitPkg(packages.SchemaPackageRollback, appV1.ID, map[string]any{"id": appV1.ID, "version": appV1.Version}); refusal != nil {
+		t.Fatalf("rollback restoring removed internal object failed: %#v", refusal)
+	}
+}

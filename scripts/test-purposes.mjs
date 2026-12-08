@@ -241,6 +241,7 @@ K9DurableJournalRequiresFilePersistence|持久化事件日志要求同时配置�
 K9PackageArtifactsSurviveRestart|产品包制品经宿主重启与目录损坏恢复后保持可运行
 WriteAtomicConcurrent|并发原子文件写入无临时文件碰撞且落盘内容完整
 K72GroupDirectScheduledAttachmentsAndUnreadOverride|多人临时群聊资料与踢人、定时消息队列附件保留、跨会话转发、撤回权限回收及手动未读覆盖
+K9PackageUpgradeRemovedObjectAndLocalizedReview|产品包升降版移除内部对象不被自身派生标准动作误阻断且卸载审阅按语言本地化
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };

@@ -13,6 +13,7 @@ import { type Api, request, reread, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
 import { waitPackageReferences } from "../host/packageReadiness";
 import { FormWizard, type WizardStep } from "./FormWizard";
+import { isOfficialPackageOrigin } from "./PackageCard";
 import { type DependencyResolution, type ResolvedDependency, resolvePackageDependencies } from "./packageDependencies";
 import { PackageReviewContent } from "./PackageReviewContent";
 
@@ -98,6 +99,13 @@ export function PackageImportWizard({
   const hasAutoDeps = dependencies.steps.length > 0 && dependencies.unresolved.length === 0;
   const hasBlockingPrecheck = dependencies.unresolved.length > 0 || ((preview?.precheck.problems?.length ?? 0) > 0 && !hasAutoDeps);
   const canInstallDeps = dependencies.steps.every((dep) => (dep.action === "upgrade" ? Boolean(upgradeAction) : Boolean(installAction)));
+  const isOfficialPreview = useMemo(() => {
+    if (!preview) return false;
+    if (isOfficialPackageOrigin(preview.origin)) return true;
+    if (libraries.status !== "ready") return false;
+    const digest = (preview.artifactSha256 || "").toLowerCase();
+    return Boolean(digest) && libraries.data.some((lib) => lib.builtin && (lib.entries ?? []).some((entry) => entry.id === preview.descriptor.id && entry.version === preview.descriptor.version && entry.sha256.toLowerCase() === digest));
+  }, [libraries, preview]);
 
   const steps: WizardStep[] = [
     {
@@ -352,7 +360,9 @@ export function PackageImportWizard({
 
       {step === 1 && preview && (
         <VStack gap={4}>
-          <Banner status="warning" title={t("Local library")} description={t("Self-declared metadata from an external source")} />
+          {!isOfficialPreview && (
+            <Banner status="warning" title={t("Local library")} description={t("Self-declared metadata from an external source")} />
+          )}
           {progress && <Banner status="info" title={progress} />}
           {hasAutoDeps && (
             <VStack gap={3}>

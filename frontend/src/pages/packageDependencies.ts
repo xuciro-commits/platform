@@ -186,3 +186,21 @@ export async function resolvePackageDependencies(
   await visit(descriptor.requires);
   return { steps, unresolved };
 }
+
+export function filterResolvedDependencyProblems(problems: string[], steps: ResolvedDependency[]): string[] {
+  if (steps.length === 0 || problems.length === 0) return problems;
+  const tokens = new Set<string>();
+  for (const step of steps) {
+    if (step.id) {
+      tokens.add(step.id);
+      const contractBase = step.id.replace(/-contract$/, "");
+      if (contractBase) tokens.add(contractBase);
+    }
+    if (step.namespace) tokens.add(step.namespace);
+  }
+  const matchers = [...tokens].map((token) => {
+    const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(^|[^a-zA-Z0-9_-])${escaped}([^a-zA-Z0-9_-]|$)`);
+  });
+  return problems.filter((problem) => !matchers.some((matcher) => matcher.test(problem)));
+}
