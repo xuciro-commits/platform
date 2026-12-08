@@ -3006,7 +3006,7 @@
   "Withheld trace": "受限追踪",
   "work": "工作台应用",
   "Work": "工作",
-  "work puts it in the application rail; master-data puts it under Admin → Master data": "设为工作台应用将显示在左侧应用栏；设为主数据则收纳于“管理 → 主数据”。",
+  "work adds an application to the rail; master-data adds entries to the shared Master data center": "工作台应用显示在应用轨；主数据入口统一汇入主数据中心。",
   "Work steps need a title and one declared recipient": "任务步骤需要标题和一位声明的接收者",
   "Workflow draft": "流程草稿",
   "Working calendar id": "工作日历 ID",

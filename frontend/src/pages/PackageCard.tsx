@@ -63,7 +63,7 @@ const kindLabels: Record<string, string> = {
 };
 const kindPlaces: Record<string, string> = {
   application: "Adds an application to the rail.",
-  "master-data": "Listed under Admin → Master data; it adds no application to the rail.",
+  "master-data": "Appears in the shared Master data center; no separate app is added.",
   capability: "Bind an implementation under Admin → Capabilities; applications that use it then show its actions.",
   extension: "Adds fields, actions or views inside the application it extends.",
 };

@@ -3,13 +3,12 @@ import { Grid } from "@astryxdesign/core/Grid";
 import { Icon } from "@astryxdesign/core/Icon";
 import { HStack, Layout, LayoutContent, VStack } from "@astryxdesign/core/Layout";
 import { Heading, Text } from "@astryxdesign/core/Text";
-import { RectangleGroupIcon } from "@heroicons/react/24/outline";
+import { type App, installedApps, navigationApps, pathOf } from "../../apps";
 import type { Api } from "../../host";
 import { useRead } from "../../host";
 import { WorkspaceWelcome } from "../../pages/WorkspaceWelcome";
 import { dashboardPage } from "../../pages/DashboardPage";
 import { PageTitle, useGutter } from "../../pages/frame";
-import { iconOf } from "../../pages/icons";
 import { RequestAccessButton } from "../../pages/rebac/RequestAccessDialog";
 import { dateText, t } from "../../i18n";
 
@@ -47,7 +46,7 @@ const Dashboard = dashboardPage<Directory>({
   ],
 });
 
-function BusinessOverview({ apps }: { apps: Api.ApplicationView[] }) {
+function BusinessOverview({ apps }: { apps: App[] }) {
   const gutter = useGutter();
   return (
     <Layout
@@ -58,14 +57,12 @@ function BusinessOverview({ apps }: { apps: Api.ApplicationView[] }) {
             <PageTitle title={t("Overview")} actions={<RequestAccessButton variant="secondary" size="sm" />} />
             <Grid columns={{ minWidth: 280, repeat: "fit" }} gap={4}>
               {apps.map((app) => {
-                const id = app.name || app.app;
-                const first = app.dashboard?.length ? "dashboard" : app.menu.flatMap((group) => group.entries)[0]?.name ?? "";
                 return (
-                  <ClickableCard key={id} label={t(app.title)} href={first ? `/${id}/${first}` : `/${id}`} height="100%">
+                  <ClickableCard key={app.id} label={t(app.label)} href={pathOf(app)} height="100%">
                     <VStack gap={2}>
                       <HStack gap={2} vAlign="center">
-                        <Icon icon={iconOf(app.icon, RectangleGroupIcon)} size="md" />
-                        <Heading level={4} accessibilityLevel={2}>{t(app.title)}</Heading>
+                        <Icon icon={app.icon} size="md" />
+                        <Heading level={4} accessibilityLevel={2}>{t(app.label)}</Heading>
                       </HStack>
                       {app.description && <Text type="supporting" color="secondary" maxLines={2}>{t(app.description)}</Text>}
                     </VStack>
@@ -88,7 +85,7 @@ function HomeOverview() {
     || Boolean(gutteredMe.data.hostAdmin)
     || gutteredMe.data.apps.some((entry) => entry.id === "platform" || (entry.id === "build" && entry.role !== "user"));
   if (!builder && installed.status === "ready") {
-    const visible = installed.data.filter((app) => app.surface !== "master-data");
+    const visible = navigationApps(installedApps(installed.data, []));
     return visible.length > 0 ? <BusinessOverview apps={visible} /> : <WorkspaceWelcome canInstall={false} />;
   }
   if (resources.status === "ready" && installed.status === "ready" && resources.data.resources.length === 0 && installed.data.length === 0) {

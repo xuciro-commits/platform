@@ -5,7 +5,7 @@ import { HStack } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
 import type { SearchSource } from "@astryxdesign/core/Typeahead";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type App, type NavItem, pathOf, sectionItems } from "../apps";
+import { type App, type NavItem, pathOf, sectionItems, settingsHref } from "../apps";
 import { entries } from "../apps/entries";
 import { type Command, type Destination, type Recent, SearchScope } from "../commandScope";
 import { type Api, request, useRead } from "../host";
@@ -178,16 +178,17 @@ export function CommandSearch({
           if (entry.object && (!entry.kind || entry.kind === "page") && !map.has(entry.object)) {
             map.set(entry.object, { href, appId: application.id, appLabel });
           }
-          for (const settingType of entry.settings ?? []) {
+          for (const setting of entry.settings ?? []) {
+            const settingType = setting.type;
             if (!map.has(settingType)) map.set(settingType, { href, appId: application.id, appLabel });
             const settingEntity = entityMap.get(settingType);
             if (settingEntity) {
-              const settingLabel = t(settingEntity.plural || settingEntity.title);
-              const settingHref = `${href}#${encodeURIComponent(settingType)}`;
+              const settingLabel = t(setting.label);
+              const settingHref = settingsHref(href, settingType);
               if (!seenHref.has(settingHref)) {
                 seenHref.add(settingHref);
                 list.push({
-                  href,
+                  href: settingHref,
                   label: settingLabel,
                   subtitle: `${appLabel} · ${label}`,
                   appId: application.id,

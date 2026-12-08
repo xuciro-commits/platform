@@ -3,7 +3,7 @@ import { open, property, edit, signIn, submit } from "./support";
 import { selectPackage } from "./package-inputs";
 
 test.describe.serial("publisher tenant", () => {
-test("publisher tenant: a master data package installs under Admin → Master data instead of the application rail", async ({ page }) => {
+test("publisher tenant: master data packages share one entry for authorized members", async ({ page }) => {
 
   await signIn(page, "admin-1 · publisher");
 
@@ -21,12 +21,22 @@ test("publisher tenant: a master data package installs under Admin → Master da
   await expect(wizard).toBeHidden({ timeout: 30_000 });
 
   await page.goto("/");
-  await open(page, "Admin", "Master data");
+  await page.getByRole("link", { name: "Master data", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/master-data\/overview$/);
   const list = page.getByRole("main", { name: "Master data", exact: true });
   await expect(list.getByRole("link", { name: "Units", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Units of measure", exact: true })).toHaveCount(0);
   await list.getByRole("link", { name: "Units", exact: true }).click();
+  await expect(page).toHaveURL(/#uom\.unit$/);
   await expect(page.getByRole("main").getByText("kg", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Master data", exact: true }).first()).toHaveAttribute("aria-current", "page");
+  await page.goto("/admin/master-data");
+  await expect(page).toHaveURL(/\/master-data\/overview$/);
+  await signIn(page, "user-1 · publisher");
+  await page.getByRole("link", { name: "Master data", exact: true }).first().click();
+  await expect(page.getByRole("main", { name: "Master data", exact: true }).getByRole("link", { name: "Organizations", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Admin", exact: true })).toHaveCount(0);
+  await signIn(page, "admin-1 · publisher");
 
   await open(page, "Delivery", "Marketplace");
   await page.getByRole("combobox", { name: "Kind filter", exact: true }).click();
@@ -35,7 +45,7 @@ test("publisher tenant: a master data package installs under Admin → Master da
   await expect(card).toContainText("Master data package");
   await expect(page.getByRole("listitem").filter({ hasText: "Application package" })).toHaveCount(0);
   await card.click();
-  await expect(page.getByRole("dialog").getByText("Listed under Admin → Master data; it adds no application to the rail.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog").getByText("Appears in the shared Master data center; no separate app is added.", { exact: true })).toBeVisible();
 });
 
 test("publisher tenant: projects lays its tasks on the Gantt chart and hours logged against a task add up on it", async ({ page }) => {

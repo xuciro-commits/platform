@@ -1,4 +1,5 @@
 import type { Api } from "./host";
+import { iconOf } from "./pages/icons";
 import type { IconType } from "@astryxdesign/core/Icon";
 import {
   AdjustmentsHorizontalIcon,
@@ -69,7 +70,7 @@ import {
   WrenchScrewdriverIcon,
 } from "@heroicons/react/24/outline";
 
-export type NavItem = { id: string; label: string; icon: IconType; kind?: "page" | "dashboard" | "report" | "note"; object?: string; description?: string; body?: string; report?: string; settings?: string[] };
+export type NavItem = { id: string; href?: string; label: string; icon: IconType; kind?: "page" | "dashboard" | "report" | "note"; object?: string; description?: string; body?: string; report?: string; settings?: { type: string; label: string; description?: string }[] };
 export type NavGroup = { id: string; title: string; collapsed?: boolean; items: NavItem[] };
 export type NavSection = { id?: string; title: string; collapsed?: boolean; items: NavItem[]; groups?: NavGroup[] };
 
@@ -80,7 +81,7 @@ export type RailGroup = "start" | "installed" | "build" | "run" | "manage";
 
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "settings";
 export const settingsItemId = (title?: string) => `settings-${slug(title || "settings")}`;
-export type App = { id: string; label: string; icon: IconType; badge?: boolean; group: RailGroup; sections: NavSection[]; dashboard?: Api.DashboardBlock[]; packageId?: string; hasDemo?: boolean; surface?: string };
+export type App = { id: string; label: string; description?: string; icon: IconType; badge?: boolean; group: RailGroup; sections: NavSection[]; dashboard?: Api.DashboardBlock[]; packageId?: string; hasDemo?: boolean; surface?: string };
 
 export const apps: App[] = [
   {
@@ -289,10 +290,6 @@ export const apps: App[] = [
         ],
       },
       {
-        title: "Data",
-        items: [{ id: "master-data", label: "Master data", icon: ArchiveBoxIcon }],
-      },
-      {
         title: "Access",
         items: [
           { id: "access-requests", label: "Access requests", icon: InboxIcon },
@@ -345,5 +342,95 @@ export function locate(path: string, available: App[] = apps) {
 
 export function pathOf(app: App, item?: NavItem) {
   const fallback = app.sections.flatMap((section) => sectionItems(section))[0];
-  return `/${app.id}/${(item ?? fallback).id}`;
+  const entry = item ?? fallback;
+  return entry.href ?? `/${app.id}/${entry.id}`;
+}
+
+function menuEntries(entries: Api.ApplicationPage[] | undefined, entities: Api.EntityInfo[]): NavItem[] {
+  return (entries ?? []).flatMap((page): NavItem[] => {
+    if (page.kind === "note") {
+      return [{ id: page.name, label: page.title, icon: DocumentTextIcon, kind: "note", body: page.body }];
+    }
+    if (page.kind === "dashboard") {
+      return [{ id: page.name || "dashboard", label: page.title || "Dashboard", icon: ChartPieIcon, kind: "dashboard" }];
+    }
+    if (page.kind === "report" && page.object) {
+      return [{ id: page.name, label: page.title, icon: ChartBarIcon, kind: "report", object: page.object, report: page.report }];
+    }
+    if (!page.object) return [];
+    return [{
+      id: page.name,
+      label: page.title,
+      icon: iconOf(entities.find((entity) => entity.type === page.object)?.icon, RectangleGroupIcon),
+      kind: "page",
+      object: page.object,
+      description: page.description,
+    }];
+  });
+}
+
+export function installedApps(views: Api.ApplicationView[], entities: Api.EntityInfo[]): App[] {
+  return views.flatMap((view) => {
+    const sections = (view.menu ?? []).flatMap((group, index): NavSection[] => {
+      if (group.layout === "settings") {
+        const settings = (group.entries ?? []).flatMap((page) => page.object ? [{ type: page.object, label: page.title || page.name, description: page.description }] : []);
+        const id = settingsItemId(group.title);
+        return settings.length ? [{ id, title: "", items: [{ id, label: group.title || "Settings", icon: Cog6ToothIcon, settings }] }] : [];
+      }
+      const items = menuEntries(group.entries, entities);
+      const groups = (group.groups ?? []).flatMap((sub, subIndex): NavGroup[] => {
+        const subItems = menuEntries(sub.entries, entities);
+        if (subItems.length === 0) return [];
+        return [{ id: sub.id || subItems[0]?.id || `${group.id || index}-${subIndex}`, title: sub.title || "Pages", collapsed: sub.collapsed, items: subItems }];
+      });
+      return items.length || groups.length
+        ? [{ id: group.id || items[0]?.id || groups[0]?.id || `section-${index}`, title: group.title || "Pages", collapsed: group.collapsed, items, groups: groups.length ? groups : undefined }]
+        : [];
+    });
+    if (!sections.length) return [];
+    const seenReports = new Set(sections.flatMap((section) => sectionItems(section)).filter((entry) => entry.kind === "report").map((entry) => `${entry.object}:${entry.report}`));
+    const appObjects = Array.from(new Set(sections.flatMap((section) => sectionItems(section)).flatMap((entry) => entry.object ? [entry.object] : [])));
+    const declaredReports: NavItem[] = appObjects.flatMap((objectType) => {
+      const entity = entities.find((candidate) => candidate.type === objectType);
+      const reports = (entity?.view as { reports?: { name: string; title?: string }[] } | undefined)?.reports ?? [];
+      return reports.flatMap((rep): NavItem[] => {
+        if (!rep.name || seenReports.has(`${objectType}:${rep.name}`)) return [];
+        seenReports.add(`${objectType}:${rep.name}`);
+        return [{ id: `${objectType}--${rep.name}`, label: rep.title || rep.name, icon: ChartBarIcon, kind: "report", object: objectType, report: rep.name }];
+      });
+    });
+    if (declaredReports.length > 0) sections.push({ id: "reports", title: "Reports", items: declaredReports });
+    const allItems = sections.flatMap((section) => sectionItems(section));
+    const hasDashboardEntry = allItems.some((page) => page.id === "dashboard" || page.kind === "dashboard");
+    const dashboard = view.dashboard?.length ? view.dashboard : undefined;
+    if (dashboard && !hasDashboardEntry) {
+      sections[0].items = [{ id: "dashboard", label: "Dashboard", icon: ChartPieIcon, kind: "dashboard" }, ...sections[0].items];
+    }
+    const id = view.name || view.app;
+    const builtinIcon = id === "build" ? WrenchScrewdriverIcon : undefined;
+    return [{ id, label: view.title, description: view.description, icon: view.icon ? iconOf(view.icon, RectangleGroupIcon) : (builtinIcon ?? RectangleGroupIcon), badge: !view.icon && !builtinIcon, group: "installed", sections, dashboard, packageId: view.package, hasDemo: view.hasDemo, surface: view.surface }];
+  });
+}
+
+
+export const MASTER_DATA_PATH = "/master-data/overview";
+export const settingsHref = (href: string, type: string) => `${href}#${encodeURIComponent(type)}`;
+
+// The center is a projection of authorized package menus, not an installed package or a second set of records.
+export function masterDataCenter(installed: App[]): App {
+  return {
+    id: "master-data", label: "Master data", description: "Shared records from the master data available in this workspace.", icon: ArchiveBoxIcon, group: "installed",
+    sections: [
+      { id: "overview", title: "", items: [{ id: "overview", label: "Overview", icon: Squares2X2Icon }] },
+      ...installed.filter((app) => app.surface === "master-data").map((app) => ({
+        id: app.id, title: app.label,
+        items: app.sections.flatMap(sectionItems).map((item) => ({ ...item, id: `${app.id}/${item.id}`, href: pathOf(app, item) })),
+      })),
+    ],
+  };
+}
+
+export function navigationApps(installed: App[], canManage = false): App[] {
+  const center = masterDataCenter(installed);
+  return [...(canManage || center.sections.length > 1 ? [center] : []), ...installed.filter((app) => app.surface !== "master-data")];
 }

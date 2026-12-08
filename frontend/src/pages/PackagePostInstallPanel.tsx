@@ -12,6 +12,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useMemo, useState } from "react";
 import { type Api, reread, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
+import { MASTER_DATA_PATH } from "../apps";
+import { kindPlace } from "./PackageCard";
 import { navigate } from "../router";
 
 const styles = stylex.create({
@@ -46,22 +48,22 @@ export function destinationOf(view: Api.PackageView): { label: string; href: str
   if (view.kind === "master-data") {
     return {
       label: t("Open master data"),
-      href: "/admin/master-data",
-      hint: t("Listed under Admin → Master data; it adds no application to the rail."),
+      href: MASTER_DATA_PATH,
+      hint: kindPlace(view.kind),
     };
   }
   if (view.kind === "capability") {
     return {
       label: t("Configure capability"),
       href: "/admin/capabilities",
-      hint: t("Bind an implementation under Admin → Capabilities; applications that use it then show its actions."),
+      hint: kindPlace(view.kind),
     };
   }
   if (view.kind === "extension") {
     return {
       label: t("Manage roles"),
       href: "/admin/members",
-      hint: t("Adds fields, actions or views inside the application it extends."),
+      hint: kindPlace(view.kind),
     };
   }
   if (space) {

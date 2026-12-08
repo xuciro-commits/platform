@@ -154,7 +154,7 @@ export function AppRail({
   };
   const of = (group: RailGroup) =>
     apps
-      .filter((app) => app.group === group && app.surface !== "master-data")
+      .filter((app) => app.group === group)
       .map((app) =>
         link(app, app.badge ? <EntityAvatar name={t(app.label)} size="sm" shape="square" /> : <Icon icon={app.icon} />),
       );

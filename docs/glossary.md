@@ -118,7 +118,7 @@
 | Person | 人 | 组织里的一个人类；账号可以登录为某人 | 管理 |
 | Facet | 附属对象 | 包用 `extends` 挂在下层名词（人、地点、当事人）上的一组自己的字段，经 `base` 一对一 | architecture |
 | Application package | 应用包 | 一个业务场景的对象、动作、页面与流程；进应用轨 | architecture |
-| Master data package | 主数据包 | 多个应用共用的名词与参考数据（当事人、区划、计量单位）；不进应用轨 | architecture |
+| Master data package | 主数据包 | 多个应用共用的名词与参考数据（当事人、区划、计量单位）；统一汇入主数据中心 | architecture |
 | Capability package | 能力包 | 带能力契约或它的实现；入口只在声明了 `uses` 的应用里 | architecture |
 | Extension package | 扩展包 | 只给一个应用加字段、动作、流程或视图；与客户扩展同一机制，随包交付 | architecture |
 | Platform feature | 平台特性 | 每个类型都有、由界面运行时给的能力（评论、附件、打印预览）；不是包 | architecture |
@@ -143,7 +143,7 @@
 | Grace period | 宽限期 | 删除后能恢复的 30 天；期间不能登录、不能写，数据保留 | 运营 |
 | Workspace export | 导出包 | 工作区的已接受日志、引用的包制品与带摘要的清单；不含凭据 | 运营 |
 | Host operator | 宿主运营 | 管理全部租户的人：开通、暂停、套餐、告警 | 运营 |
-| Contribution slot | 贡献位 | 界面上允许别的包放入口的位置：记录页动作菜单、“管理 → 主数据” | frontend |
+| Contribution slot | 贡献位 | 界面上允许别的包放入口的位置：记录页动作菜单、“主数据”中心 | frontend |
 | Marketplace | 市场 | 列出可安装的产品版本，按种类、行业与业务领域筛选 | 交付 |
 | Package directory | 产品包目录 | 提供获批的固定版本及制品，由目录工作区管理 | 交付 |
 | Package listing application | 上架申请 | 等待目录工作区决定是否上架的固定版本与原始文件 | 交付 |

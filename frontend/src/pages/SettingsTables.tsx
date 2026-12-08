@@ -14,9 +14,10 @@ import { createReorderable } from "@astryxdesign/core";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { ArchiveBoxIcon, Cog6ToothIcon, PlusIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { type Api, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
+import { useHash } from "../router";
 import { ActionDialog } from "./ActionDialog";
 import { useAct } from "./act";
 import { type Described, describe, numeric } from "./describe";
@@ -187,13 +188,19 @@ export function SettingsTables({ title, types }: { title: string; types: string[
   const entities = useRead<Api.EntityInfo[]>("/v1/entities");
   const actions = useRead<Api.Action[]>("/v1/actions");
   const [closed, setClosed] = useState<Set<string>>(() => new Set());
+  const hash = useHash();
+  const focused = types.find((type) => hash === `#${encodeURIComponent(type)}`);
+  useEffect(() => {
+    if (focused) setClosed((previous) => new Set([...previous].filter((type) => type !== focused)));
+  }, [focused]);
   const groups = useMemo(() => {
     if (entities.status !== "ready" || actions.status !== "ready") return [];
-    return types.flatMap((type) => {
+    const ordered = focused ? [focused, ...types.filter((type) => type !== focused)] : types;
+    return ordered.flatMap((type) => {
       const entity = entities.data.find((candidate) => candidate.type === type);
       return entity ? [describe(entity, actions.data)] : [];
     });
-  }, [entities, actions, types]);
+  }, [entities, actions, types, focused]);
   const allOpen = closed.size === 0;
   return (
     <Layout
