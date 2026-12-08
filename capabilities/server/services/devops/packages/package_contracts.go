@@ -89,7 +89,7 @@ func (d *Owner) activeDescriptors(index *protocol.PackageIndex) (map[string]plat
 }
 
 func (d *Owner) PackageContractStatus(id, version string) ([]protocol.PackageContractStatus, error) {
-	index, err := d.packageIndex()
+	index, err := d.packageIndexFor(id, version, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -216,7 +216,7 @@ func ResolveOnboardingPlan(ctx context.Context, resolver publication.Resolver, t
 	}
 
 	var steps []OnboardingStep
-	resolved := map[string]bool{}
+	resolved := map[string]string{}
 	visiting := map[string]bool{}
 
 	findLocal := func(id, version, constraint string) (platform.PackageDescriptor, bool) {
@@ -264,7 +264,10 @@ func ResolveOnboardingPlan(ctx context.Context, resolver publication.Resolver, t
 
 	var resolveOne func(id, version, constraint, explicitURL, explicitSha string) error
 	resolveOne = func(id, version, constraint, explicitURL, explicitSha string) error {
-		if id != "" && resolved[id] {
+		if selected, found := resolved[id]; id != "" && found {
+			if version != "" && version != selected || constraint != "" && !packagedesc.PackageVersionMatches(selected, constraint) {
+				return fmt.Errorf("Required package %s@%s conflicts with selected version %s", id, constraint, selected)
+			}
 			return nil
 		}
 		if id != "" && visiting[id] {
@@ -282,7 +285,7 @@ func ResolveOnboardingPlan(ctx context.Context, resolver publication.Resolver, t
 						return err
 					}
 				}
-				resolved[local.ID] = true
+				resolved[local.ID] = local.Version
 				steps = append(steps, OnboardingStep{
 					ID:      local.ID,
 					Version: local.Version,
@@ -296,6 +299,7 @@ func ResolveOnboardingPlan(ctx context.Context, resolver publication.Resolver, t
 				return fmt.Errorf("Required package %s is unavailable in the marketplace catalog", cmp.Or(id, version))
 			}
 			explicitURL, explicitSha = remote.URL, remote.Sha256
+			version = remote.Version
 		}
 		preview, err := Inspect(ctx, resolver, tenant, runtimeprotocol.PackageInspectRequest{
 			URL:            explicitURL,
@@ -308,7 +312,13 @@ func ResolveOnboardingPlan(ctx context.Context, resolver publication.Resolver, t
 		if id != "" && desc.ID != id {
 			return fmt.Errorf("Inspected package %s does not match requested %s", desc.ID, id)
 		}
-		if resolved[desc.ID] {
+		if version != "" && desc.Version != version || constraint != "" && !packagedesc.PackageVersionMatches(desc.Version, constraint) {
+			return fmt.Errorf("Inspected package %s@%s does not satisfy requested version", desc.ID, desc.Version)
+		}
+		if selected, found := resolved[desc.ID]; found {
+			if selected != desc.Version {
+				return fmt.Errorf("Required package %s conflicts with selected version %s", desc.ID, selected)
+			}
 			return nil
 		}
 		visiting[desc.ID] = true
@@ -319,7 +329,7 @@ func ResolveOnboardingPlan(ctx context.Context, resolver publication.Resolver, t
 				return err
 			}
 		}
-		resolved[desc.ID] = true
+		resolved[desc.ID] = desc.Version
 		steps = append(steps, OnboardingStep{
 			ID:      desc.ID,
 			Version: desc.Version,

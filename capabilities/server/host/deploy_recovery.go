@@ -7,6 +7,7 @@ import (
 	runtimekernel "platformserver/kernel"
 	"platformserver/kernel/records"
 	persistence "platformserver/kernel/store"
+	"platformserver/services/devops/packages"
 	controlowner "platformserver/services/security/control"
 	"reflect"
 	"time"
@@ -22,7 +23,20 @@ func (t *Tenant) recoveryComplete(started time.Time) error {
 		}
 	}
 	t.flowArtifactRecoveryComplete(started)
+	t.checkRecoveredPackageArtifacts()
 	return nil
+}
+
+func (t *Tenant) checkRecoveredPackageArtifacts() {
+	if t.IdentityOwner == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	// Package file failure must remain repairable by the administrator; do not quarantine all business records.
+	if err := packages.CheckPackageArtifacts(ctx, t.ID, t.IdentityOwner.PackageState(), t.files()); err != nil {
+		log.Printf("tenant %s: package artifact integrity: %v", t.ID, err)
+	}
 }
 
 func (d *Deployment) tenantRestore(ctx context.Context, t *Tenant, j Journals, code string, restored map[string]int64, fresh map[string]bool) runtimekernel.TenantRestore {
@@ -95,6 +109,7 @@ func (d *Deployment) retryTenant(ctx context.Context, journal Journals, registry
 		},
 		Prepare: func() {
 			fresh.tenantPorts = old.tenantPorts
+			fresh.Files = old.files()
 			fresh.Store = journal
 		},
 		Recover: fresh.recoverEntries,
@@ -104,14 +119,17 @@ func (d *Deployment) retryTenant(ctx context.Context, journal Journals, registry
 			}
 			return fresh.Processes.Check()
 		},
-		Project:          func() (*records.SQLProjection, error) { return d.project(ctx, journal, fresh) },
-		Capture:          fresh.Snapshot,
-		Compatibility:    fresh.snapshotCompatibility,
-		RecoveryComplete: fresh.flowArtifactRecoveryComplete,
-		Migrate:          func() error { return fresh.MigrateRuntimeState(ctx, journal, nil, fresh.runtimeOwners()) },
-		Attach:           func() { fresh.AttachJournal(context.Background(), journal) },
-		Deactivate:       func() error { return fresh.deactivateOwners(fresh.desiredDisabledOwners()) },
-		Replace:          func() error { return registry.Replace(id, old, fresh) },
+		Project:       func() (*records.SQLProjection, error) { return d.project(ctx, journal, fresh) },
+		Capture:       fresh.Snapshot,
+		Compatibility: fresh.snapshotCompatibility,
+		RecoveryComplete: func(started time.Time) {
+			fresh.flowArtifactRecoveryComplete(started)
+			fresh.checkRecoveredPackageArtifacts()
+		},
+		Migrate:    func() error { return fresh.MigrateRuntimeState(ctx, journal, nil, fresh.runtimeOwners()) },
+		Attach:     func() { fresh.AttachJournal(context.Background(), journal) },
+		Deactivate: func() error { return fresh.deactivateOwners(fresh.desiredDisabledOwners()) },
+		Replace:    func() error { return registry.Replace(id, old, fresh) },
 	}.Run(ctx, recoveryStarted)
 	if err != nil {
 		return err

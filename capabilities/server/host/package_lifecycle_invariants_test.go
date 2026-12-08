@@ -78,7 +78,7 @@ func TestInvariantK9PackageRetireAndReinstallPreserveData(t *testing.T) {
 	}
 	submit(packages.SchemaPackageImport, map[string]any{"id": descriptor.ID, "digest": inspected.Digest})
 	// A recorded offer can be lost or damaged independently of the accepted directory.
-	// Reject unrelated inspections/imports with the exact culprit, then restore by reviewing identical bytes.
+	// Unrelated offers remain inspectable; the damaged identity cannot be replaced until its exact bytes are restored.
 	other := descriptor
 	other.ID, other.Namespace = "another-package", "anotherpackage"
 	otherOffer, err := target.InspectPackage(t.Context(), protocol.PackageInspectRequest{Content: platform.Raw(other)})
@@ -96,13 +96,31 @@ func TestInvariantK9PackageRetireAndReinstallPreserveData(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := "imported package lifecycle@1.0.0"
-		if _, err = target.InspectPackage(t.Context(), protocol.PackageInspectRequest{Content: platform.Raw(other)}); err == nil || !strings.Contains(err.Error(), want) {
-			t.Fatalf("%s offer: inspection must identify the broken source: %v", damage, err)
+		if _, err = target.InspectPackage(t.Context(), protocol.PackageInspectRequest{Content: platform.Raw(other)}); err != nil {
+			t.Fatalf("%s offer: unrelated inspection blocked: %v", damage, err)
+		}
+		next := descriptor
+		next.Version = "2.0.0"
+		if _, err := target.InspectPackage(t.Context(), protocol.PackageInspectRequest{Content: platform.Raw(next)}); err != nil {
+			t.Fatalf("healthy new version blocked: %v", err)
+		}
+		dependent := other
+		dependent.Requires = []string{descriptor.ID + "@" + descriptor.Version}
+		if _, err := target.InspectPackage(t.Context(), protocol.PackageInspectRequest{Content: platform.Raw(dependent)}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("%s offer: dependent package must be blocked: %v", damage, err)
+		}
+		if err := packages.CheckPackageArtifacts(t.Context(), target.ID, target.IdentityOwner.PackageState(), target.files()); err == nil {
+			t.Fatalf("%s offer: recovery audit did not detect damage", damage)
+		}
+		changed := descriptor
+		changed.Title = "different content"
+		if _, err = target.InspectPackage(t.Context(), protocol.PackageInspectRequest{Content: platform.Raw(changed)}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("%s offer: changed content must not replace unavailable historical version: %v", damage, err)
 		}
 		s := target.submission(packages.SchemaPackageImport, protocol.PackageType, other.ID, map[string]any{"id": other.ID, "digest": otherOffer.Digest})
 		s.Authority, s.PrincipalId = "platform", admin.ID
-		if _, refusal := target.Submit(admin, s, invariantClock); refusal == nil || !strings.Contains(refusal.Message, want) {
-			t.Fatalf("%s offer: import must identify the broken source: %+v", damage, refusal)
+		if _, refusal := target.Submit(admin, s, invariantClock); refusal != nil {
+			t.Fatalf("%s offer: unrelated import blocked: %v", damage, refusal)
 		}
 		repaired, err := target.InspectPackage(t.Context(), protocol.PackageInspectRequest{Content: platform.Raw(descriptor)})
 		if err != nil || repaired.Digest != inspected.Digest {
@@ -111,6 +129,11 @@ func TestInvariantK9PackageRetireAndReinstallPreserveData(t *testing.T) {
 		if _, err := target.InspectPackage(t.Context(), protocol.PackageInspectRequest{Content: platform.Raw(other)}); err != nil {
 			t.Fatalf("%s offer: unrelated inspection still blocked after recovery: %v", damage, err)
 		}
+	}
+	otherRemove := target.submission(packages.SchemaPackageRemoveSource, protocol.PackageType, other.ID, map[string]any{"id": other.ID, "digest": otherOffer.Digest})
+	otherRemove.Authority, otherRemove.PrincipalId = "platform", admin.ID
+	if _, refusal := target.Submit(admin, otherRemove, invariantClock); refusal != nil {
+		t.Fatal(refusal.Message)
 	}
 	prep, prepErr := target.PackagePreparation(t.Context(), admin, descriptor.ID, descriptor.Version, invariantClock)
 	if prepErr != nil || len(prep.Applications) != 1 {
@@ -122,6 +145,42 @@ func TestInvariantK9PackageRetireAndReinstallPreserveData(t *testing.T) {
 		t.Fatalf("installing over the tenant's own invariantproject must be refused, got %#v", refusal)
 	}
 	submit(packages.SchemaPackageInstall, map[string]any{"id": descriptor.ID, "version": descriptor.Version, "namespace": "lifecycle"})
+	// A warmed descriptor/view cache cannot make a missing retained artifact look valid.
+	if _, _, err := target.PackageOwner.PreparationBlueprint(descriptor.ID, descriptor.Version); err != nil {
+		t.Fatal(err)
+	}
+	_ = target.App("platform").(interface{ PackageViews() []protocol.PackageView }).PackageViews()
+	sealedKey := packages.ArtifactKey(target.ID, descriptor.ID, descriptor.Version)
+	rc, _, err := target.files().Get(t.Context(), sealedKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealedRaw, err := io.ReadAll(rc)
+	rc.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := target.files().Delete(t.Context(), sealedKey); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := target.PackageOwner.PreparationBlueprint(descriptor.ID, descriptor.Version); err == nil {
+		t.Fatal("cached descriptor concealed missing artifact")
+	}
+	brokenViews := target.App("platform").(interface{ PackageViews() []protocol.PackageView }).PackageViews()
+	broken := packages.FindView(brokenViews, descriptor.ID, descriptor.Version)
+	if broken == nil || broken.Precheck.OK || len(broken.Plan.Problems) == 0 {
+		t.Fatalf("list concealed missing artifact: %+v", broken)
+	}
+	if err := target.files().Put(t.Context(), sealedKey, sealedRaw, "application/json"); err != nil {
+		t.Fatal(err)
+	}
+	state := target.IdentityOwner.PackageState()
+	heldCopy := *state.Packages[descriptor.ID]
+	heldCopy.Retained = append(slices.Clone(heldCopy.Retained), protocol.RetainedArtifact{Version: descriptor.Version, Digest: "sha256:" + strings.Repeat("0", 64)})
+	state.Packages[descriptor.ID] = &heldCopy
+	if _, _, err := packages.CollectWorkspaceArtifacts(t.Context(), target.ID, state, nil, target.files()); err == nil {
+		t.Fatal("export accepted conflicting artifact digests")
+	}
 	if info, ok := target.Entity("lifecycle.alpha"); !ok || !slices.Equal(info.View, defaultView) {
 		t.Fatalf("package installation lost the default view: %s", info.View)
 	}

@@ -47,7 +47,7 @@ func (s *MemoryFiles) Get(_ context.Context, key string) (io.ReadCloser, int64, 
 	defer s.mu.Unlock()
 	b, ok := s.m[key]
 	if !ok {
-		return nil, 0, fmt.Errorf("file %s not stored", key)
+		return nil, 0, fmt.Errorf("file not stored: %w", fs.ErrNotExist)
 	}
 	return io.NopCloser(bytes.NewReader(b)), int64(len(b)), nil
 }
@@ -121,14 +121,25 @@ func (s *s3Files) Put(ctx context.Context, key string, data []byte, contentType 
 func (s *s3Files) Get(ctx context.Context, key string) (io.ReadCloser, int64, error) {
 	o, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, objectReadError(err)
 	}
 	info, err := o.Stat()
 	if err != nil {
 		o.Close()
-		return nil, 0, err
+		return nil, 0, objectReadError(err)
 	}
 	return o, info.Size, nil
+}
+
+func objectReadError(err error) error {
+	switch minio.ToErrorResponse(err).Code {
+	case "NoSuchKey", "NoSuchObject", "NotFound":
+		return fmt.Errorf("object not found: %w", fs.ErrNotExist)
+	case "AccessDenied", "InvalidAccessKeyId", "SignatureDoesNotMatch":
+		return fmt.Errorf("object access denied: %w", fs.ErrPermission)
+	default:
+		return err
+	}
 }
 
 func (s *s3Files) Exists(ctx context.Context, key string) bool {

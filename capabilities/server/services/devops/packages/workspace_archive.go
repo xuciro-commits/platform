@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -117,53 +118,84 @@ func ComputeProjectionDigests(store *records.Store) (string, string, error) {
 	return recDigest, balDigest, nil
 }
 
-func CollectWorkspaceArtifacts(ctx context.Context, tenant string, state runtimeprotocol.PackageState, listings []ListingApplication, files platform.FileStore) ([]runtimeprotocol.WorkspaceArtifactRef, map[string][]byte, error) {
-	refs := []runtimeprotocol.WorkspaceArtifactRef{}
-	blobs := map[string][]byte{}
-	readRequired := func(key, wantDigest string) error {
-		if _, dup := blobs[key]; dup {
-			return nil
-		}
-		if files == nil {
-			return fmt.Errorf("package file store is unavailable for %s", key)
-		}
-		rc, _, err := files.Get(ctx, key)
-		if err != nil || rc == nil {
-			return fmt.Errorf("referenced package artifact %s is missing", key)
-		}
-		raw, readErr := io.ReadAll(io.LimitReader(rc, MaxPackageImportBytes+1))
-		_ = rc.Close()
-		if readErr != nil || len(raw) == 0 || len(raw) > MaxPackageImportBytes {
-			return fmt.Errorf("referenced package artifact %s is unreadable", key)
-		}
-		sum := sha256.Sum256(raw)
-		hexSum := hex.EncodeToString(sum[:])
-		if wantDigest != "" && "sha256:"+hexSum != strings.ToLower(strings.TrimSpace(wantDigest)) {
-			return fmt.Errorf("referenced package artifact %s digest changed", key)
-		}
-		blobs[key] = raw
-		return nil
-	}
+type packageArtifactRef struct{ key, digest string }
+
+func packageArtifactRefs(tenant string, state runtimeprotocol.PackageState) []packageArtifactRef {
+	refs := []packageArtifactRef{}
 	for _, id := range slices.Sorted(maps.Keys(state.Packages)) {
 		held := state.Packages[id]
 		if held == nil {
 			continue
 		}
 		if held.Artifact != "" {
-			if err := readRequired(ArtifactKey(tenant, held.ID, held.Version), held.Artifact); err != nil {
-				return nil, nil, err
-			}
+			refs = append(refs, packageArtifactRef{ArtifactKey(tenant, held.ID, held.Version), held.Artifact})
 		}
 		for _, ret := range held.Retained {
 			if ret.Digest != "" {
-				if err := readRequired(ArtifactKey(tenant, held.ID, ret.Version), ret.Digest); err != nil {
-					return nil, nil, err
-				}
+				refs = append(refs, packageArtifactRef{ArtifactKey(tenant, held.ID, ret.Version), ret.Digest})
 			}
 		}
 	}
 	for _, digest := range slices.Sorted(maps.Keys(state.Sources)) {
-		if err := readRequired(OfferKey(tenant, digest), digest); err != nil {
+		refs = append(refs, packageArtifactRef{OfferKey(tenant, digest), digest})
+	}
+	return refs
+}
+
+func readVerifiedPackageArtifact(ctx context.Context, files platform.FileStore, key, wantDigest string) ([]byte, error) {
+	if files == nil {
+		return nil, fmt.Errorf("package file store is unavailable for %s", key)
+	}
+	rc, _, err := files.Get(ctx, key)
+	if err != nil || rc == nil {
+		return nil, fmt.Errorf("referenced package artifact %s is missing or unreadable", key)
+	}
+	defer rc.Close()
+	raw, readErr := io.ReadAll(io.LimitReader(rc, MaxPackageImportBytes+1))
+	if readErr != nil || len(raw) == 0 || len(raw) > MaxPackageImportBytes {
+		return nil, fmt.Errorf("referenced package artifact %s is unreadable", key)
+	}
+	sum := sha256.Sum256(raw)
+	if wantDigest != "" && "sha256:"+hex.EncodeToString(sum[:]) != strings.ToLower(strings.TrimSpace(wantDigest)) {
+		return nil, fmt.Errorf("referenced package artifact %s digest changed", key)
+	}
+	return raw, nil
+}
+
+// Audit all accepted package references without modifying the tenant or its artifacts.
+func CheckPackageArtifacts(ctx context.Context, tenant string, state runtimeprotocol.PackageState, files platform.FileStore) error {
+	var problems []error
+	for _, ref := range packageArtifactRefs(tenant, state) {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(append(problems, err)...)
+		}
+		if _, err := readVerifiedPackageArtifact(ctx, files, ref.key, ref.digest); err != nil {
+			problems = append(problems, err)
+		}
+	}
+	return errors.Join(problems...)
+}
+
+func CollectWorkspaceArtifacts(ctx context.Context, tenant string, state runtimeprotocol.PackageState, listings []ListingApplication, files platform.FileStore) ([]runtimeprotocol.WorkspaceArtifactRef, map[string][]byte, error) {
+	refs := []runtimeprotocol.WorkspaceArtifactRef{}
+	blobs := map[string][]byte{}
+	readRequired := func(key, wantDigest string) error {
+		if raw, dup := blobs[key]; dup {
+			sum := sha256.Sum256(raw)
+			if wantDigest != "" && "sha256:"+hex.EncodeToString(sum[:]) != strings.ToLower(strings.TrimSpace(wantDigest)) {
+				return fmt.Errorf("referenced package artifact %s has conflicting digests", key)
+			}
+			return nil
+		}
+		raw, err := readVerifiedPackageArtifact(ctx, files, key, wantDigest)
+		if err != nil {
+			return err
+		}
+		blobs[key] = raw
+		return nil
+	}
+	for _, ref := range packageArtifactRefs(tenant, state) {
+		if err := readRequired(ref.key, ref.digest); err != nil {
 			return nil, nil, err
 		}
 	}

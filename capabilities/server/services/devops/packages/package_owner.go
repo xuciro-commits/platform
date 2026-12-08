@@ -215,11 +215,6 @@ func BlueprintCandidate(resolver publication.Resolver, b platform.PackageBluepri
 
 func (d *Owner) sealedPackageDescriptor(id, version, artifact string) (platform.PackageDescriptor, error) {
 	key := [3]string{id, version, artifact}
-	if artifact != "" {
-		if hit, ok := d.cache.loadSealed(key); ok {
-			return hit, nil
-		}
-	}
 	raw, err := d.host.GetPackageArtifact(ArtifactKey(d.tenant, id, version))
 	if err != nil {
 		return platform.PackageDescriptor{}, err
@@ -227,6 +222,9 @@ func (d *Owner) sealedPackageDescriptor(id, version, artifact string) (platform.
 	sealed := sha256.Sum256(raw)
 	if "sha256:"+hex.EncodeToString(sealed[:]) != artifact {
 		return platform.PackageDescriptor{}, fmt.Errorf("the retained package descriptor content differs")
+	}
+	if hit, ok := d.cache.loadSealed(key); ok {
+		return hit, nil
 	}
 	var descriptor platform.PackageDescriptor
 	if json.Unmarshal(raw, &descriptor) != nil || descriptor.ID != id || descriptor.Version != version {
@@ -662,7 +660,7 @@ func (d *Owner) decide(c platform.Caller, s *pb.Submission) (func(*pb.ChangeReco
 			d.packages[p.ID] = &copy
 		}, nil
 	}
-	index, indexErr := d.packageIndex()
+	index, indexErr := d.packageIndexFor(p.ID, p.Version, nil)
 	if indexErr != nil {
 		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "The package index cannot be read: {reason}", indexErr.Error())
 	}
@@ -826,6 +824,25 @@ func (d *Owner) decide(c platform.Caller, s *pb.Submission) (func(*pb.ChangeReco
 	}, nil
 }
 
+// Cached metadata may only be served while all installed and retained artifacts still verify.
+func (d *Owner) packageViewArtifactsHealthy() bool {
+	for _, held := range d.packagesOf() {
+		if held.Artifact != "" {
+			if _, err := d.sealedPackageDescriptor(held.ID, held.Version, held.Artifact); err != nil {
+				return false
+			}
+		}
+		for _, ret := range held.Retained {
+			if ret.Digest != "" {
+				if _, err := d.sealedPackageDescriptor(held.ID, ret.Version, ret.Digest); err != nil {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
 func (d *Owner) PackageViews() []protocol.PackageView {
 	d.mu.Lock()
 	bound := d.index
@@ -847,7 +864,7 @@ func (d *Owner) PackageViews() []protocol.PackageView {
 		}
 	}
 	cacheKey := ""
-	if indexErr == nil {
+	if indexErr == nil && d.packageViewArtifactsHealthy() {
 		cacheKey = d.viewsFingerprint(dirStamp, bound)
 		if cached, ok := d.cache.loadViews(cacheKey); ok {
 			return cached
@@ -867,9 +884,9 @@ func (d *Owner) PackageViews() []protocol.PackageView {
 			continue
 		}
 		pre := d.precheck(descriptor, index)
-		if indexErr != nil {
+		if err := catalogueErrorFor(index, indexErr, descriptor.ID, descriptor.Version, &descriptor); err != nil {
 			pre.OK = false
-			pre.Problems = append(pre.Problems, indexErr.Error())
+			pre.Problems = append(pre.Problems, err.Error())
 		}
 		view := protocol.PackageView{Descriptor: descriptor, Precheck: pre, Plan: d.installationPlan(descriptor, index), Source: "index", Space: Space(descriptor)}
 		if product, found := products[descriptor.ID+"@"+descriptor.Version]; found {
@@ -892,10 +909,29 @@ func (d *Owner) PackageViews() []protocol.PackageView {
 			previous, found := latestRetained(held.Retained)
 			view.Rollback = held.State == "active" && direction != 0 && found && previous.Version == descriptor.Version
 			view.Removal = d.packageRemoval(descriptor.ID)
+			if err := d.verifyPackageVersion(descriptor, held); err != nil {
+				view.Precheck.OK = false
+				view.Plan.Problems = append(view.Plan.Problems, err.Error())
+				view.Update, view.Downgrade, view.Rollback = false, false, false
+			}
 		}
 		out = append(out, view)
 		listed[descriptor.ID+"@"+descriptor.Version] = true
 	}
+	d.mu.Lock()
+	for digest, source := range d.packageSources {
+		key := source.ID + "@" + source.Version
+		if listed[key] || installed[source.ID] != nil && installed[source.ID].Version == source.Version {
+			continue
+		}
+		err := catalogueErrorFor(index, indexErr, source.ID, source.Version, nil)
+		if err == nil {
+			continue
+		}
+		out = append(out, protocol.PackageView{Descriptor: platform.PackageDescriptor{ID: source.ID, Version: source.Version, Title: source.ID}, Source: "imported", Origin: source.Origin, SourceDigest: digest, Precheck: protocol.Precheck{ID: source.ID, Version: source.Version, Problems: []string{err.Error()}}, Plan: protocol.PackageInstallPlan{Problems: []string{err.Error()}}})
+		listed[key] = true
+	}
+	d.mu.Unlock()
 	for _, held := range installed {
 		if listed[held.ID+"@"+held.Version] {
 			continue
@@ -911,7 +947,12 @@ func (d *Owner) PackageViews() []protocol.PackageView {
 		}
 		sealedIndex := &protocol.PackageIndex{Directory: index.Directory, Packages: slices.Clone(index.Packages)}
 		sealedIndex.Packages = append(sealedIndex.Packages, descriptor)
+		problems := pre.Problems
 		pre = d.precheck(descriptor, sealedIndex)
+		if len(problems) > 0 {
+			pre.OK = false
+			pre.Problems = append(pre.Problems, problems...)
+		}
 		copy := *held
 		out = append(out, protocol.PackageView{Descriptor: descriptor, Installed: &copy, Precheck: pre, Plan: d.installationPlan(descriptor, sealedIndex), Source: "installed", Removal: d.packageRemoval(held.ID)})
 	}
@@ -1007,7 +1048,7 @@ func (d *Owner) resolveIndexForLookup() (*protocol.PackageIndex, string, *protoc
 
 func (d *Owner) PackageViewFor(id, version string) (*protocol.PackageView, error) {
 	bound, dirStamp, index, indexErr := d.resolveIndexForLookup()
-	if indexErr == nil {
+	if indexErr == nil && d.packageViewArtifactsHealthy() {
 		if cached, ok := d.cache.loadViews(d.viewsFingerprint(dirStamp, bound)); ok {
 			return FindView(cached, id, version), nil
 		}
@@ -1016,9 +1057,9 @@ func (d *Owner) PackageViewFor(id, version string) (*protocol.PackageView, error
 	held := installed[id]
 	if descriptor, found := packagedesc.Find(index, id, version); found && descriptor.Blueprint != nil {
 		pre := d.precheck(descriptor, index)
-		if indexErr != nil {
+		if err := catalogueErrorFor(index, indexErr, descriptor.ID, descriptor.Version, &descriptor); err != nil {
 			pre.OK = false
-			pre.Problems = append(pre.Problems, indexErr.Error())
+			pre.Problems = append(pre.Problems, err.Error())
 		}
 		view := protocol.PackageView{Descriptor: descriptor, Precheck: pre, Plan: d.installationPlan(descriptor, index), Source: "index", Space: Space(descriptor)}
 		if d.host != nil {
@@ -1046,6 +1087,11 @@ func (d *Owner) PackageViewFor(id, version string) (*protocol.PackageView, error
 			previous, ok := latestRetained(held.Retained)
 			view.Rollback = held.State == "active" && direction != 0 && ok && previous.Version == descriptor.Version
 			view.Removal = d.packageRemoval(descriptor.ID)
+			if err := d.verifyPackageVersion(descriptor, held); err != nil {
+				view.Precheck.OK = false
+				view.Plan.Problems = append(view.Plan.Problems, err.Error())
+				view.Update, view.Downgrade, view.Rollback = false, false, false
+			}
 		}
 		single := []protocol.PackageView{view}
 		withKinds(single)
@@ -1054,9 +1100,11 @@ func (d *Owner) PackageViewFor(id, version string) (*protocol.PackageView, error
 	if held != nil && held.Version == version {
 		descriptor := platform.PackageDescriptor{ID: held.ID, Version: held.Version, Title: held.Title, Namespace: held.Namespace, Contributions: held.Contributions}
 		if held.Artifact != "" {
-			if sealed, err := d.sealedPackageDescriptor(held.ID, held.Version, held.Artifact); err == nil {
-				descriptor = sealed
+			sealed, err := d.sealedPackageDescriptor(held.ID, held.Version, held.Artifact)
+			if err != nil {
+				return nil, err
 			}
+			descriptor = sealed
 		}
 		sealedIndex := &protocol.PackageIndex{Directory: index.Directory, Packages: append(slices.Clone(index.Packages), descriptor)}
 		cp := *held
@@ -1092,7 +1140,7 @@ func (d *Owner) PackageViewFor(id, version string) (*protocol.PackageView, error
 
 func (d *Owner) ReviewViews(id, version string) ([]protocol.PackageView, *protocol.PackageView) {
 	bound, dirStamp, index, indexErr := d.resolveIndexForLookup()
-	if indexErr == nil {
+	if indexErr == nil && d.packageViewArtifactsHealthy() {
 		if cached, ok := d.cache.loadViews(d.viewsFingerprint(dirStamp, bound)); ok {
 			return cached, FindView(cached, id, version)
 		}
@@ -1116,7 +1164,7 @@ func (d *Owner) ReviewViews(id, version string) ([]protocol.PackageView, *protoc
 				desc = sealed
 			}
 		}
-		if desc.ID == "" {
+		if desc.ID == "" && held.Artifact == "" {
 			if foundDesc, ok := packagedesc.Find(index, pkgID, held.Version); ok {
 				desc = foundDesc
 			}

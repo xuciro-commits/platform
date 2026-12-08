@@ -96,7 +96,7 @@ export function PackageImportWizard({
     : [];
 
   const hasAutoDeps = dependencies.steps.length > 0 && dependencies.unresolved.length === 0;
-  const hasBlockingPrecheck = (preview?.precheck.problems?.length ?? 0) > 0 && !hasAutoDeps;
+  const hasBlockingPrecheck = dependencies.unresolved.length > 0 || ((preview?.precheck.problems?.length ?? 0) > 0 && !hasAutoDeps);
   const canInstallDeps = dependencies.steps.every((dep) => (dep.action === "upgrade" ? Boolean(upgradeAction) : Boolean(installAction)));
 
   const steps: WizardStep[] = [
@@ -165,6 +165,9 @@ export function PackageImportWizard({
     setBusy(true);
     setError("");
     setProgress("");
+    setPreview(undefined);
+    setDependencies(emptyDependencies);
+    setImported(false);
     if (override) {
       setSourceMode("url");
       setUrl(override.url);
@@ -203,7 +206,7 @@ export function PackageImportWizard({
   };
 
   const importCandidate = async () => {
-    if (!preview || !importAction) return;
+    if (!preview || !importAction || hasBlockingPrecheck) return;
     setBusy(true);
     setError("");
     setProgress("");
@@ -380,7 +383,7 @@ export function PackageImportWizard({
             </VStack>
           )}
           {hasBlockingPrecheck && (
-            <Banner status="error" title={t("This version cannot be used as it stands")} description={preview.precheck.problems!.join(" · ")} />
+            <Banner status="error" title={t("This version cannot be used as it stands")} description={[...(preview.precheck.problems ?? []), ...dependencies.unresolved].join(" · ")} />
           )}
           <MetadataList columns="single" label={{ position: "start", width: 140 }}>
             <MetadataListItem label={t("Title")}>

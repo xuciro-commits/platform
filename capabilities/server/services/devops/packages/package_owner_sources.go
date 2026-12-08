@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 
 	"slices"
@@ -60,10 +62,13 @@ func (d *Owner) decidePackageSource(_ platform.Caller, s *pb.Submission) (func(*
 		return func(*pb.ChangeRecord) { delete(d.packageSources, input.Digest) }, nil
 	}
 	offer, err := d.Offer(input.Digest)
-	if err != nil || offer.Descriptor.ID != input.ID {
+	if err != nil {
+		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "The package index cannot be read: {reason}", err.Error())
+	}
+	if offer.Descriptor.ID != input.ID {
 		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "The reviewed package does not match this request")
 	}
-	index, err := d.packageIndex()
+	index, err := d.packageIndexFor(input.ID, offer.Descriptor.Version, &offer.Descriptor)
 	if err != nil {
 		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "The package index cannot be read: {reason}", err.Error())
 	}
@@ -85,6 +90,87 @@ func (d *Owner) decidePackageSource(_ platform.Caller, s *pb.Submission) (func(*
 	}, nil
 }
 
+type catalogueFault struct {
+	id, version string
+	err         error
+}
+type catalogueFaults []catalogueFault
+
+func (f catalogueFaults) Error() string {
+	problems := make([]string, 0, len(f))
+	for _, fault := range f {
+		problems = append(problems, fault.err.Error())
+	}
+	return strings.Join(problems, "; ")
+}
+
+// Only known candidate identities can be isolated. A broken directory itself remains fatal.
+// Follow only versions satisfying each requirement; an unversioned root remains conservative.
+func catalogueErrorFor(index *runtimeprotocol.PackageIndex, err error, id, version string, candidate *platform.PackageDescriptor) error {
+	if err == nil {
+		return nil
+	}
+	var faults catalogueFaults
+	if !errors.As(err, &faults) {
+		return err
+	}
+	type requirement struct{ id, version, constraint string }
+	if candidate != nil {
+		version = candidate.Version
+	}
+	pending := []requirement{{id: id, version: version}}
+	seen := map[requirement]bool{}
+	blocked := map[int]bool{}
+	for len(pending) > 0 {
+		next := pending[0]
+		pending = pending[1:]
+		if seen[next] {
+			continue
+		}
+		seen[next] = true
+		matches := func(v string) bool {
+			if next.version != "" {
+				return v == next.version
+			}
+			return next.constraint == "" || packagedesc.PackageVersionMatches(v, next.constraint)
+		}
+		for i, f := range faults {
+			if f.id == next.id && matches(f.version) {
+				blocked[i] = true
+			}
+		}
+		add := func(p platform.PackageDescriptor) {
+			for _, r := range p.Requires {
+				need, c := packagedesc.PackageDependency(r)
+				pending = append(pending, requirement{id: need, constraint: c})
+			}
+		}
+		if candidate != nil && candidate.ID == next.id && matches(candidate.Version) {
+			add(*candidate)
+		}
+		for _, p := range index.Packages {
+			if p.ID == next.id && matches(p.Version) {
+				add(p)
+			}
+		}
+	}
+	var out catalogueFaults
+	for i, f := range faults {
+		if blocked[i] {
+			out = append(out, f)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func (d *Owner) packageIndexFor(id, version string, candidate *platform.PackageDescriptor) (*runtimeprotocol.PackageIndex, error) {
+	index, err := d.packageIndex()
+	return index, catalogueErrorFor(index, err, id, version, candidate)
+}
+
 func (d *Owner) sourceIndex(index *runtimeprotocol.PackageIndex) (*runtimeprotocol.PackageIndex, error) {
 	out := &runtimeprotocol.PackageIndex{Directory: index.Directory, Packages: slices.Clone(index.Packages)}
 	appendDescriptor := func(descriptor platform.PackageDescriptor) error {
@@ -99,10 +185,11 @@ func (d *Owner) sourceIndex(index *runtimeprotocol.PackageIndex) (*runtimeprotoc
 		out.Packages = append(out.Packages, descriptor)
 		return nil
 	}
+	var problems catalogueFaults
 	if d.host != nil {
 		for _, version := range d.host.ProductVersions() {
 			if err := appendDescriptor(version.Descriptor); err != nil {
-				return index, err
+				problems = append(problems, catalogueFault{version.Descriptor.ID, version.Descriptor.Version, err})
 			}
 		}
 	}
@@ -116,13 +203,15 @@ func (d *Owner) sourceIndex(index *runtimeprotocol.PackageIndex) (*runtimeprotoc
 	for _, source := range sources {
 		offer, err := d.Offer(source.Digest)
 		if err != nil {
-			return index, fmt.Errorf("imported package %s@%s: %w", source.ID, source.Version, err)
+			problems = append(problems, catalogueFault{source.ID, source.Version, fmt.Errorf("imported package %s@%s: %w", source.ID, source.Version, err)})
+			continue
 		}
 		if offer.Descriptor.ID != source.ID || offer.Descriptor.Version != source.Version || offer.Origin != source.Origin {
-			return index, fmt.Errorf("imported package %s@%s does not match its recorded source", source.ID, source.Version)
+			problems = append(problems, catalogueFault{source.ID, source.Version, fmt.Errorf("imported package %s@%s does not match its recorded source", source.ID, source.Version)})
+			continue
 		}
 		if err := appendDescriptor(offer.Descriptor); err != nil {
-			return index, err
+			problems = append(problems, catalogueFault{source.ID, source.Version, err})
 		}
 	}
 	slices.SortFunc(out.Packages, func(a, b platform.PackageDescriptor) int {
@@ -131,6 +220,9 @@ func (d *Owner) sourceIndex(index *runtimeprotocol.PackageIndex) (*runtimeprotoc
 		}
 		return packagedesc.ComparePackageVersions(a.Version, b.Version)
 	})
+	if len(problems) > 0 {
+		return out, problems
+	}
 	return out, nil
 }
 
@@ -171,7 +263,7 @@ func (d *Owner) PreparationBlueprint(id, version string) (platform.PackageBluepr
 			return blueprint, heldCopy, err
 		}
 	}
-	if index, err := d.packageIndex(); err == nil {
+	if index, err := d.packageIndexFor(id, version, nil); err == nil {
 		if descriptor, found := packagedesc.Find(index, id, version); found && descriptor.Blueprint != nil {
 			return *descriptor.Blueprint, heldCopy, nil
 		}
@@ -213,7 +305,7 @@ func (d *Owner) packageDependents(id string) []string {
 			descriptor, err = d.sealedPackageDescriptor(other, held.Version, held.Artifact)
 		} else {
 			var index *runtimeprotocol.PackageIndex
-			index, err = d.packageIndex()
+			index, err = d.packageIndexFor(other, held.Version, nil)
 			if err == nil {
 				var found bool
 				descriptor, found = packagedesc.Find(index, other, held.Version)
@@ -294,11 +386,16 @@ type Catalog interface {
 }
 
 func (d *Owner) Precheck(p platform.PackageDescriptor) (runtimeprotocol.Precheck, error) {
-	index, err := d.packageIndex()
+	index, err := d.packageIndexFor(p.ID, p.Version, &p)
 	if err != nil {
 		return runtimeprotocol.Precheck{}, err
 	}
 	if current, found := packagedesc.Find(index, p.ID, p.Version); found {
+		before, _ := json.Marshal(current)
+		after, _ := json.Marshal(p)
+		if !bytes.Equal(before, after) {
+			return runtimeprotocol.Precheck{}, fmt.Errorf("A package version cannot be replaced; publish a new version")
+		}
 		p = current
 	}
 	return d.precheck(p, index), nil
@@ -311,7 +408,14 @@ func (d *Owner) Offer(digest string) (runtimeprotocol.Offer, error) {
 	}
 	raw, err := d.host.GetPackageArtifact(OfferKey(d.tenant, digest))
 	if err != nil {
-		return offer, fmt.Errorf("The reviewed package is unavailable; inspect it again")
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return offer, fmt.Errorf("The reviewed package is unavailable; inspect it again")
+		case errors.Is(err, fs.ErrPermission):
+			return offer, fmt.Errorf("Package file storage access was denied")
+		default:
+			return offer, fmt.Errorf("Package file storage could not be read")
+		}
 	}
 	sum := sha256.Sum256(raw)
 	if "sha256:"+hex.EncodeToString(sum[:]) != digest {

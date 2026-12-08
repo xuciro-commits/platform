@@ -88,7 +88,7 @@ start_host() {
   local db_url="$1"
   local started
   started="$(python3 -c 'import time; print(int(time.time() * 1000))')"
-  "$binary" -addr "127.0.0.1:${api_port}" -tenants "$work/tenants.json" -database "$db_url" -project -snapshot-every=10 >"$work/server.log" 2>&1 &
+  "$binary" -addr "127.0.0.1:${api_port}" -tenants "$work/tenants.json" -database "$db_url" -files "file://${work}/files" -allow-loopback-packages -project -snapshot-every=10 >"$work/server.log" 2>&1 &
   server_pid=$!
   for _ in $(seq 1 200); do
     if curl --max-time 2 -fsS "http://127.0.0.1:${api_port}/healthz" >/dev/null 2>&1; then

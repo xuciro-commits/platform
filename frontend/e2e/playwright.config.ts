@@ -35,6 +35,7 @@ let child = null;
 let stopping = false;
 let restarting = false;
 let queue = Promise.resolve();
+const supervisorParent = process.ppid;
 
 function startHost(snapshotEvery) {
   return measure("测试宿主启动与健康检查", () => startHostProcess(snapshotEvery));
@@ -81,7 +82,8 @@ async function stopHost() {
   try {
     const exited = once(proc, "exit");
     proc.kill("SIGTERM");
-    const [code, signal] = await exited;
+    const deadline = setTimeout(() => proc.kill("SIGKILL"), 10_000);
+    const [code, signal] = await exited.finally(() => clearTimeout(deadline));
     if (code !== 0) {
       throw new Error(\`host exited with code \${code ?? signal}:\\n\${readFileSync(logFile, "utf8").slice(-4000)}\`);
     }
@@ -128,14 +130,16 @@ const control = createServer((req, res) => {
   });
 });
 
-for (const sig of ["SIGINT", "SIGTERM"]) {
-  process.on(sig, () => {
-    if (stopping) return;
-    stopping = true;
-    control.close();
-    stopHost().finally(() => process.exit(0));
-  });
+function shutdown() {
+  if (stopping) return;
+  stopping = true;
+  clearInterval(parentWatch);
+  control.close();
+  stopHost().then(() => process.exit(0), error => { console.error(error); process.exit(1); });
 }
+const parentWatch = setInterval(() => { if (process.ppid !== supervisorParent || supervisorParent === 1) shutdown(); }, 1000);
+parentWatch.unref();
+for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, shutdown);
 
 await new Promise((resolve) => control.listen(${controlPort}, "127.0.0.1", resolve));
 await startHost();
@@ -165,7 +169,8 @@ export default defineConfig({
   use: { baseURL: page, locale: "en-US", channel: "chrome", trace: "retain-on-failure", video: process.env.TRUNK_KEEP_EVIDENCE === "1" ? "on" : "off", actionTimeout: 10_000 },
   webServer: [
     {
-      command: `node "${work}/supervisor.mjs"`,
+      command: `exec node "${work}/supervisor.mjs"`,
+      gracefulShutdown: { signal: "SIGTERM", timeout: 15_000 },
       cwd: `${root}capabilities/server`,
       url: `${host}/healthz`,
       timeout: 360_000,

@@ -98,10 +98,10 @@ func (d *Deployment) restoreRuntimeSelections(ctx context.Context, journal Journ
 						after, afterErr := fresh.snapshotCompatibility()
 						return err == nil && afterErr == nil && reflect.DeepEqual(before, after) && old.services.KernelModule.StateFormat == fresh.services.KernelModule.StateFormat
 					},
-					Adopt:      func() { fresh.tenantPorts = old.tenantPorts },
+					Adopt:      func() { fresh.tenantPorts = old.tenantPorts; fresh.Files = old.files() },
 					Recover:    fresh.recoverEntries,
 					Migrate:    func() error { return fresh.MigrateRuntimeState(ctx, journal, nil, fresh.runtimeOwners()) },
-					Attach:     func() { fresh.AttachJournal(ctx, journal) },
+					Attach:     func() { fresh.AttachJournal(ctx, journal); fresh.checkRecoveredPackageArtifacts() },
 					Deactivate: func() error { return fresh.deactivateOwners(fresh.desiredDisabledOwners()) },
 				}, nil
 			},

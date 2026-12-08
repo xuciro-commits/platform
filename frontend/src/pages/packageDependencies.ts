@@ -1,4 +1,4 @@
-import type { Api } from "../host";
+import { type Api, reasonOf } from "../host";
 import { compareVersions } from "./PackageCard";
 
 export type ResolvedDependency = {
@@ -106,25 +106,29 @@ export async function resolvePackageDependencies(
 
   const steps: ResolvedDependency[] = [];
   const unresolved: string[] = [];
-  const resolvedIds = new Set<string>([descriptor.id]);
+  const resolvedVersions = new Map<string, string>();
   const visiting = new Set<string>([descriptor.id]);
 
   const visit = async (requires: string[] | undefined) => {
     for (const requirement of requires ?? []) {
       const { id, constraint } = parseDependency(requirement);
-      if (!id || resolvedIds.has(id)) continue;
-      if (visiting.has(id)) {
+      if (!id || visiting.has(id)) {
         unresolved.push(requirement);
+        continue;
+      }
+      const chosen = resolvedVersions.get(id);
+      if (chosen !== undefined) {
+        if (!matchesVersionConstraint(chosen, constraint)) unresolved.push(requirement);
         continue;
       }
       const installed = installedById.get(id);
       if (installed && installed.state === "active" && matchesVersionConstraint(installed.version, constraint)) {
-        resolvedIds.add(id);
+        resolvedVersions.set(id, installed.version);
         continue;
       }
       visiting.add(id);
       const localMatch = localViews
-        .filter((view) => view.descriptor.id === id && matchesVersionConstraint(view.descriptor.version, constraint))
+        .filter((view) => view.descriptor.id === id && view.descriptor.blueprint && matchesVersionConstraint(view.descriptor.version, constraint))
         .sort((a, b) => compareVersions(b.descriptor.version, a.descriptor.version))[0];
       if (localMatch) {
         await visit(localMatch.descriptor.requires);
@@ -138,7 +142,7 @@ export async function resolvePackageDependencies(
           source: "local",
           installedVersion: installed?.version,
         });
-        resolvedIds.add(id);
+        resolvedVersions.set(id, localMatch.descriptor.version);
         visiting.delete(id);
         continue;
       }
@@ -152,6 +156,11 @@ export async function resolvePackageDependencies(
       }
       try {
         const preview = await inspect({ url: remoteMatch.url, expectedSha256: remoteMatch.sha256 });
+        if (preview.descriptor.id !== id || preview.descriptor.version !== remoteMatch.version || !preview.digest || !matchesVersionConstraint(preview.descriptor.version, constraint)) {
+          unresolved.push(requirement);
+          visiting.delete(id);
+          continue;
+        }
         await visit(preview.descriptor.requires);
         steps.push({
           requirement,
@@ -166,9 +175,9 @@ export async function resolvePackageDependencies(
           source: "remote",
           installedVersion: installed?.version,
         });
-        resolvedIds.add(id);
-      } catch {
-        unresolved.push(requirement);
+        resolvedVersions.set(id, preview.descriptor.version);
+      } catch (problem) {
+        unresolved.push(`${requirement}: ${reasonOf(problem)}`);
       }
       visiting.delete(id);
     }

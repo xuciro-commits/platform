@@ -67,6 +67,14 @@ func (d *Deployment) restoreTenants(ctx context.Context, j Journals, code string
 	return nil
 }
 
+// A durable journal may retain references to package artifacts and business files.
+func (d *Deployment) checkFilePersistence() error {
+	if d.Profile != "lightweight" && (d.Database != "" || d.Storage != nil) && d.Files == "" {
+		return fmt.Errorf("persistent journal requires -files; in-memory files would be lost on restart")
+	}
+	return nil
+}
+
 func (d *Deployment) Serve(tenants ...*Tenant) (serveErr error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -83,6 +91,9 @@ func (d *Deployment) Serve(tenants ...*Tenant) (serveErr error) {
 	_ = resources.Track("background observers", runtimekernel.Drain(cancel, &background))
 	defer func() { serveErr = runtimekernel.CloseAll(&resources, serveErr) }()
 	if err := d.Validate(); err != nil {
+		return err
+	}
+	if err := d.checkFilePersistence(); err != nil {
 		return err
 	}
 	signer, done, err := d.Startup().Run(Now())

@@ -218,7 +218,7 @@ func (d *Owner) prerequisiteAssets(root platform.PackageDescriptor, index *proto
 }
 
 func (d *Owner) PackagePrerequisites(id, version string) ([]platform.ReleaseAsset, error) {
-	index, err := d.packageIndex()
+	index, err := d.packageIndexFor(id, version, nil)
 	if err != nil {
 		return nil, err
 	}
