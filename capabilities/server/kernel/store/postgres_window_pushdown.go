@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -29,6 +30,19 @@ func (b *sqlBuilder) textArg(s string) string {
 	return ref
 }
 
+func isSafeSQLKeyLiteral(s string) bool {
+	if len(s) == 0 || len(s) > 128 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
 func (b *sqlBuilder) jsonbLiteralOrArg(raw []byte) string {
 	s := string(raw)
 	if !strings.ContainsAny(s, "'\\") {
@@ -52,6 +66,44 @@ func (b *sqlBuilder) containsJSON(path []string, leaf any, inNot bool) string {
 	}
 	raw, _ := json.Marshal(obj)
 	return fmt.Sprintf("coalesce(query @> %s, false)", b.jsonbLiteralOrArg(raw))
+}
+
+func impliesNonEmptyText(p StatePredicate) ([]string, bool) {
+	if p.Kind != "text" || p.Nullable || p.EmptyIsNull || len(p.Path) == 0 {
+		return nil, false
+	}
+	switch p.Op {
+	case "=":
+		if len(p.Values) == 1 && p.Values[0] != "" {
+			return p.Path, true
+		}
+	case ">":
+		if len(p.Values) == 1 {
+			return p.Path, true
+		}
+	case ">=":
+		if len(p.Values) == 1 && p.Values[0] != "" {
+			return p.Path, true
+		}
+	case "in":
+		if len(p.Values) > 0 && !slices.Contains(p.Values, "") {
+			return p.Path, true
+		}
+	}
+	return nil, false
+}
+
+func isNonEmptyTextCheck(p StatePredicate, path []string) bool {
+	if p.Op == "!=" && p.Kind == "text" && !p.Nullable && !p.EmptyIsNull && len(p.Values) == 1 && p.Values[0] == "" {
+		return slices.Equal(p.Path, path)
+	}
+	if p.Op == "not" && len(p.Args) == 1 {
+		c := p.Args[0]
+		if c.Op == "=" && c.Kind == "text" && !c.Nullable && !c.EmptyIsNull && len(c.Values) == 1 && c.Values[0] == "" {
+			return slices.Equal(c.Path, path)
+		}
+	}
+	return false
 }
 
 func simplifyPredicate(p StatePredicate) (StatePredicate, error) {
@@ -85,13 +137,35 @@ func simplifyPredicate(p StatePredicate) (StatePredicate, error) {
 					continue
 				}
 			}
-			kept = append(kept, c)
+			if c.Op == p.Op {
+				kept = append(kept, c.Args...)
+			} else {
+				kept = append(kept, c)
+			}
 		}
 		if shortCircuit {
 			if p.Op == "and" {
 				return StatePredicate{Op: "false"}, nil
 			}
 			return StatePredicate{Op: "true"}, nil
+		}
+		if p.Op == "and" && len(kept) > 1 {
+			var nonEmptyPaths [][]string
+			for _, item := range kept {
+				if path, ok := impliesNonEmptyText(item); ok {
+					nonEmptyPaths = append(nonEmptyPaths, path)
+				}
+			}
+			if len(nonEmptyPaths) > 0 {
+				kept = slices.DeleteFunc(kept, func(item StatePredicate) bool {
+					for _, path := range nonEmptyPaths {
+						if isNonEmptyTextCheck(item, path) {
+							return true
+						}
+					}
+					return false
+				})
+			}
 		}
 		if len(kept) == 0 {
 			if p.Op == "and" {
@@ -116,6 +190,9 @@ func simplifyPredicate(p StatePredicate) (StatePredicate, error) {
 		}
 		if c.Op == "false" {
 			return StatePredicate{Op: "true"}, nil
+		}
+		if c.Op == "not" && len(c.Args) == 1 {
+			return c.Args[0], nil
 		}
 		return StatePredicate{Op: "not", Args: []StatePredicate{c}}, nil
 	case "overlaps":
@@ -190,9 +267,13 @@ func (b *sqlBuilder) scalarExpr(path []string, kind string, nullable, emptyIsNul
 	}
 	var rawText string
 	if len(path) == 2 && path[0] == "value" {
-		rawText = fmt.Sprintf("(_v.v ->> %s::text)", b.textArg(path[1]))
-	} else if len(path) > 2 && path[0] == "value" {
-		rawText = fmt.Sprintf("(_v.v #>> %s::text[])", b.arg(path[1:]))
+		if isSafeSQLKeyLiteral(path[1]) {
+			rawText = fmt.Sprintf("jsonb_extract_path_text(query, 'value', '%s')", path[1])
+		} else {
+			rawText = fmt.Sprintf("jsonb_extract_path_text(query, 'value', %s::text)", b.textArg(path[1]))
+		}
+	} else if len(path) == 3 && path[0] == "value" && isSafeSQLKeyLiteral(path[1]) && isSafeSQLKeyLiteral(path[2]) {
+		rawText = fmt.Sprintf("jsonb_extract_path_text(query, 'value', '%s', '%s')", path[1], path[2])
 	} else {
 		rawText = fmt.Sprintf("(query #>> %s::text[])", b.arg(path))
 	}
@@ -418,7 +499,7 @@ func stateWindowPushed(ctx context.Context, db stateQueries, tenant, typ string,
 	typeArg := b.arg(typ)
 	baseWhere := fmt.Sprintf(`tenant=%s and type=%s`, tenantArg, typeArg)
 	if !window.Archived {
-		baseWhere += ` and not coalesce((_v.v -> 'archived') = 'true'::jsonb, false)`
+		baseWhere += ` and not coalesce(query @> '{"value":{"archived":true}}'::jsonb, false)`
 	}
 	snapJoin := ""
 	if snapshot != nil {
@@ -427,7 +508,6 @@ func stateWindowPushed(ctx context.Context, db stateQueries, tenant, typ string,
 		baseWhere += fmt.Sprintf(" and snapshot_seq=%s", snapArg)
 		snapJoin = fmt.Sprintf(" and r.snapshot_seq=%s", snapArg)
 	}
-	fromTable := table + " cross join lateral (select query -> 'value' as v) _v"
 	if hasVis && vis.Op == "false" {
 		hiddenWhere := baseWhere
 		if flt.Op == "false" {
@@ -440,7 +520,7 @@ func stateWindowPushed(ctx context.Context, db stateQueries, tenant, typ string,
 			hiddenWhere += " and " + hiddenFilterSQL
 		}
 		var out StateWindowResult
-		query := fmt.Sprintf("select exists(select 1 from %s where %s)", fromTable, hiddenWhere)
+		query := fmt.Sprintf("select exists(select 1 from %s where %s)", table, hiddenWhere)
 		if err := db.QueryRow(ctx, query, b.args...).Scan(&out.Hidden); err != nil {
 			return out, err
 		}
@@ -478,12 +558,12 @@ func stateWindowPushed(ctx context.Context, db stateQueries, tenant, typ string,
 		if err != nil {
 			return StateWindowResult{}, err
 		}
-		hiddenExpr = fmt.Sprintf("exists(select 1 from %s where %s and not (%s))", fromTable, hiddenBaseWhere, visNegSQL)
+		hiddenExpr = fmt.Sprintf("exists(select 1 from %s where %s and not (%s))", table, hiddenBaseWhere, visNegSQL)
 		fullWhere += " and " + visPosSQL
 	}
 	if window.Limit == 0 {
 		var out StateWindowResult
-		query := fmt.Sprintf("select (select count(*) from %s where %s), %s", fromTable, fullWhere, hiddenExpr)
+		query := fmt.Sprintf("select (select count(*) from %s where %s), %s", table, fullWhere, hiddenExpr)
 		err := db.QueryRow(ctx, query, b.args...).Scan(&out.Total, &out.Hidden)
 		return out, err
 	}
@@ -513,9 +593,9 @@ func stateWindowPushed(ctx context.Context, db stateQueries, tenant, typ string,
 	}
 	var selectMatched string
 	if isIDSort {
-		selectMatched = fmt.Sprintf("select id from %s where %s", fromTable, fullWhere)
+		selectMatched = fmt.Sprintf("select id from %s where %s", table, fullWhere)
 	} else {
-		selectMatched = fmt.Sprintf("select id, %s as sk from %s where %s", sortExpr, fromTable, fullWhere)
+		selectMatched = fmt.Sprintf("select id, %s as sk from %s where %s", sortExpr, table, fullWhere)
 	}
 	if !includeRecords {
 		query := fmt.Sprintf(

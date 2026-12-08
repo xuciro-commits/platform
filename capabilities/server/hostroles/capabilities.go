@@ -51,23 +51,16 @@ func CapabilitiesOf(apps []platform.Service) Capabilities {
 	return CapabilitiesOfIDs(apps, nil)
 }
 
-func CapabilitiesOfIDs(apps []platform.Service, ids []string) Capabilities {
-	out := Capabilities{
-		States: map[string]platform.AcceptedStateApp{}, Inputs: map[string]platform.AcceptedInputApp{},
-		Assets: map[string]protocol.AssetLifecycleOwner{}, Answerers: map[string]platform.Answerer{},
-		Builders: map[string]build.ConstructionDrafts{}, Operations: map[string]runtimekernel.OperationOwner{},
-		SimulationFactories:  map[string]protocol.SimulationFactory{},
-		SimulationIdentities: map[string]protocol.SimulationIdentityFactory{}, SimulationOrganizations: map[string]protocol.SimulationOrganizationFactory{},
-		Observers: map[string]platform.Observer{}, Listeners: map[string]platform.Listener{}, Identity: map[string]platform.IdentityDirectory{},
-		IdentityOwners: map[string]controlowner.IdentityOwner{}, Directories: map[string]platform.Directory{}, Linkers: map[string]platform.Linker{},
-		Models: map[string]aigateway.Models{}, Training: map[string]protocol.AITrainingOwner{}, Tasks: map[string]platform.Tasks{},
-		Processes: map[string]automation.FlowProcesses{}, PackageOwners: map[string]packages.PreparationOwner{},
-		PackageCatalogs: map[string]packages.Catalog{}, IdentityProfiles: map[string]protocol.IdentityProfile{},
-		InputReceivers: map[string]platform.InputReceiver{}, RelationSources: map[string]protocol.LegacyRelationSource{},
-		FunctionAssets: map[string]platform.RetainedFunctionAssets{},
-		Agents:         map[string]protocol.AgentRuntime{}, Knowledge: map[string]platform.Glossary{},
-		Monitoring: map[string]*monitoring.Monitoring{},
+func setCap[V any](m *map[string]V, id string, v V) {
+	if *m == nil {
+		*m = map[string]V{id: v}
+		return
 	}
+	(*m)[id] = v
+}
+
+func CapabilitiesOfIDs(apps []platform.Service, ids []string) Capabilities {
+	var out Capabilities
 	useIDs := len(ids) == len(apps)
 	for i, app := range apps {
 		var id string
@@ -79,125 +72,138 @@ func CapabilitiesOfIDs(apps []platform.Service, ids []string) Capabilities {
 		}
 		switch owner := app.(type) {
 		case platform.AcceptedStateApp:
-			out.States[id] = owner
+			setCap(&out.States, id, owner)
 		}
 		switch owner := app.(type) {
 		case platform.AcceptedInputApp:
-			out.Inputs[id] = owner
+			setCap(&out.Inputs, id, owner)
 		}
 		switch owner := app.(type) {
 		case protocol.AssetLifecycleOwner:
-			out.Assets[id] = owner
+			setCap(&out.Assets, id, owner)
 		}
 		switch owner := app.(type) {
 		case platform.Answerer:
-			out.Answerers[id] = owner
+			setCap(&out.Answerers, id, owner)
 		}
 		switch owner := app.(type) {
 		case build.ConstructionDrafts:
-			out.Builders[id] = owner
+			setCap(&out.Builders, id, owner)
 		}
 		switch owner := app.(type) {
 		case runtimekernel.OperationOwner:
-			out.Operations[id] = owner
+			setCap(&out.Operations, id, owner)
 		}
 		switch owner := app.(type) {
 		case protocol.SimulationFactory:
-			out.SimulationFactories[id] = owner
+			setCap(&out.SimulationFactories, id, owner)
 		}
 		switch owner := app.(type) {
 		case protocol.SimulationIdentityFactory:
-			out.SimulationIdentities[id] = owner
+			setCap(&out.SimulationIdentities, id, owner)
 		}
 		switch owner := app.(type) {
 		case protocol.SimulationOrganizationFactory:
-			out.SimulationOrganizations[id] = owner
+			setCap(&out.SimulationOrganizations, id, owner)
 		}
 		switch owner := app.(type) {
 		case platform.Observer:
-			out.Observers[id] = owner
+			setCap(&out.Observers, id, owner)
 		}
 		switch owner := app.(type) {
 		case platform.Listener:
-			out.Listeners[id] = owner
+			setCap(&out.Listeners, id, owner)
 		}
 		switch owner := app.(type) {
 		case platform.IdentityDirectory:
-			out.Identity[id] = owner
+			setCap(&out.Identity, id, owner)
 		}
 		switch owner := app.(type) {
 		case controlowner.IdentityOwner:
-			out.IdentityOwners[id] = owner
+			setCap(&out.IdentityOwners, id, owner)
 		}
 		switch owner := app.(type) {
 		case platform.Directory:
-			out.Directories[id] = owner
+			setCap(&out.Directories, id, owner)
 		}
 		switch owner := app.(type) {
 		case platform.Linker:
-			out.Linkers[id] = owner
+			setCap(&out.Linkers, id, owner)
 		}
 		switch owner := app.(type) {
 		case aigateway.Models:
-			out.Models[id] = owner
+			setCap(&out.Models, id, owner)
 		}
 		switch owner := app.(type) {
 		case protocol.AITrainingOwner:
-			out.Training[id] = owner
+			setCap(&out.Training, id, owner)
 		}
 		switch owner := app.(type) {
 		case platform.Tasks:
-			out.Tasks[id] = owner
+			setCap(&out.Tasks, id, owner)
 		}
 		switch owner := app.(type) {
 		case automation.FlowProcesses:
-			out.Processes[id] = owner
+			setCap(&out.Processes, id, owner)
 		}
 		switch owner := app.(type) {
 		case packages.PreparationOwner:
-			out.PackageOwners[id] = owner
+			setCap(&out.PackageOwners, id, owner)
 		}
 		switch owner := app.(type) {
 		case packages.Catalog:
-			out.PackageCatalogs[id] = owner
+			setCap(&out.PackageCatalogs, id, owner)
 		}
 		switch owner := app.(type) {
 		case protocol.IdentityProfile:
-			out.IdentityProfiles[id] = owner
+			setCap(&out.IdentityProfiles, id, owner)
 		}
 		switch owner := app.(type) {
 		case platform.InputReceiver:
-			out.InputReceivers[id] = owner
+			setCap(&out.InputReceivers, id, owner)
 		}
 		switch owner := app.(type) {
 		case protocol.LegacyRelationSource:
-			out.RelationSources[id] = owner
+			setCap(&out.RelationSources, id, owner)
 		}
 		switch owner := app.(type) {
 		case platform.RetainedFunctionAssets:
-			out.FunctionAssets[id] = owner
+			setCap(&out.FunctionAssets, id, owner)
 		}
 		switch owner := app.(type) {
 		case protocol.AgentRuntime:
-			out.Agents[id] = owner
+			setCap(&out.Agents, id, owner)
 		}
 		switch owner := app.(type) {
 		case platform.Glossary:
-			out.Knowledge[id] = owner
+			setCap(&out.Knowledge, id, owner)
 		}
 		switch owner := app.(type) {
 		case *monitoring.Monitoring:
-			out.Monitoring[id] = owner
+			setCap(&out.Monitoring, id, owner)
 		}
 	}
 	return out
 }
 
 func UniqueOwner[T any](values map[string]T, active func(string) bool, role string) (string, T, error) {
+	if len(values) == 0 {
+		var zero T
+		return "", zero, nil
+	}
+	if len(values) == 1 {
+		for id, v := range values {
+			if active == nil || active(id) {
+				return id, v, nil
+			}
+			var zero T
+			return "", zero, nil
+		}
+	}
 	var found string
 	var out T
 	for _, id := range slices.Sorted(maps.Keys(values)) {
-		if !active(id) {
+		if active != nil && !active(id) {
 			continue
 		}
 		if found != "" {

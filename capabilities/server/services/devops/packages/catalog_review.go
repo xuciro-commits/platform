@@ -35,7 +35,9 @@ type ListingApplication struct {
 	Requires    []string `json:"requires,omitempty" field:"readonly,internal"`
 }
 
-func (d *Owner) ListingType() platform.RecordType { return listingRecordType() }
+var staticListingRecordType = listingRecordType()
+
+func (d *Owner) ListingType() platform.RecordType { return staticListingRecordType }
 
 func listingRecordType() platform.RecordType {
 	review := func(name, title, state, description string) platform.ActionType {
