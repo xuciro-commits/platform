@@ -452,14 +452,19 @@ func (j *Postgres) AppendAccepted(ctx context.Context, tenant string, e Entry, k
 		}
 		return nil, fmt.Errorf("journal: append to %s before reading its entries", tenant)
 	}
-	if write, done, err := j.appendInOneTrip(ctx, tenant, seq, e, identity.Scope, key, hash, read); done {
-		return write, err
+	write, preplanned, done, oneTripErr := j.appendInOneTrip(ctx, tenant, seq, e, identity.Scope, key, hash, read)
+	if done {
+		return write, oneTripErr
 	}
 	// Two round trips: the first locks the tenant, appends the journal entry and reads
 	// the prior rows; the state is derived from the journal's stored body, so SQL holds
 	// the bytes recovery replays, and the second round trip writes it and commits.
 	var fetchTypes, fetchIDs []string
-	if j.Delta != nil {
+	if preplanned != nil {
+		for _, r := range preplanned.Records {
+			fetchTypes, fetchIDs = append(fetchTypes, r.Type), append(fetchIDs, r.ID)
+		}
+	} else if j.Delta != nil {
 		if planned, planErr := j.Delta(e.Body); planErr == nil {
 			for _, r := range planned.Records {
 				fetchTypes, fetchIDs = append(fetchTypes, r.Type), append(fetchIDs, r.ID)
@@ -580,9 +585,10 @@ func (j *Postgres) AppendAccepted(ctx context.Context, tenant string, e Entry, k
 		committedDelta = &delta
 		span.AddEvent("storage.write_state")
 		var written map[[2]string]StateCurrent
-		priorRecords, written, err = j.writeStateInternal(ctx, conn, tenant, seq, delta, fetched, finish)
+		var writtenValues map[[2]string]valueTip
+		priorRecords, written, err = j.writeStateInternal(ctx, conn, tenant, seq, delta, fetched, finish, &writtenValues)
 		if err == nil {
-			j.rememberTips(tenant, seq, delta, written)
+			j.rememberTips(tenant, seq, delta, written, writtenValues)
 			j.totals.advance(tenant, seq, len(delta.Replacements), priorRecords, written)
 		}
 	} else {

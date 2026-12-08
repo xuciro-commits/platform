@@ -331,7 +331,7 @@ func (j *Postgres) writeState(ctx context.Context, tx stateTx, tenant string, po
 
 // writeStateInternal reads the prior rows unless the caller fetched them already,
 // and queues after's statements behind the state writes in the last batch.
-func (j *Postgres) writeStateInternal(ctx context.Context, tx stateTx, tenant string, position int64, d StateDelta, fetched map[[2]string]StateCurrent, after func(func(string, ...any) error) error) (priors, written map[[2]string]StateCurrent, err error) {
+func (j *Postgres) writeStateInternal(ctx context.Context, tx stateTx, tenant string, position int64, d StateDelta, fetched map[[2]string]StateCurrent, after func(func(string, ...any) error) error, valuesOut ...*map[[2]string]valueTip) (priors, written map[[2]string]StateCurrent, err error) {
 	type historyTip struct {
 		count int
 		head  string
@@ -491,10 +491,22 @@ func (j *Postgres) writeStateInternal(ctx context.Context, tx stateTx, tenant st
 			return nil, nil, err
 		}
 	}
+	recordValueTip := func(owner, key string, img []byte, owned bool) {
+		if len(valuesOut) > 0 && valuesOut[0] != nil {
+			if *valuesOut[0] == nil {
+				*valuesOut[0] = make(map[[2]string]valueTip, len(d.Values)+len(d.ValueUpdates))
+			}
+			if _, already := (*valuesOut[0])[[2]string{owner, key}]; already && !owned {
+				return
+			}
+			(*valuesOut[0])[[2]string{owner, key}] = newValueTip(img, position, owned)
+		}
+	}
 	for _, v := range d.Values {
 		if err := queue(`insert into runtime_values (tenant,owner,key,image,query,seq) values ($1,$2,$3,$4,$5::jsonb,$6) on conflict(tenant,owner,key) do update set image=excluded.image,query=excluded.query,seq=excluded.seq`, tenant, v.Owner, v.Key, []byte(v.Image), stateValueQueryJSON(v.Image), position); err != nil {
 			return nil, nil, err
 		}
+		recordValueTip(v.Owner, v.Key, v.Image, false)
 	}
 	if len(d.ValueUpdates) > 0 {
 		if err := flush(); err != nil {
@@ -513,6 +525,7 @@ func (j *Postgres) writeStateInternal(ctx context.Context, tx stateTx, tenant st
 		if _, err = tx.Exec(ctx, `update runtime_values set image=$4,query=$5::jsonb,seq=$6 where tenant=$1 and owner=$2 and key=$3`, tenant, update.Owner, update.Key, []byte(updated), stateValueQueryJSON(updated), position); err != nil {
 			return nil, nil, err
 		}
+		recordValueTip(update.Owner, update.Key, updated, true)
 	}
 	if err := j.queueUnique(queue, tenant, position, d.Unique); err != nil {
 		return nil, nil, err

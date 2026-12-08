@@ -88,6 +88,68 @@ func TestPostgresAppendInOneTripFallsBackOnStaleTips(t *testing.T) {
 		t.Fatalf("a refused append moved the tenant to %d (%v)", latest, err)
 	}
 	appendKey(6)
+
+	// Verify ValueUpdates also commit in one round trip and fall back cleanly when runtime_values changes out of band.
+	valTenant := tenant + "-values"
+	if _, err := j.Entries(ctx, valTenant, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.InitializeState(ctx, valTenant, 0, StateDelta{
+		Values: []StateValue{{Owner: "app-state", Key: "platform", Image: json.RawMessage(`{"n":0}`)}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	j.Delta = func(raw []byte) (StateDelta, error) {
+		id, err := benchmarkIdentity(raw)
+		add, _ := strconv.Atoi(id.Key)
+		return StateDelta{
+			ValueUpdates: []StateValueUpdate{{
+				Owner: "app-state",
+				Key:   "platform",
+				Apply: func(prior json.RawMessage) (json.RawMessage, error) {
+					var s struct {
+						N int `json:"n"`
+					}
+					if uErr := json.Unmarshal(prior, &s); uErr != nil {
+						return nil, uErr
+					}
+					s.N += add
+					return json.Marshal(s)
+				},
+			}},
+		}, err
+	}
+	baseOneTrip := j.committedInOneTrip.Load()
+	appendVal := func(seq int, key string, wantN int) {
+		t.Helper()
+		if _, err := j.AppendAccepted(ctx, valTenant, benchmarkEntry(valTenant, "submission", key, "h"), key, "h"); err != nil {
+			t.Fatal(err)
+		}
+		var raw []byte
+		if err := j.pool.QueryRow(ctx, `select image from runtime_values where tenant=$1 and owner='app-state' and key='platform'`, valTenant).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		if string(raw) != fmt.Sprintf(`{"n":%d}`, wantN) {
+			t.Fatalf("value seq %d: got %s, want {\"n\":%d}", seq, raw, wantN)
+		}
+	}
+	appendVal(1, "1", 1)
+	appendVal(2, "2", 3)
+	appendVal(3, "3", 6)
+	if got := j.committedInOneTrip.Load() - baseOneTrip; got != 2 {
+		t.Fatalf("value updates committed in one trip %d times, want 2", got)
+	}
+	if _, err := j.pool.Exec(ctx, `update runtime_values set image=$2 where tenant=$1 and owner='app-state' and key='platform'`, valTenant, []byte(`{"n":100}`)); err != nil {
+		t.Fatal(err)
+	}
+	appendVal(4, "4", 104)
+	if got := j.committedInOneTrip.Load() - baseOneTrip; got != 2 {
+		t.Fatalf("a stale prior value committed in one trip")
+	}
+	appendVal(5, "5", 109)
+	if got := j.committedInOneTrip.Load() - baseOneTrip; got != 3 {
+		t.Fatalf("value update one-trip did not resume after fallback refreshed tips: %d", got)
+	}
 }
 
 func TestTipsStayWithinTheirBounds(t *testing.T) {
