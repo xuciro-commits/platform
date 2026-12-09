@@ -266,8 +266,10 @@ func (b *Build) Manifest() platform.Manifest {
 
 func (b *Build) Interested(names []string, e platform.Event) bool {
 	_, _, continues := ontology.DataContinues(e)
+	_, _, _, _, _, seedMore := ontology.SeedContinues(e)
+	_, _, _, _, clearMore := ontology.ClearContinues(e)
 	_, _, _, people := ontology.PeopleSeeded(e)
-	return continues || people || ontology.FillsReference(names) || ontology.ReferenceContinues(e) || ontology.HandlesPackageDemo(names)
+	return continues || seedMore || clearMore || people || ontology.FillsReference(names) || ontology.ReferenceContinues(e) || ontology.HandlesPackageDemo(names)
 }
 
 func (b *Build) Handle(c platform.Caller, e platform.Event) *platform.Error {
@@ -276,9 +278,11 @@ func (b *Build) Handle(c platform.Caller, e platform.Event) *platform.Error {
 
 func (b *Build) Listen(c platform.Caller, e platform.Event, names []string, now time.Time) *platform.Error {
 	continuing, installData, continues := ontology.DataContinues(e)
+	seedPkg, seedInstaller, seedRunKey, seedRestore, seedStart, seedMore := ontology.SeedContinues(e)
+	clearPkg, clearInstaller, clearRunKey, clearIdx, clearMore := ontology.ClearContinues(e)
 	seeded, installer, peopleRestore, people := ontology.PeopleSeeded(e)
 	reference := ontology.FillsReference(names) || ontology.ReferenceContinues(e)
-	if !continues && !people && !reference && !ontology.HandlesPackageDemo(names) {
+	if !continues && !seedMore && !clearMore && !people && !reference && !ontology.HandlesPackageDemo(names) {
 		return nil
 	}
 	model := func(typ string) (reflect.Type, bool) {
@@ -292,11 +296,21 @@ func (b *Build) Listen(c platform.Caller, e platform.Event, names []string, now 
 	principal := e.Record.GetSubmission().GetPrincipalId()
 	if people {
 		principal = installer
+	} else if seedMore && seedInstaller != "" {
+		principal = seedInstaller
+	} else if clearMore && clearInstaller != "" {
+		principal = clearInstaller
 	}
 	member, _ := b.host.Member(principal)
 	pkgID := e.Record.GetSubmission().GetTarget().GetId()
 	if continues {
 		pkgID = continuing
+	}
+	if seedMore {
+		pkgID = seedPkg
+	}
+	if clearMore {
+		pkgID = clearPkg
 	}
 	if people {
 		pkgID = seeded
@@ -305,8 +319,8 @@ func (b *Build) Listen(c platform.Caller, e platform.Event, names []string, now 
 	if refSeed {
 		pkgID = refPkg
 	}
-	loadDemo := slices.Contains(names, "platform.package.load-demo") || peopleRestore
-	install := slices.Contains(names, "platform.package.install") || loadDemo || people || refInstall || installData
+	loadDemo := slices.Contains(names, "platform.package.load-demo") || peopleRestore || seedRestore
+	install := slices.Contains(names, "platform.package.install") || loadDemo || people || refInstall || installData || seedMore
 	switchPkg := refSeed && !refInstall || slices.ContainsFunc(names, func(name string) bool {
 		return slices.Contains([]string{"platform.package.upgrade", "platform.package.downgrade", "platform.package.rollback"}, name)
 	})
@@ -341,16 +355,25 @@ func (b *Build) Listen(c platform.Caller, e platform.Event, names []string, now 
 		return refusal
 	}
 	runKey := e.Record.GetChangeId()
+	if seedMore && seedRunKey != "" {
+		runKey = seedRunKey
+	} else if clearMore && clearRunKey != "" {
+		runKey = clearRunKey
+	}
 	if install || continues || switchPkg {
 		if seeds, ok := b.host.PackageSeed(pkgID); ok {
-			if refusal := ontology.FillSeed(seedCaller, lang, pkgID, seeds, install, loadDemo, runKey, now, model, seedSubmit); refusal != nil {
+			if refusal := ontology.FillSeed(seedCaller, lang, pkgID, seeds, install, loadDemo, runKey, seedStart, now, model, seedSubmit); refusal != nil {
 				return refusal
 			}
 		}
 	}
-	if slices.Contains(names, "platform.package.clear-demo") {
+	if slices.Contains(names, "platform.package.clear-demo") || clearMore {
+		fromIdx := -1
+		if clearMore {
+			fromIdx = clearIdx
+		}
 		if seeds, ok := b.host.PackageSeed(pkgID); ok {
-			if refusal := ontology.ClearSeed(seedCaller, pkgID, runKey, seeds, model, seedSubmit); refusal != nil {
+			if refusal := ontology.ClearSeed(seedCaller, pkgID, runKey, seeds, fromIdx, model, seedSubmit); refusal != nil {
 				return refusal
 			}
 		}

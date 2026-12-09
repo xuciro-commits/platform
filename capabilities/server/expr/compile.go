@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
+	"sync/atomic"
 )
 
 const (
@@ -13,15 +15,23 @@ const (
 	modeRecord
 )
 
+type programCacheKey struct {
+	mode   int
+	expr   string
+	schema string
+}
+
+const maxProgramCache = 8192
+
+var (
+	programCache      sync.Map
+	programCacheCount atomic.Int64
+)
+
 func Compile(e Expr, s Schema) (*Program, error) { return compile(e, s, modeStandard) }
 
 func CompileFrozenFormula(e Expr, s Schema) (*Program, error) { return compile(e, s, modeFrozen) }
 func compile(e Expr, s Schema, mode int) (*Program, error) {
-	nodes := 0
-	if _, err := check(e, s, "$", 0, &nodes, mode); err != nil {
-		return nil, err
-	}
-	raw, err := json.Marshal(e)
 	limit := MaxBytes
 	switch mode {
 	case modeFrozen:
@@ -29,11 +39,24 @@ func compile(e Expr, s Schema, mode int) (*Program, error) {
 	case modeRecord:
 		limit = MaxContextBytes
 	}
-	if err != nil || len(raw) > limit {
+	raw, rawErr := json.Marshal(e)
+	schemaRaw, schemaErr := json.Marshal(s)
+	cacheable := rawErr == nil && len(raw) <= limit && schemaErr == nil && len(schemaRaw) <= MaxBytes
+	var cacheKey programCacheKey
+	if cacheable {
+		cacheKey = programCacheKey{mode: mode, expr: string(raw), schema: string(schemaRaw)}
+		if hit, ok := programCache.Load(cacheKey); ok {
+			return hit.(*Program), nil
+		}
+	}
+	nodes := 0
+	if _, err := check(e, s, "$", 0, &nodes, mode); err != nil {
+		return nil, err
+	}
+	if rawErr != nil || len(raw) > limit {
 		return nil, fail("budget", "$", "expression byte budget exceeded")
 	}
-	schemaRaw, err := json.Marshal(s)
-	if err != nil || len(schemaRaw) > MaxBytes {
+	if schemaErr != nil || len(schemaRaw) > MaxBytes {
 		return nil, fail("budget", "$", "schema budget exceeded or cyclic declaration")
 	}
 	var schema Schema
@@ -57,6 +80,13 @@ func compile(e Expr, s Schema, mode int) (*Program, error) {
 		}
 	}
 	patterns(e)
+	if cacheable {
+		if programCacheCount.Add(1) > maxProgramCache {
+			programCache.Clear()
+			programCacheCount.Store(1)
+		}
+		programCache.Store(cacheKey, program)
+	}
 	return program, nil
 }
 func cloneExpr(e Expr, location string) Expr {
