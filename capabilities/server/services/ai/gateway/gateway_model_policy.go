@@ -158,6 +158,8 @@ func CatalogModel(pv platform.AIProvider, raw json.RawMessage, at time.Time) (pr
 	}
 	if slices.Contains(c.InputModalities, "audio") {
 		c.Purposes = []string{"transcription"}
+	} else if slices.Contains(c.OutputModalities, "audio") {
+		c.Purposes = []string{"tts"}
 	} else if slices.Contains(d.Architecture.Output, "text") || slices.Contains(d.OutputModalities, "text") {
 		c.Purposes = []string{"generation", "agent"}
 	}
@@ -208,15 +210,21 @@ func CatalogModel(pv platform.AIProvider, raw json.RawMessage, at time.Time) (pr
 
 func PurposeSetting(purpose string) (string, string) {
 	switch purpose {
-	case "agent":
+	case "agent", "conversation-agent":
 		return protocol.AgentApp, protocol.SettingAgentModel
+	case "conversation-router":
+		return protocol.AIApp, protocol.AISettingConversationRouterModel
+	case "fallback":
+		return protocol.AIApp, protocol.AISettingFallbackModel
 	case "embedding":
 		return protocol.KnowledgeApp, protocol.SettingKnowledgeEmbeddingModel
 	case "voice-live-asr":
 		return protocol.AIApp, protocol.AISettingVoiceLiveASRModel
 	case "voice-post-asr", "transcription":
 		return protocol.AIApp, protocol.AISettingVoicePostASRModel
-	case "voice-summary":
+	case "voice-tts", "tts":
+		return protocol.AIApp, protocol.AISettingVoiceTTSModel
+	case "voice-summary", "conversation-postprocess":
 		return protocol.AIApp, protocol.AISettingVoiceSummaryModel
 	default:
 		return protocol.AIApp, protocol.AISettingAppModel

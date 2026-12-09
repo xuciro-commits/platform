@@ -440,6 +440,46 @@ func (p *Pipeline) Process(ctx context.Context, audioPath string, meta CallMeta)
 	return intel, nil
 }
 
+// PushConversationUtterance streams a live utterance into Platform's unified
+// Conversation Runtime (/v1/ai/conversations/{id}/events) so L1/L2 agents can
+// prepare records and assist the active dialogue in real time.
+func (p *Pipeline) PushConversationUtterance(ctx context.Context, callID, speaker, text string) error {
+	if !p.usePlatform() || strings.TrimSpace(callID) == "" || strings.TrimSpace(text) == "" {
+		return nil
+	}
+	token, err := p.cfg.PlatformToken()
+	if err != nil {
+		return err
+	}
+	role := "customer"
+	if speaker == "员工" || strings.EqualFold(speaker, "agent") || strings.EqualFold(speaker, "human") {
+		role = "human"
+	}
+	payload := map[string]any{
+		"type":        "utterance.final",
+		"channelKind": "voice",
+		"subjectRef":  "phone.call/" + callID,
+		"role":        role,
+		"speaker":     speaker,
+		"text":        strings.TrimSpace(text),
+	}
+	raw, _ := json.Marshal(payload)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.cfg.PlatformBaseURL+"/v1/ai/conversations/"+callID+"/events", bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Platform-Tenant", p.cfg.PlatformTenant)
+	res, err := p.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
+	return nil
+}
+
 func extractJSON(s string) string {
 	s = strings.TrimSpace(s)
 	if start := strings.Index(s, "{"); start >= 0 {

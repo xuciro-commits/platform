@@ -89,6 +89,26 @@ export type AIReservation = {
   state: string;
 };
 
+export type AIRoutingMatrix = {
+  slots: AIRoutingSlot[];
+  fallback?: string;
+  ready: boolean;
+};
+
+export type AIRoutingSlot = {
+  slot: string;
+  layer: string;
+  setting: string;
+  title: string;
+  description: string;
+  configured: string;
+  effective: string;
+  inherited?: boolean;
+  policy?: string;
+  providerOnline: boolean;
+  compatible: string[];
+};
+
 export type AITrainingCandidate = {
   authorization?: string;
   actionDefinition?: string;
@@ -1715,6 +1735,53 @@ export type Contribution = {
   app?: string;
   source: string;
   state: string;
+};
+
+export type ConversationInput = {
+  type: string;
+  channelKind?: string;
+  subjectRef?: string;
+  counterparty?: string;
+  humanMember?: string;
+  role?: string;
+  speaker?: string;
+  text?: string;
+  utteranceSeq?: number;
+  spokenChars?: number;
+  taskId?: string;
+  goal?: string;
+  targetController?: string;
+};
+
+export type ConversationTask = {
+  id: string;
+  epoch: number;
+  supersedes?: string;
+  kind: string;
+  goal: string;
+  status: string;
+  progress?: string;
+  summary?: string;
+  facts?: Record<string, unknown>;
+  refs?: string[];
+  pendingWrite?: AssistantWrite;
+  confirmation?: TaskConfirmation;
+  startedAt: string;
+  updatedAt: string;
+};
+
+export type ConversationView = {
+  id: string;
+  channelKind: string;
+  subjectRef?: string;
+  controller: string;
+  humanMember?: string;
+  counterparty?: string;
+  epoch: number;
+  handoffBrief?: string;
+  utterances: Utterance[];
+  tasks: ConversationTask[];
+  updatedAt: string;
 };
 
 export type CreateTenantRequest = {
@@ -6322,6 +6389,13 @@ export type Task = {
   status?: string;
 };
 
+export type TaskConfirmation = {
+  changeId?: string;
+  status?: string;
+  link?: string;
+  error?: string;
+};
+
 export type TaskSummary = {
   id: string;
   title: string;
@@ -6802,6 +6876,17 @@ export type UsageSource = {
   cost?: number;
   objectSet?: ObjectSet;
   path?: string;
+};
+
+export type Utterance = {
+  seq: number;
+  role: string;
+  speaker: string;
+  text: string;
+  final: boolean;
+  interrupted?: boolean;
+  spokenChars?: number;
+  at: string;
 };
 
 export type Value = {

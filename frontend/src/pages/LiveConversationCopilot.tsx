@@ -1,0 +1,270 @@
+import { Banner } from "@astryxdesign/core/Banner";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
+import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
+import { Spinner } from "@astryxdesign/core/Spinner";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { Token } from "@astryxdesign/core/Token";
+import { colorVars, radiusVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
+import * as stylex from "@stylexjs/stylex";
+import { useMemo, useState } from "react";
+import { type Api, reasonOf, useConversationRuntime, useVoiceCaptions } from "../host";
+import { t } from "../i18n";
+import { formatMoneyValue } from "../semantic";
+import { ObjectCard } from "./ObjectCard";
+
+const styles = stylex.create({
+  columns: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
+    gap: spacingVars["--spacing-3"],
+  },
+  feedBox: {
+    backgroundColor: colorVars["--color-background-body"],
+    borderRadius: radiusVars["--radius-element"],
+    padding: spacingVars["--spacing-2"],
+    maxHeight: 240,
+    overflowY: "auto",
+  },
+});
+
+function formatStamp(sec: number): string {
+  const whole = Math.max(0, Math.floor(sec));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+function formatChangeValue(value: unknown): string {
+  if (value == null) return "";
+  if (Array.isArray(value)) return value.map(formatChangeValue).join(", ");
+  if (typeof value === "object") return formatMoneyValue(value)?.text ?? "…";
+  return String(value);
+}
+
+export function LiveConversationCopilot({
+  sessionId,
+  counterparty,
+  entities,
+  actions,
+}: {
+  sessionId: string;
+  counterparty?: string;
+  entities: Api.EntityInfo[];
+  actions: Api.Action[];
+}) {
+  const captions = useVoiceCaptions(sessionId);
+  const runtime = useConversationRuntime(sessionId);
+  const [prompt, setPrompt] = useState("");
+  const [sending, setSending] = useState(false);
+  const [failure, setFailure] = useState("");
+
+  const controller = runtime.conversation?.controller ?? "human";
+  const tasks = useMemo(
+    () => (runtime.conversation?.tasks ?? []).filter((entry) => entry.status !== "cancelled").slice(-4).reverse(),
+    [runtime.conversation?.tasks],
+  );
+  const allRefs = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const entry of tasks) {
+      for (const ref of entry.refs ?? []) {
+        if (!seen.has(ref)) {
+          seen.add(ref);
+          out.push(ref);
+        }
+      }
+    }
+    return out.slice(0, 4);
+  }, [tasks]);
+
+  const utterances = runtime.conversation?.utterances ?? [];
+  const recentCaptions = captions.items.slice(-8);
+
+  const act = async (input: Api.ConversationInput) => {
+    setSending(true);
+    setFailure("");
+    try {
+      await runtime.dispatch({ ...input, counterparty });
+    } catch (problem) {
+      setFailure(reasonOf(problem));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const askCopilot = async () => {
+    const clean = prompt.trim();
+    if (!clean || sending) return;
+    setPrompt("");
+    await act({ type: "task.requested", goal: clean });
+  };
+
+  return (
+    <Card padding={3} width="100%" variant="muted">
+      <VStack gap={3}>
+        <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap">
+          <HStack gap={1.5} vAlign="center" wrap="wrap">
+            <Text type="supporting" weight="semibold">{t("Conversation Runtime")}</Text>
+            <Token
+              size="sm"
+              color={captions.status === "live" || runtime.status === "live" ? "green" : undefined}
+              label={
+                captions.status === "live" || runtime.status === "live"
+                  ? t("Live perception")
+                  : t("Connecting runtime")
+              }
+            />
+            {controller === "handoff" && <Token size="sm" color="red" label={t("Handoff requested")} />}
+          </HStack>
+          <SegmentedControl
+            size="sm"
+            label={t("Dialogue control")}
+            value={controller}
+            onChange={(target) => void act({ type: "control.transfer", targetController: target })}
+          >
+            <SegmentedControlItem value="human" label={t("Human · AI copilot")} />
+            <SegmentedControlItem value="ai" label={t("AI speaker")} />
+          </SegmentedControl>
+        </HStack>
+
+        {runtime.conversation?.handoffBrief && (
+          <Banner
+            status="info"
+            title={t("Session context brief")}
+            description={runtime.conversation.handoffBrief}
+          />
+        )}
+        {failure && <Banner status="error" title={t("Not done")} description={failure} isDismissable onDismiss={() => setFailure("")} />}
+
+        <VStack xstyle={styles.columns}>
+          <VStack gap={2}>
+            <Text type="label" color="secondary">{t("Live dialogue stream")}</Text>
+            <VStack gap={1.5} xstyle={styles.feedBox}>
+              {recentCaptions.length === 0 && utterances.length === 0 ? (
+                <Text type="supporting" color="secondary">
+                  {t("Listening on both audio channels; relevant records will appear automatically.")}
+                </Text>
+              ) : recentCaptions.length > 0 ? (
+                recentCaptions.map((entry) => (
+                  <HStack key={entry.seq} gap={1.5} vAlign="start">
+                    <Token size="sm" label={entry.speaker} />
+                    <Text type="supporting" color="secondary" hasTabularNumbers>{formatStamp(entry.start)}</Text>
+                    <Text type="body">{entry.text}</Text>
+                  </HStack>
+                ))
+              ) : (
+                utterances.slice(-8).map((u) => (
+                  <HStack key={u.seq} gap={1.5} vAlign="start">
+                    <Token size="sm" color={u.role === "ai" ? "blue" : undefined} label={u.speaker} />
+                    <Text type="body">{u.text}</Text>
+                  </HStack>
+                ))
+              )}
+            </VStack>
+            <HStack gap={2} vAlign="end">
+              <StackItem size="fill">
+                <TextInput
+                  label={t("Silent copilot command")}
+                  isLabelHidden
+                  placeholder={t("Ask background agent to look up records or prepare an action…")}
+                  value={prompt}
+                  onChange={setPrompt}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void askCopilot();
+                    }
+                  }}
+                />
+              </StackItem>
+              <Button
+                size="sm"
+                variant="secondary"
+                label={t("Dispatch")}
+                isLoading={sending}
+                isDisabled={!prompt.trim()}
+                onClick={() => void askCopilot()}
+              />
+            </HStack>
+          </VStack>
+
+          <VStack gap={2}>
+            <Text type="label" color="secondary">{t("Active tasks & prepared records")}</Text>
+            {tasks.length === 0 ? (
+              <VStack xstyle={styles.feedBox}>
+                <Text type="supporting" color="secondary">
+                  {t("When the counterparty asks about orders, warranties, or accounts, background tasks and cards surface here automatically.")}
+                </Text>
+              </VStack>
+            ) : (
+              <VStack gap={2}>
+                {tasks.map((task) => (
+                  <Card key={task.id} padding={3}>
+                    <VStack gap={1.5}>
+                      <HStack gap={1.5} vAlign="center" hAlign="between">
+                        <HStack gap={1.5} vAlign="center">
+                          {task.status === "running" && <Spinner size="sm" />}
+                          <Text type="supporting" weight="medium">{task.goal}</Text>
+                        </HStack>
+                        {task.status === "running" && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            label={t("Cancel")}
+                            onClick={() => void act({ type: "task.cancelled", taskId: task.id })}
+                          />
+                        )}
+                      </HStack>
+                      {task.progress && <Text type="supporting" color="secondary">{task.progress}</Text>}
+                      {task.summary && <Text type="body">{task.summary}</Text>}
+                      {task.pendingWrite && (
+                        <Card padding={2}>
+                          <VStack gap={2}>
+                            <Text type="supporting" weight="semibold">{task.pendingWrite.title}</Text>
+                            <MetadataList>
+                              {task.pendingWrite.target && (
+                                <MetadataListItem label={t("Record")}>
+                                  <Text type="code" color="secondary">{task.pendingWrite.target}</Text>
+                                </MetadataListItem>
+                              )}
+                              {task.pendingWrite.changes.map((chg) => (
+                                <MetadataListItem key={chg.field} label={chg.label}>
+                                  <Text type="supporting">{formatChangeValue(chg.value)}</Text>
+                                </MetadataListItem>
+                              ))}
+                            </MetadataList>
+                            <HStack gap={2}>
+                              <Button
+                                size="sm"
+                                variant="primary"
+                                label={t("Confirm")}
+                                isLoading={sending}
+                                onClick={() => void act({ type: "task.confirm", taskId: task.id })}
+                              />
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                label={t("Dismiss")}
+                                isDisabled={sending}
+                                onClick={() => void act({ type: "task.reject", taskId: task.id })}
+                              />
+                            </HStack>
+                          </VStack>
+                        </Card>
+                      )}
+                    </VStack>
+                  </Card>
+                ))}
+                {allRefs.map((ref) => (
+                  <ObjectCard key={ref} reference={ref} entities={entities} actions={actions} />
+                ))}
+              </VStack>
+            )}
+          </VStack>
+        </VStack>
+      </VStack>
+    </Card>
+  );
+}

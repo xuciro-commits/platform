@@ -41,30 +41,58 @@ func (r Runtime) Limits() protocol.AIDefaults {
 }
 
 func (r Runtime) Chat(m platform.Member, req platform.ChatRequest, stage string, now time.Time, delta ...func(string)) (platform.ChatAnswer, *platform.Error, *platform.AIError) {
-	return ChatRun{Available: r.Models != nil, Call: r.Call, Meter: r.Meter,
-		Setup: func(req platform.ChatRequest) (model platform.AIModel, pv platform.AIProvider, prepared platform.ChatRequest, refusal *platform.Error) {
-			read := r.Read(func(current Runtime) *platform.Error {
-				model, pv, prepared, refusal = ChatSetup{
-					Design: func() *platform.Error {
-						if stage != protocol.AIStageDesign {
-							return nil
-						}
-						return current.DesignAllowed(m)
-					},
-					Suspended: current.Suspended,
-					Callable:  current.Models.Callable,
-					Authorize: func(name string) *platform.Error {
-						return current.ModelAllowed(m, name)
-					},
-					Resolver: current.Resolver,
-				}.Prepare(m, req, stage)
-				return refusal
-			})
-			if refusal == nil {
-				refusal = read
+	var triedModel string
+	runOnce := func(creq platform.ChatRequest) (platform.ChatAnswer, *platform.Error, *platform.AIError) {
+		return ChatRun{Available: r.Models != nil, Call: r.Call, Meter: r.Meter,
+			Setup: func(inReq platform.ChatRequest) (model platform.AIModel, pv platform.AIProvider, prepared platform.ChatRequest, refusal *platform.Error) {
+				read := r.Read(func(current Runtime) *platform.Error {
+					model, pv, prepared, refusal = ChatSetup{
+						Design: func() *platform.Error {
+							if stage != protocol.AIStageDesign {
+								return nil
+							}
+							return current.DesignAllowed(m)
+						},
+						Suspended: current.Suspended,
+						Callable:  current.Models.Callable,
+						Authorize: func(name string) *platform.Error {
+							return current.ModelAllowed(m, name)
+						},
+						Resolver: current.Resolver,
+					}.Prepare(m, inReq, stage)
+					if refusal == nil {
+						triedModel = model.Name()
+					}
+					return refusal
+				})
+				if refusal == nil {
+					refusal = read
+				}
+				return
+			}}.Run(m, creq, now, delta...)
+	}
+	ans, refusal, failure := runOnce(req)
+	if refusal == nil && failure != nil && !failure.Quota && (failure.Status == 0 || failure.Status >= 500) && r.Settings != nil {
+		fb := ""
+		_ = r.Read(func(current Runtime) *platform.Error {
+			if current.Settings != nil {
+				fb = current.Settings(protocol.AIApp, protocol.AISettingFallbackModel)
 			}
-			return
-		}}.Run(m, req, now, delta...)
+			return nil
+		})
+		if fb != "" && fb != triedModel && fb != req.Model {
+			fbReq := req
+			fbReq.Model = fb
+			fbReq.Call = ""
+			fbReq.Binding = nil
+			fbReq.Options.Thinking = ""
+			fbReq.Options.Effort = ""
+			if fbAns, fbRefusal, fbFailure := runOnce(fbReq); fbRefusal == nil && fbFailure == nil {
+				return fbAns, nil, nil
+			}
+		}
+	}
+	return ans, refusal, failure
 }
 
 func (r Runtime) Calls(mostTokens func() int) Calls {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ type Models interface {
 	Meter(u platform.AIUsage)
 	Spent(member string, now time.Time) int
 	Reservation(string) (runtimeprotocol.AIReservation, bool)
+	AllModels() []platform.AIModel
 	Usage() []platform.AIUsage
 	Quota(platform.Member, runtimeprotocol.AIDefaults, time.Time) platform.AIQuota
 }
@@ -62,14 +64,22 @@ func (r Resolver) MostTokens() int {
 
 func (r Resolver) Resolve(purpose, name string, override platform.ModelOptions) (platform.AIModelBinding, platform.AIProvider, *platform.Error) {
 	app, key := PurposeSetting(purpose)
+	if strings.HasPrefix(name, "@") {
+		purpose = strings.TrimPrefix(name, "@")
+		app, key = PurposeSetting(purpose)
+		name = ""
+	}
 	if name == "" {
-		name = r.Setting(app, key)
+		name = strings.TrimSpace(r.Setting(app, key))
+	}
+	if (name == "" || name == "@generation") && (purpose == "agent" || purpose == "conversation-agent" || purpose == "conversation-router" || purpose == "voice-summary" || purpose == "conversation-postprocess") {
+		name = strings.TrimSpace(r.Setting(runtimeprotocol.AIApp, runtimeprotocol.AISettingAppModel))
+	}
+	if name == "" && (purpose == "voice-post-asr" || purpose == "transcription") {
+		name = strings.TrimSpace(r.Setting(runtimeprotocol.AIApp, runtimeprotocol.AISettingVoiceLiveASRModel))
 	}
 	if r.Registry == nil || name == "" {
 		return platform.AIModelBinding{}, platform.AIProvider{}, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "Choose a default model in AI configuration")
-	}
-	if purpose == "agent" && name == "@generation" {
-		name = r.Setting(runtimeprotocol.AIApp, runtimeprotocol.AISettingAppModel)
 	}
 	model, pv, err := r.Registry.Model(name)
 	if err != nil {
@@ -81,7 +91,27 @@ func (r Resolver) Resolve(purpose, name string, override platform.ModelOptions) 
 			return platform.AIModelBinding{}, pv, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "The purpose model options are invalid")
 		}
 	}
-	b, problem := modelconfig.Resolve(model, purpose, defaults.Override(override), r.MostTokens())
+	effectivePurpose := purpose
+	switch purpose {
+	case "conversation-router", "voice-summary", "conversation-postprocess", "fallback":
+		effectivePurpose = "generation"
+	case "conversation-agent":
+		effectivePurpose = "agent"
+	case "voice-live-asr", "voice-post-asr":
+		effectivePurpose = "transcription"
+	case "voice-tts":
+		effectivePurpose = "tts"
+	}
+	mergedOpts := defaults.Override(override)
+	if purpose == "conversation-router" {
+		if mergedOpts.MaxTokens == 0 || mergedOpts.MaxTokens > 512 {
+			mergedOpts.MaxTokens = 384
+		}
+		if mergedOpts.Thinking == "" && model.Capabilities != nil && slices.Contains(model.Capabilities.ThinkingModes, "disabled") {
+			mergedOpts.Thinking = "disabled"
+		}
+	}
+	b, problem := modelconfig.Resolve(model, effectivePurpose, mergedOpts, r.MostTokens())
 	b.Provider = &pv
 	if problem != nil {
 		return b, pv, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, problem.Error())

@@ -113,6 +113,32 @@ const AISettingVoiceSummaryModel = "voice-summary-model"
 
 const AISettingVoiceSummaryPrompt = "voice-summary-prompt"
 
+const AISettingConversationRouterModel = "conversation-router-model"
+
+const AISettingFallbackModel = "fallback-model"
+
+const AISettingVoiceTTSModel = "voice-tts-model"
+
+type AIRoutingSlot struct {
+	Slot           string   `json:"slot"`
+	Layer          string   `json:"layer"`
+	Setting        string   `json:"setting"`
+	Title          string   `json:"title"`
+	Description    string   `json:"description"`
+	Configured     string   `json:"configured"`
+	Effective      string   `json:"effective"`
+	Inherited      bool     `json:"inherited,omitempty"`
+	Policy         string   `json:"policy,omitempty"`
+	ProviderOnline bool     `json:"providerOnline"`
+	Compatible     []string `json:"compatible"`
+}
+
+type AIRoutingMatrix struct {
+	Slots    []AIRoutingSlot `json:"slots"`
+	Fallback string          `json:"fallback,omitempty"`
+	Ready    bool            `json:"ready"`
+}
+
 const DefaultVoiceSummaryPrompt = `你是企业通话文本校对与纪要助手。输入是双人电话语音识别（ASR）原始逐字稿，可能存在同音错别字、断句零碎、串音或乱码碎片。请严格输出合法 JSON（不要包含 Markdown 代码块或额外解释），同时完成「通话总结」与「对话全文校对」两部分：
 {
   "summary": "1-2句简明扼要的通话总结",

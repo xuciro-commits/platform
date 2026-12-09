@@ -4,7 +4,7 @@ import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type Api, useRead, useReads, reasonOf, send } from "../host";
 import { t } from "../i18n";
-import { LiveCaptions } from "./LiveCaptions";
+import { LiveConversationCopilot } from "./LiveConversationCopilot";
 import { plain } from "./values";
 
 type CallMapping = {
@@ -169,7 +169,7 @@ export function CallDock() {
     `/v1/records/${encodeURIComponent(type)}?${new URLSearchParams({ limit: "20", actions: "1", domain: JSON.stringify([[state, "in", [mapping.ringing, mapping.connected]]]) })}`));
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState("");
-  const [captionsFor, setCaptionsFor] = useState<string | null>(null);
+  const [collapsedFor, setCollapsedFor] = useState<Set<string>>(() => new Set());
   const since = useRef(new Map<string, number>()).current;
   const ringback = useRef<(() => void) | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -285,7 +285,12 @@ export function CallDock() {
     <VStack gap={2}>
       {failure && <Banner status="error" title={t("The call could not be connected")} description={failure} isDismissable onDismiss={() => setFailure("")} />}
       {mine.map((call) => {
-        const showCaptions = call.state === "connected" && captionsFor === call.id;
+        const showCopilot = call.state === "connected" && !collapsedFor.has(call.id);
+        const toggleCopilot = () => setCollapsedFor((prev) => {
+          const next = new Set(prev);
+          if (!next.delete(call.id)) next.add(call.id);
+          return next;
+        });
         return (
           <VStack key={key(call)} gap={2}>
             <Banner
@@ -296,17 +301,24 @@ export function CallDock() {
                 <HStack gap={2}>
                   {call.state === "connected" && (
                     <Button
-                      label={showCaptions ? t("Hide captions") : t("Live captions")}
+                      label={showCopilot ? t("Hide captions") : t("Live captions")}
                       variant="secondary"
                       size="sm"
-                      onClick={() => setCaptionsFor(showCaptions ? null : call.id)}
+                      onClick={toggleCopilot}
                     />
                   )}
                   {call.canHangUp && <Button label={t("Hang up")} variant="destructive" size="sm" isLoading={busy === key(call)} clickAction={() => hangUp(call)} />}
                 </HStack>
               )}
             />
-            {showCaptions && <LiveCaptions callId={call.id} />}
+            {showCopilot && (
+              <LiveConversationCopilot
+                sessionId={call.id}
+                counterparty={who(call)}
+                entities={entities.status === "ready" ? entities.data : []}
+                actions={catalog.status === "ready" ? catalog.data : []}
+              />
+            )}
           </VStack>
         );
       })}

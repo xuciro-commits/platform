@@ -462,6 +462,11 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
                 }
               />
             )}
+            {ready && definition.banner && (
+              <VStack paddingInline={gutter} paddingBlockEnd={3}>
+                {definition.banner}
+              </VStack>
+            )}
             {Boolean(definition.notices?.length) && (
               <VStack gap={2} paddingInline={gutter} paddingBlockEnd={3}>
                 {definition.notices?.map((cap) => <Banner key={cap} status="info" title={t("{capability} not connected").replace("{capability}", t(cap))} />)}

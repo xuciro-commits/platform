@@ -109,5 +109,6 @@ export type ListShape<Answer, Row> = {
   unfiltered?: number;
   savedViews?: string;
   emptyActions?: ReactNode;
+  banner?: ReactNode;
   remote?: "all" | "search";
 };

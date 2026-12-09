@@ -145,6 +145,13 @@ func run(ctx context.Context, logger *slog.Logger, o options) error {
 		pipeCfg.PlatformToken = tokenFrom(o.cred)
 	}
 	pipeline := transcribe.NewPipeline(pipeCfg)
+	if intelStore.Captions != nil {
+		intelStore.Captions.SetOnPublish(func(evt gateway.CaptionEvent) {
+			pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			_ = pipeline.PushConversationUtterance(pctx, evt.CallID, evt.Speaker, evt.Text)
+		})
+	}
 	var desk *gateway.Desk
 	var client *records.Client
 	if o.platform != "" {

@@ -25,27 +25,30 @@ var languageFiles embed.FS
 var languages = platform.LoadLanguages(languageFiles, "i18n")
 
 const (
-	ID                        = runtimeprotocol.AIApp
-	ProviderType              = runtimeprotocol.AIProviderType
-	ModelType                 = runtimeprotocol.AIModelType
-	SchemaProviderAdd         = runtimeprotocol.AISchemaProviderAdd
-	SchemaProviderEdit        = runtimeprotocol.AISchemaProviderEdit
-	SchemaProviderRemove      = runtimeprotocol.AISchemaProviderRemove
-	SchemaModelEnable         = runtimeprotocol.AISchemaModelEnable
-	SchemaModelDisable        = runtimeprotocol.AISchemaModelDisable
-	LimitType                 = runtimeprotocol.AILimitType
-	SchemaLimitSet            = runtimeprotocol.AISchemaLimitSet
-	SchemaLimitRemove         = runtimeprotocol.AISchemaLimitRemove
-	SettingDailyTokens        = runtimeprotocol.AISettingDailyTokens
-	SettingPerMinute          = runtimeprotocol.AISettingPerMinute
-	SettingAppModel           = runtimeprotocol.AISettingAppModel
-	SettingMaxTokens          = runtimeprotocol.AISettingMaxTokens
-	SettingVoiceLiveASRModel  = runtimeprotocol.AISettingVoiceLiveASRModel
-	SettingVoicePostASRModel  = runtimeprotocol.AISettingVoicePostASRModel
-	SettingVoiceSummaryModel  = runtimeprotocol.AISettingVoiceSummaryModel
-	SettingVoiceSummaryPrompt = runtimeprotocol.AISettingVoiceSummaryPrompt
-	Admin                     = runtimeprotocol.AIAdmin
-	User                      = runtimeprotocol.AIUser
+	ID                             = runtimeprotocol.AIApp
+	ProviderType                   = runtimeprotocol.AIProviderType
+	ModelType                      = runtimeprotocol.AIModelType
+	SchemaProviderAdd              = runtimeprotocol.AISchemaProviderAdd
+	SchemaProviderEdit             = runtimeprotocol.AISchemaProviderEdit
+	SchemaProviderRemove           = runtimeprotocol.AISchemaProviderRemove
+	SchemaModelEnable              = runtimeprotocol.AISchemaModelEnable
+	SchemaModelDisable             = runtimeprotocol.AISchemaModelDisable
+	LimitType                      = runtimeprotocol.AILimitType
+	SchemaLimitSet                 = runtimeprotocol.AISchemaLimitSet
+	SchemaLimitRemove              = runtimeprotocol.AISchemaLimitRemove
+	SettingDailyTokens             = runtimeprotocol.AISettingDailyTokens
+	SettingPerMinute               = runtimeprotocol.AISettingPerMinute
+	SettingAppModel                = runtimeprotocol.AISettingAppModel
+	SettingMaxTokens               = runtimeprotocol.AISettingMaxTokens
+	SettingVoiceLiveASRModel       = runtimeprotocol.AISettingVoiceLiveASRModel
+	SettingVoicePostASRModel       = runtimeprotocol.AISettingVoicePostASRModel
+	SettingVoiceSummaryModel       = runtimeprotocol.AISettingVoiceSummaryModel
+	SettingVoiceSummaryPrompt      = runtimeprotocol.AISettingVoiceSummaryPrompt
+	SettingConversationRouterModel = runtimeprotocol.AISettingConversationRouterModel
+	SettingFallbackModel           = runtimeprotocol.AISettingFallbackModel
+	SettingVoiceTTSModel           = runtimeprotocol.AISettingVoiceTTSModel
+	Admin                          = runtimeprotocol.AIAdmin
+	User                           = runtimeprotocol.AIUser
 )
 
 type Vendor = runtimeprotocol.AIVendor
@@ -169,7 +172,13 @@ func (a *AI) Manifest() platform.Manifest {
 			{Name: SettingVoiceSummaryModel, Title: "Call summary model", Type: "text", Default: "",
 				Description: "The enabled text model (<provider>/<model>) used to summarize calls and extract action items; empty falls back to the default app model."},
 			{Name: SettingVoiceSummaryPrompt, Title: "Call summary prompt", Type: "text", Default: runtimeprotocol.DefaultVoiceSummaryPrompt,
-				Description: "System prompt sent with the call transcript when generating structured call summaries and action items."}}}
+				Description: "System prompt sent with the call transcript when generating structured call summaries and action items."},
+			{Name: SettingConversationRouterModel, Title: "Real-time intent router model", Type: "text", Default: "",
+				Description: "The fast model (<provider>/<model>) used for L1 real-time intent routing and spoken replies (thinking is disabled automatically); empty inherits the default app model."},
+			{Name: SettingFallbackModel, Title: "Automatic failover model", Type: "text", Default: "",
+				Description: "Backup model (<provider>/<model>) automatically used when the primary model provider trips its circuit breaker or fails with a 5xx error."},
+			{Name: SettingVoiceTTSModel, Title: "Real-time speech synthesis model", Type: "text", Default: "",
+				Description: "The enabled text-to-speech model (<provider>/<model>) used when AI speaks in live voice sessions."}}}
 }
 
 func (a *AI) Declarations() []*pb.AuthorityDeclaration { return a.authority.Declarations() }
@@ -575,6 +584,12 @@ func (a *AI) Model(name string) (Model, Provider, *platform.Error) {
 	}
 	pv, _ := a.provider(a.models[i].Provider)
 	return a.models[i], pv, nil
+}
+
+func (a *AI) AllModels() []Model {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.models)
 }
 
 func (a *AI) Spent(member string, now time.Time) int {

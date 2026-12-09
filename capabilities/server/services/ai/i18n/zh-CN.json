@@ -37,5 +37,11 @@
   "Call summary model": "通话纪要模型",
   "The enabled text model (<provider>/<model>) used to summarize calls and extract action items; empty falls back to the default app model.": "用于生成通话纪要与待办事项的已启用文本模型（<服务商>/<模型>）；留空则回退到应用默认模型。",
   "Call summary prompt": "通话纪要提示词",
-  "System prompt sent with the call transcript when generating structured call summaries and action items.": "生成结构化通话纪要与行动项时随逐字稿一同发送的系统提示词。"
+  "System prompt sent with the call transcript when generating structured call summaries and action items.": "生成结构化通话纪要与行动项时随逐字稿一同发送的系统提示词。",
+  "Real-time intent router model": "实时意图门控模型（L1）",
+  "The fast model (<provider>/<model>) used for L1 real-time intent routing and spoken replies (thinking is disabled automatically); empty inherits the default app model.": "用于 L1 实时会话意图决策与口语合成的极速模型（网关自动关闭思考链）；留空则自动继承默认业务模型。",
+  "Automatic failover model": "故障自动回退模型",
+  "Backup model (<provider>/<model>) automatically used when the primary model provider trips its circuit breaker or fails with a 5xx error.": "当主模型服务商触发熔断或出现 5xx 故障时自动无感接管的灾备模型。",
+  "Real-time speech synthesis model": "实时语音合成模型（L0）",
+  "The enabled text-to-speech model (<provider>/<model>) used when AI speaks in live voice sessions.": "AI 在实时语音会话中自动应答播报时使用的语音合成模型。"
 }

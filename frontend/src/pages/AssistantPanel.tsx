@@ -11,9 +11,9 @@ import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList"
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
 import { useState } from "react";
-import { type Api, reasonOf, request } from "../host";
+import { type Api, reasonOf, request, reread, send, useRead } from "../host";
 import { t } from "../i18n";
-import { usePath } from "../router";
+import { navigate, usePath } from "../router";
 import { formatMoneyValue } from "../semantic";
 
 function shown(value: unknown): string {
@@ -62,8 +62,29 @@ export function AssistantPanel({ isOpen, onOpenChange }: { isOpen: boolean; onOp
   const [pending, setPending] = useState<Api.AssistantWrite>();
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const [bindingBusy, setBindingBusy] = useState(false);
   const [status, setStatus] = useState<{ type: "error" | "warning"; message: string }>();
   const page = usePath();
+  const routing = useRead<Api.AIRoutingMatrix>(isOpen ? "/v1/ai/routing" : null);
+  const actions = useRead<Api.Action[]>(isOpen ? "/v1/actions" : null);
+
+  const l2Slot = routing.status === "ready" ? routing.data.slots.find((s) => s.slot === "generation") : undefined;
+  const setAction = actions.status === "ready" ? actions.data.find((a) => a.schema === "platform.setting.set") : undefined;
+  const needsSetup = routing.status === "ready" && !routing.data.ready;
+
+  const quickBind = async (modelName: string) => {
+    if (!setAction || bindingBusy) return;
+    setBindingBusy(true);
+    try {
+      await send(setAction, "ai/app-model", { value: modelName });
+      reread();
+    } catch (problem) {
+      setStatus({ type: "error", message: reasonOf(problem) });
+    } finally {
+      setBindingBusy(false);
+    }
+  };
+
   const turn = async (next: Api.Message[], confirm?: string) => {
     setBusy(true);
     setStatus(undefined);
@@ -88,6 +109,40 @@ export function AssistantPanel({ isOpen, onOpenChange }: { isOpen: boolean; onOp
   const said = messages.filter((message) => message.role === "tool"
     ? confirmations.has(message.toolCallId ?? "")
     : (message.role === "user" || message.role === "assistant") && message.content.trim());
+
+  const setupState = needsSetup ? (
+    <EmptyState
+      headingLevel={3}
+      title={t("Choose a model to start")}
+      description={
+        l2Slot && l2Slot.compatible.length > 0
+          ? t("Pick one of the workspace's enabled models below to activate the assistant immediately.")
+          : t("Connect an AI provider and enable a model to activate the assistant and live copilot.")
+      }
+      actions={
+        l2Slot && l2Slot.compatible.length > 0 && setAction ? (
+          <HStack gap={2} wrap="wrap" hAlign="center">
+            {l2Slot.compatible.slice(0, 3).map((m) => (
+              <Button key={m} size="sm" variant="primary" label={m} isLoading={bindingBusy} onClick={() => void quickBind(m)} />
+            ))}
+          </HStack>
+        ) : (
+          <Button
+            size="sm"
+            variant="primary"
+            label={t("Configure AI models")}
+            onClick={() => {
+              onOpenChange(false);
+              void navigate("/admin/models?create=1");
+            }}
+          />
+        )
+      }
+    />
+  ) : (
+    <EmptyState headingLevel={3} title={t("Ask the assistant")} description={t("It reads the records you can read and changes data only after you confirm.")} />
+  );
+
   return (
     <Drawer isOpen={isOpen} onOpenChange={onOpenChange} label={t("Assistant")} width={440} hasScrim={false}>
       <Layout
@@ -98,11 +153,11 @@ export function AssistantPanel({ isOpen, onOpenChange }: { isOpen: boolean; onOp
             <VStack height="100%">
             <ChatLayout
               density="compact"
-              emptyState={<EmptyState headingLevel={3} title={t("Ask the assistant")} description={t("It reads the records you can read and changes data only after you confirm.")} />}
+              emptyState={setupState}
               composer={
                 <ChatComposer
                   placeholder={t("Ask about your records")}
-                  isDisabled={busy}
+                  isDisabled={busy || needsSetup}
                   density="compact"
                   value={draft}
                   onChange={setDraft}

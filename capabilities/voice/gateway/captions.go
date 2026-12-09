@@ -23,10 +23,20 @@ type CaptionEvent struct {
 // CaptionHub fans out live captions per call ID to SSE subscribers while keeping
 // a bounded replay history so browser reconnects never lose mid-call text.
 type CaptionHub struct {
-	mu      sync.RWMutex
-	history map[string][]CaptionEvent
-	subs    map[string]map[chan CaptionEvent]struct{}
-	seq     map[string]int
+	mu        sync.RWMutex
+	history   map[string][]CaptionEvent
+	subs      map[string]map[chan CaptionEvent]struct{}
+	seq       map[string]int
+	onPublish func(CaptionEvent)
+}
+
+func (h *CaptionHub) SetOnPublish(fn func(CaptionEvent)) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	h.onPublish = fn
+	h.mu.Unlock()
 }
 
 func NewCaptionHub() *CaptionHub {
@@ -60,7 +70,11 @@ func (h *CaptionHub) Publish(evt CaptionEvent) CaptionEvent {
 			// Drop if subscriber is stalled so publishing never blocks.
 		}
 	}
+	hook := h.onPublish
 	h.mu.Unlock()
+	if hook != nil {
+		go hook(evt)
+	}
 	return evt
 }
 

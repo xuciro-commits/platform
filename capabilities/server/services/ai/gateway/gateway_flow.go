@@ -67,6 +67,27 @@ func (s ChatSetup) Prepare(m platform.Member, req platform.ChatRequest, stage st
 	if m.Agent && s.Suspended(m.ID) {
 		return model, pv, req, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "The agent {agent} is suspended", m.ID)
 	}
+	purpose := ""
+	if trimmed := strings.TrimSpace(req.Model); trimmed == "" {
+		purpose = "generation"
+	} else if strings.HasPrefix(trimmed, "@") {
+		purpose = strings.TrimPrefix(trimmed, "@")
+	}
+	if purpose != "" {
+		override := req.Options
+		if req.MaxTokens > 0 {
+			override.MaxTokens = req.MaxTokens
+		}
+		resolved, _, resErr := s.Resolver.Resolve(purpose, "", override)
+		if resErr != nil {
+			return model, pv, req, resErr
+		}
+		req.Model = resolved.Model
+		req.Options = resolved.Options
+		if resolved.Options.MaxTokens > 0 && (req.MaxTokens == 0 || purpose == "conversation-router") {
+			req.MaxTokens = resolved.Options.MaxTokens
+		}
+	}
 	model, pv, err := s.Callable(m, req.Model)
 	if err != nil {
 		return model, pv, req, err
