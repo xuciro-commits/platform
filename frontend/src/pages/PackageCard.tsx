@@ -127,13 +127,26 @@ function packageIcon(view: Api.PackageView) {
   return iconOf(body?.icon, fallback);
 }
 
+function PackageSummary({ cover, summary }: { cover?: string; summary: string }) {
+  return (
+    <HStack gap={3} vAlign="start">
+      {cover && <Card variant="transparent" padding={0} xstyle={styles.cover(cover)} />}
+      <StackItem size="fill">
+        <Text type="supporting" color="secondary" maxLines={2}>{summary}</Text>
+      </StackItem>
+    </HStack>
+  );
+}
+
 export function PackageCard({
   view,
+  cover,
   otherVersions = 0,
   onInspect,
   onAction,
 }: {
   view: Api.PackageView;
+  cover?: string;
   otherVersions?: number;
   onInspect: () => void;
   onAction: () => void;
@@ -196,13 +209,7 @@ export function PackageCard({
               onClick={onAction}
             />
           </HStack>
-          <HStack gap={3} vAlign="start">
-            <StackItem size="fill">
-              <Text type="supporting" color="secondary" maxLines={2}>
-                {summary}
-              </Text>
-            </StackItem>
-          </HStack>
+          <PackageSummary cover={cover} summary={summary} />
           <StackItem size="fill" />
           <HStack gap={2} vAlign="center" hAlign="between">
             <HStack gap={1.5} vAlign="center" xstyle={styles.badgeGroup}>
@@ -281,14 +288,7 @@ export function CatalogEntryCard({
               onClick={onSelect}
             />
           </HStack>
-          <HStack gap={3} vAlign="start">
-            {cover && <Card variant="transparent" padding={0} xstyle={styles.cover(cover)} />}
-            <StackItem size="fill">
-              <Text type="supporting" color="secondary" maxLines={2}>
-                {summary}
-              </Text>
-            </StackItem>
-          </HStack>
+          <PackageSummary cover={cover} summary={summary} />
           <StackItem size="fill" />
           <VStack gap={2}>
             {(entry.kind || entry.listing?.stage || (entry.listing?.industries?.length ?? 0) > 0 || (entry.listing?.domains?.length ?? 0) > 0) && (

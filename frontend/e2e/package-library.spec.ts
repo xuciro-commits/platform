@@ -84,6 +84,10 @@ test("library tenant: a remote catalog lists its package beside the built-in ind
     await expect(wizard).toBeHidden({ timeout: 30_000 });
     await open(page, "Delivery", "Installations");
     await expect(page.getByRole("listitem").filter({ hasText: "Production batch provider" })).toContainText(version);
+    await open(page, "Delivery", "Marketplace");
+    const installedCard = page.getByRole("listitem").filter({ hasText: "Production batch provider" }).filter({ hasText: `application.production-provider · ${version}` });
+    await expect.poll(() => installedCard.evaluate((el, url) => Array.from(el.querySelectorAll("*")).some(child => getComputedStyle(child).backgroundImage.includes(url)), address.replace("catalog.json", "cover.svg"))).toBe(true);
+
   } finally {
     server.close();
   }

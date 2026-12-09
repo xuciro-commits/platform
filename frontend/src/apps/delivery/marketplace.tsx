@@ -149,6 +149,30 @@ export default function Marketplace() {
     return out;
   }, [libraries, packages.status, rows]);
 
+  const coverFor = useMemo(() => {
+    const bySource = new Map<string, string>();
+    const officialByPackage = new Map<string, string>();
+    if (libraries.status === "ready") {
+      for (const lib of libraries.data) {
+        for (const entry of lib.entries ?? []) {
+          const cover = entry.listing?.cover;
+          if (!cover) continue;
+          const key = JSON.stringify([entry.id, entry.version, entry.url]);
+          if (!bySource.has(key)) bySource.set(key, cover);
+          if (lib.builtin && isOfficialPackageOrigin(entry.url) && !officialByPackage.has(entry.id)) {
+            officialByPackage.set(entry.id, cover);
+          }
+        }
+      }
+    }
+    return (view: Api.PackageView) => {
+      const { id, version } = view.descriptor;
+      if (!view.origin) return undefined;
+      return bySource.get(JSON.stringify([id, version, view.origin]))
+        ?? (isOfficialPackageOrigin(view.origin) ? officialByPackage.get(id) : undefined);
+    };
+  }, [libraries]);
+
   const facets = useMemo(() => {
     const industries = new Set<string>();
     const domains = new Set<string>();
@@ -417,6 +441,7 @@ export default function Marketplace() {
                     <PackageCard
                       key={`${view.descriptor.id}@${view.descriptor.version}`}
                       view={view}
+                      cover={coverFor(view)}
                       otherVersions={otherVersions}
                       onInspect={() => setSelected({ view, mode: modeOf(view) })}
                       onAction={() => setSelected({ view, mode: modeOf(view) })}
