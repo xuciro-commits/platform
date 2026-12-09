@@ -217,7 +217,7 @@ func (k ConstraintCheck) Final() *platform.Error {
 		scanAll := false
 		for i, rule := range info.Constraints {
 			plans[i] = k.readPlan(info, rule)
-			if info.Ledger == nil && !(!plans[i].unknown && (plans[i].local || rule.Kind == "unique" && rule.Reads == nil)) && k.ruleMayDependOnWrites(info, rule, plans[i], refs) {
+			if !(!plans[i].unknown && (plans[i].local || rule.Kind == "unique" && rule.Reads == nil)) && k.ruleMayDependOnWrites(info, rule, plans[i], refs) {
 				ruleDepends[i] = true
 				scanAll = true
 			}
@@ -271,9 +271,6 @@ func (k ConstraintCheck) Final() *platform.Error {
 			for i, rule := range info.Constraints {
 				write, touched := k.Writes[ref]
 				if !touched {
-					if info.Ledger != nil {
-						continue
-					}
 					if !ruleDepends[i] && !(rule.Kind == "unique" && rule.Reads == nil && rule.Scope != "" && rule.Scope != "tenant") {
 						continue
 					}

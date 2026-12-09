@@ -418,11 +418,57 @@ func fillData(c platform.Caller, lang, pkgID, typ string, rows []map[string]json
 }
 
 func ClearSeed(c platform.Caller, pkgID, runKey string, seeds []json.RawMessage, fromIdx int, model func(string) (reflect.Type, bool), submit func(*pb.Submission) *platform.Error) *platform.Error {
+	type refEdge struct{ field, ref string }
 	ledgers := map[string]bool{}
+	refsOf := map[string][]refEdge{}
 	if found, _, refusal := platform.Find[Object](c, platform.Query{Limit: 500}); refusal == nil {
 		for _, obj := range found {
-			if !obj.Archived && obj.Ledger {
-				ledgers[obj.Type()] = true
+			if obj.Archived || obj.State != "published" {
+				continue
+			}
+			typ := obj.Type()
+			if obj.Ledger {
+				ledgers[typ] = true
+			}
+			for _, f := range obj.Fields {
+				if f.Type == "reference" && f.Ref != "" {
+					refsOf[typ] = append(refsOf[typ], refEdge{field: GoName(f.Name), ref: f.Ref})
+				}
+			}
+		}
+	}
+	pinned := map[string]bool{}
+	var queue [][2]string
+	enqueueRefs := func(typ string, val any) {
+		rv := reflect.Indirect(reflect.ValueOf(val))
+		if !rv.IsValid() || rv.Kind() != reflect.Struct {
+			return
+		}
+		for _, edge := range refsOf[typ] {
+			if fv := rv.FieldByName(edge.field); fv.IsValid() && fv.Kind() == reflect.String && fv.String() != "" {
+				k := edge.ref + "/" + fv.String()
+				if !pinned[k] {
+					pinned[k] = true
+					queue = append(queue, [2]string{edge.ref, fv.String()})
+				}
+			}
+		}
+	}
+	for ledgerType := range ledgers {
+		if target, ok := model(ledgerType); ok {
+			if rows, _, err := c.FindOf(target, platform.Query{Limit: 10000}); err == nil {
+				for _, row := range rows {
+					enqueueRefs(ledgerType, row)
+				}
+			}
+		}
+	}
+	for len(queue) > 0 {
+		item := queue[0]
+		queue = queue[1:]
+		if target, ok := model(item[0]); ok {
+			if val, exists := c.RecordValue(target, item[1]); exists {
+				enqueueRefs(item[0], val)
 			}
 		}
 	}
@@ -454,7 +500,7 @@ func ClearSeed(c platform.Caller, pkgID, runKey string, seeds []json.RawMessage,
 			continue
 		}
 		key := seed.Type + "/" + seed.ID
-		if seen[key] || ledgers[seed.Type] {
+		if seen[key] || ledgers[seed.Type] || pinned[key] {
 			continue
 		}
 		target, installed := model(seed.Type)
