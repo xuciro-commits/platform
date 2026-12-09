@@ -15,9 +15,14 @@ import {
   AdjustmentsHorizontalIcon,
   ArchiveBoxIcon,
   BanknotesIcon,
+  BookOpenIcon,
   BookmarkSquareIcon,
   BriefcaseIcon,
+  BuildingLibraryIcon,
+  BuildingOffice2Icon,
   BuildingStorefrontIcon,
+  CalculatorIcon,
+  CalendarDaysIcon,
   ChartBarIcon,
   ChevronDoubleLeftIcon,
   ClipboardDocumentCheckIcon,
@@ -29,11 +34,15 @@ import {
   LifebuoyIcon,
   MapIcon,
   MegaphoneIcon,
+  ReceiptPercentIcon,
+  ScaleIcon,
   ServerStackIcon,
   ShieldCheckIcon,
   ShoppingBagIcon,
   Squares2X2Icon,
+  TagIcon,
   TrashIcon,
+  TruckIcon,
   UserGroupIcon,
   WrenchScrewdriverIcon,
 } from "@heroicons/react/24/outline";
@@ -95,20 +104,41 @@ function keyOfSection(section: NavSection): string {
 const DOMAIN_SECTION_ICONS: ReadonlyArray<readonly [RegExp, IconType]> = [
   [/(?:^|[._\s/-])(?:territor(?:y|ies)|regions?)(?:$|[._\s/-])/, MapIcon],
   [/(?:^|[._\s/-])(?:campaigns?|email_campaigns?|sms_center|sms_logs?|email_groups?|marketing|outreach)(?:$|[._\s/-])/, MegaphoneIcon],
-  [/(?:^|[._\s/-])(?:activities|activity|contracts?|appointments?|communications?|pipeline)(?:$|[._\s/-])/, BriefcaseIcon],
-  [/(?:^|[._\s/-])(?:products?|items?|catalogs?|competitors?)(?:$|[._\s/-])/, CubeIcon],
-  [/(?:^|[._\s/-])(?:maintenance|warrant(?:y|ies)|helpdesk|tickets?|issues?)(?:$|[._\s/-])/, LifebuoyIcon],
-  [/(?:^|[._\s/-])(?:customers?|accounts?|leads?|prospects?)(?:$|[._\s/-])/, UserGroupIcon],
-  [/(?:^|[._\s/-])(?:invoices?|journals?|ledgers?|payments?|taxes?|accounting|finance|gl)(?:$|[._\s/-])/, BanknotesIcon],
-  [/(?:^|[._\s/-])(?:inventory|stocks?|warehouses?|batches|serials?)(?:$|[._\s/-])/, ArchiveBoxIcon],
-  [/(?:^|[._\s/-])(?:purchas(?:e|ing)|suppliers?|rfqs?|buying)(?:$|[._\s/-])/, ShoppingBagIcon],
-  [/(?:^|[._\s/-])(?:manufactur(?:e|ing)|boms?|work_orders?|job_cards?|workstations?|production)(?:$|[._\s/-])/, WrenchScrewdriverIcon],
-  [/(?:^|[._\s/-])(?:projects?|milestones?|timesheets?)(?:$|[._\s/-])/, ClipboardDocumentCheckIcon],
-  [/(?:^|[._\s/-])(?:quality|inspections?|non_conformances?)(?:$|[._\s/-])/, ShieldCheckIcon],
-  [/(?:^|[._\s/-])(?:employees?|leaves?|attendances?|payroll|departments?|hr)(?:$|[._\s/-])/, IdentificationIcon],
-  [/(?:^|[._\s/-])(?:assets?|depreciations?|equipments?)(?:$|[._\s/-])/, ServerStackIcon],
-  [/(?:^|[._\s/-])(?:pos|retail|stores?)(?:$|[._\s/-])/, BuildingStorefrontIcon],
+  [/(?:^|[._\s/-])(?:pos|pos_profiles?|pos_invoices?|retail|stores?)(?:$|[._\s/-])/, BuildingStorefrontIcon],
+  [/(?:^|[._\s/-])(?:banking|bank_accounts?|bank_clearances?|treasury)(?:$|[._\s/-])/, BuildingLibraryIcon],
+  [/(?:^|[._\s/-])(?:sales_tax_templates?|purchase_tax_templates?|item_tax_templates?|tax_rules?|tax_withholding_categories|taxes|taxation)(?:$|[._\s/-])/, ReceiptPercentIcon],
+  [/(?:^|[._\s/-])(?:budgets?|cost_center_allocations?|monthly_distributions?|erp_asset_capitalizations?|erp_asset_value_adjustments?|erp_depreciation_schedules?)(?:$|[._\s/-])/, CalculatorIcon],
+  [/(?:^|[._\s/-])(?:quotecomparisons?|bom_comparison_tools?|authorization_rules?)(?:$|[._\s/-])/, ScaleIcon],
+  [/(?:^|[._\s/-])(?:journallines?|books?|stockbooks?|layers?|stock_ledger|articles?|cannedreplies|knowledge)(?:$|[._\s/-])/, BookOpenIcon],
+  [/(?:^|[._\s/-])(?:serials?|batches|serial_batch_bundles?|code_lists?|common_codes?)(?:$|[._\s/-])/, TagIcon],
+  [/(?:^|[._\s/-])(?:pick_lists?|packing_slips?|subcontracting_orders?|subcontracting_receipts?|subcontracting)(?:$|[._\s/-])/, TruckIcon],
+  [/(?:^|[._\s/-])(?:meetings?|holiday_lists?|leaves?|attendances?)(?:$|[._\s/-])/, CalendarDaysIcon],
+  [/(?:^|[._\s/-])(?:products?|items?|item_groups?|item_attributes?|brands?|price_lists?|itemprices?|supplierprices?|catalogs?|competitors?)(?:$|[._\s/-])/, CubeIcon],
+  [/(?:^|[._\s/-])(?:activities|activity|erp_contracts?|contracts?|erp_appointments?|appointments?|erp_communications?|communications?|pipeline)(?:$|[._\s/-])/, BriefcaseIcon],
+  [/(?:^|[._\s/-])(?:maintenance|maintenance_schedules?|maintenance_visits?|erp_maintenance_schedules?|erp_maintenance_visits?|erp_warranty_claims?|warranty_claims?|erp_asset_repairs?|tickets?)(?:$|[._\s/-])/, LifebuoyIcon],
+  [/(?:^|[._\s/-])(?:companies|branches|suppliers?|suppliergroups?|workstations?|plant_floors?)(?:$|[._\s/-])/, BuildingOffice2Icon],
+  [/(?:^|[._\s/-])(?:customers?|customer_groups?|accounts?|leads?|erp_prospects?|prospects?)(?:$|[._\s/-])/, UserGroupIcon],
+  [/(?:^|[._\s/-])(?:invoices?|journals?|ledgers?|payment_entries|payments?|claims?)(?:$|[._\s/-])/, BanknotesIcon],
+  [/(?:^|[._\s/-])(?:warehouses?|movements?|counts?|erp_project_wise_stock_tracking)(?:$|[._\s/-])/, ArchiveBoxIcon],
+  [/(?:^|[._\s/-])(?:requisitions?|plannedrequisitions?|rfqs?|purchasing)(?:$|[._\s/-])/, ShoppingBagIcon],
+  [/(?:^|[._\s/-])(?:boms?|bom_creators?|bom_update_tools?|workorders?|routings?|operations?|downtime_entries)(?:$|[._\s/-])/, WrenchScrewdriverIcon],
+  [/(?:^|[._\s/-])(?:projects?|tasks?|timelogs?|erp_project_templates?|supplier_scorecards?)(?:$|[._\s/-])/, ClipboardDocumentCheckIcon],
+  [/(?:^|[._\s/-])(?:inspections?|inspectiontemplates?|nonconformances?|erp_service_level_agreements?)(?:$|[._\s/-])/, ShieldCheckIcon],
+  [/(?:^|[._\s/-])(?:employees?|departments?|onboardings?|separations?)(?:$|[._\s/-])/, IdentificationIcon],
+  [/(?:^|[._\s/-])(?:assets?)(?:$|[._\s/-])/, ServerStackIcon],
 ];
+
+function stripNamespace(token: string | undefined): string {
+  if (!token) return "";
+  const idx = token.indexOf(".");
+  return idx >= 0 ? token.slice(idx + 1) : token;
+}
+
+function stripHrefSlug(href: string | undefined): string {
+  if (!href) return "";
+  const last = href.split("/").filter(Boolean).at(-1) ?? "";
+  return stripNamespace(last);
+}
 
 function folderIconOf(rawTitle: string, collapsed: boolean, items: NavItem[] = []): IconType {
   const lower = rawTitle.trim().toLowerCase();
@@ -132,14 +162,22 @@ function folderIconOf(rawTitle: string, collapsed: boolean, items: NavItem[] = [
   if (lower.includes("setting") || translated.includes(t("Settings"))) {
     return Cog6ToothIcon;
   }
-  const itemTokens = items.map((entry) => `${entry.id} ${entry.object ?? ""} ${entry.href ?? ""}`).join(" ").toLowerCase();
+  const localTokens = items
+    .map((entry) => `${stripNamespace(entry.id)} ${stripNamespace(entry.object)} ${stripHrefSlug(entry.href)}`)
+    .join(" ")
+    .toLowerCase();
   if (
     /(?:\bpolicy\b|\bconfig\b)/.test(lower) ||
-    (items.length > 0 && items.every((entry) => /(?:^|[._-])(?:settings?|configs?|polic(?:y|ies))(?:$|[._-])/.test(`${entry.id} ${entry.object ?? ""}`.toLowerCase())))
+    (items.length > 0 &&
+      items.every((entry) =>
+        /(?:^|[._-])(?:settings?|configs?|polic(?:y|ies)|global_defaults)(?:$|[._-])/.test(
+          `${stripNamespace(entry.id)} ${stripNamespace(entry.object)}`.toLowerCase(),
+        ),
+      ))
   ) {
     return AdjustmentsHorizontalIcon;
   }
-  const combinedTokens = `${lower} ${itemTokens}`;
+  const combinedTokens = `${lower} ${localTokens}`;
   for (const [pattern, icon] of DOMAIN_SECTION_ICONS) {
     if (pattern.test(combinedTokens)) return icon;
   }
