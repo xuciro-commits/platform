@@ -28,6 +28,7 @@ import { t, useLocale } from "../i18n";
 import { ActionDialog } from "./ActionDialog";
 import { type Described, statusField } from "./describe";
 import { PersonAvatar, PersonLabel, TemporalValue } from "../semantic";
+import { CallTranscriptCard, parseCallIntelligence } from "./CallTranscriptCard";
 import { type FollowUp, FollowUpBody, useFollowUps } from "./RecordFollowUps";
 import { plain, present } from "./values";
 
@@ -474,11 +475,17 @@ export function RecordActivity({ described, id, comments, catalog, entities }: {
                     </VStack>
                   )}
                   {item.kind === "followup" && <FollowUpBody item={item.item} />}
-                  {(item.kind === "comment" || item.kind === "mention") && item.text && (
-                    <VStack xstyle={styles.bubble}>
-                      <Text type="body">{item.text}</Text>
-                    </VStack>
-                  )}
+                  {(item.kind === "comment" || item.kind === "mention") && item.text && (() => {
+                    const parsedCall = item.kind === "comment" ? parseCallIntelligence(item.text) : null;
+                    if (parsedCall) {
+                      return <CallTranscriptCard parsed={parsedCall} agentId={item.by} agentName={actor} />;
+                    }
+                    return (
+                      <VStack xstyle={styles.bubble}>
+                        <Text type="body">{item.text}</Text>
+                      </VStack>
+                    );
+                  })()}
                   {(item.kind === "activity" || item.kind === "refusal") && item.text && (
                     <Card padding={3}>
                       <Text type="body">{item.text}</Text>

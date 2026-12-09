@@ -79,7 +79,27 @@ func FormatIntelligenceComment(intel Intelligence) string {
 			}
 		}
 	}
-	if text := strings.TrimSpace(intel.Transcript.Text); text != "" {
+	if len(intel.Transcript.Segments) > 0 {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString("### 通话逐字稿\n\n")
+		for _, seg := range intel.Transcript.Segments {
+			txt := strings.TrimSpace(seg.Text)
+			if txt == "" {
+				continue
+			}
+			speaker := strings.TrimSpace(seg.Speaker)
+			if speaker == "" {
+				speaker = "对话"
+			}
+			sec := int(seg.Start)
+			if sec < 0 {
+				sec = 0
+			}
+			fmt.Fprintf(&b, "[%02d:%02d] [%s] %s\n", sec/60, sec%60, speaker, txt)
+		}
+	} else if text := strings.TrimSpace(intel.Transcript.Text); text != "" {
 		if b.Len() > 0 {
 			b.WriteString("\n")
 		}

@@ -313,19 +313,29 @@ func (p *Pipeline) Summarize(ctx context.Context, transcript string, meta CallMe
 			return Summary{}, fmt.Errorf("platform chat error (%d): %s", res.StatusCode, strings.TrimSpace(string(rawRes)))
 		}
 		var chatAns struct {
-			Text  string `json:"text"`
-			Model string `json:"model"`
+			Content string `json:"content"`
+			Text    string `json:"text"`
+			Model   string `json:"model"`
+			Usage   *struct {
+				Model string `json:"model"`
+			} `json:"usage"`
 		}
 		if err := json.Unmarshal(rawRes, &chatAns); err != nil {
 			return Summary{}, fmt.Errorf("decode platform chat response: %w", err)
 		}
-		content := extractJSON(chatAns.Text)
+		reply := strings.TrimSpace(chatAns.Content)
+		if reply == "" {
+			reply = strings.TrimSpace(chatAns.Text)
+		}
+		content := extractJSON(reply)
 		var sum Summary
 		if err := json.Unmarshal([]byte(content), &sum); err != nil {
-			sum = Summary{Summary: strings.TrimSpace(chatAns.Text), Sentiment: "neutral"}
+			sum = Summary{Summary: reply, Sentiment: "neutral"}
 		}
 		sum.Model = vc.SummaryModel
-		if chatAns.Model != "" {
+		if chatAns.Usage != nil && chatAns.Usage.Model != "" {
+			sum.Model = chatAns.Usage.Model
+		} else if chatAns.Model != "" {
 			sum.Model = chatAns.Model
 		}
 		sum.ElapsedMs = time.Since(started).Milliseconds()

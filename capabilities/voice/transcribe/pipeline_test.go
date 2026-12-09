@@ -83,3 +83,42 @@ func TestPipelineTranscribeAndSummarize(t *testing.T) {
 		t.Fatalf("unexpected summary: %+v", intel.Summary)
 	}
 }
+
+func TestPipelinePlatformSummarize(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/ai/voice-config":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"liveAsrModel":  "macserver-asr/sensevoice-small",
+				"postAsrModel":  "macserver-asr/sensevoice-small",
+				"summaryModel":  "magpie/workbuddy/deepseek-v4.1-flash",
+				"summaryPrompt": "总结通话并输出 JSON",
+			})
+		case "/v1/ai/chat":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"content": `{"summary":"员工回访客户大模型使用体验。","keyPoints":["客户反馈智能性有待提升"],"actionItems":[{"owner":"员工","task":"同步产品团队评估需求","due":"本周五"}],"sentiment":"neutral","followUpNeeded":true}`,
+				"usage":   map[string]any{"model": "magpie/workbuddy/deepseek-v4.1-flash"},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	pipe := NewPipeline(Config{
+		PlatformBaseURL: srv.URL,
+		PlatformTenant:  "acceptance",
+		PlatformToken:   func() (string, error) { return "admin", nil },
+	})
+	sum, err := pipe.Summarize(context.Background(), "[员工] 您好，回访一下模型使用体验。", CallMeta{CallID: "CALL-2", Direction: "outbound", Number: "13800000000", Seconds: 60})
+	if err != nil {
+		t.Fatalf("Summarize failed: %v", err)
+	}
+	if sum.Summary != "员工回访客户大模型使用体验。" || len(sum.KeyPoints) != 1 || len(sum.ActionItems) != 1 {
+		t.Fatalf("unexpected platform summary: %+v", sum)
+	}
+	if sum.Model != "magpie/workbuddy/deepseek-v4.1-flash" {
+		t.Fatalf("unexpected model: %q", sum.Model)
+	}
+}
