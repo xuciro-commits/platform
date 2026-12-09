@@ -12,6 +12,7 @@ import (
 )
 
 var voiceHTTPClient = &http.Client{Timeout: 10 * time.Second}
+var voiceSSEClient = &http.Client{}
 
 // VoiceHTTP proxies authenticated member requests under /v1/voice/* to the
 // configured voice-gateway control endpoint, injecting trusted tenant, member,
@@ -92,7 +93,15 @@ func VoiceHTTP(w http.ResponseWriter, r *http.Request, tenant, member string, is
 	case r.Method == http.MethodGet && strings.HasPrefix(sub, "/calls/"):
 		rest := strings.TrimPrefix(sub, "/calls/")
 		callID, action, ok := strings.Cut(rest, "/")
-		if !ok || action != "intelligence" || callID == "" {
+		if !ok || callID == "" {
+			http.NotFound(w, r)
+			return
+		}
+		if action == "captions" {
+			proxyVoiceSSE(w, r, base+"/v1/voice/calls/"+url.PathEscape(callID)+"/captions", token)
+			return
+		}
+		if action != "intelligence" {
 			http.NotFound(w, r)
 			return
 		}
@@ -158,4 +167,53 @@ func writeVoiceJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+func proxyVoiceSSE(w http.ResponseWriter, r *http.Request, targetURL, token string) {
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, targetURL, nil)
+	if err != nil {
+		writeVoiceJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	req.Header.Set("Accept", "text/event-stream")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	res, err := voiceSSEClient.Do(req)
+	if err != nil {
+		writeVoiceJSON(w, http.StatusBadGateway, map[string]string{"error": "Voice gateway is unreachable."})
+		return
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		raw, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(res.StatusCode)
+		_, _ = w.Write(raw)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	flusher, _ := w.(http.Flusher)
+	if flusher != nil {
+		flusher.Flush()
+	}
+	buf := make([]byte, 4096)
+	for {
+		n, readErr := res.Body.Read(buf)
+		if n > 0 {
+			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
+				return
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+		if readErr != nil {
+			return
+		}
+	}
 }

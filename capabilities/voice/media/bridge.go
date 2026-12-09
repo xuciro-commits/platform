@@ -33,6 +33,7 @@ type Config struct {
 	PublicIP   string
 	ICEServers []string
 	Recorder   *StereoRecorder
+	Streamer   *LiveStreamer
 }
 
 type Bridge struct {
@@ -40,7 +41,9 @@ type Bridge struct {
 	publicIP       string
 	iceServers     []string
 	recorder       *StereoRecorder
+	streamer       *LiveStreamer
 	recordPCMU     bool
+	streamPCMU     bool
 	phoneVoicePT   uint8
 	browserVoicePT uint8
 	offer          []byte
@@ -125,6 +128,7 @@ func NewWithConfig(cfg Config, browserOffer []byte) (*Bridge, error) {
 		publicIP:   strings.TrimSpace(cfg.PublicIP),
 		iceServers: append([]string(nil), cfg.ICEServers...),
 		recorder:   cfg.Recorder,
+		streamer:   cfg.Streamer,
 		offer:      browserOffer,
 		browser:    browser,
 		conn:       conn,
@@ -200,6 +204,9 @@ func (b *Bridge) Close() error {
 		if b.recorder != nil {
 			_ = b.recorder.Close()
 		}
+		if b.streamer != nil {
+			b.streamer.Close()
+		}
 		close(b.done)
 	})
 	return nil
@@ -245,6 +252,7 @@ func (b *Bridge) start(ctx context.Context, phone description, pv, bv codec, pe,
 	b.toWeb, b.toPhone = map[uint8]uint8{pv.pt: bv.pt}, map[uint8]uint8{bv.pt: pv.pt}
 	b.phoneVoicePT, b.browserVoicePT = pv.pt, bv.pt
 	b.recordPCMU = b.recorder != nil && strings.EqualFold(pv.name, "pcmu")
+	b.streamPCMU = b.streamer != nil && strings.EqualFold(pv.name, "pcmu")
 	m := &webrtc.MediaEngine{}
 	register := []codec{bv}
 	if pe != nil {
@@ -352,6 +360,9 @@ func (b *Bridge) fromPhone() {
 		if b.recordPCMU && p.PayloadType == b.phoneVoicePT {
 			b.recorder.WritePhone(p.Payload)
 		}
+		if b.streamPCMU && p.PayloadType == b.phoneVoicePT {
+			b.streamer.WritePhone(p.Payload)
+		}
 		if cur := b.phone.Load(); cur.Port != src.Port || !cur.IP.Equal(src.IP) {
 			b.phone.Store(src)
 		}
@@ -379,6 +390,9 @@ func (b *Bridge) fromBrowser(t *webrtc.TrackRemote) {
 		b.stats.browserBytes.Add(int64(len(p.Payload)))
 		if b.recordPCMU && p.PayloadType == b.browserVoicePT {
 			b.recorder.WriteBrowser(p.Payload)
+		}
+		if b.streamPCMU && p.PayloadType == b.browserVoicePT {
+			b.streamer.WriteBrowser(p.Payload)
 		}
 		if len(p.Payload) > 20 {
 			b.stats.browserLoud.Add(1)

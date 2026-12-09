@@ -1,5 +1,6 @@
 export type { Api } from "./contract";
 export { useLiveChanges } from "./changes";
+export { type VoiceCaption, type VoiceCaptionStatus, useVoiceCaptions } from "./captions";
 export { useBlobState, useBlobUrl } from "./blob";
 export { type Read, changed as reread, readSnapshot, useRead, useReads } from "./read";
 export { HostRefusal, reasonOf, request, requestBlob, workspaceMemberAccounts } from "./request";

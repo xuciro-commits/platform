@@ -245,5 +245,12 @@
   "{count} members": "{count} 位成员",
   "{count} scheduled": "{count} 条定时待发",
   "{name} has notifications paused during quiet hours.": "{name} 当前处于静音时段，通知已暂缓推送。",
-  "{names} typing…": "{names} 正在输入…"
+  "{names} typing…": "{names} 正在输入…",
+  "Live captions": "实时字幕",
+  "Hide captions": "收起字幕",
+  "Transcribing live": "实时转写中",
+  "Captions unavailable": "字幕暂不可用",
+  "Connecting captions": "连接字幕流",
+  "Voice gateway captions are not enabled on this workspace.": "当前工作区尚未开启语音网关实时字幕。",
+  "Listening for speech on both lines...": "正在监听双方通话语音..."
 }

@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"platformvoice/media"
+	"platformvoice/transcribe"
 )
 
 func newCallRecorder(recordDir, callID string) (*media.StereoRecorder, string) {
@@ -35,7 +37,12 @@ func (c *Call) Connect(ctx context.Context, browserOffer []byte) ([]byte, error)
 		return nil, ErrDecided
 	}
 	rec, recPath := newCallRecorder(c.recordDir, c.ID)
-	br, err := media.NewWithConfig(media.Config{Address: c.media, PublicIP: c.publicIP, ICEServers: c.iceServers, Recorder: rec}, browserOffer)
+	captionID := c.RecordID
+	if captionID == "" {
+		captionID = c.ID
+	}
+	streamer := newLiveCaptionStreamer(captionID, c.captions, c.captionPipeline, c.log)
+	br, err := media.NewWithConfig(media.Config{Address: c.media, PublicIP: c.publicIP, ICEServers: c.iceServers, Recorder: rec, Streamer: streamer}, browserOffer)
 	if err != nil {
 		return nil, err
 	}
@@ -83,9 +90,16 @@ func (g *Gateway) DialBrowser(ctx context.Context, r DialRequest, browserOffer [
 	publicIP := g.cfg.PublicIP
 	iceServers := append([]string(nil), g.cfg.ICEServers...)
 	recordDir := g.cfg.RecordDir
+	captions := g.cfg.Captions
+	captionPipeline := g.cfg.CaptionPipeline
 	g.mu.Unlock()
-	rec, recPath := newCallRecorder(recordDir, fmt.Sprintf("out-%d", time.Now().UnixNano()))
-	br, err := media.NewWithConfig(media.Config{Address: address, PublicIP: publicIP, ICEServers: iceServers, Recorder: rec}, browserOffer)
+	recKey := r.RecordID
+	if recKey == "" {
+		recKey = fmt.Sprintf("out-%d", time.Now().UnixNano())
+	}
+	rec, recPath := newCallRecorder(recordDir, recKey)
+	streamer := newLiveCaptionStreamer(recKey, captions, captionPipeline, g.log)
+	br, err := media.NewWithConfig(media.Config{Address: address, PublicIP: publicIP, ICEServers: iceServers, Recorder: rec, Streamer: streamer}, browserOffer)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -151,4 +165,38 @@ func mediaAddress(host string) net.IP {
 		}
 	}
 	return ip
+}
+
+func newLiveCaptionStreamer(callID string, hub *CaptionHub, pipe *transcribe.Pipeline, log interface{ Warn(string, ...any) }) *media.LiveStreamer {
+	if hub == nil || pipe == nil || !pipe.Enabled() || callID == "" {
+		return nil
+	}
+	return media.NewLiveStreamer(func(seg media.SpeechSegment) {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		tr, err := pipe.TranscribeReader(ctx, "chunk.wav", bytes.NewReader(seg.WAV), "")
+		if err != nil {
+			if log != nil {
+				log.Warn("live caption chunk failed", "call", callID, "speaker", seg.Speaker, "error", err)
+			}
+			return
+		}
+		text := strings.TrimSpace(tr.Text)
+		if text == "" {
+			return
+		}
+		speaker := "员工"
+		if seg.Speaker == "remote" {
+			speaker = "对方"
+		}
+		hub.Publish(CaptionEvent{
+			CallID:    callID,
+			Speaker:   speaker,
+			Start:     seg.StartSec,
+			End:       seg.EndSec,
+			Text:      text,
+			Model:     tr.Model,
+			ElapsedMs: tr.ElapsedMs,
+		})
+	})
 }

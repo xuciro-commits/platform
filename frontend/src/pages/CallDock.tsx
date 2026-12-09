@@ -4,6 +4,7 @@ import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type Api, useRead, useReads, reasonOf, send } from "../host";
 import { t } from "../i18n";
+import { LiveCaptions } from "./LiveCaptions";
 import { plain } from "./values";
 
 type CallMapping = {
@@ -168,6 +169,7 @@ export function CallDock() {
     `/v1/records/${encodeURIComponent(type)}?${new URLSearchParams({ limit: "20", actions: "1", domain: JSON.stringify([[state, "in", [mapping.ringing, mapping.connected]]]) })}`));
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState("");
+  const [captionsFor, setCaptionsFor] = useState<string | null>(null);
   const since = useRef(new Map<string, number>()).current;
   const ringback = useRef<(() => void) | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -282,15 +284,32 @@ export function CallDock() {
   return (
     <VStack gap={2}>
       {failure && <Banner status="error" title={t("The call could not be connected")} description={failure} isDismissable onDismiss={() => setFailure("")} />}
-      {mine.map((call) => (
-        <Banner
-          key={key(call)}
-          status={call.state === "connected" ? "success" : "info"}
-          title={call.state === "connected" ? t("On a call with {name}").replace("{name}", who(call)) : t("Calling {name}").replace("{name}", who(call))}
-          description={call.state === "connected" ? duration(since.get(key(call)) ?? now, now) : call.contact ? call.number : t("Ringing")}
-          endContent={call.canHangUp ? <Button label={t("Hang up")} variant="destructive" size="sm" isLoading={busy === key(call)} clickAction={() => hangUp(call)} /> : undefined}
-        />
-      ))}
+      {mine.map((call) => {
+        const showCaptions = call.state === "connected" && captionsFor === call.id;
+        return (
+          <VStack key={key(call)} gap={2}>
+            <Banner
+              status={call.state === "connected" ? "success" : "info"}
+              title={call.state === "connected" ? t("On a call with {name}").replace("{name}", who(call)) : t("Calling {name}").replace("{name}", who(call))}
+              description={call.state === "connected" ? duration(since.get(key(call)) ?? now, now) : call.contact ? call.number : t("Ringing")}
+              endContent={(
+                <HStack gap={2}>
+                  {call.state === "connected" && (
+                    <Button
+                      label={showCaptions ? t("Hide captions") : t("Live captions")}
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setCaptionsFor(showCaptions ? null : call.id)}
+                    />
+                  )}
+                  {call.canHangUp && <Button label={t("Hang up")} variant="destructive" size="sm" isLoading={busy === key(call)} clickAction={() => hangUp(call)} />}
+                </HStack>
+              )}
+            />
+            {showCaptions && <LiveCaptions callId={call.id} />}
+          </VStack>
+        );
+      })}
       {ringing.filter((call) => !sessions.has(key(call))).map((call) => (
         <Banner
           key={key(call)}

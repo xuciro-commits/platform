@@ -172,6 +172,7 @@ func (d *Desk) Incoming(c *Call) {
 		c.Unavailable(context.Background())
 		return
 	}
+	c.RecordID = id
 	d.tryHold(id)
 	defer d.release(id)
 	receive := map[string]any{"line": lineLabel}
@@ -298,7 +299,7 @@ func (d *Desk) dial(ctx context.Context, r Record) (*Call, []byte, error) {
 		lastErr := ErrNotRegistered
 		sawBusy := false
 		for _, route := range routes {
-			req := DialRequest{Trunk: route.Device.Trunk, Number: r.Number}
+			req := DialRequest{RecordID: r.ID, Trunk: route.Device.Trunk, Number: r.Number}
 			if route.Line.SimSlot != "" {
 				req.Headers = map[string]string{SimSlotHeader: route.Line.SimSlot}
 			}
@@ -328,7 +329,7 @@ func (d *Desk) dial(ctx context.Context, r Record) (*Call, []byte, error) {
 	}
 	err := ErrNotRegistered
 	for _, reg := range d.gw.Registrations() {
-		call, answer, dialErr := d.gw.DialBrowser(ctx, DialRequest{Trunk: reg.Trunk, Number: r.Number}, []byte(r.Offer))
+		call, answer, dialErr := d.gw.DialBrowser(ctx, DialRequest{RecordID: r.ID, Trunk: reg.Trunk, Number: r.Number}, []byte(r.Offer))
 		if !errors.Is(dialErr, ErrBusy) {
 			return call, answer, dialErr
 		}

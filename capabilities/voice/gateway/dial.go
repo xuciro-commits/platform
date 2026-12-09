@@ -28,11 +28,12 @@ var (
 var emergencyNumbers = map[string]bool{"000": true, "110": true, "112": true, "119": true, "120": true, "122": true, "911": true, "999": true}
 
 type DialRequest struct {
-	Trunk   string
-	Number  string
-	Offer   []byte
-	Headers map[string]string
-	Ringing func()
+	RecordID string
+	Trunk    string
+	Number   string
+	Offer    []byte
+	Headers  map[string]string
+	Ringing  func()
 }
 
 type DialError struct {

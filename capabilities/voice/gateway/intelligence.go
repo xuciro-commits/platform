@@ -27,16 +27,18 @@ type MissedCall struct {
 // IntelligenceStore keeps missed-call callback items and post-call transcription/summary
 // artifacts in memory for the gateway control plane.
 type IntelligenceStore struct {
-	mu     sync.RWMutex
-	missed map[string]*MissedCall
-	order  []string
-	intel  map[string]transcribe.Intelligence
+	Captions *CaptionHub
+	mu       sync.RWMutex
+	missed   map[string]*MissedCall
+	order    []string
+	intel    map[string]transcribe.Intelligence
 }
 
 func NewIntelligenceStore() *IntelligenceStore {
 	return &IntelligenceStore{
-		missed: map[string]*MissedCall{},
-		intel:  map[string]transcribe.Intelligence{},
+		Captions: NewCaptionHub(),
+		missed:   map[string]*MissedCall{},
+		intel:    map[string]transcribe.Intelligence{},
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 
 	"github.com/emiago/sipgo"
 	"github.com/emiago/sipgo/sip"
+	"platformvoice/transcribe"
 )
 
 const (
@@ -23,17 +24,19 @@ const (
 )
 
 type Config struct {
-	Realm        string
-	Host         string
-	PublicIP     string
-	ICEServers   []string
-	RecordDir    string
-	Trunks       map[string]string
-	Dialing      map[string]TrunkDialing
-	TrunkLimits  map[string]int
-	DialPrefixes []string
-	RingTimeout  time.Duration
-	Logger       *slog.Logger
+	Realm           string
+	Host            string
+	PublicIP        string
+	ICEServers      []string
+	RecordDir       string
+	Captions        *CaptionHub
+	CaptionPipeline *transcribe.Pipeline
+	Trunks          map[string]string
+	Dialing         map[string]TrunkDialing
+	TrunkLimits     map[string]int
+	DialPrefixes    []string
+	RingTimeout     time.Duration
+	Logger          *slog.Logger
 }
 
 // TrunkDialing is how a trunk wants to be told what to dial, for trunks that do not read
@@ -406,6 +409,8 @@ func (g *Gateway) invite(req *sip.Request, tx sip.ServerTransaction) {
 	call.publicIP = g.cfg.PublicIP
 	call.iceServers = append([]string(nil), g.cfg.ICEServers...)
 	call.recordDir = g.cfg.RecordDir
+	call.captions = g.cfg.Captions
+	call.captionPipeline = g.cfg.CaptionPipeline
 	g.mu.Unlock()
 	log := g.log.With("call", call.ID, "trunk", trunk)
 	call.log = log

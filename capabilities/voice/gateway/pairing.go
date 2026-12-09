@@ -656,7 +656,65 @@ func ControlHandlerWithIntelligence(g *Gateway, dir *Directory, pm *PairingManag
 		}
 		rest := strings.TrimPrefix(r.URL.Path, "/v1/voice/calls/")
 		callID, action, ok := strings.Cut(rest, "/")
-		if !ok || action != "intelligence" || callID == "" {
+		if !ok || callID == "" {
+			http.NotFound(w, r)
+			return
+		}
+		if action == "captions" {
+			var hub *CaptionHub
+			if intel != nil {
+				hub = intel.Captions
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Connection", "keep-alive")
+			w.Header().Set("X-Accel-Buffering", "no")
+			flusher, _ := w.(http.Flusher)
+			hist, ch, unsub := hub.Subscribe(callID)
+			defer unsub()
+			writeEvt := func(evt CaptionEvent) bool {
+				raw, err := json.Marshal(evt)
+				if err != nil {
+					return true
+				}
+				if _, err := fmt.Fprintf(w, "event: caption\ndata: %s\n\n", raw); err != nil {
+					return false
+				}
+				if flusher != nil {
+					flusher.Flush()
+				}
+				return true
+			}
+			for _, evt := range hist {
+				if !writeEvt(evt) {
+					return
+				}
+			}
+			if flusher != nil {
+				_, _ = fmt.Fprint(w, ": ready\n\n")
+				flusher.Flush()
+			}
+			keepalive := time.NewTicker(15 * time.Second)
+			defer keepalive.Stop()
+			for {
+				select {
+				case <-r.Context().Done():
+					return
+				case evt, open := <-ch:
+					if !open || !writeEvt(evt) {
+						return
+					}
+				case <-keepalive.C:
+					if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
+						return
+					}
+					if flusher != nil {
+						flusher.Flush()
+					}
+				}
+			}
+		}
+		if action != "intelligence" {
 			http.NotFound(w, r)
 			return
 		}

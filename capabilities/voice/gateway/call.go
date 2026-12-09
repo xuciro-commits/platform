@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/emiago/sipgo/sip"
+	"platformvoice/transcribe"
 )
 
 type Direction string
@@ -44,6 +45,7 @@ var (
 
 type Call struct {
 	ID        string
+	RecordID  string
 	Direction Direction
 	Trunk     string
 	Line      string
@@ -53,22 +55,24 @@ type Call struct {
 	Dialed    string
 	Remote    []byte
 
-	media         net.IP
-	publicIP      string
-	iceServers    []string
-	recordDir     string
-	recordingPath string
-	log           *slog.Logger
-	bye           func(context.Context) error
-	decided       chan decision
-	settled       chan struct{}
-	done          chan struct{}
-	onEnd         func()
-	settleOnce    sync.Once
-	endOnce       sync.Once
-	mu            sync.Mutex
-	state         State
-	cause         Cause
+	media           net.IP
+	publicIP        string
+	iceServers      []string
+	recordDir       string
+	recordingPath   string
+	captions        *CaptionHub
+	captionPipeline *transcribe.Pipeline
+	log             *slog.Logger
+	bye             func(context.Context) error
+	decided         chan decision
+	settled         chan struct{}
+	done            chan struct{}
+	onEnd           func()
+	settleOnce      sync.Once
+	endOnce         sync.Once
+	mu              sync.Mutex
+	state           State
+	cause           Cause
 }
 
 type decision struct {

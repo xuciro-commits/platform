@@ -157,7 +157,7 @@ func run(ctx context.Context, logger *slog.Logger, o options) error {
 		go client.Follow(ctx)
 	}
 	g, err := gateway.New(gateway.Config{
-		Realm: s.Realm, Host: o.host, PublicIP: publicIP, ICEServers: iceServers, RecordDir: strings.TrimSpace(o.recordDir),
+		Realm: s.Realm, Host: o.host, PublicIP: publicIP, ICEServers: iceServers, RecordDir: strings.TrimSpace(o.recordDir), Captions: intelStore.Captions, CaptionPipeline: pipeline,
 		Trunks: s.Trunks, Dialing: s.Dialing, TrunkLimits: trunkLimits,
 		DialPrefixes: s.DialPrefixes, RingTimeout: time.Duration(s.RingSeconds) * time.Second, Logger: logger,
 	}, onCall)
