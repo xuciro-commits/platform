@@ -129,7 +129,7 @@ func (r rebinding) text(s string) string {
 		}
 		at += i
 		end := at + len(prefix)
-		for end < len(s) && (s[end] >= 'a' && s[end] <= 'z' || s[end] >= '0' && s[end] <= '9') {
+		for end < len(s) && (s[end] >= 'a' && s[end] <= 'z' || s[end] >= '0' && s[end] <= '9' || s[end] == '_') {
 			end++
 		}
 		out.WriteString(s[i:at])
