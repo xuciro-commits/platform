@@ -75,37 +75,37 @@ type LedgerDepletion struct {
 }
 
 type Field struct {
-	Markings    *platform.MarkingSet     `json:"markings,omitempty" type:"json" field:"aside" title:"Markings"`
-	AIInput     *bool                    `json:"aiInput,omitempty" title:"AI context" help:"Allow AI context"`
-	SourceType  string                   `json:"sourceType,omitempty" choices:"record,user-input,external-input,generated" title:"Text source" help:"Text source type"`
-	Property    *platform.AssetBinding   `json:"property,omitempty" type:"json" field:"aside"`
-	ValueType   *platform.AssetBinding   `json:"valueType,omitempty" type:"json" field:"aside"`
-	Format      []platform.FormatRule    `json:"format,omitempty" type:"json" field:"aside"`
-	Name        string                   `json:"name" field:"required" help:"Lower-case letters and digits" example:"visited"`
-	Title       string                   `json:"title" field:"required" title:"Label" example:"Visited on"`
-	Group       string                   `json:"group,omitempty" title:"Section"`
-	Aside       bool                     `json:"aside,omitempty" title:"Side rail"`
-	Type        string                   `json:"type" field:"required" choices:"text,longtext,integer,decimal,money,date,datetime,boolean,choice,reference,member,attachment" example:"date"`
-	Choices     string                   `json:"choices,omitempty" help:"For a choice: the values, comma-separated; value:Label gives one a display name" example:"open:Open,done:Done"`
-	Ref         string                   `json:"ref,omitempty" title:"Refers to" help:"For a reference: the object it points at" example:"core.partner"`
-	RefWhere    *platform.FieldCondition `json:"refWhere,omitempty" type:"json" title:"Reference filter" help:"Target choice or boolean field and allowed values"`
-	RefType     string                   `json:"refType,omitempty" title:"Target type field" help:"For a text ID field: another field of this object holding the target object type"`
-	Stereotype  string                   `json:"stereotype,omitempty" title:"Element type" help:"Enterprise element type"`
-	Stereotypes []string                 `json:"stereotypes,omitempty" title:"Element types" help:"Enterprise element types"`
-	Inverse     string                   `json:"inverse,omitempty" title:"Inverse name" help:"Seen from there as. For a reference: what the referenced record calls these records" example:"visits"`
-	OneOf       string                   `json:"oneOf,omitempty" title:"One of" help:"For a reference: the name of a group of references to different objects, of which a record sets at most one" example:"Related to"`
-	Required    bool                     `json:"required,omitempty"`
-	Search      bool                     `json:"search,omitempty" title:"Searchable"`
-	ReadOnly    bool                     `json:"readOnly,omitempty" title:"Read only"`
-	AliasOf     string                   `json:"aliasOf,omitempty" title:"Read alias" help:"Read alias of. The retained old name reads this field; it cannot be written directly"`
-	When        string                   `json:"when,omitempty" title:"Only when" help:"field=value,value — another choice or boolean field of this object and the values that make this field apply" example:"kind=refund,return"`
-	Default     string                   `json:"default,omitempty" title:"Default" help:"Default value on creation: literal, today, now, now+<duration>, member, or setting:<name>"`
-	Live        *platform.Expr           `json:"live,omitempty" type:"json" field:"aside"`
-	FormulaExpr *platform.Expr           `json:"formulaExpr,omitempty" type:"json" field:"aside"`
-	From        *platform.Expr           `json:"from,omitempty" type:"json" field:"aside"`
-	Formula     string                   `json:"formula,omitempty" help:"For a number: price * qty, (ordered - received), …" example:"price * qty"`
-	Read        []string                 `json:"read,omitempty" title:"Read by" help:"Roles that read it; empty: every role that reads the object"`
-	Write       []string                 `json:"write,omitempty" title:"Set by" help:"Roles that set it; empty: every role that edits the object"`
+	Markings    *platform.MarkingSet      `json:"markings,omitempty" type:"json" field:"aside" title:"Markings"`
+	AIInput     *bool                     `json:"aiInput,omitempty" title:"AI context" help:"Allow AI context"`
+	SourceType  string                    `json:"sourceType,omitempty" choices:"record,user-input,external-input,generated" title:"Text source" help:"Text source type"`
+	Property    *platform.AssetBinding    `json:"property,omitempty" type:"json" field:"aside"`
+	ValueType   *platform.AssetBinding    `json:"valueType,omitempty" type:"json" field:"aside"`
+	Format      []platform.FormatRule     `json:"format,omitempty" type:"json" field:"aside"`
+	Name        string                    `json:"name" field:"required" help:"Lower-case letters and digits" example:"visited"`
+	Title       string                    `json:"title" field:"required" title:"Label" example:"Visited on"`
+	Group       string                    `json:"group,omitempty" title:"Section"`
+	Aside       bool                      `json:"aside,omitempty" title:"Side rail"`
+	Type        string                    `json:"type" field:"required" choices:"text,longtext,integer,decimal,money,date,datetime,boolean,choice,reference,member,attachment" example:"date"`
+	Choices     string                    `json:"choices,omitempty" help:"For a choice: the values, comma-separated; value:Label gives one a display name" example:"open:Open,done:Done"`
+	Ref         string                    `json:"ref,omitempty" title:"Refers to" help:"For a reference: the object it points at" example:"core.partner"`
+	RefWhere    []platform.FieldCondition `json:"refWhere,omitempty" type:"json" title:"Reference filter" help:"Target choice or boolean fields and allowed values"`
+	RefType     string                    `json:"refType,omitempty" title:"Target type field" help:"For a text ID field: another field of this object holding the target object type"`
+	Stereotype  string                    `json:"stereotype,omitempty" title:"Element type" help:"Enterprise element type"`
+	Stereotypes []string                  `json:"stereotypes,omitempty" title:"Element types" help:"Enterprise element types"`
+	Inverse     string                    `json:"inverse,omitempty" title:"Inverse name" help:"Seen from there as. For a reference: what the referenced record calls these records" example:"visits"`
+	OneOf       string                    `json:"oneOf,omitempty" title:"One of" help:"For a reference: the name of a group of references to different objects, of which a record sets at most one" example:"Related to"`
+	Required    bool                      `json:"required,omitempty"`
+	Search      bool                      `json:"search,omitempty" title:"Searchable"`
+	ReadOnly    bool                      `json:"readOnly,omitempty" title:"Read only"`
+	AliasOf     string                    `json:"aliasOf,omitempty" title:"Read alias" help:"Read alias of. The retained old name reads this field; it cannot be written directly"`
+	When        string                    `json:"when,omitempty" title:"Only when" help:"field=value,value — another choice or boolean field of this object and the values that make this field apply" example:"kind=refund,return"`
+	Default     string                    `json:"default,omitempty" title:"Default" help:"Default value on creation: literal, today, now, now+<duration>, member, or setting:<name>"`
+	Live        *platform.Expr            `json:"live,omitempty" type:"json" field:"aside"`
+	FormulaExpr *platform.Expr            `json:"formulaExpr,omitempty" type:"json" field:"aside"`
+	From        *platform.Expr            `json:"from,omitempty" type:"json" field:"aside"`
+	Formula     string                    `json:"formula,omitempty" help:"For a number: price * qty, (ordered - received), …" example:"price * qty"`
+	Read        []string                  `json:"read,omitempty" title:"Read by" help:"Roles that read it; empty: every role that reads the object"`
+	Write       []string                  `json:"write,omitempty" title:"Set by" help:"Roles that set it; empty: every role that edits the object"`
 }
 
 func (o Object) Type() string {
@@ -213,6 +213,7 @@ type ApproverLevel struct {
 }
 
 type Input struct {
+	SourceType  string                     `json:"sourceType,omitempty" title:"Text source" choices:"user-input,external-input"`
 	Constraints *platform.InputConstraints `json:"constraints,omitempty"`
 	Range       *platform.DateRange        `json:"range,omitempty"`
 	Group       string                     `json:"group,omitempty"`

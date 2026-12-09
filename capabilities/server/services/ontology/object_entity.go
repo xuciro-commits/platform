@@ -157,17 +157,16 @@ func validateObject(o Object, model any, env ObjectRuntimeEnvironment) func(plat
 		}
 	}
 	type filteredReference struct {
-		field     Field
-		condition *platform.FieldCondition
-		index     []int
+		field Field
+		index []int
 	}
 	var filters []filteredReference
 	for _, field := range o.Fields {
-		if field.RefWhere == nil {
+		if len(field.RefWhere) == 0 {
 			continue
 		}
 		column, _ := typ.FieldByName(GoName(field.Name))
-		filters = append(filters, filteredReference{field, field.RefWhere, column.Index})
+		filters = append(filters, filteredReference{field, column.Index})
 	}
 	if o.Extends == "" && len(members) == 0 && len(filters) == 0 {
 		return nil
@@ -193,9 +192,10 @@ func validateObject(o Object, model any, env ObjectRuntimeEnvironment) func(plat
 				}
 				raw, refusal := c.ReadRecord(filter.field.Ref, ref, time.Time{})
 				var target map[string]json.RawMessage
-				var candidate any
-				if refusal != nil || json.Unmarshal(raw, &target) != nil || json.Unmarshal(target[filter.condition.Field], &candidate) != nil || candidate == nil ||
-					!filter.condition.Holds(fmt.Sprint(candidate), c.Rules()) {
+				if refusal != nil || json.Unmarshal(raw, &target) != nil || slices.ContainsFunc(filter.field.RefWhere, func(condition platform.FieldCondition) bool {
+					var candidate any
+					return json.Unmarshal(target[condition.Field], &candidate) != nil || candidate == nil || !condition.Holds(fmt.Sprint(candidate), c.Rules())
+				}) {
 					return c.RefuseFields([]platform.FieldIssue{{Code: "reference_filter", Path: []string{filter.field.Name}, Message: "The selected record does not meet the reference filter."}})
 				}
 			}

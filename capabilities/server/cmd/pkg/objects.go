@@ -42,32 +42,62 @@ func describes(declared ontology.Object) (err error) {
 	return err
 }
 
-// Compare with the released declaration, rather than misclassifying legacy free text by name.
-func checkNewManualText(current ontology.Object, previous *ontology.Object) error {
-	if len(current.Access) > 0 && !slices.ContainsFunc(current.Access, func(access ontology.Access) bool { return access.Create || access.Edit }) {
+// Compare against released declarations; names alone do not establish business semantics.
+func manualTextType(kind string) bool { return kind == "text" || kind == "longtext" }
+
+func checkManualInput(path, kind, ref, dynamic, source string, oldKind, oldRef, oldDynamic string, manual, oldManual bool) error {
+	if (oldKind == "reference" || oldRef != "") && kind != "reference" && ref == "" || oldDynamic != "" && dynamic == "" && kind != "reference" && ref == "" || oldKind == "choice" && manualTextType(kind) && ref == "" && dynamic == "" {
+		return fmt.Errorf("%s: a released reference or choice cannot be downgraded to %s", path, kind)
+	}
+	if !manual || oldManual {
 		return nil
 	}
+	if source != "user-input" && source != "external-input" {
+		return fmt.Errorf("%s: new writable text must declare sourceType user-input or external-input, or use reference, choice or derivation", path)
+	}
+	return nil
+}
+
+func manualField(f ontology.Field) bool {
+	return manualTextType(f.Type) && !f.ReadOnly && f.Live == nil && f.Formula == "" && f.FormulaExpr == nil && f.From == nil && f.AliasOf == "" && f.RefType == ""
+}
+
+func checkNewManualText(current ontology.Object, previous *ontology.Object) error {
+	writable := len(current.Access) == 0 || slices.ContainsFunc(current.Access, func(a ontology.Access) bool { return a.Create || a.Edit })
 	for _, field := range current.Fields {
 		var old ontology.Field
 		if previous != nil {
-			for _, candidate := range previous.Fields {
-				if candidate.Name == field.Name {
-					old = candidate
-					break
-				}
+			if i := slices.IndexFunc(previous.Fields, func(f ontology.Field) bool { return f.Name == field.Name }); i >= 0 {
+				old = previous.Fields[i]
 			}
 		}
-		if old.Type == "reference" && field.Type != "reference" || old.RefType != "" && field.RefType == "" && field.Type != "reference" || old.Type == "choice" && (field.Type == "text" || field.Type == "longtext") {
-			return fmt.Errorf("%s.%s: a released reference or choice cannot be downgraded to %s", current.Type(), field.Name, field.Type)
+		if err := checkManualInput(current.Type()+"."+field.Name, field.Type, field.Ref, field.RefType, field.SourceType, old.Type, old.Ref, old.RefType, writable && manualField(field), manualField(old)); err != nil {
+			return err
 		}
-		if field.Type != "text" && field.Type != "longtext" || field.ReadOnly || field.Live != nil || field.Formula != "" || field.FormulaExpr != nil || field.From != nil || field.AliasOf != "" || field.RefType != "" {
-			continue
+	}
+	for _, action := range current.Actions {
+		var old ontology.Action
+		if previous != nil {
+			if i := slices.IndexFunc(previous.Actions, func(a ontology.Action) bool { return a.Name == action.Name }); i >= 0 {
+				old = previous.Actions[i]
+			}
 		}
-		if (old.Type == "text" || old.Type == "longtext") && !old.ReadOnly && old.RefType == "" && old.Live == nil && old.Formula == "" && old.FormulaExpr == nil && old.From == nil && old.AliasOf == "" {
-			continue
+		if err := checkManualAction(current.Type()+"."+action.Name, action, old); err != nil {
+			return err
 		}
-		if field.SourceType != "user-input" && field.SourceType != "external-input" {
-			return fmt.Errorf("%s.%s: new writable text must declare sourceType user-input or external-input, or use reference, choice or derivation", current.Type(), field.Name)
+	}
+	return nil
+}
+
+func checkManualAction(path string, current, previous ontology.Action) error {
+	manual := func(p ontology.Input) bool { return manualTextType(p.Type) && p.Ref == "" && p.RefType == "" }
+	for _, input := range current.Inputs {
+		var old ontology.Input
+		if i := slices.IndexFunc(previous.Inputs, func(p ontology.Input) bool { return p.Name == input.Name }); i >= 0 {
+			old = previous.Inputs[i]
+		}
+		if err := checkManualInput(path+"."+input.Name, input.Type, input.Ref, input.RefType, input.SourceType, old.Type, old.Ref, old.RefType, manual(input), manual(old)); err != nil {
+			return err
 		}
 	}
 	return nil

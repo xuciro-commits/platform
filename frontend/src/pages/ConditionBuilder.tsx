@@ -5,6 +5,7 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useState } from "react";
 import { t } from "../i18n";
+import type { Api } from "../host";
 
 export type ConditionSource = { name: string; title: string; values: { value: string; label: string }[] };
 
@@ -42,12 +43,37 @@ const fits = (text: string, sources: ConditionSource[]) => {
   return Boolean(source) && values.every((value) => source!.values.some((option) => option.value === value));
 };
 
+export function ConditionFields({ label, field, values, sources, onChange }: {
+  label: string; field: string; values: string[]; sources: ConditionSource[]; onChange: (field: string, values: string[]) => void;
+}) {
+  const source = sources.find(candidate => candidate.name === field);
+  return <HStack gap={2} vAlign="end">
+    <StackItem size="fill">
+      <Selector label={label} placeholder={t("Always")} hasClear options={sources.map(candidate => ({ value: candidate.name, label: candidate.title }))}
+        value={source ? field : null} onChange={next => onChange(next ?? "", [])} />
+    </StackItem>
+    {source && <StackItem size="fill"><MultiSelector label={t("Values")} options={source.values} value={values} onChange={next => onChange(field, next)} isRequired /></StackItem>}
+  </HStack>;
+}
+
+export function ReferenceConditions({ value, sources, onChange }: {
+  value: Api.FieldCondition[]; sources: ConditionSource[]; onChange: (value: Api.FieldCondition[]) => void;
+}) {
+  return <VStack gap={2}>
+    {value.map((condition, i) => <HStack key={i} gap={2} vAlign="end">
+      <StackItem size="fill"><ConditionFields label={t("Reference filter")} field={condition.field} values={condition.in} sources={sources.filter(source => source.name === condition.field || !value.some(other => other.field === source.name))}
+        onChange={(field, values) => onChange(value.map((other, index) => index === i ? { field, in: values } : other))} /></StackItem>
+      <Button label={t("Remove")} variant="secondary" size="sm" onClick={() => onChange(value.filter((_, index) => index !== i))} />
+    </HStack>)}
+    {value.length < Math.min(sources.length,16) && <HStack hAlign="start"><Button label={t("Add condition")} variant="secondary" size="sm" onClick={() => onChange([...value, {field:"",in:[]}])} /></HStack>}
+  </VStack>;
+}
+
 export function ConditionBuilder({ label, value, sources, onChange }: {
   label: string; value: string; sources: ConditionSource[]; onChange: (value: string) => void;
 }) {
   const [asText, setAsText] = useState(() => !fits(value, sources));
   const [picked, setPicked] = useState(() => parse(value));
-  const source = sources.find((candidate) => candidate.name === picked.field);
   const pick = (field: string, values: string[]) => {
     setPicked({ field, values });
     onChange(format(field, values));
@@ -62,20 +88,7 @@ export function ConditionBuilder({ label, value, sources, onChange }: {
         <TextInput label={label} value={value} onChange={(next) => onChange(next.trim())}
           description={t("Another field and the values that make this field apply, as field=value,value")} />
       ) : (
-        <HStack gap={2} vAlign="end">
-          <StackItem size="fill">
-            <Selector label={label} placeholder={t("Always")} hasClear
-              options={sources.map((candidate) => ({ value: candidate.name, label: candidate.title }))}
-              value={source ? picked.field : null}
-              onChange={(next) => pick(next ?? "", [])} />
-          </StackItem>
-          {source && (
-            <StackItem size="fill">
-              <MultiSelector label={t("Values")} options={source.values} value={picked.values}
-                onChange={(next) => pick(picked.field, next)} isRequired />
-            </StackItem>
-          )}
-        </HStack>
+        <ConditionFields label={label} field={picked.field} values={picked.values} sources={sources} onChange={pick} />
       )}
       <HStack hAlign="start">
         <Button label={asText ? t("Edit with fields") : t("Edit as text")} variant="secondary" size="sm" onClick={toggle} />

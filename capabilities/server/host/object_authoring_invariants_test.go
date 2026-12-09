@@ -220,17 +220,18 @@ func TestInvariantK23ReferenceFieldConversionAndSelectionFilter(t *testing.T) {
 	live := newInvariantTenant(t, "invariant-reference-filter")
 	const target, source = "invariantproject.material", "invariantproject.order"
 	material := invariantObject("material", "Material")
-	material["fields"] = []ontology.Field{{Name: "note", Title: "Name", Type: "text"}, {Name: "kind", Title: "Kind", Type: "choice", Choices: "goods,service"}}
+	material["fields"] = []ontology.Field{{Name: "note", Title: "Name", Type: "text"}, {Name: "kind", Title: "Kind", Type: "choice", Choices: "goods,service"}, {Name: "enabled", Title: "Enabled", Type: "boolean"}}
 	live.accept(t, "build.object.create", build.ObjectType, "MATERIAL", material)
 	live.accept(t, "build.object.publish", build.ObjectType, "MATERIAL", nil)
-	live.accept(t, target+".create", target, "GOODS", map[string]any{"note": "Goods", "kind": "goods"})
-	live.accept(t, target+".create", target, "SERVICE", map[string]any{"note": "Service", "kind": "service"})
+	live.accept(t, target+".create", target, "GOODS", map[string]any{"note": "Goods", "kind": "goods", "enabled": true})
+	live.accept(t, target+".create", target, "SERVICE", map[string]any{"note": "Service", "kind": "service", "enabled": true})
+	live.accept(t, target+".create", target, "DISABLED", map[string]any{"note": "Disabled", "kind": "goods", "enabled": false})
 	order := invariantObject("order", "Order")
 	order["fields"] = []ontology.Field{{Name: "note", Title: "Note", Type: "text"}, {Name: "material", Title: "Material", Type: "text"}}
 	live.accept(t, "build.object.create", build.ObjectType, "ORDER", order)
 	live.accept(t, "build.object.publish", build.ObjectType, "ORDER", nil)
 	live.accept(t, source+".create", source, "OLD", map[string]any{"note": "Existing", "material": "a legacy code"})
-	fields := []ontology.Field{{Name: "note", Title: "Note", Type: "text"}, {Name: "material", Title: "Material", Type: "reference", Ref: target, RefWhere: &platform.FieldCondition{Field: "kind", In: []string{"goods"}}}}
+	fields := []ontology.Field{{Name: "note", Title: "Note", Type: "text"}, {Name: "material", Title: "Material", Type: "reference", Ref: target, RefWhere: []platform.FieldCondition{{Field: "kind", In: []string{"goods"}}, {Field: "enabled", In: []string{"true"}}}}}
 	live.accept(t, "build.object.edit", build.ObjectType, "ORDER", map[string]any{"fields": fields})
 	if _, refusal := live.Submit(live.member(t), live.submission("build.object.publish", build.ObjectType, "ORDER", nil), invariantClock); refusal == nil {
 		t.Fatal("populated text silently converted to a reference")
@@ -242,7 +243,7 @@ func TestInvariantK23ReferenceFieldConversionAndSelectionFilter(t *testing.T) {
 		t.Fatalf("decision definition: %v", err)
 	}
 	live.accept(t, source+".edit", source, "OLD", map[string]any{"material": "GOODS"})
-	for _, id := range []string{"SERVICE", "MISSING"} {
+	for _, id := range []string{"SERVICE", "DISABLED", "MISSING"} {
 		if _, refusal := live.Submit(live.member(t), live.submission(source+".edit", source, "OLD", map[string]any{"material": id}), invariantClock); refusal == nil {
 			t.Fatalf("forbidden reference accepted: %s", id)
 		}

@@ -23,7 +23,7 @@ import { t } from "../i18n";
 import { AccessDialog, ActionTypeDialog, type ActionTypeRow, TransitionDialog } from "./DefinitionActions";
 import type { Described, Values } from "./describe";
 import { useListFlip } from "./motion";
-import { ConditionBuilder, conditionSources } from "./ConditionBuilder";
+import { ConditionBuilder, ReferenceConditions, conditionSources } from "./ConditionBuilder";
 import { ExpressionEditor, useFieldExpressions } from "./ExpressionEditor";
 import { ParameterInput } from "./ParameterInput";
 import { enterable } from "./fieldRules";
@@ -395,7 +395,7 @@ function DefinitionForm({ slot, row, field, fields, states, entities, subject, c
   const stateOptions = states.flatMap((state) => state.name ? [{ value: state.name, label: t(state.title ?? state.name) }] : []);
   const targetTypes = entities.some(entity => entity.type === subject) ? entities : [...entities, { type: subject, title: subject }];
   const selectedType = targetTypes.find(entity => entity.type === values.ref);
-  const referenceFilter = values.refWhere as Api.FieldCondition | undefined;
+  const referenceFilter = (values.refWhere ?? []) as Api.FieldCondition[];
   const targetConditions = values.ref === subject ? conditionSources(fields, states) : (entities.find(entity => entity.type === values.ref)?.fields ?? [])
     .filter(field => field.provenance !== "live" && !field.when)
     .flatMap(field => {
@@ -405,7 +405,7 @@ function DefinitionForm({ slot, row, field, fields, states, entities, subject, c
       return [];
     });
   const changingShape = slot === "fields" && Boolean(row.name) && (values.type !== row.type || values.ref !== row.ref);
-  const missing = !values.name || !values.title || (slot === "fields" && (!values.type || values.type === "reference" && !values.ref)) ||
+  const missing = !values.name || !values.title || (slot === "fields" && (!values.type || values.type === "reference" && (!values.ref || referenceFilter.some(condition => !condition.field || !condition.in.length)))) ||
     (slot === "actions" && (!values.from?.length || !to));
   const apply = () => {
     const next = { ...values };
@@ -451,8 +451,7 @@ function DefinitionForm({ slot, row, field, fields, states, entities, subject, c
             )}
             {slot === "fields" && values.type === "reference" && selectedType && selectedType.type !== "enterprise.element" && (
               <>
-                <ConditionBuilder key={String(values.ref)} label={t("Reference filter")} value={referenceFilter ? referenceFilter.field + "=" + referenceFilter.in.join(",") : ""}
-                  sources={targetConditions} onChange={value => { const [field, allowed] = value.split("="); set("refWhere", field && allowed ? { field, in: allowed.split(",") } : undefined); }} />
+                <ReferenceConditions key={String(values.ref)} value={referenceFilter} sources={targetConditions} onChange={value => set("refWhere", value.length ? value : undefined)} />
                 <Text type="supporting" color="secondary">{t("Only matching records can be selected and submitted.")}</Text>
                 <ParameterInput parameter={{ name: "inverse", type: "string", description: label("inverse") }} described={described} value={values.inverse} onChange={value => set("inverse", value)} />
               </>

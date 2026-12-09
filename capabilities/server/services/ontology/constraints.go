@@ -10,7 +10,7 @@ import (
 )
 
 func CheckObjectConstraints(o Object, entity platform.RecordType, lookup func(string) (platform.RecordTypeInfo, bool), checkCollections func(platform.RuleReadSpec, string, func(string) (platform.RecordTypeInfo, bool)) error, engines ...platform.RuleEngine) error {
-	if len(o.Constraints) == 0 && !slices.ContainsFunc(o.Fields, func(field Field) bool { return field.RefWhere != nil }) {
+	if len(o.Constraints) == 0 && !slices.ContainsFunc(o.Fields, func(field Field) bool { return len(field.RefWhere) > 0 }) {
 		return nil
 	}
 	info, err := records.Describe(AppID, entity, func(reflect.Type) string { return "" })

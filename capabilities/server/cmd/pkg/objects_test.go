@@ -93,3 +93,39 @@ func TestManualTextReleaseGate(t *testing.T) {
 		t.Fatalf("new manual input accepted: %v", err)
 	}
 }
+
+func TestManualActionReleaseGate(t *testing.T) {
+	old := ontology.Object{Name: "entry", Namespace: "sample", Actions: []ontology.Action{{Name: "submit", Inputs: []ontology.Input{{Name: "note", Type: "text"}, {Name: "material", Type: "reference", Ref: "item.master"}}}}}
+	current := old
+	current.Actions = slices.Clone(old.Actions)
+	current.Actions[0].Inputs = slices.Clone(old.Actions[0].Inputs)
+	current.Actions[0].Inputs = append(current.Actions[0].Inputs, ontology.Input{Name: "extra", Type: "text"})
+	if err := checkNewManualText(current, &old); err == nil || !strings.Contains(err.Error(), "submit.extra") {
+		t.Fatalf("new text accepted: %v", err)
+	}
+	current.Actions[0].Inputs[2].SourceType = "user-input"
+	if err := checkNewManualText(current, &old); err != nil {
+		t.Fatal(err)
+	}
+	current.Actions[0].Inputs[1] = ontology.Input{Name: "material", Type: "text", SourceType: "external-input"}
+	if err := checkNewManualText(current, &old); err == nil || !strings.Contains(err.Error(), "downgraded") {
+		t.Fatalf("reference downgrade accepted: %v", err)
+	}
+}
+
+func TestManualInputGateRetainsDeclaredReferences(t *testing.T) {
+	old := ontology.Object{Name: "entry", Namespace: "sample", Fields: []ontology.Field{{Name: "item", Type: "reference", Ref: "item.master"}}, Actions: []ontology.Action{{Name: "post", Inputs: []ontology.Input{{Name: "item", Type: "text", Ref: "item.master"}}}}}
+	current := old
+	current.Fields = slices.Clone(old.Fields)
+	current.Access = []ontology.Access{{Role: "reader", Read: "all"}}
+	current.Fields[0] = ontology.Field{Name: "item", Type: "text", SourceType: "external-input"}
+	if err := checkNewManualText(current, &old); err == nil {
+		t.Fatal("read-only access bypassed reference downgrade check")
+	}
+	current.Fields = old.Fields
+	current.Actions = slices.Clone(old.Actions)
+	current.Actions[0].Inputs = []ontology.Input{{Name: "item", Type: "text", SourceType: "user-input"}}
+	if err := checkNewManualText(current, &old); err == nil {
+		t.Fatal("action static reference downgraded")
+	}
+}

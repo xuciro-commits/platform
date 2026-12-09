@@ -40,7 +40,7 @@ type ReferenceInputProps = {
   status?: InputStatus;
   stereotypes?: string[];
   allowCreate?: boolean;
-  filter?: Api.FieldCondition;
+  filter?: Api.FieldCondition[];
   onNameChange?: (label: string) => void;
   onChange: (value: string) => void;
 };
@@ -50,7 +50,7 @@ export function ReferenceInput(props: ReferenceInputProps) {
 }
 
 function RecordReferenceInput({ type, id, name, label, description, required, focused, labelHidden, status, onNameChange, onChange, control, filter, allowCreate: requestedCreate = true }: ReferenceInputProps) {
-  const allowCreate = requestedCreate && !filter;
+  const allowCreate = requestedCreate && !filter?.length;
   const CreateReference = useReferenceCreation();
   const [picked, setPicked] = useState<Reference>();
   const [creating, setCreating] = useState<string | false>(false);
@@ -60,8 +60,15 @@ function RecordReferenceInput({ type, id, name, label, description, required, fo
   const actions = useRead<Api.Action[]>("/v1/actions");
   const target = types.status === "ready" ? types.data.find((item) => item.type === type) : undefined;
   const create = allowCreate && actions.status === "ready" ? canCreate(actions.data, type) : undefined;
-  const property = target?.fields.find(field => field.name === filter?.field);
-  const filterDomain = filter ? JSON.stringify([[filter.field, "in", filter.in.map(value => property?.type === "boolean" ? value === "true" : value)]]) : "";
+  const filters = filter ?? [];
+  const ready = filters.every(condition => target?.fields.some(field => field.name === condition.field));
+  const filterDomain = filters.length && ready ? JSON.stringify(filters.map(condition => {
+    const property = target!.fields.find(field => field.name === condition.field);
+    if (property?.type === "boolean") {
+      return [condition.field, "in", condition.in.map(value => value === "true" ? 1 : 0)];
+    }
+    return [condition.field, "in", condition.in];
+  })) : "";
   const display = target?.display;
   const displayRef = useRef(display);
   displayRef.current = display;
@@ -74,10 +81,10 @@ function RecordReferenceInput({ type, id, name, label, description, required, fo
     const cache = new Map<string, Reference>();
     const withCreate = (items: Reference[], labelText: string) => labelText ? [...items, { id: createOption, label: labelText }] : items;
     const find = async (query: string, context?: SearchContext<Reference>) => {
-      if (filter && !property) return [];
+      if (!ready) return [];
       const needle = query.toLocaleLowerCase();
       const shownFirst = [...cache.values()].filter((item) => item.label.toLocaleLowerCase().includes(needle));
-      if (!filter && shownFirst.length > 0) context?.update(withCreate(shownFirst, createLabelRef.current));
+      if (!filters.length && shownFirst.length > 0) context?.update(withCreate(shownFirst, createLabelRef.current));
       try {
         const [answer, described, catalog] = await Promise.all([
           request<Api.RecordPage>(`/v1/records/${encodeURIComponent(type)}?${new URLSearchParams({ ...(query ? { search: query } : {}), limit: "9", ...(filterDomain ? { domain: filterDomain } : {}) })}`),
@@ -94,7 +101,7 @@ function RecordReferenceInput({ type, id, name, label, description, required, fo
           label: shown(plain(field ? row[field] : row.id)) || String(row.id),
         }));
         for (const item of found) cache.set(item.id, item);
-        const combined = context && !filter ? [...shownFirst, ...found.filter((item) => !shownFirst.some((early) => early.id === item.id))] : found;
+        const combined = context && !filters.length ? [...shownFirst, ...found.filter((item) => !shownFirst.some((early) => early.id === item.id))] : found;
         return withCreate(combined.slice(0, 9), resolvedCreate);
       } catch {
         setSearchFailed(true);
@@ -102,7 +109,7 @@ function RecordReferenceInput({ type, id, name, label, description, required, fo
       }
     };
     return { bootstrap: async () => { const rows = await find(""); return lastQueryRef.current ? [] : rows; }, search: find };
-  }, [type, allowCreate, filterDomain, Boolean(property)]);
+  }, [type, allowCreate, filterDomain, ready]);
   const selection = id ? { id, label: name ?? (picked?.id === id ? picked.label : known || id) } : null;
   const handleCreated = async (createdId: string) => {
     const fallbackLabel = (typeof creating === "string" && creating) || lastQueryRef.current || createdId;

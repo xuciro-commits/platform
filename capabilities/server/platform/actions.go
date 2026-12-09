@@ -110,7 +110,7 @@ func inputFieldSchema(field Field, columns []FieldInfo, roles []string) map[stri
 	if field.Ref != "" {
 		schema["x-platform-reference"] = field.Ref
 	}
-	if field.RefWhere != nil {
+	if len(field.RefWhere) > 0 {
 		schema["x-platform-reference-filter"] = field.RefWhere
 	}
 	if field.RefType != "" {
@@ -208,7 +208,7 @@ type Field struct {
 	Choices     []string          `json:"choices,omitempty"`
 	Ref         string            `json:"ref,omitempty"`
 	RefType     string            `json:"refType,omitempty"`
-	RefWhere    *FieldCondition   `json:"refWhere,omitempty"`
+	RefWhere    []FieldCondition  `json:"refWhere,omitempty"`
 	Fields      []Field           `json:"fields,omitempty"`
 	Stereotype  string            `json:"stereotype,omitempty"`
 	Stereotypes []string          `json:"stereotypes,omitempty"`

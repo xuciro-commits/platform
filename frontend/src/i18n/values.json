@@ -1,4 +1,5 @@
 {
+  "Add condition": "添加条件",
   "Reference filter": "引用过滤条件",
   "Field type or reference target changed": "字段类型或引用目标已变更",
   "This changes the draft only. Publishing checks existing records and dependencies; populated fields need an explicit migration.": "此操作仅修改草稿。发布时检查现有记录及依赖；已有数据的字段需要显式迁移。",

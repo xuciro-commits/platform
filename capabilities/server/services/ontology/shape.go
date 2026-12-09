@@ -51,7 +51,7 @@ func CheckFields(fields []Field, known func(string) bool, states ...State) error
 			return fmt.Errorf("the field %q has no type %q", f.Name, f.Type)
 		case f.Type == "choice" && strings.TrimSpace(f.Choices) == "":
 			return fmt.Errorf("the choice field %q has no values", f.Name)
-		case f.RefWhere != nil && (f.Type != "reference" || f.Ref == "enterprise.element"):
+		case len(f.RefWhere) > 0 && (f.Type != "reference" || f.Ref == "enterprise.element"):
 			return fmt.Errorf("the field %q needs a record reference for its filter", f.Name)
 		case f.Type != "reference" && f.Ref != "":
 			return fmt.Errorf("the field %q declares a reference but is not a reference type", f.Name)

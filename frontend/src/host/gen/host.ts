@@ -2393,7 +2393,7 @@ export type Field = {
   choices?: string[];
   ref?: string;
   refType?: string;
-  refWhere?: FieldCondition;
+  refWhere?: FieldCondition[];
   fields?: Field[];
   stereotype?: string;
   stereotypes?: string[];
@@ -2462,7 +2462,7 @@ export type FieldInfo = {
   choiceTitles?: string[];
   ref?: string;
   refType?: string;
-  refWhere?: FieldCondition;
+  refWhere?: FieldCondition[];
   stereotype?: string;
   stereotypes?: string[];
   inverse?: string;
@@ -4242,7 +4242,7 @@ export type OntologyField = {
   type: "text" | "longtext" | "integer" | "decimal" | "money" | "date" | "datetime" | "boolean" | "choice" | "reference" | "member" | "attachment";
   choices?: string;
   ref?: string;
-  refWhere?: FieldCondition;
+  refWhere?: FieldCondition[];
   refType?: string;
   stereotype?: string;
   stereotypes?: string[];
