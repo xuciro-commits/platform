@@ -2,12 +2,31 @@ package gateway
 
 import (
 	"context"
+	"fmt"
 	"net"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"platformvoice/media"
 )
+
+func newCallRecorder(recordDir, callID string) (*media.StereoRecorder, string) {
+	if strings.TrimSpace(recordDir) == "" {
+		return nil, ""
+	}
+	name := strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			return r
+		}
+		return '_'
+	}, callID)
+	if name == "" {
+		name = "call"
+	}
+	path := filepath.Join(recordDir, name+".wav")
+	return media.NewStereoRecorder(path), path
+}
 
 // Connect answers an incoming call for a browser: the phone's 200 OK carries the
 // codec both sides share, and the returned answer goes back to the browser.
@@ -15,7 +34,8 @@ func (c *Call) Connect(ctx context.Context, browserOffer []byte) ([]byte, error)
 	if c.Direction != Inbound {
 		return nil, ErrDecided
 	}
-	br, err := media.NewWithConfig(media.Config{Address: c.media, PublicIP: c.publicIP, ICEServers: c.iceServers}, browserOffer)
+	rec, recPath := newCallRecorder(c.recordDir, c.ID)
+	br, err := media.NewWithConfig(media.Config{Address: c.media, PublicIP: c.publicIP, ICEServers: c.iceServers, Recorder: rec}, browserOffer)
 	if err != nil {
 		return nil, err
 	}
@@ -26,6 +46,11 @@ func (c *Call) Connect(ctx context.Context, browserOffer []byte) ([]byte, error)
 	if err != nil {
 		br.Close()
 		return nil, err
+	}
+	if recPath != "" {
+		c.mu.Lock()
+		c.recordingPath = recPath
+		c.mu.Unlock()
 	}
 	c.logSessions(c.Remote, phone)
 	c.join(br)
@@ -57,8 +82,10 @@ func (g *Gateway) DialBrowser(ctx context.Context, r DialRequest, browserOffer [
 	address := g.media
 	publicIP := g.cfg.PublicIP
 	iceServers := append([]string(nil), g.cfg.ICEServers...)
+	recordDir := g.cfg.RecordDir
 	g.mu.Unlock()
-	br, err := media.NewWithConfig(media.Config{Address: address, PublicIP: publicIP, ICEServers: iceServers}, browserOffer)
+	rec, recPath := newCallRecorder(recordDir, fmt.Sprintf("out-%d", time.Now().UnixNano()))
+	br, err := media.NewWithConfig(media.Config{Address: address, PublicIP: publicIP, ICEServers: iceServers, Recorder: rec}, browserOffer)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -73,6 +100,11 @@ func (g *Gateway) DialBrowser(ctx context.Context, r DialRequest, browserOffer [
 		br.Close()
 		call.Hangup(context.WithoutCancel(ctx))
 		return call, nil, err
+	}
+	if recPath != "" {
+		call.mu.Lock()
+		call.recordingPath = recPath
+		call.mu.Unlock()
 	}
 	call.logSessions(call.Remote, r.Offer)
 	call.join(br)

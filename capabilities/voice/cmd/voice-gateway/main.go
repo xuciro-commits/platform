@@ -19,6 +19,7 @@ import (
 
 	"platformvoice/gateway"
 	"platformvoice/records"
+	"platformvoice/transcribe"
 )
 
 type settings struct {
@@ -40,6 +41,9 @@ type options struct {
 	tlsAddr, tlsCert, tlsKey       string
 	publicIP, stun, controlToken   string
 	platform, tenant, cred         string
+	recordDir                      string
+	asrURL, asrKey, asrModel       string
+	llmURL, llmKey, llmModel       string
 }
 
 func main() {
@@ -57,6 +61,13 @@ func main() {
 	flag.StringVar(&o.platform, "platform", "", "the platform's address, e.g. http://127.0.0.1:18511; without it every call is answered 480")
 	flag.StringVar(&o.tenant, "tenant", "", "the tenant whose phone app records the calls")
 	flag.StringVar(&o.cred, "token-file", "", "file holding the access token of the gateway's member, who holds the phone app's gateway role; read again on every request")
+	flag.StringVar(&o.recordDir, "record-dir", "", "optional directory to save stereo PCMU call recordings (.wav)")
+	flag.StringVar(&o.asrURL, "asr-url", "", "optional OpenAI-compatible ASR base URL, e.g. http://192.168.31.59:8090/v1")
+	flag.StringVar(&o.asrKey, "asr-key", "", "optional bearer key for -asr-url")
+	flag.StringVar(&o.asrModel, "asr-model", "sensevoice-small", "ASR model ID on -asr-url")
+	flag.StringVar(&o.llmURL, "llm-url", "", "optional OpenAI-compatible LLM base URL for call summary, e.g. http://127.0.0.1:3425/v1")
+	flag.StringVar(&o.llmKey, "llm-key", "", "optional bearer key for -llm-url")
+	flag.StringVar(&o.llmModel, "llm-model", "", "optional LLM model ID for call summary")
 	flag.Parse()
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -103,6 +114,31 @@ func run(ctx context.Context, logger *slog.Logger, o options) error {
 			logger.Warn("could not refuse the call", "call", c.ID, "error", err)
 		}
 	}
+	intelStore := gateway.NewIntelligenceStore()
+	asrURL := strings.TrimSpace(o.asrURL)
+	if asrURL == "" {
+		asrURL = strings.TrimSpace(os.Getenv("PLATFORM_VOICE_ASR_URL"))
+	}
+	asrKey := strings.TrimSpace(o.asrKey)
+	if asrKey == "" {
+		asrKey = strings.TrimSpace(os.Getenv("PLATFORM_VOICE_ASR_KEY"))
+	}
+	llmURL := strings.TrimSpace(o.llmURL)
+	if llmURL == "" {
+		llmURL = strings.TrimSpace(os.Getenv("PLATFORM_VOICE_LLM_URL"))
+	}
+	llmKey := strings.TrimSpace(o.llmKey)
+	if llmKey == "" {
+		llmKey = strings.TrimSpace(os.Getenv("PLATFORM_VOICE_LLM_KEY"))
+	}
+	llmModel := strings.TrimSpace(o.llmModel)
+	if llmModel == "" {
+		llmModel = strings.TrimSpace(os.Getenv("PLATFORM_VOICE_LLM_MODEL"))
+	}
+	pipeline := transcribe.NewPipeline(transcribe.Config{
+		ASRBaseURL: asrURL, ASRAPIKey: asrKey, ASRModel: o.asrModel,
+		LLMBaseURL: llmURL, LLMAPIKey: llmKey, LLMModel: llmModel,
+	})
 	var desk *gateway.Desk
 	var client *records.Client
 	if o.platform != "" {
@@ -113,6 +149,7 @@ func run(ctx context.Context, logger *slog.Logger, o options) error {
 		client.OwnedBy(s.Owners)
 		desk = gateway.NewDesk(client, logger)
 		desk.PreferFor(time.Duration(s.PreferSecs) * time.Second)
+		desk.SetIntelligence(intelStore, pipeline)
 		if len(s.Devices) > 0 || len(s.Lines) > 0 || o.statusAddr != "" {
 			desk.SetDirectory(dir)
 		}
@@ -120,7 +157,7 @@ func run(ctx context.Context, logger *slog.Logger, o options) error {
 		go client.Follow(ctx)
 	}
 	g, err := gateway.New(gateway.Config{
-		Realm: s.Realm, Host: o.host, PublicIP: publicIP, ICEServers: iceServers,
+		Realm: s.Realm, Host: o.host, PublicIP: publicIP, ICEServers: iceServers, RecordDir: strings.TrimSpace(o.recordDir),
 		Trunks: s.Trunks, Dialing: s.Dialing, TrunkLimits: trunkLimits,
 		DialPrefixes: s.DialPrefixes, RingTimeout: time.Duration(s.RingSeconds) * time.Second, Logger: logger,
 	}, onCall)
@@ -192,7 +229,7 @@ func run(ctx context.Context, logger *slog.Logger, o options) error {
 			}
 		}
 		pm := gateway.NewPairingManager(g, dir, pairServer, transport)
-		srv := &http.Server{Handler: gateway.ControlHandler(g, dir, pm, controlToken), ReadHeaderTimeout: 5 * time.Second}
+		srv := &http.Server{Handler: gateway.ControlHandlerWithIntelligence(g, dir, pm, intelStore, controlToken), ReadHeaderTimeout: 5 * time.Second}
 		logger.Info("voice gateway control listening", "address", statusLn.Addr().String(), "transport", transport)
 		go func() {
 			if err := srv.Serve(statusLn); err != nil && !errors.Is(err, http.ErrServerClosed) {

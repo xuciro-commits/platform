@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/emiago/sipgo/sip"
+	"platformvoice/transcribe"
 )
 
 const (
@@ -70,17 +71,19 @@ func (r *Refused) Error() string {
 // dialed on a free line. The record carries the browser's session description and the
 // gateway's answer, so the browser and the gateway never talk directly.
 type Desk struct {
-	records Records
-	gw      *Gateway
-	dir     *Directory
-	log     *slog.Logger
-	now     func() time.Time
-	poll    time.Duration
-	prefer  time.Duration
-	mu      sync.Mutex
-	held    map[string]bool
-	signal  chan struct{}
-	done    chan struct{}
+	records  Records
+	gw       *Gateway
+	dir      *Directory
+	intel    *IntelligenceStore
+	pipeline *transcribe.Pipeline
+	log      *slog.Logger
+	now      func() time.Time
+	poll     time.Duration
+	prefer   time.Duration
+	mu       sync.Mutex
+	held     map[string]bool
+	signal   chan struct{}
+	done     chan struct{}
 }
 
 func NewDesk(records Records, log *slog.Logger) *Desk {
@@ -114,6 +117,12 @@ func (d *Desk) SetDirectory(dir *Directory) {
 	}
 }
 
+// SetIntelligence wires the missed-call inbox store and post-call ASR+LLM pipeline.
+func (d *Desk) SetIntelligence(store *IntelligenceStore, pipeline *transcribe.Pipeline) {
+	d.intel = store
+	d.pipeline = pipeline
+}
+
 // Run follows the call records until ctx ends: it closes what an earlier run left
 // open, then dials the outgoing calls agents place.
 func (d *Desk) Run(ctx context.Context) {
@@ -137,6 +146,8 @@ func (d *Desk) Run(ctx context.Context) {
 func (d *Desk) Incoming(c *Call) {
 	party := d.contact(c.Caller)
 	lineLabel := c.Trunk
+	lineScope := ScopeShared
+	lineTenant := ""
 	preferred := party.Owner
 	canWiden := party.Owner != ""
 	var candidates []string
@@ -148,6 +159,8 @@ func (d *Desk) Incoming(c *Call) {
 				return
 			}
 			lineLabel = dec.Line.ID
+			lineScope = dec.Line.Scope
+			lineTenant = dec.Line.Tenant
 			candidates = dec.Candidates
 			preferred = dec.Preferred
 			canWiden = dec.CanWiden
@@ -186,6 +199,23 @@ func (d *Desk) Incoming(c *Call) {
 		select {
 		case <-c.Done():
 			d.unanswered(id, key, c.Cause())
+			if d.intel != nil {
+				targets := candidates
+				if len(targets) == 0 && preferred != "" {
+					targets = []string{preferred}
+				}
+				d.intel.RecordMissed(MissedCall{
+					ID:            id,
+					Tenant:        lineTenant,
+					CallID:        c.ID,
+					Number:        c.Caller,
+					LineID:        lineLabel,
+					Scope:         lineScope,
+					TargetMembers: targets,
+					Reason:        string(c.Cause()),
+					OccurredAt:    d.now().UTC(),
+				})
+			}
 			return
 		case <-widen:
 			widen = nil
@@ -338,6 +368,15 @@ func (d *Desk) talk(c *Call, id, key string) {
 		case <-c.Done():
 			seconds := int(d.now().Sub(start).Round(time.Second) / time.Second)
 			d.submit("finish", id, map[string]any{"seconds": seconds}, key+":finish")
+			if recPath := c.RecordingPath(); recPath != "" && d.pipeline != nil && d.pipeline.Enabled() {
+				meta := transcribe.CallMeta{
+					CallID:    id,
+					Direction: string(c.Direction),
+					Number:    c.Caller,
+					Seconds:   seconds,
+				}
+				go d.runPostCallIntelligence(recPath, meta)
+			}
 			return
 		case <-wake:
 		}
@@ -498,4 +537,20 @@ func (d *Desk) release(id string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	delete(d.held, id)
+}
+
+func (d *Desk) runPostCallIntelligence(audioPath string, meta transcribe.CallMeta) {
+	// Wait briefly for the media bridge to flush the stereo WAV file.
+	time.Sleep(150 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	intel, err := d.pipeline.Process(ctx, audioPath, meta)
+	if err != nil {
+		d.log.Warn("post-call transcription failed", "call", meta.CallID, "error", err)
+		return
+	}
+	if d.intel != nil {
+		d.intel.SaveIntelligence(intel)
+	}
+	d.log.Info("post-call intelligence ready", "call", meta.CallID, "asrModel", intel.Transcript.Model, "asrMs", intel.Transcript.ElapsedMs, "hasSummary", intel.Summary != nil)
 }

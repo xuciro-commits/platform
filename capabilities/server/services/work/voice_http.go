@@ -75,6 +75,29 @@ func VoiceHTTP(w http.ResponseWriter, r *http.Request, tenant, member string, is
 		})
 		targetURL = base + "/v1/voice/pairings"
 
+	case r.Method == http.MethodGet && sub == "/missed":
+		q := url.Values{"tenant": {tenant}, "member": {member}}
+		targetURL = base + "/v1/voice/missed?" + q.Encode()
+
+	case r.Method == http.MethodPost && strings.HasPrefix(sub, "/missed/"):
+		rest := strings.TrimPrefix(sub, "/missed/")
+		id, action, ok := strings.Cut(rest, "/")
+		if !ok || action != "dismiss" || id == "" {
+			http.NotFound(w, r)
+			return
+		}
+		q := url.Values{"tenant": {tenant}, "member": {member}}
+		targetURL = base + "/v1/voice/missed/" + url.PathEscape(id) + "/dismiss?" + q.Encode()
+
+	case r.Method == http.MethodGet && strings.HasPrefix(sub, "/calls/"):
+		rest := strings.TrimPrefix(sub, "/calls/")
+		callID, action, ok := strings.Cut(rest, "/")
+		if !ok || action != "intelligence" || callID == "" {
+			http.NotFound(w, r)
+			return
+		}
+		targetURL = base + "/v1/voice/calls/" + url.PathEscape(callID) + "/intelligence"
+
 	case strings.HasPrefix(sub, "/devices/"):
 		rest := strings.TrimPrefix(sub, "/devices/")
 		deviceID, action, hasAction := strings.Cut(rest, "/")

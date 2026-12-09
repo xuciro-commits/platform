@@ -441,6 +441,12 @@ func MyPhone(g *Gateway, dir *Directory, tenant, member string) MyPhoneView {
 // ControlHandler exposes /healthz, /status, and authenticated /v1/voice/... endpoints
 // for pairing, rotation, revocation, and the member "My Phone" workbench.
 func ControlHandler(g *Gateway, dir *Directory, pm *PairingManager, controlToken string) http.Handler {
+	return ControlHandlerWithIntelligence(g, dir, pm, nil, controlToken)
+}
+
+// ControlHandlerWithIntelligence exposes /healthz, /status, /v1/voice/my-phone,
+// pairing/device management, missed-call inbox callbacks, and post-call intelligence.
+func ControlHandlerWithIntelligence(g *Gateway, dir *Directory, pm *PairingManager, intel *IntelligenceStore, controlToken string) http.Handler {
 	base := StatusHandler(g, dir)
 	mux := http.NewServeMux()
 	mux.Handle("/healthz", base)
@@ -599,6 +605,67 @@ func ControlHandler(g *Gateway, dir *Directory, pm *PairingManager, controlToken
 			return
 		}
 		http.NotFound(w, r)
+	})
+
+	mux.HandleFunc("/v1/voice/missed", func(w http.ResponseWriter, r *http.Request) {
+		if !authorized(r) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		tenant := r.URL.Query().Get("tenant")
+		member := r.URL.Query().Get("member")
+		writeJSON(w, http.StatusOK, map[string]any{"items": intel.ListMissed(tenant, member)})
+	})
+
+	mux.HandleFunc("/v1/voice/missed/", func(w http.ResponseWriter, r *http.Request) {
+		if !authorized(r) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		rest := strings.TrimPrefix(r.URL.Path, "/v1/voice/missed/")
+		id, action, ok := strings.Cut(rest, "/")
+		if !ok || action != "dismiss" || id == "" {
+			http.NotFound(w, r)
+			return
+		}
+		tenant := r.URL.Query().Get("tenant")
+		member := r.URL.Query().Get("member")
+		if err := intel.DismissMissed(tenant, member, id); err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "dismissed", "id": id})
+	})
+
+	mux.HandleFunc("/v1/voice/calls/", func(w http.ResponseWriter, r *http.Request) {
+		if !authorized(r) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		rest := strings.TrimPrefix(r.URL.Path, "/v1/voice/calls/")
+		callID, action, ok := strings.Cut(rest, "/")
+		if !ok || action != "intelligence" || callID == "" {
+			http.NotFound(w, r)
+			return
+		}
+		item, found := intel.GetIntelligence(callID)
+		if !found {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "call intelligence not found"})
+			return
+		}
+		writeJSON(w, http.StatusOK, item)
 	})
 
 	return mux

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"platformserver/platform"
@@ -85,4 +86,51 @@ func (c Client) Models(pv platform.AIProvider) ([]json.RawMessage, *platform.AIE
 func (c Client) Embeddings(pv platform.AIProvider, model string, input []string) (int, []byte, *platform.AIError) {
 	body, _ := json.Marshal(map[string]any{"model": model, "input": input})
 	return c.Request(pv, http.MethodPost, "/embeddings", body, aiTimeout)
+}
+
+// Transcribe sends an audio file to an OpenAI-compatible /audio/transcriptions endpoint.
+func (c Client) Transcribe(pv platform.AIProvider, model, filename string, audio []byte, language string) (int, []byte, *platform.AIError) {
+	if filename == "" {
+		filename = "audio.wav"
+	}
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	part, err := mw.CreateFormFile("file", filename)
+	if err != nil {
+		return 0, nil, &platform.AIError{Detail: err.Error()}
+	}
+	if _, err := part.Write(audio); err != nil {
+		return 0, nil, &platform.AIError{Detail: err.Error()}
+	}
+	if model != "" {
+		_ = mw.WriteField("model", model)
+	}
+	_ = mw.WriteField("response_format", "verbose_json")
+	if language != "" {
+		_ = mw.WriteField("language", language)
+	}
+	if err := mw.Close(); err != nil {
+		return 0, nil, &platform.AIError{Detail: err.Error()}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), aiTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, pv.BaseURL+"/audio/transcriptions", &body)
+	if err != nil {
+		return 0, nil, &platform.AIError{Detail: err.Error()}
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	if pv.Secret != "" {
+		key, err := c.Credential(pv)
+		if err != nil {
+			return 0, nil, &platform.AIError{Detail: err.Error()}
+		}
+		req.Header.Set("Authorization", "Bearer "+string(key))
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return 0, nil, &platform.AIError{Detail: "no answer: " + err.Error()}
+	}
+	defer resp.Body.Close()
+	answer, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	return resp.StatusCode, answer, nil
 }

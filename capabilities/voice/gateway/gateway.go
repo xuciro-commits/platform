@@ -27,6 +27,7 @@ type Config struct {
 	Host         string
 	PublicIP     string
 	ICEServers   []string
+	RecordDir    string
 	Trunks       map[string]string
 	Dialing      map[string]TrunkDialing
 	TrunkLimits  map[string]int
@@ -404,6 +405,7 @@ func (g *Gateway) invite(req *sip.Request, tx sip.ServerTransaction) {
 	call.media = g.media
 	call.publicIP = g.cfg.PublicIP
 	call.iceServers = append([]string(nil), g.cfg.ICEServers...)
+	call.recordDir = g.cfg.RecordDir
 	g.mu.Unlock()
 	log := g.log.With("call", call.ID, "trunk", trunk)
 	call.log = log

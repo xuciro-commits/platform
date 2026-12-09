@@ -53,20 +53,22 @@ type Call struct {
 	Dialed    string
 	Remote    []byte
 
-	media      net.IP
-	publicIP   string
-	iceServers []string
-	log        *slog.Logger
-	bye        func(context.Context) error
-	decided    chan decision
-	settled    chan struct{}
-	done       chan struct{}
-	onEnd      func()
-	settleOnce sync.Once
-	endOnce    sync.Once
-	mu         sync.Mutex
-	state      State
-	cause      Cause
+	media         net.IP
+	publicIP      string
+	iceServers    []string
+	recordDir     string
+	recordingPath string
+	log           *slog.Logger
+	bye           func(context.Context) error
+	decided       chan decision
+	settled       chan struct{}
+	done          chan struct{}
+	onEnd         func()
+	settleOnce    sync.Once
+	endOnce       sync.Once
+	mu            sync.Mutex
+	state         State
+	cause         Cause
 }
 
 type decision struct {
@@ -115,6 +117,13 @@ func (c *Call) Cause() Cause {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.cause
+}
+
+// RecordingPath returns the local stereo WAV path if call recording was enabled.
+func (c *Call) RecordingPath() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.recordingPath
 }
 
 func (c *Call) decide(ctx context.Context, d decision) error {

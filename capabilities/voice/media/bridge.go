@@ -26,31 +26,37 @@ var (
 // Bridge joins one call's phone leg and browser leg. Create it with the browser's
 // offer, then either Answer the phone's offer (incoming call) or send Offer to the
 // phone and Accept its answer (outgoing call). Close it when the call ends.
-// Config configures the media bridge, including optional public NAT IP and ICE servers.
+// Config configures the media bridge, including optional public NAT IP, ICE servers,
+// and an optional stereo PCMU WAV recorder.
 type Config struct {
 	Address    net.IP
 	PublicIP   string
 	ICEServers []string
+	Recorder   *StereoRecorder
 }
 
 type Bridge struct {
-	address    net.IP
-	publicIP   string
-	iceServers []string
-	offer      []byte
-	browser    description
-	conn       *net.UDPConn
-	track      *relayTrack
-	phoneIP    net.IP
-	phone      atomic.Pointer[net.UDPAddr]
-	toPhone    map[uint8]uint8
-	toWeb      map[uint8]uint8
-	done       chan struct{}
-	once       sync.Once
-	mu         sync.Mutex
-	started    bool
-	pc         *webrtc.PeerConnection
-	stats      counters
+	address        net.IP
+	publicIP       string
+	iceServers     []string
+	recorder       *StereoRecorder
+	recordPCMU     bool
+	phoneVoicePT   uint8
+	browserVoicePT uint8
+	offer          []byte
+	browser        description
+	conn           *net.UDPConn
+	track          *relayTrack
+	phoneIP        net.IP
+	phone          atomic.Pointer[net.UDPAddr]
+	toPhone        map[uint8]uint8
+	toWeb          map[uint8]uint8
+	done           chan struct{}
+	once           sync.Once
+	mu             sync.Mutex
+	started        bool
+	pc             *webrtc.PeerConnection
+	stats          counters
 }
 
 type counters struct {
@@ -118,6 +124,7 @@ func NewWithConfig(cfg Config, browserOffer []byte) (*Bridge, error) {
 		address:    cfg.Address,
 		publicIP:   strings.TrimSpace(cfg.PublicIP),
 		iceServers: append([]string(nil), cfg.ICEServers...),
+		recorder:   cfg.Recorder,
 		offer:      browserOffer,
 		browser:    browser,
 		conn:       conn,
@@ -190,6 +197,9 @@ func (b *Bridge) Close() error {
 		if pc != nil {
 			pc.Close()
 		}
+		if b.recorder != nil {
+			_ = b.recorder.Close()
+		}
 		close(b.done)
 	})
 	return nil
@@ -233,6 +243,8 @@ func (b *Bridge) start(ctx context.Context, phone description, pv, bv codec, pe,
 	b.phoneIP = phone.addr.IP
 	b.phone.Store(phone.addr)
 	b.toWeb, b.toPhone = map[uint8]uint8{pv.pt: bv.pt}, map[uint8]uint8{bv.pt: pv.pt}
+	b.phoneVoicePT, b.browserVoicePT = pv.pt, bv.pt
+	b.recordPCMU = b.recorder != nil && strings.EqualFold(pv.name, "pcmu")
 	m := &webrtc.MediaEngine{}
 	register := []codec{bv}
 	if pe != nil {
@@ -337,6 +349,9 @@ func (b *Bridge) fromPhone() {
 		}
 		b.stats.fromPhone.Add(1)
 		b.stats.phoneBytes.Add(int64(len(p.Payload)))
+		if b.recordPCMU && p.PayloadType == b.phoneVoicePT {
+			b.recorder.WritePhone(p.Payload)
+		}
 		if cur := b.phone.Load(); cur.Port != src.Port || !cur.IP.Equal(src.IP) {
 			b.phone.Store(src)
 		}
@@ -362,6 +377,9 @@ func (b *Bridge) fromBrowser(t *webrtc.TrackRemote) {
 		}
 		b.stats.fromBrowser.Add(1)
 		b.stats.browserBytes.Add(int64(len(p.Payload)))
+		if b.recordPCMU && p.PayloadType == b.browserVoicePT {
+			b.recorder.WriteBrowser(p.Payload)
+		}
 		if len(p.Payload) > 20 {
 			b.stats.browserLoud.Add(1)
 		}
