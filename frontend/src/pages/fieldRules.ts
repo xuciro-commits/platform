@@ -33,7 +33,11 @@ export function referenceTypeField(parameter: Api.Field, described?: Api.EntityI
 }
 
 export function dependentReferences(name: string, parameters: Api.Field[], described?: Api.EntityInfo) {
-  return parameters.filter(parameter => referenceTypeField(parameter, described) === name).map(parameter => parameter.name);
+  return parameters.filter((parameter) => {
+    if (referenceTypeField(parameter, described) === name) return true;
+    const refWhere = parameter.refWhere ?? described?.fields.find((field) => field.name === parameter.name)?.refWhere;
+    return Boolean(refWhere?.some((condition) => condition.fromField === name));
+  }).map((parameter) => parameter.name);
 }
 
 export function changeInput(values: Record<string, unknown>, name: string, value: unknown, parameters: Api.Field[], described?: Api.EntityInfo) {

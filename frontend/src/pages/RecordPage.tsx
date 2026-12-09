@@ -373,7 +373,7 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
                     const currentState = described.lifecycle ? String(values[described.lifecycle.field] ?? "") : "";
                     const pastDraft = Boolean(described.lifecycle && (described.lifecycle.states?.length ?? 0) > 1 && initial && currentState && currentState !== initial);
                     const canAddRows = read.status === "ready" && !kept.archived && !pastDraft;
-                    return <RecordLines key={set.name} parent={described.type} id={id} set={set} child={describe(type, catalog)} canAddRows={canAddRows} canEditRows={canAddRows && editAllowed} />;
+                    return <RecordLines key={set.name} parent={described.type} id={id} set={set} child={describe(type, catalog)} parentView={described.entity.view} canAddRows={canAddRows} canEditRows={canAddRows && editAllowed} />;
                   })}
                   <DownstreamDocuments read={links} id={id} entities={entities} inlineTypes={inlineTypes} />
                 </VStack>

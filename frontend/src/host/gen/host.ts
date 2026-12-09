@@ -2417,6 +2417,7 @@ export type FieldChange = {
 export type FieldCondition = {
   field: string;
   in: string[];
+  fromField?: string;
 };
 
 export type FieldExpressionCheck = {

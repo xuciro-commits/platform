@@ -43,6 +43,16 @@ func CheckConstraints(info platform.RecordTypeInfo, lookup func(string) (platfor
 			}
 			seen[condition.Field] = true
 			property, ok := target.Field(condition.Field)
+			if condition.FromField != "" {
+				srcField, srcOK := info.Field(condition.FromField)
+				if len(condition.In) > 0 || condition.FromField == field.Name || !srcOK || srcField.Provenance == "live" || srcField.When != nil ||
+					!ok || property.Provenance == "live" || property.When != nil ||
+					(property.Type != "reference" && property.Type != "text" && property.Type != "choice") ||
+					property.Type != srcField.Type || (property.Type == "reference" && property.Ref != srcField.Ref) {
+					return fmt.Errorf("%s.%s dynamic reference filter %s from %s needs matching stored fields", info.Type, field.Name, condition.Field, condition.FromField)
+				}
+				continue
+			}
 			if !ok || property.Provenance == "live" || property.When != nil || (property.Type != "choice" && property.Type != "boolean") {
 				return fmt.Errorf("%s.%s reference filter needs a stored choice or boolean property of %s", info.Type, field.Name, field.Ref)
 			}

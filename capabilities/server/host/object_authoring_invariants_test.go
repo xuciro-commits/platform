@@ -257,6 +257,25 @@ func TestInvariantK23ReferenceFieldConversionAndSelectionFilter(t *testing.T) {
 	if _, refusal := live.Submit(live.member(t), live.submission(source+".create", source, "BAD-STALE", map[string]any{"material": "GOODS"}), invariantClock); refusal == nil {
 		t.Fatal("new selection of no-longer-matching record accepted")
 	}
+	const uomTarget = "invariantproject.itemuom"
+	itemUOM := invariantObject("itemuom", "Item UOM")
+	itemUOM["fields"] = []ontology.Field{{Name: "note", Title: "Unit", Type: "text"}, {Name: "material", Title: "Material", Type: "reference", Ref: target}}
+	live.accept(t, "build.object.create", build.ObjectType, "ITEMUOM", itemUOM)
+	live.accept(t, "build.object.publish", build.ObjectType, "ITEMUOM", nil)
+	live.accept(t, target+".create", target, "GOODS2", map[string]any{"note": "Goods 2", "kind": "goods", "enabled": true})
+	live.accept(t, target+".create", target, "GOODS3", map[string]any{"note": "Goods 3", "kind": "goods", "enabled": true})
+	live.accept(t, uomTarget+".create", uomTarget, "G2-BOX", map[string]any{"note": "Box", "material": "GOODS2"})
+	live.accept(t, uomTarget+".create", uomTarget, "G3-ROLL", map[string]any{"note": "Roll", "material": "GOODS3"})
+	fields = append(fields, ontology.Field{Name: "itemuom", Title: "Item UOM", Type: "reference", Ref: uomTarget, RefWhere: []platform.FieldCondition{{Field: "material", FromField: "material"}}})
+	live.accept(t, "build.object.edit", build.ObjectType, "ORDER", map[string]any{"fields": fields})
+	live.accept(t, "build.object.publish", build.ObjectType, "ORDER", nil)
+	live.accept(t, source+".create", source, "WITH-UOM", map[string]any{"note": "Scoped", "material": "GOODS2", "itemuom": "G2-BOX"})
+	if _, refusal := live.Submit(live.member(t), live.submission(source+".create", source, "WRONG-UOM", map[string]any{"material": "GOODS2", "itemuom": "G3-ROLL"}), invariantClock); refusal == nil {
+		t.Fatal("mismatched form-relative reference filter accepted")
+	}
+	if _, refusal := live.Submit(live.member(t), live.submission(source+".edit", source, "WITH-UOM", map[string]any{"material": "GOODS3"}), invariantClock); refusal == nil {
+		t.Fatal("changing source field without updating dependent reference filter accepted")
+	}
 	if diff := differingTypes(live.recordImage(t), live.restore(t, live.entries).recordImage(t)); len(diff) > 0 {
 		t.Fatalf("replay differs: %v", diff)
 	}

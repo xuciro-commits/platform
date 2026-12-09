@@ -251,47 +251,46 @@ func (s Scope) LevelFor(roles []string, authorization AuthorizationEngine) strin
 }
 
 type FieldInfo struct {
-	Markings     *MarkingSet       `json:"markings,omitempty"`
-	AIInput      *bool             `json:"aiInput,omitempty"`
-	SourceType   string            `json:"sourceType,omitempty" enum:"record,user-input,external-input,generated"`
-	Constraints  *InputConstraints `json:"constraints,omitempty"`
-	Range        *DateRange        `json:"range,omitempty"`
-	Group        string            `json:"group,omitempty"`
-	Property     *AssetBinding     `json:"property,omitempty"`
-	ValueType    *AssetBinding     `json:"valueType,omitempty"`
-	Format       []FormatRule      `json:"format,omitempty"`
-	Name         string            `json:"name"`
-	Title        string            `json:"title"`
-	Type         string            `json:"type" enum:"text,longtext,integer,decimal,money,date,datetime,boolean,choice,reference,references,member,tags,lines,json,attachment"`
-	Required     bool              `json:"required,omitempty"`
-	Search       bool              `json:"search,omitempty"`
-	ReadOnly     bool              `json:"readOnly,omitempty"`
-	Provenance   string            `json:"provenance,omitempty" enum:"formula,from,action,live"`
-	FromField    string            `json:"fromField,omitempty"`
-	Default      string            `json:"default,omitempty"`
-	AliasOf      string            `json:"aliasOf,omitempty"`
-	Aside        bool              `json:"aside,omitempty"`
-	Choices      []string          `json:"choices,omitempty"`
-	ChoiceTitles []string          `json:"choiceTitles,omitempty"`
-	Ref          string            `json:"ref,omitempty"`
-	RefType      string            `json:"refType,omitempty"`
-	RefWhere     []FieldCondition  `json:"refWhere,omitempty"`
-	Stereotype   string            `json:"stereotype,omitempty"`
-	Stereotypes  []string          `json:"stereotypes,omitempty"`
-	Inverse      string            `json:"inverse,omitempty"`
-	OneOf        string            `json:"oneOf,omitempty"`
-	Knowledge    bool              `json:"knowledge,omitempty"`
-	Read         []string          `json:"read,omitempty"`
-	Write        []string          `json:"write,omitempty"`
-	Personal     string            `json:"personal,omitempty"`
-	Help         string            `json:"help,omitempty"`
-	Synonyms     string            `json:"synonyms,omitempty"`
-	Example      string            `json:"example,omitempty"`
-	When         *FieldCondition   `json:"when,omitempty"`
-	Fields       []FieldInfo       `json:"fields,omitempty"`
-	Index        []int             `json:"-"`
-	Supplemental bool              `json:"-"`
-	Internal     bool              `json:"-"`
+	Markings               *MarkingSet       `json:"markings,omitempty"`
+	AIInput                *bool             `json:"aiInput,omitempty"`
+	SourceType             string            `json:"sourceType,omitempty" enum:"record,user-input,external-input,generated"`
+	Constraints            *InputConstraints `json:"constraints,omitempty"`
+	Range                  *DateRange        `json:"range,omitempty"`
+	Group                  string            `json:"group,omitempty"`
+	Property               *AssetBinding     `json:"property,omitempty"`
+	ValueType              *AssetBinding     `json:"valueType,omitempty"`
+	Format                 []FormatRule      `json:"format,omitempty"`
+	Name                   string            `json:"name"`
+	Title                  string            `json:"title"`
+	Type                   string            `json:"type" enum:"text,longtext,integer,decimal,money,date,datetime,boolean,choice,reference,references,member,tags,lines,json,attachment"`
+	Required               bool              `json:"required,omitempty"`
+	Search                 bool              `json:"search,omitempty"`
+	ReadOnly               bool              `json:"readOnly,omitempty"`
+	Provenance             string            `json:"provenance,omitempty" enum:"formula,from,action,live"`
+	FromField              string            `json:"fromField,omitempty"`
+	Default                string            `json:"default,omitempty"`
+	AliasOf                string            `json:"aliasOf,omitempty"`
+	Aside                  bool              `json:"aside,omitempty"`
+	Choices                []string          `json:"choices,omitempty"`
+	ChoiceTitles           []string          `json:"choiceTitles,omitempty"`
+	Ref                    string            `json:"ref,omitempty"`
+	RefType                string            `json:"refType,omitempty"`
+	RefWhere               []FieldCondition  `json:"refWhere,omitempty"`
+	Stereotype             string            `json:"stereotype,omitempty"`
+	Stereotypes            []string          `json:"stereotypes,omitempty"`
+	Inverse                string            `json:"inverse,omitempty"`
+	OneOf                  string            `json:"oneOf,omitempty"`
+	Knowledge              bool              `json:"knowledge,omitempty"`
+	Read                   []string          `json:"read,omitempty"`
+	Write                  []string          `json:"write,omitempty"`
+	Personal               string            `json:"personal,omitempty"`
+	Help                   string            `json:"help,omitempty"`
+	Synonyms               string            `json:"synonyms,omitempty"`
+	Example                string            `json:"example,omitempty"`
+	When                   *FieldCondition   `json:"when,omitempty"`
+	Fields                 []FieldInfo       `json:"fields,omitempty"`
+	Index                  []int             `json:"-"`
+	Supplemental, Internal bool              `json:"-"`
 }
 
 func FieldName(typ reflect.Type, path []int) string {
@@ -303,8 +302,9 @@ func FieldName(typ reflect.Type, path []int) string {
 }
 
 type FieldCondition struct {
-	Field string   `json:"field"`
-	In    []string `json:"in"`
+	Field     string   `json:"field"`
+	In        []string `json:"in"`
+	FromField string   `json:"fromField,omitempty"`
 }
 
 func (c FieldCondition) Expr() Expr {

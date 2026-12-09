@@ -157,8 +157,9 @@ func validateObject(o Object, model any, env ObjectRuntimeEnvironment) func(plat
 		}
 	}
 	type filteredReference struct {
-		field Field
-		index []int
+		field   Field
+		index   []int
+		sources map[string][]int
 	}
 	var filters []filteredReference
 	for _, field := range o.Fields {
@@ -166,7 +167,18 @@ func validateObject(o Object, model any, env ObjectRuntimeEnvironment) func(plat
 			continue
 		}
 		column, _ := typ.FieldByName(GoName(field.Name))
-		filters = append(filters, filteredReference{field, column.Index})
+		var sources map[string][]int
+		for _, condition := range field.RefWhere {
+			if condition.FromField != "" {
+				if sources == nil {
+					sources = map[string][]int{}
+				}
+				if srcCol, ok := typ.FieldByName(GoName(condition.FromField)); ok {
+					sources[condition.FromField] = srcCol.Index
+				}
+			}
+		}
+		filters = append(filters, filteredReference{field, column.Index, sources})
 	}
 	if o.Extends == "" && len(members) == 0 && len(filters) == 0 {
 		return nil
@@ -187,14 +199,36 @@ func validateObject(o Object, model any, env ObjectRuntimeEnvironment) func(plat
 			prior, exists := c.RecordValue(typ, id)
 			for _, filter := range filters {
 				ref := value.FieldByIndex(filter.index).String()
-				if ref == "" || exists && reflect.ValueOf(prior).FieldByIndex(filter.index).String() == ref {
+				sameSources := exists
+				var priorVal reflect.Value
+				if exists {
+					priorVal = reflect.ValueOf(prior)
+					for _, srcIdx := range filter.sources {
+						if priorVal.FieldByIndex(srcIdx).String() != value.FieldByIndex(srcIdx).String() {
+							sameSources = false
+							break
+						}
+					}
+				}
+				if ref == "" || sameSources && priorVal.FieldByIndex(filter.index).String() == ref {
 					continue
 				}
 				raw, refusal := c.ReadRecord(filter.field.Ref, ref, time.Time{})
 				var target map[string]json.RawMessage
 				if refusal != nil || json.Unmarshal(raw, &target) != nil || slices.ContainsFunc(filter.field.RefWhere, func(condition platform.FieldCondition) bool {
 					var candidate any
-					return json.Unmarshal(target[condition.Field], &candidate) != nil || candidate == nil || !condition.Holds(fmt.Sprint(candidate), c.Rules())
+					if json.Unmarshal(target[condition.Field], &candidate) != nil || candidate == nil {
+						return true
+					}
+					if condition.FromField != "" {
+						srcIdx, ok := filter.sources[condition.FromField]
+						expected := ""
+						if ok {
+							expected = value.FieldByIndex(srcIdx).String()
+						}
+						return expected == "" || fmt.Sprint(candidate) != expected
+					}
+					return !condition.Holds(fmt.Sprint(candidate), c.Rules())
 				}) {
 					return c.RefuseFields([]platform.FieldIssue{{Code: "reference_filter", Path: []string{filter.field.Name}, Message: "The selected record does not meet the reference filter."}})
 				}

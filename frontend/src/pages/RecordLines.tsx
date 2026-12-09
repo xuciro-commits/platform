@@ -12,107 +12,41 @@ import { type ClipboardEvent, type KeyboardEvent, useRef, useState } from "react
 import { type Api, reasonOf, reread, useRead } from "../host";
 import { currentCurrency, t } from "../i18n";
 import { useAct } from "./act";
-import { type Described, numeric, type Values } from "./describe";
+import type { Described } from "./describe";
 import { enterable } from "./fieldRules";
 import { PropertyField } from "./PropertyField";
 import { EditorConflict, useEditor } from "./RecordFields";
-import { isPercentField, parseMoney, SemanticValue } from "../semantic";
-import { importChoice, importRowErrors, postImportCsv } from "./workbook";
-
-type Line = Values & { id: string; revision: number };
-type TextMap = Record<string, string>;
-type DraftLine = { key: string; values: Values; raw: TextMap; names: TextMap; errors: TextMap };
-type CellPos = { row: string; field: string };
+import {
+  actionsMinWidth,
+  type CellPos,
+  cellToCsv,
+  columnMinWidth,
+  type DraftLine,
+  emptyDraft,
+  hasContent,
+  isHeaderRow,
+  isNumericColumn,
+  type Line,
+  parsePasted,
+  resolveLineFields,
+} from "./recordLinesModel";
+import { SemanticValue } from "../semantic";
+import { importRowErrors, postImportCsv } from "./workbook";
 
 const styles = stylex.create({
   endCell: {
     textAlign: "end",
     fontVariantNumeric: "tabular-nums",
   },
+  nowrap: {
+    whiteSpace: "nowrap",
+  },
+  minWidth: (px: number) => ({
+    minWidth: px,
+  }),
 });
 
-function isNumericColumn(field: Api.FieldInfo): boolean {
-  return numeric.has(field.type) || isPercentField(field);
-}
-
-function isHeaderRow(cells: string[], editableFields: Api.FieldInfo[], startCol: number): boolean {
-  let matched = 0;
-  for (let c = 0; c < cells.length; c += 1) {
-    const text = cells[c]?.trim();
-    if (!text) continue;
-    const field = editableFields[startCol + c];
-    if (!field) return false;
-    const low = text.toLocaleLowerCase();
-    const candidates = [field.name, field.title, t(field.title)].map((item) => item.toLocaleLowerCase());
-    if (!candidates.includes(low)) return false;
-    matched += 1;
-  }
-  return matched >= 2;
-}
-
-function parsePasted(field: Api.FieldInfo, text: string, currency: string): unknown {
-  const trimmed = text.trim();
-  if (!trimmed) return "";
-  const plainNum = trimmed.replace(/,/g, "");
-  if (field.type === "integer") {
-    return /^-?\d+$/.test(plainNum) ? Number(plainNum) : undefined;
-  }
-  if (field.type === "decimal") {
-    const num = Number(plainNum);
-    return Number.isFinite(num) ? num : undefined;
-  }
-  if (field.type === "money") {
-    const parsed = parseMoney(trimmed, currency);
-    if (parsed) return parsed;
-    const parts = trimmed.split(/\s+/);
-    const cleaned = parts[0].replace(/^[$¥€£]+/, "").replace(/,/g, "");
-    const amount = Number(cleaned);
-    const code = parts[1] && /^[A-Z]{3}$/.test(parts[1]) ? parts[1] : currency;
-    return cleaned !== "" && Number.isFinite(amount) ? { amount: Math.round(amount * 100), currency: code } : undefined;
-  }
-  if (field.type === "boolean") {
-    const low = trimmed.toLowerCase();
-    if (low === "true" || low === "1" || low === "yes") return true;
-    if (low === "false" || low === "0" || low === "no") return false;
-    return undefined;
-  }
-  if (field.type === "choice") {
-    const options = field.choices?.map((key, index) => {
-      const title = field.choiceTitles?.[index] ?? key;
-      return { key, labels: [title, t(title)] };
-    });
-    return importChoice(trimmed, options);
-  }
-  return trimmed;
-}
-
-function cellToCsv(field: Api.FieldInfo, value: unknown, raw?: string): string {
-  if (raw !== undefined && (value === undefined || field.type === "reference")) return raw;
-  if (value == null || value === "") return "";
-  if (field.type === "money" && typeof value === "object" && value !== null && "amount" in value) {
-    const money = value as { amount: number; currency?: string };
-    const major = (money.amount / 100).toString();
-    return money.currency ? `${major} ${money.currency}` : major;
-  }
-  if (field.type === "boolean") return value ? "true" : "false";
-  if (Array.isArray(value)) return value.map((item) => String(item)).join(";");
-  return String(value);
-}
-
-function emptyDraft(): DraftLine {
-  return { key: `draft-${crypto.randomUUID()}`, values: {}, raw: {}, names: {}, errors: {} };
-}
-
-function hasContent(draft: DraftLine, editableFields: Api.FieldInfo[]): boolean {
-  return editableFields.some((field) => {
-    const raw = draft.raw[field.name];
-    if (raw !== undefined && raw.trim() !== "") return true;
-    const val = draft.values[field.name];
-    return val !== undefined && val !== null && val !== "";
-  });
-}
-
-export function RecordLines({ parent, id, set, child, canAddRows, canEditRows }: { parent: string; id: string; set: Api.RecordSet; child: Described; canAddRows: boolean; canEditRows: boolean }) {
+export function RecordLines({ parent, id, set, child, parentView, canAddRows, canEditRows }: { parent: string; id: string; set: Api.RecordSet; child: Described; parentView?: unknown; canAddRows: boolean; canEditRows: boolean }) {
   const read = useRead<Api.RecordSetResult>(`/v1/record-sets/${parent}/${encodeURIComponent(id)}/${encodeURIComponent(set.name)}`);
   const me = useRead<Api.MeView>("/v1/me");
   const [drafts, setDrafts] = useState<DraftLine[]>([]);
@@ -134,9 +68,11 @@ export function RecordLines({ parent, id, set, child, canAddRows, canEditRows }:
   const via = child.entity.fields.find((field) => field.ref === parent && field.inverse === set.from);
   const create = canAddRows && via ? child.create : undefined;
   const editAction = canEditRows ? child.edit : undefined;
-  const fields = child.table.filter((field) => field.name !== via?.name && !field.aside);
+  const baseFields = child.table.filter((field) => field.name !== via?.name && !field.aside);
   const createParams = new Map((create?.payload ?? []).filter(enterable).map((p) => [p.name, p]));
   const editParams = new Map((editAction?.payload ?? []).filter(enterable).map((p) => [p.name, p]));
+  const fields = resolveLineFields(baseFields, set.name, parentView, Boolean(create), createParams);
+  const columnWidths = fields.map((field, index) => columnMinWidth(field, index));
   const editableFields = fields.filter((field) => !field.readOnly && (createParams.has(field.name) || editParams.has(field.name)));
   const archive = canEditRows ? child.action(`${child.type}.archive`) : undefined;
   const savedChild = canEditRows ? child : { ...child, edit: undefined, editable: new Set<string>() };
@@ -320,15 +256,25 @@ export function RecordLines({ parent, id, set, child, canAddRows, canEditRows }:
   };
 
   const changeDraftCell = (key: string, fieldName: string, value: unknown) => {
+    const dependentFields = child.entity.fields.filter((f) => f.refWhere?.some((c) => c.fromField === fieldName)).map((f) => f.name);
     updateDrafts((prev) => prev.map((draft) => {
       if (draft.key !== key) return draft;
+      const nextValues = { ...draft.values, [fieldName]: value };
       const nextRaw = { ...draft.raw };
       delete nextRaw[fieldName];
       const nextNames = { ...draft.names };
       if (value == null || value === "") delete nextNames[fieldName];
       const nextErrors = { ...draft.errors };
       delete nextErrors[fieldName];
-      return { ...draft, values: { ...draft.values, [fieldName]: value }, raw: nextRaw, names: nextNames, errors: nextErrors };
+      if (draft.values[fieldName] !== value) {
+        for (const dep of dependentFields) {
+          delete nextValues[dep];
+          delete nextRaw[dep];
+          delete nextNames[dep];
+          delete nextErrors[dep];
+        }
+      }
+      return { ...draft, values: nextValues, raw: nextRaw, names: nextNames, errors: nextErrors };
     }));
   };
 
@@ -339,6 +285,7 @@ export function RecordLines({ parent, id, set, child, canAddRows, canEditRows }:
 
   const hasRows = savedRows.length > 0 || drafts.length > 0;
   const showActions = Boolean(archive || drafts.length > 0);
+  const tableMinWidth = columnWidths.reduce((sum, width) => sum + width, showActions ? actionsMinWidth : 0);
 
   return (
     <VStack gap={3} onPaste={handlePaste} onKeyDown={handleKeyDown}>
@@ -363,11 +310,15 @@ export function RecordLines({ parent, id, set, child, canAddRows, canEditRows }:
         <EmptyState headingLevel={4} title={t("No rows yet")} description={create ? t("Paste from spreadsheet or press Enter to add rows") : undefined} />
       )}
       {answer && hasRows && (
-        <Table aria-label={title} density="compact">
+        <Table aria-label={title} density="compact" xstyle={styles.minWidth(tableMinWidth)}>
           <TableHeader>
             <TableRow>
-              {fields.map((field) => <TableHeaderCell key={field.name} xstyle={isNumericColumn(field) ? styles.endCell : undefined}>{t(field.title)}</TableHeaderCell>)}
-              {showActions && <TableHeaderCell>{t("Actions")}</TableHeaderCell>}
+              {fields.map((field, index) => (
+                <TableHeaderCell key={field.name} xstyle={[styles.nowrap, styles.minWidth(columnWidths[index]), isNumericColumn(field) && styles.endCell]}>
+                  {t(field.title)}
+                </TableHeaderCell>
+              ))}
+              {showActions && <TableHeaderCell xstyle={[styles.nowrap, styles.minWidth(actionsMinWidth)]}>{t("Actions")}</TableHeaderCell>}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -377,6 +328,7 @@ export function RecordLines({ parent, id, set, child, canAddRows, canEditRows }:
                 row={row}
                 child={savedChild}
                 fields={fields}
+                columnWidths={columnWidths}
                 withheld={withheld.get(row.id)}
                 refs={answer.refs}
                 activeField={active?.row === row.id ? active.field : undefined}
@@ -397,6 +349,7 @@ export function RecordLines({ parent, id, set, child, canAddRows, canEditRows }:
                 draft={draft}
                 child={child}
                 fields={fields}
+                columnWidths={columnWidths}
                 createParams={createParams}
                 activeField={active?.row === draft.key ? active.field : undefined}
                 onReferenceName={(fieldName, label) => changeDraftReferenceName(draft.key, fieldName, label)}
@@ -417,7 +370,7 @@ export function RecordLines({ parent, id, set, child, canAddRows, canEditRows }:
                   const numericCol = isNumericColumn(field);
                   const sumError = answer.sumErrors?.[field.name];
                   return (
-                    <TableCell key={field.name} xstyle={numericCol ? styles.endCell : undefined}>
+                    <TableCell key={field.name} xstyle={[styles.minWidth(columnWidths[index]), numericCol && styles.endCell]}>
                       {index === 0 && <Text type="supporting" weight="medium">{t("Totals")}</Text>}
                       {sumError ? (
                         <Text type="supporting" color="secondary">{t(sumError)}</Text>
@@ -427,7 +380,7 @@ export function RecordLines({ parent, id, set, child, canAddRows, canEditRows }:
                     </TableCell>
                   );
                 })}
-                {showActions && <TableCell />}
+                {showActions && <TableCell xstyle={styles.minWidth(actionsMinWidth)} />}
               </TableRow>
             </TableFooter>
           )}
@@ -438,23 +391,11 @@ export function RecordLines({ parent, id, set, child, canAddRows, canEditRows }:
   );
 }
 
-function LineRow({
-  row,
-  child,
-  fields,
-  withheld,
-  refs,
-  activeField,
-  onTab,
-  onEnter,
-  onSubmit,
-  onClose,
-  archive,
-  showActions,
-}: {
+type LineRowProps = {
   row: Line;
   child: Described;
   fields: Api.FieldInfo[];
+  columnWidths: number[];
   withheld?: string[];
   refs?: Api.RecordSetResult["refs"];
   activeField?: string;
@@ -464,7 +405,9 @@ function LineRow({
   onClose: (field: string) => void;
   archive?: () => void;
   showActions: boolean;
-}) {
+};
+
+function LineRow({ row, child, fields, columnWidths, withheld, refs, activeField, onTab, onEnter, onSubmit, onClose, archive, showActions }: LineRowProps) {
   const editor = useEditor(child, row.id, row, row.revision);
   return (
     <TableRow>
@@ -472,7 +415,7 @@ function LineRow({
         const parameter = child.edit?.payload.find((item) => item.name === field.name && enterable(item));
         const numericCol = isNumericColumn(field);
         return (
-          <TableCell key={field.name} xstyle={numericCol ? styles.endCell : undefined}>
+          <TableCell key={field.name} xstyle={[styles.minWidth(columnWidths[index]), field.type === "date" && styles.nowrap, numericCol && styles.endCell]}>
             {index === 0 && <EditorConflict editor={editor} described={child} />}
             {withheld?.includes(field.name) ? <Text type="supporting">{t("Cannot view")}</Text>
               : (
@@ -500,7 +443,7 @@ function LineRow({
         );
       })}
       {showActions && (
-        <TableCell>
+        <TableCell xstyle={styles.minWidth(actionsMinWidth)}>
           {archive && <IconButton label={t("Archive row")} tooltip={t("Archive row")} variant="ghost" size="sm" icon={<Icon icon={TrashIcon} size="sm" />} onClick={archive} />}
         </TableCell>
       )}
@@ -508,24 +451,11 @@ function LineRow({
   );
 }
 
-function DraftRow({
-  draft,
-  child,
-  fields,
-  createParams,
-  activeField,
-  onReferenceName,
-  onChange,
-  onTab,
-  onEnter,
-  onSubmit,
-  onClose,
-  onRemove,
-  showActions,
-}: {
+type DraftRowProps = {
   draft: DraftLine;
   child: Described;
   fields: Api.FieldInfo[];
+  columnWidths: number[];
   createParams: Map<string, Api.Field>;
   activeField?: string;
   onReferenceName: (field: string, label: string) => void;
@@ -536,17 +466,19 @@ function DraftRow({
   onClose: (field: string) => void;
   onRemove: () => void;
   showActions: boolean;
-}) {
+};
+
+function DraftRow({ draft, child, fields, columnWidths, createParams, activeField, onReferenceName, onChange, onTab, onEnter, onSubmit, onClose, onRemove, showActions }: DraftRowProps) {
   return (
     <TableRow>
-      {fields.map((field) => {
+      {fields.map((field, index) => {
         const parameter = field.readOnly ? undefined : createParams.get(field.name);
         const error = draft.errors[field.name];
         const value = draft.values[field.name] !== undefined ? draft.values[field.name] : draft.raw[field.name];
         const numericCol = isNumericColumn(field);
         const refName = field.type === "reference" ? (draft.names[field.name] ?? draft.raw[field.name]) : undefined;
         return (
-          <TableCell key={field.name} xstyle={numericCol ? styles.endCell : undefined}>
+          <TableCell key={field.name} xstyle={[styles.minWidth(columnWidths[index]), field.type === "date" && styles.nowrap, numericCol && styles.endCell]}>
             <PropertyField
               field={field}
               parameter={parameter}
@@ -570,7 +502,7 @@ function DraftRow({
         );
       })}
       {showActions && (
-        <TableCell>
+        <TableCell xstyle={styles.minWidth(actionsMinWidth)}>
           <IconButton label={t("Remove row")} tooltip={t("Remove row")} variant="ghost" size="sm" icon={<Icon icon={TrashIcon} size="sm" />} onClick={onRemove} />
         </TableCell>
       )}

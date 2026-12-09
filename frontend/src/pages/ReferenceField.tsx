@@ -41,6 +41,7 @@ type ReferenceInputProps = {
   stereotypes?: string[];
   allowCreate?: boolean;
   filter?: Api.FieldCondition[];
+  form?: Record<string, unknown>;
   onNameChange?: (label: string) => void;
   onChange: (value: string) => void;
 };
@@ -49,7 +50,7 @@ export function ReferenceInput(props: ReferenceInputProps) {
   return props.type === elementType ? <ElementInput {...props} /> : <RecordReferenceInput {...props} />;
 }
 
-function RecordReferenceInput({ type, id, name, label, description, required, focused, labelHidden, status, onNameChange, onChange, control, filter, allowCreate: requestedCreate = true }: ReferenceInputProps) {
+function RecordReferenceInput({ type, id, name, label, description, required, focused, labelHidden, status, onNameChange, onChange, control, filter, form, allowCreate: requestedCreate = true }: ReferenceInputProps) {
   const allowCreate = requestedCreate && !filter?.length;
   const CreateReference = useReferenceCreation();
   const [picked, setPicked] = useState<Reference>();
@@ -61,13 +62,18 @@ function RecordReferenceInput({ type, id, name, label, description, required, fo
   const target = types.status === "ready" ? types.data.find((item) => item.type === type) : undefined;
   const create = allowCreate && actions.status === "ready" ? canCreate(actions.data, type) : undefined;
   const filters = filter ?? [];
-  const ready = filters.every(condition => target?.fields.some(field => field.name === condition.field));
-  const filterDomain = filters.length && ready ? JSON.stringify(filters.map(condition => {
-    const property = target!.fields.find(field => field.name === condition.field);
-    if (property?.type === "boolean") {
-      return [condition.field, "in", condition.in.map(value => value === "true" ? 1 : 0)];
+  const missingDependency = filters.some((condition) => Boolean(condition.fromField) && !String(form?.[condition.fromField!] ?? ""));
+  const ready = !missingDependency && filters.every((condition) => target?.fields.some((field) => field.name === condition.field));
+  const filterDomain = filters.length && ready ? JSON.stringify(filters.map((condition) => {
+    if (condition.fromField) {
+      return [condition.field, "=", String(form?.[condition.fromField] ?? "")];
     }
-    return [condition.field, "in", condition.in];
+    const property = target!.fields.find((field) => field.name === condition.field);
+    const allowed = condition.in ?? [];
+    if (property?.type === "boolean") {
+      return [condition.field, "in", allowed.map((value) => (value === "true" ? 1 : 0))];
+    }
+    return [condition.field, "in", allowed];
   })) : "";
   const display = target?.display;
   const displayRef = useRef(display);
@@ -140,7 +146,7 @@ function RecordReferenceInput({ type, id, name, label, description, required, fo
       debounceMs={0}
       maxMenuItems={11}
       placeholder={t("Find a record")}
-      emptySearchText={searchFailed ? t("Records could not be searched") : t("No matching records")}
+      emptySearchText={missingDependency ? t("Fill in the fields this choice depends on first") : searchFailed ? t("Records could not be searched") : t("No matching records")}
       searchSource={searchSource}
       renderItem={(item) => item.id === createOption ? <TypeaheadItem item={item} icon={<Icon icon={PlusIcon} size="sm" />} /> : <TypeaheadItem item={item} />}
       value={selection}
@@ -200,7 +206,7 @@ export function OneOfInput({ title, members, values, names, status, onChange }: 
         <SegmentedControl label={title} size="sm" value={active.name} onChange={setPicked}>
           {members.map((member) => <SegmentedControlItem key={member.name} value={member.name} label={t(member.title)} />)}
         </SegmentedControl>
-        <ReferenceInput key={active.name} type={String(active.ref)} filter={active.refWhere} id={String(values[active.name] ?? "")} name={names?.[active.name]} label={t(active.title)} labelHidden
+        <ReferenceInput key={active.name} type={String(active.ref)} filter={active.refWhere} form={values} id={String(values[active.name] ?? "")} name={names?.[active.name]} label={t(active.title)} labelHidden
           stereotypes={stereotypesOf(active)} status={status} onChange={(next) => onChange(active.name, next)} />
       </VStack>
     </Field>

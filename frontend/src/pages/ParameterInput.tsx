@@ -371,7 +371,7 @@ export function ParameterInput({ parameter, described, parameters, value, form, 
   }
   const reference = parameter.ref ?? (field?.type === "reference" ? field.ref : undefined);
   if (reference) {
-    return <ReferenceInput type={reference} filter={parameter.refWhere ?? field?.refWhere} id={String(value ?? "")} name={referenceName} label={label} description={description}
+    return <ReferenceInput type={reference} filter={parameter.refWhere ?? field?.refWhere} form={form} id={String(value ?? "")} name={referenceName} label={label} description={description}
       stereotypes={stereotypesOf(parameter) ?? stereotypesOf(field)} required={parameter.required} focused={focused} labelHidden={labelHidden} status={status}
       onNameChange={onReferenceName} onChange={onChange} control={baseControl} />;
   }

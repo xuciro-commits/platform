@@ -405,7 +405,7 @@ function DefinitionForm({ slot, row, field, fields, states, entities, subject, c
       return [];
     });
   const changingShape = slot === "fields" && Boolean(row.name) && (values.type !== row.type || values.ref !== row.ref);
-  const missing = !values.name || !values.title || (slot === "fields" && (!values.type || values.type === "reference" && (!values.ref || referenceFilter.some(condition => !condition.field || !condition.in.length)))) ||
+  const missing = !values.name || !values.title || (slot === "fields" && (!values.type || values.type === "reference" && (!values.ref || referenceFilter.some(condition => !condition.field || (!condition.fromField && !condition.in?.length))))) ||
     (slot === "actions" && (!values.from?.length || !to));
   const apply = () => {
     const next = { ...values };
