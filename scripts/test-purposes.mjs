@@ -254,6 +254,7 @@ ManualInputGateRetainsDeclaredReferences|输入治理门禁禁止通过只读角
 K23ReferenceFieldConversionAndSelectionFilter|字段设计器支持引用改型与多条件同时满足过滤校验并保护既有非空字段与历史重放一致性
 DiscoveryPreservesReferenceSemanticsWithoutMutatingAcceptedPayload|动作目录与MCP输入描述暴露获授权引用与动态溯源元数据且不改动已接受动作负载版本
 WorkDecisionAllowsIdempotentForkedLog|工作结算放行幂等重放产生的未推进分叉日志并继续拦截无事件发布的未提交日志变更
+OpenAIProviderTranscribeAudio|OpenAI兼容音频转写多部分表单请求与返回文本解析满足契约
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };
