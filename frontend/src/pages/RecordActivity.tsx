@@ -242,7 +242,15 @@ export function RecordActivity({ described, id, comments, catalog, entities }: {
     }
   }
   if (comments.status === "ready") {
-    for (const message of (comments.data.comments ?? []) as Comment[]) {
+    const rawComments = [...((comments.data.comments ?? []) as Comment[])].sort(
+      (a, b) => Date.parse(b.created.at) - Date.parse(a.created.at),
+    );
+    let seenCallIntel = false;
+    for (const message of rawComments) {
+      if (parseCallIntelligence(message.text)) {
+        if (seenCallIntel) continue;
+        seenCallIntel = true;
+      }
       events.push({ kind: "comment", key: message.id, at: message.created.at, by: message.by, text: message.text });
     }
   }

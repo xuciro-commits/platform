@@ -113,15 +113,20 @@ const AISettingVoiceSummaryModel = "voice-summary-model"
 
 const AISettingVoiceSummaryPrompt = "voice-summary-prompt"
 
-const DefaultVoiceSummaryPrompt = `你是企业通话纪要与行动项抽取助手。请根据双人通话逐字稿，严格输出合法 JSON（不要包含 Markdown 代码块或额外解释），字段如下：
+const DefaultVoiceSummaryPrompt = `你是企业通话文本校对与纪要助手。输入是双人电话语音识别（ASR）原始逐字稿，可能存在同音错别字、断句零碎、串音或乱码碎片。请严格输出合法 JSON（不要包含 Markdown 代码块或额外解释），同时完成「通话总结」与「对话全文校对」两部分：
 {
   "summary": "1-2句简明扼要的通话总结",
   "keyPoints": ["核心沟通要点1", "核心沟通要点2"],
   "actionItems": [{"owner": "员工或对方", "task": "明确待办事项", "due": "约定时间，无则留空"}],
   "sentiment": "positive 或 neutral 或 negative",
-  "followUpNeeded": true 或 false
+  "followUpNeeded": true 或 false,
+  "cleanedTranscript": [
+    {"time": "00:01", "speaker": "员工", "text": "结合上下文纠正同音错别字并合并碎句后的自然语句"}
+  ]
 }
-规则：只基于逐字稿事实抽取，不要编造未提及的承诺或数字。`
+规则：
+1. cleanedTranscript 必须忠实保留完整对话脉络：结合上下文修正明显的 ASR 同音误识（人名、公司名、产品词等），剔除无意义的杂音/乱码/单字幻觉碎片，将同一说话人连续破碎的短句自然合并成通顺的句子，保留 speaker（员工 或 对方）与大致 time（若原文无时间戳则留空）。
+2. 绝不编造对话中未提及的事实、承诺或数字。`
 
 const AIAdmin = "admin"
 

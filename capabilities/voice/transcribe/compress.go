@@ -79,7 +79,27 @@ func FormatIntelligenceComment(intel Intelligence) string {
 			}
 		}
 	}
-	if len(intel.Transcript.Segments) > 0 {
+	if intel.Summary != nil && len(intel.Summary.CleanedTranscript) > 0 {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString("### 通话逐字稿\n\n")
+		for _, line := range intel.Summary.CleanedTranscript {
+			txt := strings.TrimSpace(line.Text)
+			if txt == "" {
+				continue
+			}
+			speaker := strings.TrimSpace(line.Speaker)
+			if speaker == "" {
+				speaker = "对话"
+			}
+			if ts := strings.TrimSpace(line.Time); ts != "" {
+				fmt.Fprintf(&b, "[%s] [%s] %s\n", ts, speaker, txt)
+			} else {
+				fmt.Fprintf(&b, "[%s] %s\n", speaker, txt)
+			}
+		}
+	} else if len(intel.Transcript.Segments) > 0 {
 		if b.Len() > 0 {
 			b.WriteString("\n")
 		}
@@ -106,6 +126,32 @@ func FormatIntelligenceComment(intel Intelligence) string {
 		b.WriteString("### 通话逐字稿\n\n")
 		b.WriteString(text)
 		b.WriteString("\n")
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func formatSegmentsForLLM(tr Transcript) string {
+	if len(tr.Segments) == 0 {
+		return tr.Text
+	}
+	var b strings.Builder
+	for _, seg := range tr.Segments {
+		txt := strings.TrimSpace(seg.Text)
+		if txt == "" {
+			continue
+		}
+		speaker := strings.TrimSpace(seg.Speaker)
+		if speaker == "" {
+			speaker = "对话"
+		}
+		sec := int(seg.Start)
+		if sec < 0 {
+			sec = 0
+		}
+		fmt.Fprintf(&b, "[%02d:%02d] [%s] %s\n", sec/60, sec%60, speaker, txt)
+	}
+	if b.Len() == 0 {
+		return tr.Text
 	}
 	return strings.TrimSpace(b.String())
 }

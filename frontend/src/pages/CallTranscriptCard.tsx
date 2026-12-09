@@ -1,8 +1,7 @@
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { Card } from "@astryxdesign/core/Card";
-import { ChatMessage, ChatMessageBubble, ChatMessageList, ChatMessageMetadata } from "@astryxdesign/core/Chat";
 import { Icon } from "@astryxdesign/core/Icon";
-import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
 import { Token } from "@astryxdesign/core/Token";
 import { colorVars, radiusVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
@@ -29,9 +28,23 @@ const styles = stylex.create({
   transcriptBox: {
     backgroundColor: colorVars["--color-background-surface"],
     borderRadius: radiusVars["--radius-container"],
-    padding: spacingVars["--spacing-3"],
-    maxHeight: 460,
+    padding: spacingVars["--spacing-2"],
+    maxHeight: 520,
     overflowY: "auto",
+  },
+  row: {
+    paddingInline: spacingVars["--spacing-3"],
+    paddingBlock: spacingVars["--spacing-2"],
+    borderRadius: radiusVars["--radius-element"],
+    ":hover": { backgroundColor: colorVars["--color-background-muted"] },
+  },
+  avatarSlot: {
+    width: 28,
+    flexShrink: 0,
+    alignItems: "center",
+  },
+  bodySlot: {
+    minWidth: 0,
   },
   bulletDot: {
     width: 6,
@@ -203,49 +216,35 @@ export function CallTranscriptCard({
         <VStack gap={1.5}>
           <HStack gap={2} vAlign="center" hAlign="between">
             <Text type="label" color="secondary">{t("Call dialogue")}</Text>
-            <Text type="supporting" color="secondary">{`${parsed.transcript.length} ${t("utterances")}`}</Text>
+            <Text type="supporting" color="secondary">{`${turns.length} ${t("utterances")}`}</Text>
           </HStack>
-          <VStack xstyle={styles.transcriptBox}>
-            <ChatMessageList density="compact" align="top">
-              {turns.map((turn, turnIndex) => {
-                const displayName = turn.isAgent ? (agentName || turn.speaker) : turn.speaker;
-                const lastTime = [...turn.lines].reverse().find((l) => l.time)?.time;
-                return (
-                  <ChatMessage
-                    key={turnIndex}
-                    sender={turn.isAgent ? "user" : "assistant"}
-                    avatar={
-                      turn.isAgent
-                        ? <PersonAvatar id={agentId} name={displayName} size="sm" />
-                        : <Avatar name={displayName} size="sm" />
-                    }
-                  >
-                    {turn.lines.map((line, lineIndex) => {
-                      const isFirst = lineIndex === 0;
-                      const isLast = lineIndex === turn.lines.length - 1;
-                      const group =
-                        turn.lines.length === 1
-                          ? undefined
-                          : isFirst
-                            ? "first"
-                            : isLast
-                              ? "last"
-                              : "middle";
-                      return (
-                        <ChatMessageBubble
-                          key={lineIndex}
-                          group={group}
-                          name={isFirst ? displayName : undefined}
-                          metadata={isLast && lastTime ? <ChatMessageMetadata timestamp={lastTime} /> : undefined}
-                        >
-                          {line.text}
-                        </ChatMessageBubble>
-                      );
-                    })}
-                  </ChatMessage>
-                );
-              })}
-            </ChatMessageList>
+          <VStack gap={0.5} xstyle={styles.transcriptBox}>
+            {turns.map((turn, turnIndex) => {
+              const displayName = turn.isAgent ? (agentName || turn.speaker) : turn.speaker;
+              const firstTime = turn.lines.find((l) => l.time)?.time;
+              return (
+                <HStack key={turnIndex} gap={2} vAlign="start" xstyle={styles.row}>
+                  <VStack xstyle={styles.avatarSlot}>
+                    {turn.isAgent
+                      ? <PersonAvatar id={agentId} name={displayName} size="sm" />
+                      : <Avatar name={displayName} size="sm" />}
+                  </VStack>
+                  <StackItem size="fill" xstyle={styles.bodySlot}>
+                    <VStack gap={1}>
+                      <HStack gap={1.5} vAlign="center" wrap="wrap">
+                        <Text type="body" weight="medium">{displayName}</Text>
+                        {firstTime && <Text type="supporting" color="secondary">{firstTime}</Text>}
+                      </HStack>
+                      <VStack gap={0.5}>
+                        {turn.lines.map((line, lineIndex) => (
+                          <Text key={lineIndex} type="body">{line.text}</Text>
+                        ))}
+                      </VStack>
+                    </VStack>
+                  </StackItem>
+                </HStack>
+              );
+            })}
           </VStack>
         </VStack>
       )}
