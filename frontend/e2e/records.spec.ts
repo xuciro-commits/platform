@@ -1508,3 +1508,44 @@ test("lines heavy entry and A4 print: pure keyboard Tab entry with inline refere
   expect(pageTexts[pageTexts.length - 1]).toContain("Totals");
   expect(pageTexts[pageTexts.length - 1]).toContain("614.878856");
 });
+
+test("input semantics: dynamic reference selects a real record and changing its type clears the former identity", async ({ page }) => {
+  await signIn(page);
+  const type = "sales.inputaudit";
+  await submit(page, "build.object.create", "build.object", type, {
+    name: "inputaudit", project: "sales", title: "Input audit", plural: "Input audits", display: "title",
+    fields: [
+      { name: "title", title: "Audit title", type: "text", required: true },
+      { name: "sourcekind", title: "Source kind", type: "choice", choices: "sales.opportunity:Opportunity,sales.customer:Customer", required: true },
+      { name: "sourceid", title: "Source record", type: "text", refType: "sourcekind" },
+    ],
+  });
+  await submit(page, "build.object.publish", "build.object", type, {}, 1);
+  await page.goto("/ontology/objects/" + type);
+  await page.getByRole("button", { name: "New", exact: true }).click();
+  const form = page.getByRole("dialog");
+  await form.getByRole("textbox", { name: "Audit title" }).fill("Input audit 1");
+  await form.getByRole("combobox", { name: "Source kind" }).click();
+  await page.getByRole("option", { name: "Opportunity", exact: true }).click();
+  await form.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Input audit 1" })).toBeVisible();
+  await expectRevision(page, 1);
+  await edit(page, "Source record");
+  const ref = page.getByRole("combobox", { name: "Source record", exact: true });
+  await expect(ref).toBeVisible();
+  await ref.fill("冲压线改造");
+  await page.getByRole("option", { name: /冲压线改造/ }).click();
+  await expectRevision(page, 2);
+  await expect(property(page, "Source record")).toContainText("冲压线改造");
+  await edit(page, "Source kind");
+  await page.getByRole("option", { name: "Customer", exact: true }).click();
+  await expectRevision(page, 3);
+  const saved = await page.evaluate(async (typ) => {
+    const s = JSON.parse(sessionStorage.getItem("platform:session")!);
+    const id = decodeURIComponent(location.pathname.split("/").at(-1)!);
+    const response = await fetch("/v1/records/" + typ + "/" + encodeURIComponent(id), { headers: { Authorization: "Bearer " + s.token, "Platform-Tenant": s.tenant } });
+    return (await response.json()).record;
+  }, type);
+  expect(saved.sourcekind).toBe("sales.customer");
+  expect(saved.sourceid ?? "").toBe("");
+});

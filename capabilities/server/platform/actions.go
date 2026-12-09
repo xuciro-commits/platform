@@ -32,7 +32,7 @@ func ActionInputSchema(action Action, entity *RecordTypeInfo, roles []string) ma
 				continue
 			}
 			input := Field{Name: field.Name, Type: field.Type, Description: field.Help, Required: create && field.Required && field.When == nil,
-				Choices: field.Choices, Ref: field.Ref, Stereotype: field.Stereotype, Stereotypes: field.Stereotypes, Constraints: field.Constraints, ValueType: field.ValueType}
+				Choices: field.Choices, Ref: field.Ref, RefType: field.RefType, Stereotype: field.Stereotype, Stereotypes: field.Stereotypes, Constraints: field.Constraints, ValueType: field.ValueType}
 			if i := slices.IndexFunc(action.Payload, func(p Field) bool { return p.Name == field.Name }); i >= 0 {
 				original := action.Payload[i]
 				input.Required, input.Description, input.Default = original.Required, original.Description, original.Default
@@ -73,7 +73,7 @@ func inputFieldSchema(field Field, columns []FieldInfo, roles []string) map[stri
 				continue
 			}
 			row[column.Name] = inputFieldSchema(Field{Name: column.Name, Type: column.Type, Description: column.Help,
-				Choices: column.Choices, Ref: column.Ref, Stereotype: column.Stereotype, Stereotypes: column.Stereotypes, Constraints: column.Constraints}, column.Fields, roles)
+				Choices: column.Choices, Ref: column.Ref, RefType: column.RefType, Stereotype: column.Stereotype, Stereotypes: column.Stereotypes, Constraints: column.Constraints}, column.Fields, roles)
 			if column.When != nil {
 				row[column.Name].(map[string]any)["x-platform-when"] = column.When
 			}
@@ -109,6 +109,9 @@ func inputFieldSchema(field Field, columns []FieldInfo, roles []string) map[stri
 	}
 	if field.Ref != "" {
 		schema["x-platform-reference"] = field.Ref
+	}
+	if field.RefType != "" {
+		schema["x-platform-reference-type-field"] = field.RefType
 	}
 	if field.Stereotype != "" {
 		schema["x-platform-stereotype"] = field.Stereotype

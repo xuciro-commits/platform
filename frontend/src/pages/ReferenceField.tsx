@@ -39,6 +39,7 @@ type ReferenceInputProps = {
   labelHidden?: boolean;
   status?: InputStatus;
   stereotypes?: string[];
+  allowCreate?: boolean;
   onNameChange?: (label: string) => void;
   onChange: (value: string) => void;
 };
@@ -47,7 +48,7 @@ export function ReferenceInput(props: ReferenceInputProps) {
   return props.type === elementType ? <ElementInput {...props} /> : <RecordReferenceInput {...props} />;
 }
 
-function RecordReferenceInput({ type, id, name, label, description, required, focused, labelHidden, status, onNameChange, onChange, control }: ReferenceInputProps) {
+function RecordReferenceInput({ type, id, name, label, description, required, focused, labelHidden, status, onNameChange, onChange, control, allowCreate = true }: ReferenceInputProps) {
   const CreateReference = useReferenceCreation();
   const [picked, setPicked] = useState<Reference>();
   const [creating, setCreating] = useState<string | false>(false);
@@ -56,7 +57,7 @@ function RecordReferenceInput({ type, id, name, label, description, required, fo
   const types = useRead<Api.EntityInfo[]>("/v1/entities");
   const actions = useRead<Api.Action[]>("/v1/actions");
   const target = types.status === "ready" ? types.data.find((item) => item.type === type) : undefined;
-  const create = actions.status === "ready" ? canCreate(actions.data, type) : undefined;
+  const create = allowCreate && actions.status === "ready" ? canCreate(actions.data, type) : undefined;
   const display = target?.display;
   const displayRef = useRef(display);
   displayRef.current = display;
@@ -75,12 +76,12 @@ function RecordReferenceInput({ type, id, name, label, description, required, fo
       try {
         const [answer, described, catalog] = await Promise.all([
           request<Api.RecordPage>(`/v1/records/${encodeURIComponent(type)}?${new URLSearchParams(query ? { search: query, limit: "9" } : { limit: "9" })}`),
-          displayRef.current && createLabelRef.current ? undefined : request<Api.EntityInfo[]>("/v1/entities"),
-          createLabelRef.current ? undefined : request<Api.Action[]>("/v1/actions"),
+          displayRef.current && (!allowCreate || createLabelRef.current) ? undefined : request<Api.EntityInfo[]>("/v1/entities"),
+          !allowCreate || createLabelRef.current ? undefined : request<Api.Action[]>("/v1/actions"),
         ]);
         const entity = described?.find((item) => item.type === type);
         const field = displayRef.current ?? entity?.display;
-        const resolvedCreate = createLabelRef.current || (entity && canCreate(catalog, type) ? `${t("New")} ${t(entity.title)}…` : "");
+        const resolvedCreate = createLabelRef.current || (allowCreate && entity && canCreate(catalog, type) ? `${t("New")} ${t(entity.title)}…` : "");
         if (resolvedCreate) createLabelRef.current = resolvedCreate;
         setSearchFailed(false);
         const found = (answer.records as Record<string, unknown>[]).map((row) => ({
@@ -96,7 +97,7 @@ function RecordReferenceInput({ type, id, name, label, description, required, fo
       }
     };
     return { bootstrap: async () => { const rows = await find(""); return lastQueryRef.current ? [] : rows; }, search: find };
-  }, [type]);
+  }, [type, allowCreate]);
   const selection = id ? { id, label: name ?? (picked?.id === id ? picked.label : known || id) } : null;
   const handleCreated = async (createdId: string) => {
     const fallbackLabel = (typeof creating === "string" && creating) || lastQueryRef.current || createdId;

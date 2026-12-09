@@ -598,6 +598,7 @@
   "Object & record (9-layer ReBAC)": "对象与记录（九层 ReBAC 评估）",
   "Object relationship scopes (ReBAC)": "对象关系可见范围矩阵（ReBAC）",
   "Object type": "对象类型",
+  "This input type is not supported": "不支持此输入类型",
   "observations": "运行观测",
   "Official": "官方",
   "ok": "正常",

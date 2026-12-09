@@ -802,6 +802,20 @@ func check(dir string) (built, error) {
 	if err != nil {
 		return b, err
 	}
+	if (previous != nil || b.listing != nil && b.listing.Stage != "test") && b.descriptor.Blueprint != nil {
+		for _, asset := range b.descriptor.Blueprint.Assets {
+			if asset.Ref.Kind != platform.AssetObject {
+				continue
+			}
+			var declared ontology.Object
+			if err := json.Unmarshal(asset.Body, &declared); err != nil {
+				return b, err
+			}
+			if err := checkNewManualText(declared, previousObject(previous, asset.Ref)); err != nil {
+				return b, err
+			}
+		}
+	}
 	if current, err := os.ReadFile(filepath.Join(dir, lockFile)); err != nil || string(current) != b.lock.text() {
 		return b, fmt.Errorf("%s: %s is stale; run make packages", dir, lockFile)
 	}

@@ -24,11 +24,12 @@ import { MemberInput } from "./MemberField";
 import { currencyMeta, formatTenantNumber, parseMoney, parseQuantity, PersonAvatar } from "../semantic";
 import { ReferenceInput } from "./ReferenceField";
 import { stereotypesOf } from "./enterprise";
-import { type InputStatus, isNumericParameter, isMultipleParameter } from "./fieldRules";
+import { type InputStatus, isNumericParameter, isMultipleParameter, referenceTypeField, dependentReferences, changeInput } from "./fieldRules";
 
 type ParameterInputProps = {
   parameter: Api.Field;
   described?: Api.EntityInfo;
+  parameters?: Api.Field[];
   value: unknown;
   form?: Record<string, unknown>;
   status?: InputStatus;
@@ -140,8 +141,8 @@ function LinesInput({ parameter, value, form, label, description, status, onChan
       {rows.map((row, index) => (
         <VStack key={index} gap={2}>
           <FormLayout defaultOptionality="optional">
-            {parameter.fields?.map((column) => <ParameterInput key={column.name} parameter={column} value={row[column.name]} form={{ ...form, ...row }}
-              onChange={(value) => onChange(rows.map((entry, i) => i === index ? { ...entry, [column.name]: value } : entry))} />)}
+            {parameter.fields?.map((column) => <ParameterInput key={column.name} parameter={column} parameters={parameter.fields} value={row[column.name]} form={{ ...form, ...row }}
+              onChange={(value) => onChange(rows.map((entry, i) => i === index ? changeInput(entry, column.name, value, parameter.fields ?? []) : entry))} />)}
           </FormLayout>
           <HStack hAlign="start">
             <Button label={t("Remove row")} variant="ghost" size="sm" onClick={() => onChange(rows.filter((_, i) => i !== index))} />
@@ -331,7 +332,18 @@ const styles = stylex.create({
   },
 });
 
-export function ParameterInput({ parameter, described, value, form, status, onChange, onEnter, onReferenceName, align, focused, referenceName, labelHidden, quiet }: ParameterInputProps) {
+function ObjectTypeInput({ value, label, description, required, labelHidden, status, onChange }: {
+  value: unknown; label: string; description?: string; required?: boolean; labelHidden?: boolean; status?: InputStatus; onChange: (value: unknown) => void;
+}) {
+  const entities = useRead<Api.EntityInfo[]>("/v1/entities");
+  const options = entities.status === "ready" ? entities.data.map(entity => ({ value: entity.type, label: t(entity.title), description: entity.type })) : [];
+  if (typeof value === "string" && value && !options.some(option => option.value === value)) options.push({ value, label: value, description: "" });
+  return <Selector label={label} description={description} isRequired={required} isLabelHidden={labelHidden}
+    status={status ?? (entities.status === "error" || entities.status === "refused" ? { type: "error", message: entities.reason } : undefined)}
+    isDisabled={entities.status !== "ready"} hasSearch options={options} value={String(value ?? "")} onChange={next => onChange(next ?? "")} />;
+}
+
+export function ParameterInput({ parameter, described, parameters, value, form, status, onChange, onEnter, onReferenceName, align, focused, referenceName, labelHidden, quiet }: ParameterInputProps) {
   const [switchID, setSwitchID] = useState("");
   const baseControl = quiet && !status ? styles.quiet : undefined;
   const control = align === "end" ? [baseControl, styles.endText] : baseControl;
@@ -349,6 +361,13 @@ export function ParameterInput({ parameter, described, value, form, status, onCh
   if (parameter.from) {
     return <OptionsInput parameter={parameter} value={value} form={form} label={label} description={description}
       status={status} onChange={onChange} labelHidden={labelHidden} control={control} />;
+  }
+  const dynamic = referenceTypeField(parameter, described);
+  if (dynamic) {
+    const target = form?.[dynamic];
+    if (typeof target !== "string" || !target) return <Text type="supporting" color="secondary">{t("Fill in the fields this choice depends on first")}</Text>;
+    return <ReferenceInput key={target} type={target} id={String(value ?? "")} label={label} description={description} required={parameter.required}
+      focused={focused} labelHidden={labelHidden} status={status} onChange={onChange} control={baseControl} allowCreate={false} />;
   }
   const reference = parameter.ref ?? (field?.type === "reference" ? field.ref : undefined);
   if (reference) {
@@ -376,7 +395,7 @@ export function ParameterInput({ parameter, described, value, form, status, onCh
       />
     );
   }
-  if (parameter.choices) {
+  if (parameter.choices?.length) {
     return (
       <Selector
         label={label}
@@ -390,6 +409,9 @@ export function ParameterInput({ parameter, described, value, form, status, onCh
         options={parameter.choices.map((choice) => ({ value: choice, label: t(field?.choiceTitles?.[field.choices?.indexOf(choice) ?? -1] ?? choice) }))}
       />
     );
+  }
+  if (described?.fields.some(candidate => candidate.refType === parameter.name) || dependentReferences(parameter.name, parameters ?? [], described).length) {
+    return <ObjectTypeInput value={value} label={label} description={description} required={parameter.required} labelHidden={labelHidden} status={status} onChange={onChange} />;
   }
   if (parameter.type === "attachment") {
     return <AttachmentInput parameter={parameter} value={value} onChange={onChange} label={label} description={description} />;
@@ -446,6 +468,9 @@ export function ParameterInput({ parameter, described, value, form, status, onCh
   if (parameter.type === "longtext") {
     return <TextArea label={label} isLabelHidden={labelHidden} description={description} isRequired={parameter.required} status={status}
       rows={4} value={String(value ?? "")} onChange={onChange} hasAutoFocus={focused} />;
+  }
+  if (!["string", "text", "datetime", "entity"].includes(parameter.type)) {
+    return <Text type="supporting" color="secondary">{t("This input type is not supported")}</Text>;
   }
   return (
     <TextInput

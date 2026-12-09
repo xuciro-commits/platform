@@ -1,3 +1,4 @@
+import { dependentReferences } from "./fieldRules";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
@@ -92,8 +93,9 @@ function shape(described: Described, declared: Declared, listPath: string, extra
       parameter,
       described: described.entity,
       value: (row: Row) => row[field.name],
+      form: (row: Row) => row,
       name: (row: Row) => (row[referenced] as Api.RecordPage["refs"])?.[field.name]?.[String(row[field.name])],
-      save: (row: Row, value: unknown) => send(edit, String(row.id), { [field.name]: value }, Number(row.revision)),
+      save: (row: Row, value: unknown) => send(edit, String(row.id), { [field.name]: value, ...Object.fromEntries(dependentReferences(field.name, edit.payload, described.entity).map(name => [name, ""])) }, Number(row.revision)),
     };
   };
   const hasContact = described.entity.fields.some((field) => field.type === "text" && /(?:email|phone|mobile)/i.test(field.name));

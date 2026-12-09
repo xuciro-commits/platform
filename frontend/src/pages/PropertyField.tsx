@@ -18,6 +18,7 @@ import { iconField } from "./icons";
 import { motionStyles } from "./motion";
 import { ParameterInput } from "./ParameterInput";
 import type { InputStatus } from "./fieldRules";
+import type { Values } from "./describe";
 import type { Dot } from "./Transitions";
 
 const layers = "[role=listbox], [role=dialog], [role=menu], [role=grid], [role=tooltip]";
@@ -42,7 +43,7 @@ const styles = stylex.create({
 });
 
 export function picks(parameter: Api.Field, field?: Api.FieldInfo) {
-  return Boolean(parameter.choices || parameter.ref || parameter.from) || iconField(parameter.name, parameter.type) || ["choice", "reference", "member", "date"].includes(field?.type ?? parameter.type);
+  return Boolean(parameter.choices || parameter.ref || parameter.refType || field?.refType || parameter.from) || iconField(parameter.name, parameter.type) || ["choice", "reference", "member", "date"].includes(field?.type ?? parameter.type);
 }
 
 export function PropertyValue({
@@ -90,6 +91,7 @@ export type CellEdit<Row> = {
   parameter: Api.Field;
   described?: Api.EntityInfo;
   value: (row: Row) => unknown;
+  form?: (row: Row) => Values;
   name?: (row: Row) => string | undefined;
   save(row: Row, value: unknown): Promise<unknown>;
 };
@@ -98,7 +100,7 @@ export function CellProperty<Row>({ edit, row, close, onTab }: { edit: CellEdit<
   const value = edit.value(row);
   const field = edit.described?.fields.find((candidate) => candidate.name === edit.parameter.name) ??
     { name: edit.parameter.name, title: edit.parameter.label ?? edit.parameter.name, type: "text" as const };
-  return <PropertyField field={field} parameter={edit.parameter} described={edit.described} value={value} name={edit.name?.(row)} labelHidden open
+  return <PropertyField field={field} parameter={edit.parameter} described={edit.described} value={value} form={edit.form?.(row)} name={edit.name?.(row)} labelHidden open
     onCommit={(next) => (blank(next) && blank(value)) || next === value ? undefined : edit.save(row, next)} onClose={close} onTab={onTab} />;
 }
 

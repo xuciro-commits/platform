@@ -2,7 +2,7 @@ import type { Api } from "../host";
 
 export type InputStatus = { type: "error" | "success"; message?: string };
 
-const typed = new Set(["string", "longtext", "date", "datetime", "entity", "reference", "choice", "member"]);
+const typed = new Set(["string", "text", "longtext", "date", "datetime", "entity", "member"]);
 const numeric = new Set(["integer", "number", "money"]);
 const multiple = new Set(["member[]", "action[]"]);
 
@@ -12,11 +12,11 @@ export function isMultipleParameter(type: string) { return multiple.has(type); }
 
 export function enterable(parameter: Api.Field): boolean {
   if (parameter.type === "lines") return Boolean(parameter.fields?.length && parameter.fields.every(enterable));
-  return Boolean(parameter.choices) || parameter.type === "boolean" || parameter.type === "attachment" || typed.has(parameter.type) || isNumericParameter(parameter.type) || isMultipleParameter(parameter.type);
+  return Boolean(parameter.ref || parameter.refType || parameter.from || parameter.choices?.length) || parameter.type === "boolean" || parameter.type === "attachment" || typed.has(parameter.type) || isNumericParameter(parameter.type) || isMultipleParameter(parameter.type);
 }
 
 export function settles(parameter: Api.Field, field?: Api.FieldInfo) {
-  return Boolean(parameter.ref || parameter.choices) || field?.type === "reference" || field?.type === "member" || parameter.type === "member" || parameter.type === "reference" || parameter.type === "boolean" || parameter.type === "attachment" || isNumericParameter(parameter.type) || isMultipleParameter(parameter.type);
+  return Boolean(parameter.ref || parameter.refType || field?.refType || parameter.choices) || field?.type === "reference" || field?.type === "member" || parameter.type === "member" || parameter.type === "reference" || parameter.type === "boolean" || parameter.type === "attachment" || isNumericParameter(parameter.type) || isMultipleParameter(parameter.type);
 }
 
 export function missingValue(parameter: Api.Field, value: unknown): boolean {
@@ -26,4 +26,18 @@ export function missingValue(parameter: Api.Field, value: unknown): boolean {
       value.some((row) => parameter.fields?.some((field) => missingValue(field, row[field.name])));
   }
   return parameter.type === "action[]" && Boolean(parameter.required) && Array.isArray(value) && value.length === 0;
+}
+
+export function referenceTypeField(parameter: Api.Field, described?: Api.EntityInfo) {
+  return parameter.refType ?? described?.fields.find(field => field.name === parameter.name)?.refType;
+}
+
+export function dependentReferences(name: string, parameters: Api.Field[], described?: Api.EntityInfo) {
+  return parameters.filter(parameter => referenceTypeField(parameter, described) === name).map(parameter => parameter.name);
+}
+
+export function changeInput(values: Record<string, unknown>, name: string, value: unknown, parameters: Api.Field[], described?: Api.EntityInfo) {
+  const next = { ...values, [name]: value };
+  if (values[name] !== value) for (const dependent of dependentReferences(name, parameters, described)) next[dependent] = "";
+  return next;
 }

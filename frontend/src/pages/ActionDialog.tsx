@@ -10,7 +10,7 @@ import { type Api, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
 import { motionStyles } from "./motion";
 import { ParameterInput } from "./ParameterInput";
-import { enterable, missingValue } from "./fieldRules";
+import { changeInput, dependentReferences, enterable, missingValue } from "./fieldRules";
 import { OneOfInput } from "./ReferenceField";
 import { grouped } from "./describe";
 import type { ReferenceCreationProps } from "./referenceCreation";
@@ -112,7 +112,8 @@ export function ActionDialog({ action, described, heading, confirm, id, revision
   const set = (name: string, value: unknown) => {
     touched.current.add(name);
     setValues((previous) => {
-      const next = { ...previous, [name]: value };
+      const next = changeInput(previous, name, value, action.payload, described);
+      if (value !== previous[name]) for (const dependent of dependentReferences(name, action.payload, described)) touched.current.add(dependent);
       if (name === "app" && String(value ?? "").trim() !== String(previous.app ?? "").trim()) {
         for (const parameter of action.payload) if (parameter.type === "action[]") delete next[parameter.name];
       }
@@ -139,7 +140,7 @@ export function ActionDialog({ action, described, heading, confirm, id, revision
     const payload: Values = { ...fixed };
     for (const parameter of shownParameters) {
       const value = values[parameter.name];
-      if (value != null && value !== "") payload[parameter.name] = value;
+      if (value != null && (value !== "" || (action.schema === `${action.target}.edit` && touched.current.has(parameter.name)))) payload[parameter.name] = value;
     }
     if (owned) payload.project = effectiveProject;
     const space = projectList.find((entry) => entry.id === effectiveProject)?.name;
@@ -204,6 +205,7 @@ export function ActionDialog({ action, described, heading, confirm, id, revision
                     key={parameter.name}
                     parameter={parameter}
                     described={described}
+                    parameters={action.payload}
                     value={values[parameter.name]}
                     form={{ ...values, ...fixed }}
                     onChange={(value) => set(parameter.name, value)}

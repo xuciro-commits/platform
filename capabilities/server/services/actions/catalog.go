@@ -59,6 +59,7 @@ func (h CatalogHooks) Of(m platform.Member) []platform.Action {
 						field, visible := info.Field(input.Name)
 						return !visible || field.ReadOnly || !slices.ContainsFunc(m.RolesIn(info.Type), field.Writes)
 					})
+					action.Payload = describeInputReferences(action.Payload, info.Fields)
 				}
 				out = append(out, action)
 			}
@@ -71,6 +72,28 @@ func (h CatalogHooks) Of(m platform.Member) []platform.Action {
 	for i := range out {
 		if !visible[out[i].Reverse] {
 			out[i].Reverse = ""
+		}
+	}
+	return out
+}
+
+// Discovery enriches the authorized payload, not the accepted action schema or its version.
+func describeInputReferences(payload []platform.Field, fields []platform.FieldInfo) []platform.Field {
+	out := slices.Clone(payload)
+	for i := range out {
+		fieldIndex := slices.IndexFunc(fields, func(f platform.FieldInfo) bool { return f.Name == out[i].Name })
+		if fieldIndex < 0 {
+			continue
+		}
+		field := fields[fieldIndex]
+		if field.Type == "reference" {
+			out[i].Ref = field.Ref
+		}
+		if field.RefType != "" && slices.ContainsFunc(payload, func(p platform.Field) bool { return p.Name == field.RefType }) {
+			out[i].RefType = field.RefType
+		}
+		if out[i].Type == "lines" {
+			out[i].Fields = describeInputReferences(out[i].Fields, field.Fields)
 		}
 	}
 	return out

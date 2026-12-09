@@ -14,7 +14,7 @@ import { t } from "../i18n";
 import { beforeLeave } from "../router";
 import type { Described, Section, Values } from "./describe";
 import { ParameterInput } from "./ParameterInput";
-import { type InputStatus, enterable, settles } from "./fieldRules";
+import { type InputStatus, enterable, settles, dependentReferences, changeInput } from "./fieldRules";
 import { SemanticValue } from "../semantic";
 import { plain, present, shown } from "./values";
 import { OneOfInput, ReferenceLink } from "./ReferenceField";
@@ -22,7 +22,7 @@ import { motionStyles } from "./motion";
 import { PropertyField } from "./PropertyField";
 import { MemberLabel } from "../semantic";
 
-type Conflict = { name: string; before: unknown; mine: unknown; saved: unknown; revision: number };
+type Conflict = { name: string; before: unknown; mine: unknown; saved: unknown; revision: number; together?: Values };
 export type Editor = {
   values: Values;
   stale?: boolean;
@@ -114,8 +114,8 @@ export function useEditor(described: Described, id: string, values: Values, revi
       const nextRevision = (now.record as { revision: number }).revision;
       const saved = plain(now.values?.[name]);
       latest.current = nextRevision;
-      if (same(saved, before)) return write(name, value, before, together);
-      setConflict({ name, before, mine: value, saved, revision: nextRevision });
+      if (same(saved, before) && Object.keys(together).every(field => same(plain(now.values?.[field]), values[field]))) return write(name, value, before, together);
+      setConflict({ name, before, mine: value, saved, revision: nextRevision, together });
     }
   };
 
@@ -123,11 +123,13 @@ export function useEditor(described: Described, id: string, values: Values, revi
     const before = name in origins.current ? origins.current[name] : values[name];
     if (!canWrite || same(value, before) || (name in sent.current && sent.current[name] === value)) return;
     const drafted = (other: string) => other !== name && other in pending.current && !same(pending.current[other], values[other]);
-    const form = { ...values, ...pending.current, [name]: value };
+    const form = changeInput({ ...values, ...pending.current }, name, value, edit?.payload ?? [], described.entity);
     const controller = described.field(name)?.when?.field;
     const together: Values = controller && drafted(controller) ? { [controller]: pending.current[controller] } : {};
     const field = described.field(name);
     if (field && !blank(value)) for (const sibling of described.members(field)) if (sibling.name !== name && !blank(values[sibling.name])) together[sibling.name] = "";
+    const dependents = dependentReferences(name, edit?.payload ?? [], described.entity);
+    if (!same(value, before)) for (const dependent of dependents) together[dependent] = "";
     const changedFields = [name, ...Object.keys(together)];
     for (const candidate of described.entity.fields) {
       if (candidate.when && changedFields.includes(candidate.when.field) && drafted(candidate.name) && described.shows(candidate, form)) together[candidate.name] = pending.current[candidate.name];
@@ -155,9 +157,9 @@ export function useEditor(described: Described, id: string, values: Values, revi
     setConflict(undefined);
     delete sent.current[conflict.name];
     delete origins.current[conflict.name];
-    if (keep === "mine") queue.current = queue.current.then(() => write(conflict.name, conflict.mine, conflict.saved));
+    if (keep === "mine") queue.current = queue.current.then(() => write(conflict.name, conflict.mine, conflict.saved, conflict.together));
     else {
-      setDrafts(({ [conflict.name]: _, ...rest }) => rest);
+      setDrafts(previous => Object.fromEntries(Object.entries(previous).filter(([name]) => name !== conflict.name && !(name in (conflict.together ?? {})))));
       reread();
     }
   };
@@ -212,7 +214,12 @@ export function useEditor(described: Described, id: string, values: Values, revi
       if (!(parameter.name in origins.current)) origins.current[parameter.name] = values[parameter.name];
       const field = described.field(parameter.name);
       const cleared = field && !blank(value) ? described.members(field).filter((sibling) => sibling.name !== parameter.name).map((sibling) => [sibling.name, ""]) : [];
+      const all = { ...values, ...pending.current };
       const nextDrafts = { ...pending.current, ...Object.fromEntries(cleared), [parameter.name]: value };
+      const updated = changeInput(all, parameter.name, value, edit?.payload ?? [], described.entity);
+      for (const dependent of dependentReferences(parameter.name, edit?.payload ?? [], described.entity)) {
+        if (!same(updated[dependent], all[dependent])) nextDrafts[dependent] = updated[dependent];
+      }
       pending.current = nextDrafts;
       setDrafts(nextDrafts);
       setStatus(({ [parameter.name]: _, ...rest }) => rest);

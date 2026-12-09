@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"platformserver/services/ontology"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -59,5 +61,35 @@ func TestAskObjectActions(t *testing.T) {
 				t.Fatalf("expected %q error, got %v", tc.want, err)
 			}
 		})
+	}
+}
+
+func TestManualTextReleaseGate(t *testing.T) {
+	old := ontology.Object{Name: "order", Namespace: "sample", Fields: []ontology.Field{
+		{Name: "note", Type: "text"}, {Name: "item", Type: "reference", Ref: "item.master"}, {Name: "number", Type: "text", ReadOnly: true},
+	}}
+	current := old
+	current.Fields = slices.Clone(old.Fields)
+	if err := checkNewManualText(current, &old); err != nil {
+		t.Fatal(err)
+	}
+	current.Fields = append(current.Fields, ontology.Field{Name: "newnote", Type: "text"})
+	if err := checkNewManualText(current, &old); err == nil || !strings.Contains(err.Error(), "newnote") {
+		t.Fatalf("unclassified text accepted: %v", err)
+	}
+	current.Fields[3].SourceType = "user-input"
+	if err := checkNewManualText(current, &old); err != nil {
+		t.Fatal(err)
+	}
+	current.Fields[1].Type = "text"
+	current.Fields[1].Ref = ""
+	current.Fields[1].SourceType = "external-input"
+	if err := checkNewManualText(current, &old); err == nil || !strings.Contains(err.Error(), "downgraded") {
+		t.Fatalf("reference downgrade accepted: %v", err)
+	}
+	current.Fields[1] = old.Fields[1]
+	current.Fields[2].ReadOnly = false
+	if err := checkNewManualText(current, &old); err == nil || !strings.Contains(err.Error(), "number") {
+		t.Fatalf("new manual input accepted: %v", err)
 	}
 }
