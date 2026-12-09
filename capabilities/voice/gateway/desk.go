@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"sync"
 	"time"
 
@@ -53,6 +54,13 @@ type Records interface {
 	Active(ctx context.Context) ([]Record, error)
 	Contact(ctx context.Context, number string) Party
 	Changes() <-chan struct{}
+}
+
+// CallArchiver is optionally implemented by Records to attach compressed call
+// recordings and post AI summary/transcript comments onto the call record.
+type CallArchiver interface {
+	AttachFile(ctx context.Context, callID, filePath, contentType string) error
+	PostComment(ctx context.Context, callID, text string) error
 }
 
 // Refused is the platform declining a write, as opposed to not being reachable.
@@ -369,7 +377,7 @@ func (d *Desk) talk(c *Call, id, key string) {
 		case <-c.Done():
 			seconds := int(d.now().Sub(start).Round(time.Second) / time.Second)
 			d.submit("finish", id, map[string]any{"seconds": seconds}, key+":finish")
-			if recPath := c.RecordingPath(); recPath != "" && d.pipeline != nil && d.pipeline.Enabled() {
+			if recPath := c.RecordingPath(); recPath != "" {
 				meta := transcribe.CallMeta{
 					CallID:    id,
 					Direction: string(c.Direction),
@@ -545,13 +553,41 @@ func (d *Desk) runPostCallIntelligence(audioPath string, meta transcribe.CallMet
 	time.Sleep(150 * time.Millisecond)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	intel, err := d.pipeline.Process(ctx, audioPath, meta)
-	if err != nil {
-		d.log.Warn("post-call transcription failed", "call", meta.CallID, "error", err)
-		return
+	archiver, hasArchiver := d.records.(CallArchiver)
+
+	if d.pipeline != nil && d.pipeline.Enabled() {
+		intel, err := d.pipeline.Process(ctx, audioPath, meta)
+		if err != nil {
+			d.log.Warn("post-call transcription failed", "call", meta.CallID, "error", err)
+		} else {
+			if d.intel != nil {
+				d.intel.SaveIntelligence(intel)
+			}
+			d.log.Info("post-call intelligence ready", "call", meta.CallID, "asrModel", intel.Transcript.Model, "asrMs", intel.Transcript.ElapsedMs, "hasSummary", intel.Summary != nil)
+			if hasArchiver {
+				if comment := transcribe.FormatIntelligenceComment(intel); comment != "" {
+					if err := archiver.PostComment(ctx, meta.CallID, comment); err != nil {
+						d.log.Warn("post-call comment failed", "call", meta.CallID, "error", err)
+					} else {
+						d.log.Info("post-call intelligence commented on record", "call", meta.CallID)
+					}
+				}
+			}
+		}
 	}
-	if d.intel != nil {
-		d.intel.SaveIntelligence(intel)
+
+	uploadPath, contentType := audioPath, "audio/wav"
+	if m4aPath, err := transcribe.CompressToM4A(ctx, audioPath); err != nil {
+		d.log.Warn("recording compression failed; keeping wav", "call", meta.CallID, "error", err)
+	} else {
+		uploadPath, contentType = m4aPath, "audio/mp4"
+		_ = os.Remove(audioPath)
 	}
-	d.log.Info("post-call intelligence ready", "call", meta.CallID, "asrModel", intel.Transcript.Model, "asrMs", intel.Transcript.ElapsedMs, "hasSummary", intel.Summary != nil)
+	if hasArchiver {
+		if err := archiver.AttachFile(ctx, meta.CallID, uploadPath, contentType); err != nil {
+			d.log.Warn("recording attach failed", "call", meta.CallID, "path", uploadPath, "error", err)
+		} else {
+			d.log.Info("recording attached to call record", "call", meta.CallID, "path", uploadPath, "contentType", contentType)
+		}
+	}
 }

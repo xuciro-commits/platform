@@ -12,13 +12,13 @@ import { Heading, Text } from "@astryxdesign/core/Text";
 import { borderVars, colorVars, radiusVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { ChevronRightIcon, LinkIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRecordHref } from "../recordRoutes";
 import { type Api, type Read, request, requestBlob, reread, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
 import { AttachmentGallery, useFilePasteAndDrop } from "./AttachmentGallery";
 import { iconOf } from "./icons";
-import { kindOf, MediaPreview } from "./MediaPreview";
+import { AudioSlot, detectSafeMime, kindOf, MediaPreview } from "./MediaPreview";
 import type { Values } from "./describe";
 import { shown } from "./values";
 
@@ -41,6 +41,44 @@ const styles = stylex.create({
     backgroundColor: colorVars["--color-background-muted"],
   },
 });
+
+function InlineAudioCard({ file, path, onFailure }: { file: Attached; path: string; onFailure: (reason: string) => void }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    let created = "";
+    requestBlob(path, controller.signal).then(
+      async (blob) => {
+        if (controller.signal.aborted) return;
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        if (controller.signal.aborted) return;
+        const safeMime = detectSafeMime("audio", bytes);
+        if (!safeMime) return;
+        created = URL.createObjectURL(new Blob([bytes], { type: safeMime }));
+        setUrl(created);
+      },
+      (problem) => {
+        if (!controller.signal.aborted) onFailure(reasonOf(problem));
+      },
+    );
+    return () => {
+      controller.abort();
+      if (created) URL.revokeObjectURL(created);
+    };
+  }, [path, onFailure]);
+  return (
+    <Card padding={3}>
+      <VStack gap={2}>
+        <HStack gap={2} vAlign="center">
+          <Text weight="semibold">{file.name}</Text>
+          <StackItem size="fill" />
+          <Text type="supporting">{`${(file.size / 1024).toFixed(1)} KB`}</Text>
+        </HStack>
+        {url ? <AudioSlot src={url} name={file.name} /> : <Text type="supporting">{t("Loading…")}</Text>}
+      </VStack>
+    </Card>
+  );
+}
 
 export function relatedGroups(section: Api.RecordSectionView) {
   return [...(section.related ?? []), ...(section.linked ?? [])].filter((group) => group.total > 0);
@@ -200,6 +238,7 @@ export function RecordFiles({ read, attach, detach, target }: { read: Section; a
   const imageItems = files
     .filter((file) => kindOf({ name: file.name, contentType: file.contentType }) === "image")
     .map((file) => ({ id: file.id, path: path(file.id), name: file.name, contentType: file.contentType, size: file.size }));
+  const audioItems = files.filter((file) => kindOf({ name: file.name, contentType: file.contentType }) === "audio");
   const imageGallery = imageItems.map((item) => ({ path: item.path, name: item.name, contentType: item.contentType }));
   return (
     <VStack gap={4} onPaste={pasteDrop.onPaste} {...pasteDrop.dropProps}>
@@ -213,6 +252,7 @@ export function RecordFiles({ read, attach, detach, target }: { read: Section; a
       {read.status === "ready" && read.data.partial && <Banner status="warning" title={t("Some files are unavailable")} />}
       {(read.status === "error" || read.status === "refused") && <Banner status="warning" title={t("Files could not be loaded")} description={read.reason} />}
       {read.status === "ready" && !files.length && <EmptyState headingLevel={3} title={t("No attached files")} />}
+      {audioItems.map((file) => <InlineAudioCard key={file.id} file={file} path={path(file.id)} onFailure={setFailure} />)}
       {imageItems.length > 0 && <AttachmentGallery items={imageItems} scale="md" onFailure={setFailure} />}
       {files.length > 0 && (
         <List header={t("Attached files")}>

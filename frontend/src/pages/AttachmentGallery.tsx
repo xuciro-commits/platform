@@ -124,7 +124,7 @@ export function AttachmentGallery({
 
   if (items.length === 0) return null;
 
-  const openOrDownload = (entry: PlatformAttachment, kind?: "image" | "pdf" | "text") => {
+  const openOrDownload = (entry: PlatformAttachment, kind?: "image" | "pdf" | "text" | "audio") => {
     if (!entry.path) return;
     if (kind) {
       setActiveMedia({ path: entry.path, name: entry.name, contentType: entry.contentType });
@@ -154,7 +154,7 @@ export function AttachmentGallery({
   }: {
     item: PlatformAttachment;
     index: number;
-    kind: "pdf" | "text" | undefined;
+    kind: "pdf" | "text" | "audio" | undefined;
   }) => {
     const sizeText = showFileSize ? formatByteSize(item.size) : "";
     const label = sizeText ? `${item.name} (${sizeText})` : item.name;

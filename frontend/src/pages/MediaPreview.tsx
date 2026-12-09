@@ -12,10 +12,11 @@ import { reasonOf, requestBlob } from "../host";
 import { t } from "../i18n";
 
 export type Media = { path: string; name: string; contentType?: string };
-export type MediaKind = "image" | "pdf" | "text";
+export type MediaKind = "image" | "pdf" | "text" | "audio";
 
 const styles = stylex.create({
   page: { width: "100%", height: "auto", borderRadius: radiusVars["--radius-element"] },
+  audio: { width: "100%" },
   loading: { minHeight: 160, alignItems: "center", justifyContent: "center" },
 });
 
@@ -28,6 +29,14 @@ const byType: Record<string, MediaKind> = {
   "application/pdf": "pdf",
   "text/markdown": "text",
   "text/plain": "text",
+  "audio/mp4": "audio",
+  "audio/m4a": "audio",
+  "audio/x-m4a": "audio",
+  "audio/ogg": "audio",
+  "audio/wav": "audio",
+  "audio/x-wav": "audio",
+  "audio/mpeg": "audio",
+  "audio/webm": "audio",
 };
 
 const byExtension: Record<string, MediaKind> = {
@@ -40,6 +49,11 @@ const byExtension: Record<string, MediaKind> = {
   pdf: "pdf",
   md: "text",
   txt: "text",
+  m4a: "audio",
+  ogg: "audio",
+  wav: "audio",
+  mp3: "audio",
+  webm: "audio",
 };
 
 export function kindOf(media: Pick<Media, "name" | "contentType">): MediaKind | undefined {
@@ -54,6 +68,15 @@ export function detectSafeMime(kind: MediaKind, bytes: Uint8Array): string | nul
     return bytes.length >= 5 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d
       ? "application/pdf"
       : null;
+  }
+  if (kind === "audio") {
+    if (bytes.length >= 12 && bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) return "audio/mp4";
+    if (bytes.length >= 4 && bytes[0] === 0x4f && bytes[1] === 0x67 && bytes[2] === 0x67 && bytes[3] === 0x53) return "audio/ogg";
+    if (bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 && bytes[8] === 0x57 && bytes[9] === 0x41 && bytes[10] === 0x56 && bytes[11] === 0x45) return "audio/wav";
+    if (bytes.length >= 3 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) return "audio/mpeg";
+    if (bytes.length >= 2 && bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0) return "audio/mpeg";
+    if (bytes.length >= 4 && bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) return "audio/webm";
+    return null;
   }
   if (kind === "image") {
     if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
@@ -289,7 +312,44 @@ export function MediaPreview({
     <Reader media={media} onClose={onClose}>
       {kind === "pdf"
         ? (blob ? <PdfContent media={media} blob={blob} /> : <VStack xstyle={styles.loading}><Spinner /></VStack>)
-        : (text !== undefined ? <Markdown>{text}</Markdown> : <VStack xstyle={styles.loading}><Spinner /></VStack>)}
+        : kind === "audio"
+          ? (blob ? <AudioContent blob={blob} name={media.name} /> : <VStack xstyle={styles.loading}><Spinner /></VStack>)
+          : (text !== undefined ? <Markdown>{text}</Markdown> : <VStack xstyle={styles.loading}><Spinner /></VStack>)}
     </Reader>
+  );
+}
+
+export function AudioSlot({ src, name }: { src: string; name: string }) {
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = host.current;
+    if (!box || !src) return;
+    const player = window.document.createElement("audio");
+    player.controls = true;
+    player.preload = "metadata";
+    player.src = src;
+    player.setAttribute("aria-label", name);
+    player.className = stylex.props(styles.audio).className ?? "";
+    box.replaceChildren(player);
+    return () => {
+      player.pause();
+      box.replaceChildren();
+    };
+  }, [src, name]);
+  return <VStack ref={host} />;
+}
+
+function AudioContent({ blob, name }: { blob: Blob; name: string }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    const next = URL.createObjectURL(blob);
+    setUrl(next);
+    return () => URL.revokeObjectURL(next);
+  }, [blob]);
+  if (!url) return null;
+  return (
+    <VStack paddingBlock={4} gap={3}>
+      <AudioSlot src={url} name={name} />
+    </VStack>
   );
 }

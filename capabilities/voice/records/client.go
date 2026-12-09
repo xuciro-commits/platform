@@ -15,6 +15,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -169,7 +171,74 @@ func (c *Client) Lines(ctx context.Context) (map[string]string, map[string]gatew
 // Submit runs a phone.call action through the platform's one write path. It answers
 // the record's ID, which the platform names when a new record is created.
 func (c *Client) Submit(ctx context.Context, action, id string, payload map[string]any, key string) (string, error) {
-	principal, authority, version, err := c.describe(ctx, action)
+	return c.submitEntity(ctx, callType, action, id, payload, key)
+}
+
+// AttachFile uploads a local recording via POST /v1/files and attaches it to the
+// given phone.call record via files.file.attach.
+func (c *Client) AttachFile(ctx context.Context, callID, filePath, contentType string) error {
+	f, err := os.Open(filePath)
+	if err != nil {
+		return fmt.Errorf("open recording: %w", err)
+	}
+	defer f.Close()
+	token, err := c.token()
+	if err != nil {
+		return err
+	}
+	name := filepath.Base(filePath)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/v1/files?name="+url.QueryEscape(name), f)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Platform-Tenant", c.tenant)
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	var uploaded struct {
+		Hash        string `json:"hash"`
+		Name        string `json:"name"`
+		ContentType string `json:"contentType"`
+		Size        int    `json:"size"`
+	}
+	if err := c.do(req, &uploaded); err != nil {
+		return fmt.Errorf("upload recording: %w", err)
+	}
+	if uploaded.Hash == "" {
+		return errors.New("upload recording: empty hash")
+	}
+	if uploaded.Name == "" {
+		uploaded.Name = name
+	}
+	if uploaded.ContentType == "" {
+		uploaded.ContentType = contentType
+	}
+	_, err = c.submitEntity(ctx, "files.file", "files.file.attach", "rec-"+callID, map[string]any{
+		"hash":        uploaded.Hash,
+		"name":        uploaded.Name,
+		"contentType": uploaded.ContentType,
+		"size":        uploaded.Size,
+		"target":      callType + "/" + callID,
+	}, "voice:"+callID+":recording")
+	return err
+}
+
+// PostComment posts a comment (such as AI call summary + transcript) to a phone.call record.
+func (c *Client) PostComment(ctx context.Context, callID, text string) error {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil
+	}
+	_, err := c.submitEntity(ctx, "platform.comment", "platform.comment.add", "intel-"+callID, map[string]any{
+		"target": callType + "/" + callID,
+		"text":   text,
+	}, "voice:"+callID+":intelligence")
+	return err
+}
+
+func (c *Client) submitEntity(ctx context.Context, entityType, action, id string, payload map[string]any, key string) (string, error) {
+	principal, authority, version, err := c.describeFor(ctx, entityType, action)
 	if err != nil {
 		return "", err
 	}
@@ -179,7 +248,7 @@ func (c *Client) Submit(ctx context.Context, action, id string, payload map[stri
 	}
 	body := map[string]any{
 		"tenantId": c.tenant, "principalId": principal, "authority": authority,
-		"target": map[string]string{"type": callType, "id": id},
+		"target": map[string]string{"type": entityType, "id": id},
 		"schema": map[string]any{"name": action, "version": 1}, "idempotencyKey": key,
 		"payload": base64.StdEncoding.EncodeToString(raw),
 	}
@@ -345,9 +414,9 @@ func (c *Client) list(ctx context.Context, typ string, domain [][]any, rows any)
 	return json.Unmarshal(page.Records, rows)
 }
 
-// describe learns, once, who the gateway is on the platform, which authority owns
-// call records, and the schema version of each action.
-func (c *Client) describe(ctx context.Context, action string) (string, string, string, error) {
+// describeFor learns, once, who the gateway is on the platform, which authority
+// owns entityType, and the schema version of action.
+func (c *Client) describeFor(ctx context.Context, entityType, action string) (string, string, string, error) {
 	c.mu.Lock()
 	known := c.principal != ""
 	c.mu.Unlock()
@@ -358,9 +427,9 @@ func (c *Client) describe(ctx context.Context, action string) (string, string, s
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	authority := c.authority[callType]
+	authority := c.authority[entityType]
 	if authority == "" {
-		return "", "", "", errors.New("the platform has no phone call records; install the phone app")
+		return "", "", "", fmt.Errorf("the platform has no authority for %s", entityType)
 	}
 	return c.principal, authority, c.versions[action], nil
 }
