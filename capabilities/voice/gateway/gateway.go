@@ -27,6 +27,7 @@ type Config struct {
 	Host         string
 	Trunks       map[string]string
 	Dialing      map[string]TrunkDialing
+	TrunkLimits  map[string]int
 	DialPrefixes []string
 	RingTimeout  time.Duration
 	Logger       *slog.Logger
@@ -86,19 +87,21 @@ type Registration struct {
 }
 
 type Gateway struct {
-	cfg      Config
-	log      *slog.Logger
-	now      func() time.Time
-	auth     *authenticator
-	ua       *sipgo.UserAgent
-	server   *sipgo.Server
-	dialogs  *sipgo.DialogServerCache
-	outgoing *sipgo.DialogClientCache
-	onCall   func(*Call)
-	mu       sync.Mutex
-	regs     map[string]Registration
-	active   map[string]*Call
-	media    net.IP
+	cfg        Config
+	log        *slog.Logger
+	now        func() time.Time
+	auth       *authenticator
+	ua         *sipgo.UserAgent
+	server     *sipgo.Server
+	dialogs    *sipgo.DialogServerCache
+	outgoing   *sipgo.DialogClientCache
+	onCall     func(*Call)
+	mu         sync.Mutex
+	regs       map[string]Registration
+	active     map[string]map[*Call]struct{}
+	limits     map[string]int
+	listenAddr string
+	media      net.IP
 }
 
 func New(cfg Config, onCall func(*Call)) (*Gateway, error) {
@@ -127,7 +130,10 @@ func New(cfg Config, onCall func(*Call)) (*Gateway, error) {
 		ua.Close()
 		return nil, fmt.Errorf("voice gateway: server: %w", err)
 	}
-	g := &Gateway{cfg: cfg, log: log, now: time.Now, ua: ua, server: server, onCall: onCall, regs: map[string]Registration{}, active: map[string]*Call{}}
+	g := &Gateway{cfg: cfg, log: log, now: time.Now, ua: ua, server: server, onCall: onCall, regs: map[string]Registration{}, active: map[string]map[*Call]struct{}{}, limits: maps.Clone(cfg.TrunkLimits)}
+	if g.limits == nil {
+		g.limits = map[string]int{}
+	}
 	g.cfg.Trunks, g.cfg.Dialing = maps.Clone(cfg.Trunks), maps.Clone(cfg.Dialing)
 	g.auth = newAuthenticator(cfg.Realm, g.cfg.Trunks, func() time.Time { return g.now() })
 	server.OnRegister(g.register)
@@ -177,6 +183,29 @@ func (g *Gateway) SetTrunks(trunks map[string]string, dialing map[string]TrunkDi
 	return nil
 }
 
+// SetTrunkLimits updates per-device concurrency limits keyed by SIP trunk.
+func (g *Gateway) SetTrunkLimits(limits map[string]int) {
+	g.mu.Lock()
+	g.limits = maps.Clone(limits)
+	if g.limits == nil {
+		g.limits = map[string]int{}
+	}
+	g.mu.Unlock()
+}
+
+func (g *Gateway) limitFor(trunk string) int {
+	if n := g.limits[trunk]; n > 0 {
+		return n
+	}
+	return 1
+}
+
+func (g *Gateway) ActiveCount(trunk string) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return len(g.active[trunk])
+}
+
 func (g *Gateway) dialingFor(trunk string) TrunkDialing {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -205,6 +234,7 @@ func (g *Gateway) Serve(conn net.PacketConn) error {
 	contact := sip.ContactHeader{Address: sip.Uri{Scheme: "sip", User: gatewayUser, Host: host, Port: port}}
 	g.mu.Lock()
 	g.dialogs, g.outgoing = sipgo.NewDialogServerCache(client, contact), sipgo.NewDialogClientCache(client, contact)
+	g.listenAddr = net.JoinHostPort(host, portText)
 	g.media = mediaAddress(host)
 	trunks := len(g.cfg.Trunks)
 	g.mu.Unlock()
@@ -240,15 +270,23 @@ func (g *Gateway) registration(trunk string) (Registration, bool) {
 func (g *Gateway) claim(c *Call) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.active[c.Trunk] != nil {
+	set := g.active[c.Trunk]
+	if len(set) >= g.limitFor(c.Trunk) {
 		return false
 	}
-	g.active[c.Trunk] = c
+	if set == nil {
+		set = map[*Call]struct{}{}
+		g.active[c.Trunk] = set
+	}
+	set[c] = struct{}{}
 	c.onEnd = func() {
 		g.mu.Lock()
 		defer g.mu.Unlock()
-		if g.active[c.Trunk] == c {
-			delete(g.active, c.Trunk)
+		if cur := g.active[c.Trunk]; cur != nil {
+			delete(cur, c)
+			if len(cur) == 0 {
+				delete(g.active, c.Trunk)
+			}
 		}
 	}
 	return true
@@ -316,6 +354,9 @@ func (g *Gateway) invite(req *sip.Request, tx sip.ServerTransaction) {
 	number, name := identity(req)
 	call := newCall(Inbound, trunk, Ringing)
 	call.ID, call.Caller, call.Name, call.Dialed, call.Remote = req.CallID().Value(), number, name, req.Recipient.User, req.Body()
+	if h := req.GetHeader(SimSlotHeader); h != nil {
+		call.SimSlot = strings.TrimSpace(h.Value())
+	}
 	call.bye = session.Bye
 	g.mu.Lock()
 	call.media = g.media

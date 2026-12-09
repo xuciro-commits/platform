@@ -224,6 +224,7 @@ type callRow struct {
 	State     string    `json:"state"`
 	Direction string    `json:"direction"`
 	Number    string    `json:"number"`
+	Line      string    `json:"line"`
 	Agent     string    `json:"agent"`
 	Offer     string    `json:"offer"`
 	Answer    string    `json:"answer"`
@@ -233,8 +234,8 @@ type callRow struct {
 	CalledAt  time.Time `json:"calledat"`
 }
 
-func (r callRow) record() gateway.Record {
-	return gateway.Record{ID: r.ID, State: r.State, Direction: r.Direction, Number: r.Number, Agent: r.Agent,
+func (r callRow) record(tenant string) gateway.Record {
+	return gateway.Record{ID: r.ID, Tenant: tenant, State: r.State, Direction: r.Direction, Number: r.Number, Line: r.Line, Agent: r.Agent,
 		Offer: r.Offer, Answer: r.Answer, Ended: r.Ended, Preferred: r.Preferred, Widened: r.Widened, CalledAt: r.CalledAt}
 }
 
@@ -249,7 +250,7 @@ func (c *Client) Read(ctx context.Context, id string) (gateway.Record, error) {
 	if err := c.do(req, &view); err != nil {
 		return gateway.Record{}, err
 	}
-	return view.Record.record(), nil
+	return view.Record.record(c.tenant), nil
 }
 
 // Active lists the calls still ringing or in progress.
@@ -260,7 +261,7 @@ func (c *Client) Active(ctx context.Context) ([]gateway.Record, error) {
 	}
 	out := make([]gateway.Record, len(rows))
 	for i, r := range rows {
-		out[i] = r.record()
+		out[i] = r.record(c.tenant)
 	}
 	return out, nil
 }

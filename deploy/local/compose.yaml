@@ -153,6 +153,31 @@ services:
     stop_grace_period: 15s
     restart: on-failure
 
+  voice-gateway:
+    profiles: ["voice"]
+    build:
+      context: ../..
+      dockerfile: capabilities/voice/Dockerfile
+    command:
+      - -addr=0.0.0.0:5060
+      - -host=${PLATFORM_VOICE_HOST:-127.0.0.1}
+      - -status-addr=0.0.0.0:5061
+      - -config=/etc/platform-voice/gateway.json
+      - -platform=${PLATFORM_VOICE_PLATFORM_URL:-http://platform-server:8495}
+      - -tenant=${PLATFORM_VOICE_TENANT:-}
+      - -token-file=/etc/platform-voice/token
+    ports:
+      - "${PLATFORM_VOICE_SIP_PORT:-5060}:5060/udp"
+      - "127.0.0.1:${PLATFORM_VOICE_STATUS_PORT:-5061}:5061"
+    volumes:
+      - "${PLATFORM_VOICE_CONFIG:-../../.build/local/voice-gateway.json}:/etc/platform-voice/gateway.json:ro"
+      - "${PLATFORM_VOICE_TOKEN_FILE:-../../.build/local/voice-gateway.token}:/etc/platform-voice/token:ro"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:5061/healthz"]
+      interval: 5s
+      retries: 12
+    restart: on-failure
+
 volumes:
   pgdata:
     name: ${PLATFORM_DATA_NAMESPACE:?run make bootstrap}_pgdata

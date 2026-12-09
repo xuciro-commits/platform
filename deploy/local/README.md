@@ -59,3 +59,17 @@ Compose 入口在启动时修复归档卷根目录的属主与权限；若归档
 - 全量物理备份加日志切分：`deploy/local/pg-backup.sh <备份目录>`（生成 `base/base.tar.gz`、`base/pg_wal.tar.gz`、`wal/` 与带 SHA256 校验的 `manifest.json`）；增量同步归档日志用 `deploy/local/pg-backup.sh --sync-wal <备份目录>`。
 - 按指定 UTC 时间点恢复：`deploy/local/pg-restore-pitr.sh <备份目录> <目标容器> "<YYYY-MM-DD HH:MM:SS.ffffff+00>"`，先逐文件校验 `manifest.json` 的 SHA256，再解压基础备份并回放 WAL 至目标时间点后自动提升（`promote`）。
 - 自动化演练与逐字节重放核对：`bash deploy/local/pitr-drill.sh`（输出至 `.build/pitr/latest.json`）。已归档 WAL 覆盖范围内已提交事务零丢失，稳态异步归档最大丢失窗口受 `PLATFORM_WAL_ARCHIVE_TIMEOUT`（默认 60 秒）约束。
+
+## 语音网关（可选）
+
+语音网关（`capabilities/voice/cmd/voice-gateway`）默认不随 `make local` 启动，按需通过 `voice` profile 拉起：
+
+```bash
+PLATFORM_VOICE_HOST=<本机局域网可达IP> \
+PLATFORM_VOICE_TENANT=<租户ID> \
+PLATFORM_VOICE_CONFIG=$PWD/.build/local/voice-gateway.json \
+PLATFORM_VOICE_TOKEN_FILE=$PWD/.build/local/voice-gateway.token \
+docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml --profile voice up -d voice-gateway
+```
+
+启动后访问 `http://127.0.0.1:5061/healthz` 检查存活，访问 `http://127.0.0.1:5061/status` 查看设备注册在线状态、并发租约占用与线路视图（不输出 SIP 密码与 Token）。详细模型、路由隔离规则与手机接入步骤见 `capabilities/voice/DESIGN.md`。

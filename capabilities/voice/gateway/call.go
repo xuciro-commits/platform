@@ -46,6 +46,8 @@ type Call struct {
 	ID        string
 	Direction Direction
 	Trunk     string
+	Line      string
+	SimSlot   string
 	Caller    string
 	Name      string
 	Dialed    string

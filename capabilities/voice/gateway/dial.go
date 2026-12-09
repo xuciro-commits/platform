@@ -31,6 +31,7 @@ type DialRequest struct {
 	Trunk   string
 	Number  string
 	Offer   []byte
+	Headers map[string]string
 	Ringing func()
 }
 
@@ -79,11 +80,22 @@ func (g *Gateway) Dial(ctx context.Context, r DialRequest) (*Call, error) {
 	req.AppendHeader(&sip.ToHeader{Address: target, Params: sip.NewParams()})
 	req.AppendHeader(sip.NewHeader("Content-Type", "application/sdp"))
 	dialing := g.dialingFor(r.Trunk)
+	if len(r.Headers) > 0 {
+		if err := (TrunkDialing{Headers: r.Headers}).check(r.Trunk); err != nil {
+			call.end(Failed)
+			return call, err
+		}
+	}
 	if dialing.NumberHeader != "" {
 		req.AppendHeader(sip.NewHeader(dialing.NumberHeader, r.Number))
 	}
-	for _, name := range slices.Sorted(maps.Keys(dialing.Headers)) {
-		req.AppendHeader(sip.NewHeader(name, dialing.Headers[name]))
+	mergedHeaders := maps.Clone(dialing.Headers)
+	if mergedHeaders == nil && len(r.Headers) > 0 {
+		mergedHeaders = map[string]string{}
+	}
+	maps.Copy(mergedHeaders, r.Headers)
+	for _, name := range slices.Sorted(maps.Keys(mergedHeaders)) {
+		req.AppendHeader(sip.NewHeader(name, mergedHeaders[name]))
 	}
 	req.SetBody(r.Offer)
 	if reg.Source != "" {

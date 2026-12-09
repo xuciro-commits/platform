@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"maps"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -23,6 +24,8 @@ type settings struct {
 	Realm        string                          `json:"realm"`
 	Trunks       map[string]string               `json:"trunks"`
 	Dialing      map[string]gateway.TrunkDialing `json:"dialing"`
+	Devices      []gateway.Device                `json:"devices"`
+	Lines        []gateway.Line                  `json:"lines"`
 	DialPrefixes []string                        `json:"dialPrefixes"`
 	RingSeconds  int                             `json:"ringSeconds"`
 	Owners       []records.Owner                 `json:"owners"`
@@ -30,14 +33,15 @@ type settings struct {
 }
 
 type options struct {
-	addr, host, config     string
-	platform, tenant, cred string
+	addr, host, statusAddr, config string
+	platform, tenant, cred         string
 }
 
 func main() {
 	var o options
 	flag.StringVar(&o.addr, "addr", "0.0.0.0:5060", "UDP address to listen on")
 	flag.StringVar(&o.host, "host", "", "address the trunks and browsers reach the gateway at; required when listening on all interfaces")
+	flag.StringVar(&o.statusAddr, "status-addr", "", "optional HTTP address exposing read-only /healthz and /status endpoints, e.g. 127.0.0.1:5061")
 	flag.StringVar(&o.config, "config", "", "JSON file with the realm, the trunk accounts and the ring time")
 	flag.StringVar(&o.platform, "platform", "", "the platform's address, e.g. http://127.0.0.1:18511; without it every call is answered 480")
 	flag.StringVar(&o.tenant, "tenant", "", "the tenant whose phone app records the calls")
@@ -64,6 +68,15 @@ func run(ctx context.Context, logger *slog.Logger, o options) error {
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return fmt.Errorf("parse %s: %w", o.config, err)
 	}
+	var dir *gateway.Directory
+	var trunkLimits map[string]int
+	if len(s.Devices) > 0 || len(s.Lines) > 0 {
+		dir, err = gateway.NewDirectory(s.Devices, s.Lines)
+		if err != nil {
+			return err
+		}
+		trunkLimits = dir.DeviceLimits()
+	}
 	onCall := func(c *gateway.Call) {
 		if err := c.Unavailable(context.Background()); err != nil && !errors.Is(err, gateway.ErrDecided) {
 			logger.Warn("could not refuse the call", "call", c.ID, "error", err)
@@ -79,11 +92,15 @@ func run(ctx context.Context, logger *slog.Logger, o options) error {
 		client.OwnedBy(s.Owners)
 		desk = gateway.NewDesk(client, logger)
 		desk.PreferFor(time.Duration(s.PreferSecs) * time.Second)
+		if dir != nil {
+			desk.SetDirectory(dir)
+		}
 		onCall = desk.Incoming
 		go client.Follow(ctx)
 	}
 	g, err := gateway.New(gateway.Config{
-		Realm: s.Realm, Host: o.host, Trunks: s.Trunks, Dialing: s.Dialing, DialPrefixes: s.DialPrefixes, RingTimeout: time.Duration(s.RingSeconds) * time.Second, Logger: logger,
+		Realm: s.Realm, Host: o.host, Trunks: s.Trunks, Dialing: s.Dialing, TrunkLimits: trunkLimits,
+		DialPrefixes: s.DialPrefixes, RingTimeout: time.Duration(s.RingSeconds) * time.Second, Logger: logger,
 	}, onCall)
 	if err != nil {
 		return err
@@ -92,6 +109,27 @@ func run(ctx context.Context, logger *slog.Logger, o options) error {
 	if err != nil {
 		g.Close()
 		return err
+	}
+	if o.statusAddr != "" {
+		statusLn, err := net.Listen("tcp", o.statusAddr)
+		if err != nil {
+			g.Close()
+			conn.Close()
+			return fmt.Errorf("listen status %s: %w", o.statusAddr, err)
+		}
+		srv := &http.Server{Handler: gateway.StatusHandler(g, dir), ReadHeaderTimeout: 5 * time.Second}
+		logger.Info("voice gateway status listening", "address", statusLn.Addr().String())
+		go func() {
+			if err := srv.Serve(statusLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				logger.Warn("status server stopped", "error", err)
+			}
+		}()
+		go func() {
+			<-ctx.Done()
+			shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			_ = srv.Shutdown(shutCtx)
+		}()
 	}
 	if desk != nil {
 		desk.Attach(g)

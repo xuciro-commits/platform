@@ -22,9 +22,11 @@ const (
 // for every call, which agents take and hang up from the browser.
 type Record struct {
 	ID        string
+	Tenant    string
 	State     string
 	Direction string
 	Number    string
+	Line      string
 	Agent     string
 	Offer     string
 	Answer    string
@@ -70,6 +72,7 @@ func (r *Refused) Error() string {
 type Desk struct {
 	records Records
 	gw      *Gateway
+	dir     *Directory
 	log     *slog.Logger
 	now     func() time.Time
 	poll    time.Duration
@@ -96,7 +99,20 @@ func (d *Desk) PreferFor(window time.Duration) {
 }
 
 // Attach gives the desk the gateway that carries its calls.
-func (d *Desk) Attach(g *Gateway) { d.gw = g }
+func (d *Desk) Attach(g *Gateway) {
+	d.gw = g
+	if g != nil && d.dir != nil {
+		g.SetTrunkLimits(d.dir.DeviceLimits())
+	}
+}
+
+// SetDirectory configures the device/line/grant routing directory.
+func (d *Desk) SetDirectory(dir *Directory) {
+	d.dir = dir
+	if d.gw != nil && dir != nil {
+		d.gw.SetTrunkLimits(dir.DeviceLimits())
+	}
+}
 
 // Run follows the call records until ctx ends: it closes what an earlier run left
 // open, then dials the outgoing calls agents place.
@@ -119,6 +135,24 @@ func (d *Desk) Run(ctx context.Context) {
 
 // Incoming is the gateway's call handler: it records the call and waits for an agent.
 func (d *Desk) Incoming(c *Call) {
+	party := d.contact(c.Caller)
+	lineLabel := c.Trunk
+	preferred := party.Owner
+	canWiden := party.Owner != ""
+	var candidates []string
+	if d.dir != nil {
+		dec := d.dir.DecideInbound(c.Trunk, c.SimSlot, c.Dialed, party.Owner)
+		if dec.Matched {
+			if dec.PrivateIgnore {
+				c.Unavailable(context.Background())
+				return
+			}
+			lineLabel = dec.Line.ID
+			candidates = dec.Candidates
+			preferred = dec.Preferred
+			canWiden = dec.CanWiden
+		}
+	}
 	key := "voice:" + c.ID
 	id, err := d.submit("create", "", map[string]any{"number": c.Caller}, key+":create")
 	if err != nil {
@@ -127,11 +161,13 @@ func (d *Desk) Incoming(c *Call) {
 	}
 	d.tryHold(id)
 	defer d.release(id)
-	receive := map[string]any{"line": c.Trunk}
-	party := d.contact(c.Caller)
+	receive := map[string]any{"line": lineLabel}
 	party.into(receive)
-	if party.Owner != "" {
-		receive["preferred"] = party.Owner
+	if preferred != "" {
+		receive["preferred"] = preferred
+	}
+	if len(candidates) > 0 {
+		receive["candidates"] = candidates
 	}
 	if _, err := d.submit("receive", id, receive, key+":receive"); err != nil {
 		c.Unavailable(context.Background())
@@ -140,7 +176,7 @@ func (d *Desk) Incoming(c *Call) {
 		return
 	}
 	var widen <-chan time.Time
-	if party.Owner != "" {
+	if canWiden {
 		timer := time.NewTimer(d.prefer)
 		defer timer.Stop()
 		widen = timer.C
@@ -214,12 +250,52 @@ func (d *Desk) outgoing(r Record) {
 		d.dialFailed(r.ID, key, err)
 		return
 	}
-	connect := map[string]any{"agent": r.Agent, "line": call.Trunk, "answer": string(answer)}
+	lineID := call.Trunk
+	if call.Line != "" {
+		lineID = call.Line
+	}
+	connect := map[string]any{"agent": r.Agent, "line": lineID, "answer": string(answer)}
 	d.contact(r.Number).into(connect)
 	d.connect(call, r.ID, key, connect)
 }
 
 func (d *Desk) dial(ctx context.Context, r Record) (*Call, []byte, error) {
+	if d.dir != nil {
+		routes, err := d.dir.OutboundRoutes(r.Tenant, r.Agent, r.Line)
+		if err != nil {
+			return nil, nil, err
+		}
+		lastErr := ErrNotRegistered
+		sawBusy := false
+		for _, route := range routes {
+			req := DialRequest{Trunk: route.Device.Trunk, Number: r.Number}
+			if route.Line.SimSlot != "" {
+				req.Headers = map[string]string{SimSlotHeader: route.Line.SimSlot}
+			}
+			call, answer, dialErr := d.gw.DialBrowser(ctx, req, []byte(r.Offer))
+			if dialErr == nil {
+				call.Line = route.Line.ID
+				return call, answer, nil
+			}
+			// Explicit line selection never falls back silently to another line.
+			if r.Line != "" {
+				return call, answer, dialErr
+			}
+			if errors.Is(dialErr, ErrBusy) {
+				sawBusy = true
+				lastErr = dialErr
+				continue
+			}
+			if errors.Is(dialErr, ErrNotRegistered) {
+				if !sawBusy {
+					lastErr = dialErr
+				}
+				continue
+			}
+			return call, answer, dialErr
+		}
+		return nil, nil, lastErr
+	}
 	err := ErrNotRegistered
 	for _, reg := range d.gw.Registrations() {
 		call, answer, dialErr := d.gw.DialBrowser(ctx, DialRequest{Trunk: reg.Trunk, Number: r.Number}, []byte(r.Offer))
@@ -293,6 +369,10 @@ func (d *Desk) dialFailed(id, key string, err error) {
 		d.submit("miss", id, map[string]any{"reason": "unanswered"}, key+":miss")
 	case errors.Is(err, context.Canceled):
 		d.submit("miss", id, map[string]any{"reason": "canceled"}, key+":miss")
+	case errors.Is(err, ErrForbidden):
+		d.submit("fail", id, map[string]any{"failure": "You are not authorized to use this phone line."}, key+":fail")
+	case errors.Is(err, ErrLineNotFound):
+		d.submit("fail", id, map[string]any{"failure": "The requested phone line does not exist."}, key+":fail")
 	case errors.Is(err, ErrNotRegistered):
 		d.submit("fail", id, map[string]any{"failure": "No phone line is registered with the voice gateway."}, key+":fail")
 	case errors.Is(err, ErrNumber):
