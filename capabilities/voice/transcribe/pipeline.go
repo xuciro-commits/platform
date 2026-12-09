@@ -302,7 +302,7 @@ func (p *Pipeline) Summarize(ctx context.Context, transcript string, meta CallMe
 				{"role": "system", "content": sysPrompt},
 				{"role": "user", "content": userPrompt},
 			},
-			"maxTokens": 4096,
+			"maxTokens": 8192,
 		}
 		rawReq, _ := json.Marshal(payload)
 		started := time.Now()
@@ -365,7 +365,7 @@ func (p *Pipeline) Summarize(ctx context.Context, transcript string, meta CallMe
 			{"role": "user", "content": userPrompt},
 		},
 		"temperature": 0.1,
-		"max_tokens":  4096,
+		"max_tokens":  8192,
 	}
 	rawReq, _ := json.Marshal(payload)
 	started := time.Now()
