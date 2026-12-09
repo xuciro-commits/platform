@@ -14,7 +14,7 @@ export class HostRefusal extends Error {
   }
 }
 
-type Options = { signal?: AbortSignal; body?: unknown; headers?: Record<string, string>; cache?: RequestCache; keepalive?: boolean };
+type Options = { signal?: AbortSignal; method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown; headers?: Record<string, string>; cache?: RequestCache; keepalive?: boolean };
 type Failure = { error?: string | { code?: string; message?: string; reason?: string; reasonCode?: string; currentRevision?: number } };
 
 export function refusal(status: number, body: Failure | null) {
@@ -50,7 +50,8 @@ async function respond(path: string, options: Options, session: Session | null) 
   const headers: Record<string, string> = { ...options.headers };
   if (session) Object.assign(headers, { authorization: `Bearer ${session.token}`, "Platform-Tenant": session.tenant });
   const raw = options.body instanceof Blob ? options.body : undefined;
-  const sending = options.body === undefined ? {} : { method: "POST", body: raw ?? JSON.stringify(options.body) };
+  const method = options.method ?? (options.body === undefined ? undefined : "POST");
+  const sending = options.body === undefined ? (method ? { method } : {}) : { method: method ?? "POST", body: raw ?? JSON.stringify(options.body) };
   if (options.body !== undefined) headers["Content-Type"] = raw ? raw.type || "application/octet-stream" : "application/json";
   const response = await fetch(path, { signal: options.signal, cache: options.cache, keepalive: options.keepalive, headers, ...sending });
   requireSession(session);
@@ -70,7 +71,7 @@ export async function request<Answer>(path: string, options: Options = {}): Prom
     requireSession(session);
     return value;
   };
-  if (options.body === undefined && !options.headers) {
+  if (options.body === undefined && !options.headers && (!options.method || options.method === "GET")) {
     const key = path;
     let shared = inflight.get(key) as Promise<Answer> | undefined;
     if (!shared) {

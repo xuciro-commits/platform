@@ -17,6 +17,21 @@ const (
 	ScopeShared   Scope = "shared"
 )
 
+type PreferenceMode string
+
+const (
+	PreferenceAuto     PreferenceMode = "auto"
+	PreferencePersonal PreferenceMode = "personal"
+	PreferenceShared   PreferenceMode = "shared"
+	PreferenceLine     PreferenceMode = "line"
+)
+
+// OutboundPreference stores a member's default outbound line selection policy.
+type OutboundPreference struct {
+	Mode   PreferenceMode `json:"mode"`
+	LineID string         `json:"lineId,omitempty"`
+}
+
 var (
 	ErrForbidden    = errors.New("voice gateway: the member is not allowed to use this phone line")
 	ErrLineNotFound = errors.New("voice gateway: the phone line does not exist")
@@ -79,6 +94,7 @@ type Directory struct {
 	devices map[string]Device
 	byTrunk map[string]Device
 	lines   map[string]Line
+	prefs   map[string]OutboundPreference
 }
 
 func NewDirectory(devices []Device, lines []Line) (*Directory, error) {
@@ -152,6 +168,9 @@ func (d *Directory) Set(devices []Device, lines []Line) error {
 	d.devices = devMap
 	d.byTrunk = trunkMap
 	d.lines = lineMap
+	if d.prefs == nil {
+		d.prefs = map[string]OutboundPreference{}
+	}
 	d.mu.Unlock()
 	return nil
 }
@@ -253,6 +272,25 @@ func (d *Directory) OutboundRoutes(tenant, member, explicitLineID string) ([]Rou
 		return []Route{{Line: line, Device: dev}}, nil
 	}
 
+	pref := d.prefs[prefKey(tenant, member)]
+	if pref.Mode == PreferenceLine && pref.LineID != "" {
+		line, ok := d.lines[pref.LineID]
+		if !ok {
+			return nil, ErrLineNotFound
+		}
+		if !sameTenant(tenant, line.Tenant) || !line.allowsMember(member) {
+			return nil, ErrForbidden
+		}
+		if !line.Enabled {
+			return nil, ErrNotRegistered
+		}
+		dev, ok := d.devices[line.DeviceID]
+		if !ok || !sameTenant(tenant, dev.Tenant) {
+			return nil, ErrForbidden
+		}
+		return []Route{{Line: line, Device: dev}}, nil
+	}
+
 	var personal, shared []Route
 	for _, line := range d.lines {
 		if !line.Enabled || !sameTenant(tenant, line.Tenant) || !line.allowsMember(member) {
@@ -272,7 +310,15 @@ func (d *Directory) OutboundRoutes(tenant, member, explicitLineID string) ([]Rou
 	cmp := func(a, b Route) int { return strings.Compare(a.Line.ID, b.Line.ID) }
 	slices.SortFunc(personal, cmp)
 	slices.SortFunc(shared, cmp)
-	routes := append(personal, shared...)
+	var routes []Route
+	switch pref.Mode {
+	case PreferencePersonal:
+		routes = personal
+	case PreferenceShared:
+		routes = shared
+	default:
+		routes = append(personal, shared...)
+	}
 	if len(routes) == 0 {
 		return nil, ErrForbidden
 	}
@@ -342,4 +388,50 @@ func (d *Directory) DecideInbound(trunk, simSlot, dialed, crmOwner string) Inbou
 		dec.CanWiden = dec.Preferred != "" && len(line.Members) > 1
 	}
 	return dec
+}
+
+func prefKey(tenant, member string) string {
+	return strings.TrimSpace(tenant) + "\x00" + strings.TrimSpace(member)
+}
+
+func (d *Directory) MemberPreference(tenant, member string) OutboundPreference {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	if p, ok := d.prefs[prefKey(tenant, member)]; ok && p.Mode != "" {
+		return p
+	}
+	return OutboundPreference{Mode: PreferenceAuto}
+}
+
+func (d *Directory) SetMemberPreference(tenant, member string, pref OutboundPreference) error {
+	tenant = strings.TrimSpace(tenant)
+	member = strings.TrimSpace(member)
+	if member == "" {
+		return ErrForbidden
+	}
+	if pref.Mode == "" {
+		pref.Mode = PreferenceAuto
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	switch pref.Mode {
+	case PreferenceAuto, PreferencePersonal, PreferenceShared:
+		pref.LineID = ""
+	case PreferenceLine:
+		pref.LineID = strings.TrimSpace(pref.LineID)
+		line, ok := d.lines[pref.LineID]
+		if !ok {
+			return ErrLineNotFound
+		}
+		if !sameTenant(tenant, line.Tenant) || !line.allowsMember(member) {
+			return ErrForbidden
+		}
+	default:
+		return fmt.Errorf("voice directory: invalid outbound preference mode %q", pref.Mode)
+	}
+	if d.prefs == nil {
+		d.prefs = map[string]OutboundPreference{}
+	}
+	d.prefs[prefKey(tenant, member)] = pref
+	return nil
 }

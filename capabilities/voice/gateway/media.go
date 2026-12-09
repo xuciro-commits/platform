@@ -15,7 +15,7 @@ func (c *Call) Connect(ctx context.Context, browserOffer []byte) ([]byte, error)
 	if c.Direction != Inbound {
 		return nil, ErrDecided
 	}
-	br, err := media.New(c.media, browserOffer)
+	br, err := media.NewWithConfig(media.Config{Address: c.media, PublicIP: c.publicIP, ICEServers: c.iceServers}, browserOffer)
 	if err != nil {
 		return nil, err
 	}
@@ -55,8 +55,10 @@ func sessionLines(sdp []byte) string {
 func (g *Gateway) DialBrowser(ctx context.Context, r DialRequest, browserOffer []byte) (*Call, []byte, error) {
 	g.mu.Lock()
 	address := g.media
+	publicIP := g.cfg.PublicIP
+	iceServers := append([]string(nil), g.cfg.ICEServers...)
 	g.mu.Unlock()
-	br, err := media.New(address, browserOffer)
+	br, err := media.NewWithConfig(media.Config{Address: address, PublicIP: publicIP, ICEServers: iceServers}, browserOffer)
 	if err != nil {
 		return nil, nil, err
 	}

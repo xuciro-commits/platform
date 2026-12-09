@@ -19,13 +19,16 @@ type StatusSnapshot struct {
 }
 
 type DeviceStatus struct {
-	ID            string     `json:"id,omitempty"`
-	Tenant        string     `json:"tenant,omitempty"`
-	Trunk         string     `json:"trunk"`
-	Online        bool       `json:"online"`
-	Expires       *time.Time `json:"expires,omitempty"`
-	ActiveCalls   int        `json:"activeCalls"`
-	MaxConcurrent int        `json:"maxConcurrent"`
+	ID               string     `json:"id,omitempty"`
+	Tenant           string     `json:"tenant,omitempty"`
+	Trunk            string     `json:"trunk"`
+	Online           bool       `json:"online"`
+	Health           string     `json:"health"`
+	Expires          *time.Time `json:"expires,omitempty"`
+	LastRegisteredAt *time.Time `json:"lastRegisteredAt,omitempty"`
+	AuthFailures     int        `json:"authFailures,omitempty"`
+	ActiveCalls      int        `json:"activeCalls"`
+	MaxConcurrent    int        `json:"maxConcurrent"`
 }
 
 type LineStatus struct {
@@ -39,6 +42,7 @@ type LineStatus struct {
 	Members  []string `json:"members,omitempty"`
 	Enabled  bool     `json:"enabled"`
 	Online   bool     `json:"online"`
+	Health   string   `json:"health"`
 	Busy     bool     `json:"busy"`
 }
 
@@ -62,7 +66,29 @@ func (g *Gateway) Status(dir *Directory) StatusSnapshot {
 	for trunk, n := range g.limits {
 		limits[trunk] = n
 	}
+	healthMap := make(map[string]trunkHealth, len(g.health))
+	for trunk, h := range g.health {
+		healthMap[trunk] = h
+	}
 	g.mu.Unlock()
+	healthOf := func(trunk string, online bool) (string, *time.Time, int) {
+		h := healthMap[trunk]
+		var lastReg *time.Time
+		if !h.LastRegisteredAt.IsZero() {
+			t := h.LastRegisteredAt
+			lastReg = &t
+		}
+		if online {
+			return "online", lastReg, h.AuthFailures
+		}
+		if h.AuthFailures > 0 {
+			return "auth_error", lastReg, h.AuthFailures
+		}
+		if h.EverRegistered {
+			return "expired", lastReg, 0
+		}
+		return "offline", lastReg, 0
+	}
 	slices.Sort(trunks)
 
 	limitOf := func(trunk string) int {
@@ -89,6 +115,7 @@ func (g *Gateway) Status(dir *Directory) StatusSnapshot {
 				ds.Online = true
 				ds.Expires = &exp
 			}
+			ds.Health, ds.LastRegisteredAt, ds.AuthFailures = healthOf(dev.Trunk, ds.Online)
 			snap.Devices = append(snap.Devices, ds)
 			devByID[dev.ID] = ds
 		}
@@ -105,6 +132,7 @@ func (g *Gateway) Status(dir *Directory) StatusSnapshot {
 				Members:  line.Members,
 				Enabled:  line.Enabled,
 				Online:   ds.Online,
+				Health:   ds.Health,
 				Busy:     ds.ActiveCalls >= ds.MaxConcurrent && ds.MaxConcurrent > 0,
 			})
 		}
@@ -122,6 +150,7 @@ func (g *Gateway) Status(dir *Directory) StatusSnapshot {
 			ds.Online = true
 			ds.Expires = &exp
 		}
+		ds.Health, ds.LastRegisteredAt, ds.AuthFailures = healthOf(trunk, ds.Online)
 		snap.Devices = append(snap.Devices, ds)
 	}
 	return snap

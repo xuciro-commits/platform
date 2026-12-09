@@ -26,22 +26,31 @@ var (
 // Bridge joins one call's phone leg and browser leg. Create it with the browser's
 // offer, then either Answer the phone's offer (incoming call) or send Offer to the
 // phone and Accept its answer (outgoing call). Close it when the call ends.
+// Config configures the media bridge, including optional public NAT IP and ICE servers.
+type Config struct {
+	Address    net.IP
+	PublicIP   string
+	ICEServers []string
+}
+
 type Bridge struct {
-	address net.IP
-	offer   []byte
-	browser description
-	conn    *net.UDPConn
-	track   *relayTrack
-	phoneIP net.IP
-	phone   atomic.Pointer[net.UDPAddr]
-	toPhone map[uint8]uint8
-	toWeb   map[uint8]uint8
-	done    chan struct{}
-	once    sync.Once
-	mu      sync.Mutex
-	started bool
-	pc      *webrtc.PeerConnection
-	stats   counters
+	address    net.IP
+	publicIP   string
+	iceServers []string
+	offer      []byte
+	browser    description
+	conn       *net.UDPConn
+	track      *relayTrack
+	phoneIP    net.IP
+	phone      atomic.Pointer[net.UDPAddr]
+	toPhone    map[uint8]uint8
+	toWeb      map[uint8]uint8
+	done       chan struct{}
+	once       sync.Once
+	mu         sync.Mutex
+	started    bool
+	pc         *webrtc.PeerConnection
+	stats      counters
 }
 
 type counters struct {
@@ -86,7 +95,12 @@ func (b *Bridge) Stats() Stats {
 // New opens the phone-side RTP port on address, the one address the phone and the
 // browser reach the gateway at; WebRTC gathers its candidates on it as well.
 func New(address net.IP, browserOffer []byte) (*Bridge, error) {
-	if address == nil || address.IsUnspecified() {
+	return NewWithConfig(Config{Address: address}, browserOffer)
+}
+
+// NewWithConfig opens the media bridge with optional public NAT IP and ICE/STUN servers.
+func NewWithConfig(cfg Config, browserOffer []byte) (*Bridge, error) {
+	if cfg.Address == nil || cfg.Address.IsUnspecified() {
 		return nil, ErrAddress
 	}
 	browser, err := parse(browserOffer)
@@ -96,11 +110,20 @@ func New(address net.IP, browserOffer []byte) (*Bridge, error) {
 	if _, ok := browser.voice(); !ok {
 		return nil, ErrCodec
 	}
-	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: address})
+	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: cfg.Address})
 	if err != nil {
 		return nil, err
 	}
-	return &Bridge{address: address, offer: browserOffer, browser: browser, conn: conn, track: &relayTrack{}, done: make(chan struct{})}, nil
+	return &Bridge{
+		address:    cfg.Address,
+		publicIP:   strings.TrimSpace(cfg.PublicIP),
+		iceServers: append([]string(nil), cfg.ICEServers...),
+		offer:      browserOffer,
+		browser:    browser,
+		conn:       conn,
+		track:      &relayTrack{},
+		done:       make(chan struct{}),
+	}, nil
 }
 
 // Offer is the session description to send the phone when the gateway dials out:
@@ -223,8 +246,12 @@ func (b *Bridge) start(ctx context.Context, phone description, pv, bv codec, pe,
 			return nil, err
 		}
 	}
-	api := webrtc.NewAPI(webrtc.WithMediaEngine(m), webrtc.WithSettingEngine(settings(b.address)))
-	pc, err := api.NewPeerConnection(webrtc.Configuration{})
+	api := webrtc.NewAPI(webrtc.WithMediaEngine(m), webrtc.WithSettingEngine(settingsWithPublicIP(b.address, b.publicIP)))
+	wc := webrtc.Configuration{}
+	if len(b.iceServers) > 0 {
+		wc.ICEServers = []webrtc.ICEServer{{URLs: b.iceServers}}
+	}
+	pc, err := api.NewPeerConnection(wc)
 	if err != nil {
 		return nil, err
 	}
@@ -269,9 +296,16 @@ func (b *Bridge) start(ctx context.Context, phone description, pv, bv codec, pe,
 }
 
 func settings(address net.IP) webrtc.SettingEngine {
+	return settingsWithPublicIP(address, "")
+}
+
+func settingsWithPublicIP(address net.IP, publicIP string) webrtc.SettingEngine {
 	var s webrtc.SettingEngine
 	s.SetIPFilter(func(ip net.IP) bool { return ip.Equal(address) })
 	s.SetIncludeLoopbackCandidate(address.IsLoopback())
+	if publicIP != "" {
+		s.SetNAT1To1IPs([]string{publicIP}, webrtc.ICECandidateTypeHost)
+	}
 	return s
 }
 

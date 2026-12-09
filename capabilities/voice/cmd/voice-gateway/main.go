@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -22,6 +23,8 @@ import (
 
 type settings struct {
 	Realm        string                          `json:"realm"`
+	PublicIP     string                          `json:"publicIp"`
+	ICEServers   []string                        `json:"iceServers"`
 	Trunks       map[string]string               `json:"trunks"`
 	Dialing      map[string]gateway.TrunkDialing `json:"dialing"`
 	Devices      []gateway.Device                `json:"devices"`
@@ -34,6 +37,8 @@ type settings struct {
 
 type options struct {
 	addr, host, statusAddr, config string
+	tlsAddr, tlsCert, tlsKey       string
+	publicIP, stun, controlToken   string
 	platform, tenant, cred         string
 }
 
@@ -41,7 +46,13 @@ func main() {
 	var o options
 	flag.StringVar(&o.addr, "addr", "0.0.0.0:5060", "UDP address to listen on")
 	flag.StringVar(&o.host, "host", "", "address the trunks and browsers reach the gateway at; required when listening on all interfaces")
-	flag.StringVar(&o.statusAddr, "status-addr", "", "optional HTTP address exposing read-only /healthz and /status endpoints, e.g. 127.0.0.1:5061")
+	flag.StringVar(&o.tlsAddr, "tls-addr", "", "optional TLS (SIPS) TCP address to listen on, e.g. 0.0.0.0:5061")
+	flag.StringVar(&o.tlsCert, "tls-cert", "", "PEM certificate file for -tls-addr")
+	flag.StringVar(&o.tlsKey, "tls-key", "", "PEM private key file for -tls-addr")
+	flag.StringVar(&o.publicIP, "public-ip", "", "optional public NAT 1:1 IP advertised in WebRTC ICE candidates")
+	flag.StringVar(&o.stun, "stun", "", "optional comma-separated STUN/TURN URLs, e.g. stun:stun.l.google.com:19302")
+	flag.StringVar(&o.statusAddr, "status-addr", "", "optional HTTP address exposing /healthz, /status and /v1/voice/* control endpoints")
+	flag.StringVar(&o.controlToken, "control-token", "", "optional bearer token required for /v1/voice/* control endpoints")
 	flag.StringVar(&o.config, "config", "", "JSON file with the realm, the trunk accounts and the ring time")
 	flag.StringVar(&o.platform, "platform", "", "the platform's address, e.g. http://127.0.0.1:18511; without it every call is answered 480")
 	flag.StringVar(&o.tenant, "tenant", "", "the tenant whose phone app records the calls")
@@ -68,15 +79,25 @@ func run(ctx context.Context, logger *slog.Logger, o options) error {
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return fmt.Errorf("parse %s: %w", o.config, err)
 	}
-	var dir *gateway.Directory
-	var trunkLimits map[string]int
-	if len(s.Devices) > 0 || len(s.Lines) > 0 {
-		dir, err = gateway.NewDirectory(s.Devices, s.Lines)
-		if err != nil {
-			return err
-		}
-		trunkLimits = dir.DeviceLimits()
+	dir, err := gateway.NewDirectory(s.Devices, s.Lines)
+	if err != nil {
+		return err
 	}
+	trunkLimits := dir.DeviceLimits()
+
+	publicIP := strings.TrimSpace(o.publicIP)
+	if publicIP == "" {
+		publicIP = strings.TrimSpace(s.PublicIP)
+	}
+	iceServers := append([]string(nil), s.ICEServers...)
+	if strings.TrimSpace(o.stun) != "" {
+		for _, part := range strings.Split(o.stun, ",") {
+			if part = strings.TrimSpace(part); part != "" {
+				iceServers = append(iceServers, part)
+			}
+		}
+	}
+
 	onCall := func(c *gateway.Call) {
 		if err := c.Unavailable(context.Background()); err != nil && !errors.Is(err, gateway.ErrDecided) {
 			logger.Warn("could not refuse the call", "call", c.ID, "error", err)
@@ -92,14 +113,15 @@ func run(ctx context.Context, logger *slog.Logger, o options) error {
 		client.OwnedBy(s.Owners)
 		desk = gateway.NewDesk(client, logger)
 		desk.PreferFor(time.Duration(s.PreferSecs) * time.Second)
-		if dir != nil {
+		if len(s.Devices) > 0 || len(s.Lines) > 0 || o.statusAddr != "" {
 			desk.SetDirectory(dir)
 		}
 		onCall = desk.Incoming
 		go client.Follow(ctx)
 	}
 	g, err := gateway.New(gateway.Config{
-		Realm: s.Realm, Host: o.host, Trunks: s.Trunks, Dialing: s.Dialing, TrunkLimits: trunkLimits,
+		Realm: s.Realm, Host: o.host, PublicIP: publicIP, ICEServers: iceServers,
+		Trunks: s.Trunks, Dialing: s.Dialing, TrunkLimits: trunkLimits,
 		DialPrefixes: s.DialPrefixes, RingTimeout: time.Duration(s.RingSeconds) * time.Second, Logger: logger,
 	}, onCall)
 	if err != nil {
@@ -110,18 +132,71 @@ func run(ctx context.Context, logger *slog.Logger, o options) error {
 		g.Close()
 		return err
 	}
+
+	transport := "udp"
+	var tlsLn net.Listener
+	if o.tlsAddr != "" {
+		if o.tlsCert == "" || o.tlsKey == "" {
+			g.Close()
+			conn.Close()
+			return errors.New("-tls-addr requires -tls-cert and -tls-key")
+		}
+		cert, err := tls.LoadX509KeyPair(o.tlsCert, o.tlsKey)
+		if err != nil {
+			g.Close()
+			conn.Close()
+			return fmt.Errorf("load TLS certificate: %w", err)
+		}
+		tlsLn, err = tls.Listen("tcp", o.tlsAddr, &tls.Config{
+			Certificates: []tls.Certificate{cert},
+			MinVersion:   tls.VersionTLS12,
+		})
+		if err != nil {
+			g.Close()
+			conn.Close()
+			return fmt.Errorf("listen TLS %s: %w", o.tlsAddr, err)
+		}
+		transport = "tls"
+		go func() {
+			if err := g.ServeTLS(tlsLn); err != nil && ctx.Err() == nil {
+				logger.Warn("TLS listener stopped", "error", err)
+			}
+		}()
+	}
+
 	if o.statusAddr != "" {
 		statusLn, err := net.Listen("tcp", o.statusAddr)
 		if err != nil {
+			if tlsLn != nil {
+				tlsLn.Close()
+			}
 			g.Close()
 			conn.Close()
 			return fmt.Errorf("listen status %s: %w", o.statusAddr, err)
 		}
-		srv := &http.Server{Handler: gateway.StatusHandler(g, dir), ReadHeaderTimeout: 5 * time.Second}
-		logger.Info("voice gateway status listening", "address", statusLn.Addr().String())
+		controlToken := strings.TrimSpace(o.controlToken)
+		if controlToken == "" {
+			controlToken = strings.TrimSpace(os.Getenv("PLATFORM_VOICE_CONTROL_TOKEN"))
+		}
+		pairServer := ""
+		if o.host != "" {
+			_, port, _ := net.SplitHostPort(o.addr)
+			if o.tlsAddr != "" {
+				_, tlsPort, _ := net.SplitHostPort(o.tlsAddr)
+				if tlsPort != "" {
+					port = tlsPort
+				}
+			}
+			if port != "" {
+				pairServer = net.JoinHostPort(o.host, port)
+			}
+		}
+		pm := gateway.NewPairingManager(g, dir, pairServer, transport)
+		srv := &http.Server{Handler: gateway.ControlHandler(g, dir, pm, controlToken), ReadHeaderTimeout: 5 * time.Second}
+		logger.Info("voice gateway control listening", "address", statusLn.Addr().String(), "transport", transport)
 		go func() {
 			if err := srv.Serve(statusLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				logger.Warn("status server stopped", "error", err)
+				logger.Warn("control server stopped", "error", err)
 			}
 		}()
 		go func() {
@@ -138,6 +213,9 @@ func run(ctx context.Context, logger *slog.Logger, o options) error {
 	}
 	go func() {
 		<-ctx.Done()
+		if tlsLn != nil {
+			tlsLn.Close()
+		}
 		g.Close()
 		conn.Close()
 	}()

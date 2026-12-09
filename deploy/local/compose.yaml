@@ -104,6 +104,8 @@ services:
       PLATFORM_S3_SECRET_KEY: ${PLATFORM_S3_SECRET_KEY}
       PLATFORM_WASM_WORKER_SOCKET: /run/platform-compute/worker.sock
       PLATFORM_CODE_BUILDER_SOCKET: /run/platform-compute/builder.sock
+      PLATFORM_VOICE_GATEWAY_URL: ${PLATFORM_VOICE_GATEWAY_URL:-}
+      PLATFORM_VOICE_CONTROL_TOKEN: ${PLATFORM_VOICE_CONTROL_TOKEN:-}
     depends_on:
       postgres: { condition: service_healthy }
       rauthy: { condition: service_started }

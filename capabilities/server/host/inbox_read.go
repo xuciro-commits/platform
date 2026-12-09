@@ -81,15 +81,16 @@ func (h *Host) routesInbox(rt *routes) {
 	rt.recordRead(transport.Route{Pattern: "GET /v1/messages/feed", Summary: "Aggregated unreads or active threads", Answer: protocol.MessageFeedPage{}, Query: []transport.Param{{Name: "tab", Description: "unreads or threads"}, {Name: "cursor", Description: "Opaque cursor"}, {Name: "limit", Description: "1-100"}}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) (protocol.MessageFeedPage, *platform.Error) {
 		return t.authedMessages(m, h.Now()).FeedRead(r.URL.Query())
 	}))
-	rt.recordRead(transport.Route{Pattern: "POST /v1/messages/object-cards", Summary: "Resolve live business object cards per viewer authorization", Body: work.ObjectCardsRequest{}, Answer: protocol.ObjectCardsAnswer{}}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
-		ans, err := t.authedMessages(m, h.Now()).ObjectCardsHTTP(w, r)
-		transport.Answer(w, ans, err)
-	})
+	rt.recordRead(transport.Route{Pattern: "POST /v1/messages/object-cards", Summary: "Resolve live business object cards per viewer authorization", Body: work.ObjectCardsRequest{}, Answer: protocol.ObjectCardsAnswer{}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) (protocol.ObjectCardsAnswer, *platform.Error) {
+		return t.authedMessages(m, h.Now()).ObjectCardsReq(r)
+	}))
 	rt.recordRead(transport.Route{Pattern: "GET /v1/messages/search", Summary: "Search messages across readable channels", Answer: []protocol.MessageSearchHit{}, Query: []transport.Param{{Name: "q", Description: "Query"}, {Name: "channel", Description: "Channel ID"}, {Name: "files", Description: "1 for files"}}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) ([]protocol.MessageSearchHit, *platform.Error) {
 		return t.authedMessages(m, h.Now()).SearchRead(r.URL.Query())
 	}))
-	rt.recordRead(transport.Route{Pattern: "POST /v1/messages/ephemeral", Summary: "Publish non-journaled typing or viewing signal", Body: work.EphemeralRequest{}, Answer: map[string]bool{}}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
-		ans, err := t.authedMessages(m, h.Now()).EphemeralHTTP(w, r)
-		transport.Answer(w, ans, err)
+	rt.recordRead(transport.Route{Pattern: "POST /v1/messages/ephemeral", Summary: "Publish non-journaled typing or viewing signal", Body: work.EphemeralRequest{}, Answer: map[string]bool{}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) (map[string]bool, *platform.Error) {
+		return t.authedMessages(m, h.Now()).EphemeralReq(r)
+	}))
+	rt.handle(transport.Route{Pattern: "/v1/voice/", Summary: "My phone lines, pairing and device credentials"}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
+		work.VoiceHTTP(w, r, t.ID, m.ID, m.Roles["platform"] == "admin")
 	})
 }

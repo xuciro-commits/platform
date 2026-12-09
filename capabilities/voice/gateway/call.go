@@ -54,6 +54,8 @@ type Call struct {
 	Remote    []byte
 
 	media      net.IP
+	publicIP   string
+	iceServers []string
 	log        *slog.Logger
 	bye        func(context.Context) error
 	decided    chan decision

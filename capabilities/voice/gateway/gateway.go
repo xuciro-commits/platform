@@ -25,6 +25,8 @@ const (
 type Config struct {
 	Realm        string
 	Host         string
+	PublicIP     string
+	ICEServers   []string
 	Trunks       map[string]string
 	Dialing      map[string]TrunkDialing
 	TrunkLimits  map[string]int
@@ -100,8 +102,16 @@ type Gateway struct {
 	regs       map[string]Registration
 	active     map[string]map[*Call]struct{}
 	limits     map[string]int
+	health     map[string]trunkHealth
 	listenAddr string
 	media      net.IP
+}
+
+type trunkHealth struct {
+	EverRegistered   bool
+	LastRegisteredAt time.Time
+	LastAuthFailure  time.Time
+	AuthFailures     int
 }
 
 func New(cfg Config, onCall func(*Call)) (*Gateway, error) {
@@ -130,7 +140,7 @@ func New(cfg Config, onCall func(*Call)) (*Gateway, error) {
 		ua.Close()
 		return nil, fmt.Errorf("voice gateway: server: %w", err)
 	}
-	g := &Gateway{cfg: cfg, log: log, now: time.Now, ua: ua, server: server, onCall: onCall, regs: map[string]Registration{}, active: map[string]map[*Call]struct{}{}, limits: maps.Clone(cfg.TrunkLimits)}
+	g := &Gateway{cfg: cfg, log: log, now: time.Now, ua: ua, server: server, onCall: onCall, regs: map[string]Registration{}, active: map[string]map[*Call]struct{}{}, limits: maps.Clone(cfg.TrunkLimits), health: map[string]trunkHealth{}}
 	if g.limits == nil {
 		g.limits = map[string]int{}
 	}
@@ -242,6 +252,12 @@ func (g *Gateway) Serve(conn net.PacketConn) error {
 	return g.server.ServeUDP(conn)
 }
 
+// ServeTLS listens for SIP over TLS (SIPS) connections alongside UDP.
+func (g *Gateway) ServeTLS(ln net.Listener) error {
+	g.log.Info("voice gateway TLS listening", "address", ln.Addr().String(), "realm", g.cfg.Realm)
+	return g.server.ServeTLS(ln)
+}
+
 func (g *Gateway) Close() error { return g.ua.Close() }
 
 func (g *Gateway) Registrations() []Registration {
@@ -292,9 +308,26 @@ func (g *Gateway) claim(c *Call) bool {
 	return true
 }
 
+func (g *Gateway) noteAuthFailure(req *sip.Request) {
+	from := req.From()
+	if from == nil || from.Address.User == "" {
+		return
+	}
+	user := from.Address.User
+	g.mu.Lock()
+	h := g.health[user]
+	h.AuthFailures++
+	h.LastAuthFailure = g.now()
+	g.health[user] = h
+	g.mu.Unlock()
+}
+
 func (g *Gateway) register(req *sip.Request, tx sip.ServerTransaction) {
 	trunk, v := g.auth.check(req)
 	if v != allowed {
+		if v == forbidden {
+			g.noteAuthFailure(req)
+		}
 		g.auth.refuse(req, tx, v)
 		return
 	}
@@ -314,8 +347,14 @@ func (g *Gateway) register(req *sip.Request, tx sip.ServerTransaction) {
 	default:
 		expires = min(expires, defaultExpires)
 		address := contact.Address.String()
+		now := g.now()
 		g.mu.Lock()
-		g.regs[trunk] = Registration{Trunk: trunk, Contact: address, Source: req.Source(), Expires: g.now().Add(time.Duration(expires) * time.Second)}
+		g.regs[trunk] = Registration{Trunk: trunk, Contact: address, Source: req.Source(), Expires: now.Add(time.Duration(expires) * time.Second)}
+		h := g.health[trunk]
+		h.EverRegistered = true
+		h.LastRegisteredAt = now
+		h.AuthFailures = 0
+		g.health[trunk] = h
 		g.mu.Unlock()
 		res.AppendHeader(sip.NewHeader("Contact", fmt.Sprintf("<%s>;expires=%d", address, expires)))
 		res.AppendHeader(sip.NewHeader("Expires", strconv.Itoa(expires)))
@@ -343,6 +382,9 @@ func requestedExpiry(req *sip.Request, contact *sip.ContactHeader) int {
 func (g *Gateway) invite(req *sip.Request, tx sip.ServerTransaction) {
 	trunk, v := g.auth.check(req)
 	if v != allowed {
+		if v == forbidden {
+			g.noteAuthFailure(req)
+		}
 		g.auth.refuse(req, tx, v)
 		return
 	}
@@ -360,6 +402,8 @@ func (g *Gateway) invite(req *sip.Request, tx sip.ServerTransaction) {
 	call.bye = session.Bye
 	g.mu.Lock()
 	call.media = g.media
+	call.publicIP = g.cfg.PublicIP
+	call.iceServers = append([]string(nil), g.cfg.ICEServers...)
 	g.mu.Unlock()
 	log := g.log.With("call", call.ID, "trunk", trunk)
 	call.log = log

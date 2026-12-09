@@ -217,3 +217,11 @@ func (a AuthedMessages) EphemeralHTTP(w http.ResponseWriter, r *http.Request) (m
 	req, ok := decodeBounded[EphemeralRequest](w, r, 4<<10)
 	return a.EphemeralWrite(req, ok)
 }
+
+func (a AuthedMessages) ObjectCardsReq(r *http.Request) (protocol.ObjectCardsAnswer, *platform.Error) {
+	return a.ObjectCardsHTTP(nil, r)
+}
+
+func (a AuthedMessages) EphemeralReq(r *http.Request) (map[string]bool, *platform.Error) {
+	return a.EphemeralHTTP(nil, r)
+}
