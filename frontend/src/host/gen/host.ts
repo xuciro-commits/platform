@@ -714,6 +714,7 @@ export type ApplicationView = {
   source: string;
   package?: string;
   hasDemo?: boolean;
+  canLoadDemo?: boolean;
 };
 
 export type ApplicationWarning = {

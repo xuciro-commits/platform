@@ -1,6 +1,4 @@
-import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Badge } from "@astryxdesign/core/Badge";
-import { Button } from "@astryxdesign/core/Button";
 import { Divider } from "@astryxdesign/core/Divider";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { Icon, type IconType } from "@astryxdesign/core/Icon";
@@ -9,7 +7,6 @@ import { Kbd } from "@astryxdesign/core/Kbd";
 import { HStack, Stack, StackItem, VStack } from "@astryxdesign/core/Stack";
 import { SideNav, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav";
 import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
-import { useToast } from "@astryxdesign/core/Toast";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
 import {
   AdjustmentsHorizontalIcon,
@@ -41,7 +38,6 @@ import {
   ShoppingBagIcon,
   Squares2X2Icon,
   TagIcon,
-  TrashIcon,
   TruckIcon,
   UserGroupIcon,
   WrenchScrewdriverIcon,
@@ -49,12 +45,13 @@ import {
 import * as stylex from "@stylexjs/stylex";
 import { useMemo, useState } from "react";
 import { type App, type NavItem, type NavSection, pathOf, sectionItems } from "../apps";
-import { type Api, reasonOf, reread, send, useRead } from "../host";
+import { type Api, useRead } from "../host";
 import { t } from "../i18n";
 import type { MessagesSidebarView, MessagesSummaryView } from "../pages/messagesModel";
 import { navigate, useSearch } from "../router";
 import { MessagesSidebarSection } from "./MessagesSidebarSection";
 import { TenantSwitcher } from "./TenantSwitcher";
+import { useAppSidebarDemo } from "./useAppSidebarDemo";
 import { orderSidebarItems, sidebarOrderStyles, useSidebarOrder } from "./useSidebarOrder";
 
 type Preference = { entity: string; pinned?: string[] };
@@ -266,32 +263,13 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
   const order = useSidebarOrder(orderKey);
   const { orderMap, activeDrag, containerRef, slotRef, startDrag, preventNativeDrag } = order;
 
-  const catalog = useRead<Api.Action[]>(app.packageId && app.hasDemo ? "/v1/actions" : null);
-  const clearDemo = catalog.status === "ready" ? catalog.data.find((action) => action.schema === "platform.package.clear-demo") : undefined;
-  const [confirmClear, setConfirmClear] = useState(false);
-  const [clearing, setClearing] = useState(false);
-  const toast = useToast();
+  const { footer, dialogs } = useAppSidebarDemo(app);
   const pinned = preferences.status === "ready"
     ? new Set((preferences.data.records as Preference[]).find((entry) => entry.entity === object)?.pinned ?? [])
     : new Set<string>();
   const saved = views.status === "ready"
     ? [...(views.data.records as Api.SavedView[])].sort((left, right) => Number(pinned.has(right.id)) - Number(pinned.has(left.id)))
     : [];
-
-  const runClearDemo = async () => {
-    if (!clearDemo || !app.packageId) return;
-    setClearing(true);
-    try {
-      await send(clearDemo, app.packageId, { id: app.packageId });
-      reread();
-      setConfirmClear(false);
-      toast({ body: t("Demo data cleared") });
-    } catch (problem) {
-      toast({ body: reasonOf(problem), type: "error" });
-    } finally {
-      setClearing(false);
-    }
-  };
 
   const header = onCollapse ? (
     <HStack gap={1} vAlign="center" minHeight={32} paddingBlockStart={1}>
@@ -308,20 +286,6 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
       items={apps.map((candidate) => ({ label: t(candidate.label), onClick: () => navigate(pathOf(candidate)) }))}
     />
   );
-
-  const footer = app.packageId && app.hasDemo && clearDemo ? (
-    <VStack gap={1} padding={2}>
-      <Divider />
-      <Button
-        label={t("Clear demo data")}
-        icon={<Icon icon={TrashIcon} size="sm" />}
-        variant="ghost"
-        size="sm"
-        width="100%"
-        onClick={() => setConfirmClear(true)}
-      />
-    </VStack>
-  ) : undefined;
 
   const totalUnreads = msgSummary.status === "ready"
     ? msgSummary.data.unreadChannels + msgSummary.data.unreadDirect + msgSummary.data.unreadMentions
@@ -539,19 +503,7 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
           </>
         )}
       </SideNav>
-      {confirmClear && (
-        <AlertDialog
-          isOpen
-          onOpenChange={(open) => !open && !clearing && setConfirmClear(false)}
-          title={t("Clear demo data for {app}?").replace("{app}", t(app.label))}
-          description={t("This archives the sample records installed with this app. Your settings, reference data, and any records you created stay.")}
-          cancelLabel={t("Cancel")}
-          actionLabel={t("Clear demo data")}
-          actionVariant="destructive"
-          isActionLoading={clearing}
-          onAction={() => void runClearDemo()}
-        />
-      )}
+      {dialogs}
     </>
   );
 }

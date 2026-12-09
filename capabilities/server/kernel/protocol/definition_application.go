@@ -245,6 +245,7 @@ type ApplicationView struct {
 	Source      string                 `json:"source"`
 	Package     string                 `json:"package,omitempty"`
 	HasDemo     bool                   `json:"hasDemo,omitempty"`
+	CanLoadDemo bool                   `json:"canLoadDemo,omitempty"`
 }
 
 type PageView struct {

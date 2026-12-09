@@ -169,15 +169,16 @@ const memberOffboard = "platform.member.offboard"
 
 func (e *Enterprise) Interested(names []string, _ platform.Event) bool {
 	return slices.ContainsFunc(names, func(name string) bool {
-		return slices.Contains([]string{memberOffboard, packageInstall, packageClearDemo}, name)
+		return slices.Contains([]string{memberOffboard, packageInstall, packageClearDemo, packageLoadDemo}, name)
 	})
 }
 
 func (e *Enterprise) Listen(c platform.Caller, ev platform.Event, _ []string, _ time.Time) *platform.Error {
 	sub := ev.Record.GetSubmission()
-	switch sub.GetSchema().GetName() {
-	case packageInstall, packageClearDemo:
-		return e.seedPeople(c, sub.GetTarget().GetId(), sub.GetPrincipalId(), ev.Record.GetRecordedTime().AsTime(), sub.GetSchema().GetName() == packageClearDemo)
+	switch schema := sub.GetSchema().GetName(); schema {
+	case packageInstall, packageClearDemo, packageLoadDemo:
+		runKey := ev.Record.GetChangeId()
+		return e.seedPeople(c, sub.GetTarget().GetId(), sub.GetPrincipalId(), runKey, ev.Record.GetRecordedTime().AsTime(), schema == packageClearDemo, schema == packageLoadDemo)
 	case memberOffboard:
 	default:
 		return nil

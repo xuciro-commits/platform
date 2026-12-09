@@ -303,6 +303,7 @@ type PreparationOwner interface {
 	PackageLibraries() []protocol.PackageLibrary
 	InstalledPackages() map[string]*protocol.InstalledPackage
 	PackageSeed(id string) ([]json.RawMessage, bool)
+	CanLoadDemo(id string) bool
 }
 
 type PreparationHooks struct {

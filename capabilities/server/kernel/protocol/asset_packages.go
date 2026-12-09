@@ -244,6 +244,7 @@ type ConsolePackages interface {
 	PackageContractStatus(string, string) ([]PackageContractStatus, error)
 	InstalledPackages() map[string]*InstalledPackage
 	PackageSeed(string) ([]json.RawMessage, bool)
+	CanLoadDemo(string) bool
 }
 
 const (

@@ -12,6 +12,7 @@ import (
 const (
 	packageInstall   = "platform.package.install"
 	packageClearDemo = "platform.package.clear-demo"
+	packageLoadDemo  = "platform.package.load-demo"
 )
 
 func (e *Enterprise) AttachOwner(bindings protocol.OwnerBindings) {
@@ -20,7 +21,7 @@ func (e *Enterprise) AttachOwner(bindings protocol.OwnerBindings) {
 	}
 }
 
-func (e *Enterprise) seedPeople(c platform.Caller, pkg, installer string, now time.Time, clear bool) *platform.Error {
+func (e *Enterprise) seedPeople(c platform.Caller, pkg, installer, runKey string, now time.Time, clear, loadDemo bool) *platform.Error {
 	if e.seeds == nil {
 		return nil
 	}
@@ -47,14 +48,26 @@ func (e *Enterprise) seedPeople(c platform.Caller, pkg, installer string, now ti
 		if clear {
 			if live {
 				payload, _ := json.Marshal(map[string]string{"until": now.UTC().AddDate(0, 0, 1).Format(time.DateOnly), "reason": "Demo data cleared"})
-				pending = append(pending, &pb.Submission{TenantId: c.Tenant, PrincipalId: c.ID, Authority: ID, IdempotencyKey: "clear-demo:" + pkg + ":" + ElementType + "/" + seed.ID,
+				clearKey := "clear-demo:" + pkg + ":" + ElementType + "/" + seed.ID
+				if runKey != "" {
+					clearKey = "clear-demo:" + pkg + ":" + runKey + ":" + ElementType + "/" + seed.ID
+				}
+				pending = append(pending, &pb.Submission{TenantId: c.Tenant, PrincipalId: c.ID, Authority: ID, IdempotencyKey: clearKey,
 					Target: target, Schema: &pb.SchemaRef{Name: SchemaElementClose, Version: 1}, Payload: payload})
 			}
 			continue
 		}
+		keyPrefix := "seed:" + pkg + ":"
+		if loadDemo && runKey != "" {
+			keyPrefix = "load-demo:" + pkg + ":" + runKey + ":"
+		}
 		if !exists {
-			pending = append(pending, &pb.Submission{TenantId: c.Tenant, PrincipalId: c.ID, Authority: ID, IdempotencyKey: "seed:" + pkg + ":" + ElementType + "/" + seed.ID,
+			pending = append(pending, &pb.Submission{TenantId: c.Tenant, PrincipalId: c.ID, Authority: ID, IdempotencyKey: keyPrefix + ElementType + "/" + seed.ID,
 				Target: target, Schema: &pb.SchemaRef{Name: SchemaElementAdd, Version: 1}, Payload: seed.Values})
+		} else if loadDemo && !live {
+			payload, _ := json.Marshal(map[string]string{"reason": "Demo data loaded"})
+			pending = append(pending, &pb.Submission{TenantId: c.Tenant, PrincipalId: c.ID, Authority: ID, IdempotencyKey: keyPrefix + ElementType + "/" + seed.ID,
+				Target: target, Schema: &pb.SchemaRef{Name: SchemaElementReinstate, Version: 1}, Payload: payload})
 		}
 	}
 	if !clear && len(pending) > 0 {

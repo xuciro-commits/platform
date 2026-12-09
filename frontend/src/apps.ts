@@ -83,7 +83,7 @@ export type RailGroup = "start" | "installed" | "build" | "run" | "manage";
 
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "settings";
 export const settingsItemId = (title?: string) => `settings-${slug(title || "settings")}`;
-export type App = { id: string; label: string; description?: string; icon: IconType; badge?: boolean; group: RailGroup; sections: NavSection[]; dashboard?: Api.DashboardBlock[]; packageId?: string; hasDemo?: boolean; surface?: string };
+export type App = { id: string; label: string; description?: string; icon: IconType; badge?: boolean; group: RailGroup; sections: NavSection[]; dashboard?: Api.DashboardBlock[]; packageId?: string; hasDemo?: boolean; canLoadDemo?: boolean; surface?: string };
 
 export const apps: App[] = [
   {
@@ -475,7 +475,7 @@ export function installedApps(views: Api.ApplicationView[], entities: Api.Entity
     }
     const id = view.name || view.app;
     const builtinIcon = id === "build" ? WrenchScrewdriverIcon : undefined;
-    return [{ id, label: view.title, description: view.description, icon: view.icon ? iconOf(view.icon, RectangleGroupIcon) : (builtinIcon ?? RectangleGroupIcon), badge: !view.icon && !builtinIcon, group: "installed", sections, dashboard, packageId: view.package, hasDemo: view.hasDemo, surface: view.surface }];
+    return [{ id, label: view.title, description: view.description, icon: view.icon ? iconOf(view.icon, RectangleGroupIcon) : (builtinIcon ?? RectangleGroupIcon), badge: !view.icon && !builtinIcon, group: "installed", sections, dashboard, packageId: view.package, hasDemo: view.hasDemo, canLoadDemo: view.canLoadDemo, surface: view.surface }];
   });
 }
 

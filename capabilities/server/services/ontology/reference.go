@@ -21,14 +21,23 @@ const ReferenceGroup = 64
 
 var referenceEvents = []string{SchemaPublish, "platform.package.install", "platform.package.upgrade", "platform.package.downgrade", "platform.package.rollback"}
 
-var packageDemoEvents = []string{"platform.package.install", "platform.package.clear-demo"}
+var packageDemoEvents = []string{"platform.package.install", "platform.package.clear-demo", "platform.package.load-demo"}
 
-func PeopleSeeded(e platform.Event) (string, string, bool) {
+func PeopleSeeded(e platform.Event) (string, string, bool, bool) {
 	s := e.Record.GetSubmission()
-	rest, seeded := strings.CutPrefix(strings.TrimSuffix(s.GetIdempotencyKey(), protocol.ContinuationSuffix), "seed:")
+	key := strings.TrimSuffix(s.GetIdempotencyKey(), protocol.ContinuationSuffix)
+	var rest string
+	var restore, seeded bool
+	if r, ok := strings.CutPrefix(key, "seed:"); ok {
+		rest, seeded = r, true
+	} else if r, ok := strings.CutPrefix(key, "load-demo:"); ok {
+		rest, restore, seeded = r, true, true
+	}
 	pkg, _, found := strings.Cut(rest, ":")
 	_, installer, by := strings.Cut(rest, "?by=")
-	return pkg, installer, seeded && found && by && s.GetSchema().GetName() == "enterprise.element.add" && protocol.Continues(s.GetIdempotencyKey())
+	schema := s.GetSchema().GetName()
+	validSchema := schema == "enterprise.element.add" || schema == "enterprise.element.reinstate"
+	return pkg, installer, restore, seeded && found && by && validSchema && protocol.Continues(s.GetIdempotencyKey())
 }
 
 func DataContinues(e platform.Event) (pkg string, install, ok bool) {
@@ -184,7 +193,7 @@ func substituteSeedPrincipal(raw json.RawMessage, memberID string) json.RawMessa
 	return out
 }
 
-func FillSeed(c platform.Caller, lang, pkgID string, seeds []json.RawMessage, install bool, now time.Time, model func(string) (reflect.Type, bool), submit func(*pb.Submission) *platform.Error) *platform.Error {
+func FillSeed(c platform.Caller, lang, pkgID string, seeds []json.RawMessage, install, restore bool, runKey string, now time.Time, model func(string) (reflect.Type, bool), submit func(*pb.Submission) *platform.Error) *platform.Error {
 	type seedRecord struct {
 		Kind   string                       `json:"kind"`
 		Type   string                       `json:"type"`
@@ -223,6 +232,7 @@ func FillSeed(c platform.Caller, lang, pkgID string, seeds []json.RawMessage, in
 		return nil
 	}
 	memberID := cmp.Or(c.Member.ID, c.ID)
+	createdInPass := map[string]bool{}
 	for idx, seed := range demos {
 		target, installed := model(seed.Type)
 		if !installed {
@@ -230,18 +240,33 @@ func FillSeed(c platform.Caller, lang, pkgID string, seeds []json.RawMessage, in
 		}
 		trimmed := bytes.TrimSpace(seed.Values)
 		actionOnly := len(trimmed) == 0 || string(trimmed) == "null"
-		_, exists := c.RecordValue(target, seed.ID)
+		val, exists := c.RecordValue(target, seed.ID)
 		if !exists {
 			if actionOnly {
 				continue
 			}
 			payload := substituteSeedPrincipal(seed.Values, memberID)
-			if refusal := submit(&pb.Submission{TenantId: c.Tenant, PrincipalId: c.ID, Authority: AppID, IdempotencyKey: "seed:" + pkgID + ":" + seed.Type + "/" + seed.ID,
+			createKey := "seed:" + pkgID + ":" + seed.Type + "/" + seed.ID
+			if restore && runKey != "" {
+				createKey = "load-demo:" + pkgID + ":" + runKey + ":" + seed.Type + "/" + seed.ID + ":create"
+			}
+			if refusal := submit(&pb.Submission{TenantId: c.Tenant, PrincipalId: c.ID, Authority: AppID, IdempotencyKey: createKey,
 				Target: &pb.EntityRef{Type: seed.Type, Id: seed.ID}, Schema: &pb.SchemaRef{Name: seed.Type + ".create", Version: 1}, Payload: payload}); refusal != nil {
 				return refusal
 			}
-		} else if !actionOnly {
-			continue
+			createdInPass[seed.Type+"/"+seed.ID] = true
+		} else {
+			if archived := reflect.ValueOf(val).FieldByName("Archived"); restore && archived.IsValid() && archived.Kind() == reflect.Bool && archived.Bool() {
+				restoreKey := "load-demo:" + pkgID + ":" + runKey + ":" + seed.Type + "/" + seed.ID + ":restore"
+				if refusal := submit(&pb.Submission{TenantId: c.Tenant, PrincipalId: c.ID, Authority: AppID, IdempotencyKey: restoreKey,
+					Target: &pb.EntityRef{Type: seed.Type, Id: seed.ID}, Schema: &pb.SchemaRef{Name: seed.Type + ".restore", Version: 1}, Payload: []byte("{}")}); refusal != nil {
+					return refusal
+				}
+				continue
+			}
+			if !actionOnly || (restore && !createdInPass[seed.Type+"/"+seed.ID]) {
+				continue
+			}
 		}
 		for stepIdx, step := range seed.Then {
 			payload := bytes.TrimSpace(step.With)
@@ -251,6 +276,9 @@ func FillSeed(c platform.Caller, lang, pkgID string, seeds []json.RawMessage, in
 				payload = substituteSeedPrincipal(step.With, memberID)
 			}
 			stepKey := fmt.Sprintf("seed:%s:%d:%s/%s:%d:%s", pkgID, idx, seed.Type, seed.ID, stepIdx, step.Action)
+			if restore && runKey != "" {
+				stepKey = fmt.Sprintf("load-demo:%s:%s:%d:%s/%s:%d:%s", pkgID, runKey, idx, seed.Type, seed.ID, stepIdx, step.Action)
+			}
 			if refusal := submit(&pb.Submission{TenantId: c.Tenant, PrincipalId: c.ID, Authority: AppID, IdempotencyKey: stepKey,
 				Target: &pb.EntityRef{Type: seed.Type, Id: seed.ID}, Schema: &pb.SchemaRef{Name: seed.Type + "." + step.Action, Version: 1}, Payload: payload}); refusal != nil {
 				return refusal
@@ -325,7 +353,7 @@ func fillData(c platform.Caller, lang, pkgID, typ string, rows []map[string]json
 	return true, nil
 }
 
-func ClearSeed(c platform.Caller, pkgID string, seeds []json.RawMessage, model func(string) (reflect.Type, bool), submit func(*pb.Submission) *platform.Error) *platform.Error {
+func ClearSeed(c platform.Caller, pkgID, runKey string, seeds []json.RawMessage, model func(string) (reflect.Type, bool), submit func(*pb.Submission) *platform.Error) *platform.Error {
 	ledgers := map[string]bool{}
 	if found, _, refusal := platform.Find[Object](c, platform.Query{Limit: 500}); refusal == nil {
 		for _, obj := range found {
@@ -360,7 +388,11 @@ func ClearSeed(c platform.Caller, pkgID string, seeds []json.RawMessage, model f
 		if archived := reflect.ValueOf(val).FieldByName("Archived"); archived.IsValid() && archived.Kind() == reflect.Bool && archived.Bool() {
 			continue
 		}
-		if refusal := submit(&pb.Submission{TenantId: c.Tenant, PrincipalId: c.ID, Authority: AppID, IdempotencyKey: "clear-demo:" + pkgID + ":" + seed.Type + "/" + seed.ID,
+		clearKey := "clear-demo:" + pkgID + ":" + seed.Type + "/" + seed.ID
+		if runKey != "" {
+			clearKey = "clear-demo:" + pkgID + ":" + runKey + ":" + seed.Type + "/" + seed.ID
+		}
+		if refusal := submit(&pb.Submission{TenantId: c.Tenant, PrincipalId: c.ID, Authority: AppID, IdempotencyKey: clearKey,
 			Target: &pb.EntityRef{Type: seed.Type, Id: seed.ID}, Schema: &pb.SchemaRef{Name: seed.Type + ".archive", Version: 1}, Payload: []byte("{}")}); refusal != nil {
 			return refusal
 		}

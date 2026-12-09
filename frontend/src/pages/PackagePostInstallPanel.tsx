@@ -88,6 +88,7 @@ export function PackagePostInstallPanel({
   const [teamId, setTeamId] = useState("");
   const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
   const [confirmClearDemo, setConfirmClearDemo] = useState<Api.PackageView | null>(null);
+  const [confirmLoadDemo, setConfirmLoadDemo] = useState<Api.PackageView | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const [grantedSummary, setGrantedSummary] = useState("");
@@ -96,6 +97,7 @@ export function PackagePostInstallPanel({
   const grantAction = actions.find((action) => action.schema === "platform.member.grant");
   const teamSaveAction = actions.find((action) => action.schema === "platform.team.save");
   const clearDemoAction = actions.find((action) => action.schema === "platform.package.clear-demo");
+  const loadDemoAction = actions.find((action) => action.schema === "platform.package.load-demo");
 
   const spaces = useMemo(() => {
     const out = new Set<string>();
@@ -220,6 +222,22 @@ export function PackagePostInstallPanel({
     }
   };
 
+  const loadDemo = async (view: Api.PackageView) => {
+    if (!loadDemoAction) return;
+    setBusy(true);
+    setFailure("");
+    try {
+      await send(loadDemoAction, view.descriptor.id, { id: view.descriptor.id });
+      setConfirmLoadDemo(null);
+      reread();
+      setGrantedSummary(t("Demo data loaded"));
+    } catch (problem) {
+      setFailure(reasonOf(problem));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <>
       <VStack gap={4} xstyle={styles.panel}>
@@ -239,6 +257,18 @@ export function PackagePostInstallPanel({
           {views.map((view) => {
             const dest = destinationOf(view);
             const hasDemo = Boolean(view.installed?.demoRecords?.length && !view.installed.demoCleared);
+            const seedDemoRefs = (view.descriptor.blueprint?.seed ?? []).flatMap((raw) => {
+              if (!raw || typeof raw !== "object") return [];
+              const entry = raw as { type?: string; id?: string; kind?: string };
+              if (entry.kind === "data" || !entry.type || !entry.id) return [];
+              return [`${entry.type}/${entry.id}`];
+            });
+            const canLoadDemo = Boolean(
+              view.installed &&
+                view.installed.state !== "retired" &&
+                seedDemoRefs.length > 0 &&
+                (view.installed.demoCleared || seedDemoRefs.some((ref) => !(view.installed?.demoRecords ?? []).includes(ref))),
+            );
             return (
               <HStack key={view.descriptor.id} gap={3} vAlign="center" xstyle={styles.row} wrap="wrap">
                 <StackItem size="fill">
@@ -252,6 +282,15 @@ export function PackagePostInstallPanel({
                   </VStack>
                 </StackItem>
                 <HStack gap={2} vAlign="center">
+                  {canLoadDemo && loadDemoAction && (
+                    <Button
+                      label={t("Load demo data")}
+                      variant="ghost"
+                      size="sm"
+                      isDisabled={busy}
+                      onClick={() => setConfirmLoadDemo(view)}
+                    />
+                  )}
                   {hasDemo && clearDemoAction && (
                     <Button
                       label={t("Clear demo data")}
@@ -343,6 +382,16 @@ export function PackagePostInstallPanel({
           </VStack>
         )}
       </VStack>
+      <AlertDialog
+        isOpen={Boolean(confirmLoadDemo)}
+        title={t("Load demo data for {app}?").replace("{app}", confirmLoadDemo ? t(confirmLoadDemo.descriptor.title || confirmLoadDemo.descriptor.id) : "")}
+        description={t("This loads the sample records shipped with this app. Existing records you created stay untouched.")}
+        cancelLabel={t("Cancel")}
+        actionLabel={t("Load demo data")}
+        isActionLoading={busy}
+        onOpenChange={(open) => !open && !busy && setConfirmLoadDemo(null)}
+        onAction={() => confirmLoadDemo && void loadDemo(confirmLoadDemo)}
+      />
       <AlertDialog
         isOpen={Boolean(confirmClearDemo)}
         title={t("Clear demo data for {app}?").replace("{app}", confirmClearDemo ? t(confirmClearDemo.descriptor.title || confirmClearDemo.descriptor.id) : "")}

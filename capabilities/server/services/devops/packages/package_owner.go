@@ -133,6 +133,7 @@ const (
 	SchemaPackageDrain     = "platform.package.drain"
 	SchemaPackageRetire    = "platform.package.retire"
 	SchemaPackageClearDemo = "platform.package.clear-demo"
+	SchemaPackageLoadDemo  = "platform.package.load-demo"
 	platformCompatibility  = "1"
 )
 
@@ -164,6 +165,9 @@ func Actions(entityActions func(platform.RecordType) []platform.Action) []platfo
 			Payload:     []platform.Field{{Name: "id", Type: "string", Required: true}}, Roles: admin},
 		{Schema: SchemaPackageClearDemo, Target: protocol.PackageType, Capability: "packages", Title: "Clear demo data",
 			Description: "Archive the sample records installed with this package so you can start with your own data.",
+			Payload:     []platform.Field{{Name: "id", Type: "string", Required: true, Description: "The package's ID"}}, Roles: admin},
+		{Schema: SchemaPackageLoadDemo, Target: protocol.PackageType, Capability: "packages", Title: "Load demo data",
+			Description: "Load the sample records shipped with this package so you can explore the app with realistic data.",
 			Payload:     []platform.Field{{Name: "id", Type: "string", Required: true, Description: "The package's ID"}}, Roles: admin},
 	}...)
 }
@@ -317,6 +321,57 @@ func (d *Owner) PackageSeed(id string) ([]json.RawMessage, bool) {
 	return seeds, len(seeds) > 0
 }
 
+func (d *Owner) packageDemoRefs(held *protocol.InstalledPackage) []string {
+	if held == nil || held.State == "retired" || held.Artifact == "" {
+		return nil
+	}
+	descriptor, err := d.sealedPackageDescriptor(held.ID, held.Version, held.Artifact)
+	if err != nil || descriptor.Blueprint == nil || len(descriptor.Blueprint.Seed) == 0 {
+		return nil
+	}
+	if space := cmp.Or(held.Space, held.Namespace); space != "" && space != Space(descriptor) {
+		rebound, err := Rebind(descriptor, space)
+		if err != nil {
+			return nil
+		}
+		descriptor = rebound
+	}
+	demo := make([]string, 0, len(descriptor.Blueprint.Seed))
+	seen := make(map[string]bool, len(descriptor.Blueprint.Seed))
+	for _, raw := range descriptor.Blueprint.Seed {
+		var seed struct {
+			Kind string `json:"kind"`
+			Type string `json:"type"`
+			ID   string `json:"id"`
+		}
+		if json.Unmarshal(raw, &seed) == nil && seed.Kind == "" && seed.Type != "" && seed.ID != "" {
+			ref := seed.Type + "/" + seed.ID
+			if !seen[ref] {
+				seen[ref] = true
+				demo = append(demo, ref)
+			}
+		}
+	}
+	return demo
+}
+
+func (d *Owner) CanLoadDemo(id string) bool {
+	held := d.packagesOf()[id]
+	refs := d.packageDemoRefs(held)
+	if len(refs) == 0 {
+		return false
+	}
+	if held.DemoCleared {
+		return true
+	}
+	for _, ref := range refs {
+		if !slices.Contains(held.DemoRecords, ref) {
+			return true
+		}
+	}
+	return false
+}
+
 func PriorDemo(owner PreparationOwner, id string) []string {
 	if owner == nil {
 		return nil
@@ -377,6 +432,7 @@ func AttachDemo(views []protocol.ApplicationView, owner PreparationOwner, store 
 		if pkg := byApp[views[i].Name]; pkg != nil {
 			views[i].Package = pkg.ID
 			views[i].HasDemo = len(pkg.DemoRecords) > 0 && !pkg.DemoCleared
+			views[i].CanLoadDemo = owner.CanLoadDemo(pkg.ID)
 		}
 	}
 	return views
@@ -594,7 +650,7 @@ func (d *Owner) decide(c platform.Caller, s *pb.Submission) (func(*pb.ChangeReco
 		return nil, invalid
 	}
 	schema := s.GetSchema().GetName()
-	if c.IsAI() && schema != SchemaPackageClearDemo {
+	if c.IsAI() && schema != SchemaPackageClearDemo && schema != SchemaPackageLoadDemo {
 		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "A person installs, upgrades and retires packages")
 	}
 	if schema == SchemaPackageClearDemo {
@@ -608,6 +664,52 @@ func (d *Owner) decide(c platform.Caller, s *pb.Submission) (func(*pb.ChangeReco
 		return func(*pb.ChangeRecord) {
 			copy := *held
 			copy.DemoCleared = true
+			copy.ChangedAt = time.Now().UTC()
+			d.packages[p.ID] = &copy
+		}, nil
+	}
+	if schema == SchemaPackageLoadDemo {
+		held := d.packagesOf()[p.ID]
+		if held == nil || held.State == "retired" {
+			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}
+		}
+		refs := d.packageDemoRefs(held)
+		if len(refs) == 0 {
+			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "This package has no demo data to load")
+		}
+		now := time.Now().UTC()
+		merged := slices.Clone(held.DemoRecords)
+		added := 0
+		for _, ref := range refs {
+			if slices.Contains(merged, ref) {
+				continue
+			}
+			typ, id, ok := strings.Cut(ref, "/")
+			if !ok || typ == "" || id == "" {
+				continue
+			}
+			if typ == "enterprise.element" {
+				if _, live := c.Element(id, now); live {
+					continue
+				}
+			} else if raw, refusal := c.ReadRecord(typ, id, now); refusal == nil {
+				var rec struct {
+					Archived bool `json:"archived"`
+				}
+				if json.Unmarshal(raw, &rec) == nil && !rec.Archived {
+					continue
+				}
+			}
+			merged = append(merged, ref)
+			added++
+		}
+		if !held.DemoCleared && added == 0 {
+			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "This package's demo data is already loaded")
+		}
+		return func(*pb.ChangeRecord) {
+			copy := *held
+			copy.DemoCleared = false
+			copy.DemoRecords = merged
 			copy.ChangedAt = time.Now().UTC()
 			d.packages[p.ID] = &copy
 		}, nil

@@ -266,7 +266,7 @@ func (b *Build) Manifest() platform.Manifest {
 
 func (b *Build) Interested(names []string, e platform.Event) bool {
 	_, _, continues := ontology.DataContinues(e)
-	_, _, people := ontology.PeopleSeeded(e)
+	_, _, _, people := ontology.PeopleSeeded(e)
 	return continues || people || ontology.FillsReference(names) || ontology.ReferenceContinues(e) || ontology.HandlesPackageDemo(names)
 }
 
@@ -276,7 +276,7 @@ func (b *Build) Handle(c platform.Caller, e platform.Event) *platform.Error {
 
 func (b *Build) Listen(c platform.Caller, e platform.Event, names []string, now time.Time) *platform.Error {
 	continuing, installData, continues := ontology.DataContinues(e)
-	seeded, installer, people := ontology.PeopleSeeded(e)
+	seeded, installer, peopleRestore, people := ontology.PeopleSeeded(e)
 	reference := ontology.FillsReference(names) || ontology.ReferenceContinues(e)
 	if !continues && !people && !reference && !ontology.HandlesPackageDemo(names) {
 		return nil
@@ -305,7 +305,8 @@ func (b *Build) Listen(c platform.Caller, e platform.Event, names []string, now 
 	if refSeed {
 		pkgID = refPkg
 	}
-	install := slices.Contains(names, "platform.package.install") || people || refInstall || installData
+	loadDemo := slices.Contains(names, "platform.package.load-demo") || peopleRestore
+	install := slices.Contains(names, "platform.package.install") || loadDemo || people || refInstall || installData
 	switchPkg := refSeed && !refInstall || slices.ContainsFunc(names, func(name string) bool {
 		return slices.Contains([]string{"platform.package.upgrade", "platform.package.downgrade", "platform.package.rollback"}, name)
 	})
@@ -339,16 +340,17 @@ func (b *Build) Listen(c platform.Caller, e platform.Event, names []string, now 
 		_, refusal := b.Submit(seedCaller, s, now)
 		return refusal
 	}
+	runKey := e.Record.GetChangeId()
 	if install || continues || switchPkg {
 		if seeds, ok := b.host.PackageSeed(pkgID); ok {
-			if refusal := ontology.FillSeed(seedCaller, lang, pkgID, seeds, install, now, model, seedSubmit); refusal != nil {
+			if refusal := ontology.FillSeed(seedCaller, lang, pkgID, seeds, install, loadDemo, runKey, now, model, seedSubmit); refusal != nil {
 				return refusal
 			}
 		}
 	}
 	if slices.Contains(names, "platform.package.clear-demo") {
 		if seeds, ok := b.host.PackageSeed(pkgID); ok {
-			if refusal := ontology.ClearSeed(seedCaller, pkgID, seeds, model, seedSubmit); refusal != nil {
+			if refusal := ontology.ClearSeed(seedCaller, pkgID, runKey, seeds, model, seedSubmit); refusal != nil {
 				return refusal
 			}
 		}

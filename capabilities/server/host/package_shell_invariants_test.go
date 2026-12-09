@@ -314,6 +314,161 @@ func TestInvariantK24PackageDemoSeedInstallAndClear(t *testing.T) {
 	}
 }
 
+func TestInvariantK24PackageDemoSeedOnDemandLoadAndReload(t *testing.T) {
+	live := newInvariantTenant(t, "invariant-k24-load-demo",
+		protocol.Seat{Subjects: []string{"admin"}, Member: platform.Member{ID: "admin", Roles: map[string]string{"platform": "admin", build.ID: ontology.BuilderRole}}},
+	)
+	const name, typ = "productionprovider", "build.batchproviderorder"
+	raw, err := os.ReadFile(fixturePath(t, "production-provider"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var offer platform.PackageDescriptor
+	if err := json.Unmarshal(raw, &offer); err != nil {
+		t.Fatal(err)
+	}
+	offer.Blueprint.Seed = []json.RawMessage{
+		platform.Raw(map[string]any{"type": typ, "id": "demo-order-1", "values": map[string]any{"number": "DEMO-1", "product": "sample-1", "quantity": 2, "unitcost": 5}}),
+	}
+	preview, err := live.InspectPackage(t.Context(), protocol.PackageInspectRequest{Content: platform.Raw(offer)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	descriptor := preview.Descriptor
+	admin, _ := live.Member("admin")
+	submit := func(schema string, body any) *platform.Error {
+		t.Helper()
+		request := live.submission(schema, protocol.PackageType, descriptor.ID, body)
+		request.Authority, request.PrincipalId = "platform", admin.ID
+		_, refusal := live.Submit(admin, request, invariantClock)
+		if refusal == nil {
+			live.Work(invariantClock)
+		}
+		return refusal
+	}
+	_, handler := observationHost(live.Tenant)
+	get := func(path string) *bytes.Buffer {
+		t.Helper()
+		res := observationRequest(t, handler, live.ID, observationToken(live.ID, "admin"), path, nil)
+		if res.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, res.Code, res.Body)
+		}
+		return res.Body
+	}
+	appView := func() protocol.ApplicationView {
+		t.Helper()
+		var views []protocol.ApplicationView
+		if err := json.Unmarshal(get("/v1/applications").Bytes(), &views); err != nil {
+			t.Fatal(err)
+		}
+		index := slices.IndexFunc(views, func(view protocol.ApplicationView) bool { return view.Name == name })
+		if index < 0 {
+			t.Fatalf("missing application %s", name)
+		}
+		return views[index]
+	}
+	recordIDs := func() []string {
+		t.Helper()
+		var page struct {
+			Records []struct {
+				ID string `json:"id"`
+			} `json:"records"`
+		}
+		if err := json.Unmarshal(get("/v1/records/"+typ).Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		ids := make([]string, 0, len(page.Records))
+		for _, r := range page.Records {
+			ids = append(ids, r.ID)
+		}
+		slices.Sort(ids)
+		return ids
+	}
+
+	if refusal := submit(packages.SchemaPackageImport, map[string]any{"id": descriptor.ID, "digest": preview.Digest}); refusal != nil {
+		t.Fatalf("import: %v", refusal)
+	}
+	if refusal := submit(packages.SchemaPackageInstall, map[string]any{"id": descriptor.ID, "version": descriptor.Version}); refusal != nil {
+		t.Fatalf("install: %v", refusal)
+	}
+	if view := appView(); !view.HasDemo || view.CanLoadDemo {
+		t.Fatalf("expected hasDemo=true canLoadDemo=false after install, got %+v", view)
+	}
+	if refusal := submit(packages.SchemaPackageLoadDemo, map[string]any{"id": descriptor.ID}); refusal == nil || refusal.Code != pb.ErrorCode_ERROR_CODE_CONFLICT {
+		t.Fatalf("load-demo while already loaded should be refused, got %v", refusal)
+	}
+
+	live.accept(t, typ+".create", typ, "user-order-1", map[string]any{"number": "USER-1", "product": "real", "quantity": 1, "unitcost": 10})
+
+	// Clear demo data -> canLoadDemo becomes true, demo record archived, user record preserved.
+	if refusal := submit(packages.SchemaPackageClearDemo, map[string]any{"id": descriptor.ID}); refusal != nil {
+		t.Fatalf("clear-demo: %v", refusal)
+	}
+	if view := appView(); view.HasDemo || !view.CanLoadDemo {
+		t.Fatalf("expected hasDemo=false canLoadDemo=true after clear-demo, got %+v", view)
+	}
+	if ids := recordIDs(); !slices.Equal(ids, []string{"user-order-1"}) {
+		t.Fatalf("expected only user record after clear-demo, got %v", ids)
+	}
+
+	// Reload demo data -> archived demo record restored, user record untouched.
+	if refusal := submit(packages.SchemaPackageLoadDemo, map[string]any{"id": descriptor.ID}); refusal != nil {
+		t.Fatalf("load-demo after clear: %v", refusal)
+	}
+	if view := appView(); !view.HasDemo || view.CanLoadDemo {
+		t.Fatalf("expected hasDemo=true canLoadDemo=false after load-demo, got %+v", view)
+	}
+	if ids := recordIDs(); !slices.Equal(ids, []string{"demo-order-1", "user-order-1"}) {
+		t.Fatalf("expected restored demo + user record, got %v", ids)
+	}
+
+	// Clear a second time to verify repeatable idempotency keys.
+	if refusal := submit(packages.SchemaPackageClearDemo, map[string]any{"id": descriptor.ID}); refusal != nil {
+		t.Fatalf("second clear-demo: %v", refusal)
+	}
+	if ids := recordIDs(); !slices.Equal(ids, []string{"user-order-1"}) {
+		t.Fatalf("expected only user record after second clear-demo, got %v", ids)
+	}
+
+	// Upgrade to v2 with an additional demo seed + a colliding user-order-1 seed.
+	offer.Version = "0.1.6"
+	offer.Blueprint.Seed = []json.RawMessage{
+		platform.Raw(map[string]any{"type": typ, "id": "demo-order-1", "values": map[string]any{"number": "DEMO-1", "product": "sample-1", "quantity": 2, "unitcost": 5}}),
+		platform.Raw(map[string]any{"type": typ, "id": "demo-order-2", "values": map[string]any{"number": "DEMO-2", "product": "sample-2", "quantity": 3, "unitcost": 7}}),
+		platform.Raw(map[string]any{"type": typ, "id": "user-order-1", "values": map[string]any{"number": "WRONG", "product": "collision", "quantity": 1, "unitcost": 1}}),
+	}
+	upgrade, err := live.InspectPackage(t.Context(), protocol.PackageInspectRequest{Content: platform.Raw(offer)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refusal := submit(packages.SchemaPackageImport, map[string]any{"id": descriptor.ID, "digest": upgrade.Digest}); refusal != nil {
+		t.Fatalf("upgrade import: %v", refusal)
+	}
+	if refusal := submit(packages.SchemaPackageUpgrade, map[string]any{"id": descriptor.ID, "version": offer.Version}); refusal != nil {
+		t.Fatalf("upgrade: %v", refusal)
+	}
+	if view := appView(); !view.CanLoadDemo {
+		t.Fatalf("expected canLoadDemo=true after upgrade with new seeds, got %+v", view)
+	}
+	if refusal := submit(packages.SchemaPackageLoadDemo, map[string]any{"id": descriptor.ID}); refusal != nil {
+		t.Fatalf("load-demo after upgrade: %v", refusal)
+	}
+	if ids := recordIDs(); !slices.Equal(ids, []string{"demo-order-1", "demo-order-2", "user-order-1"}) {
+		t.Fatalf("expected restored demo-order-1 + new demo-order-2 + user-order-1, got %v", ids)
+	}
+	if view, refusal := live.RecordOf(t.Context(), admin, typ, "user-order-1", invariantClock); refusal != nil || !strings.Contains(string(platform.Raw(view.Record)), "USER-1") {
+		t.Fatalf("load-demo must not overwrite colliding user record: %v %v", view.Record, refusal)
+	}
+
+	// Clearing after upgrade must archive demo-order-1 & demo-order-2 while keeping user-order-1 live.
+	if refusal := submit(packages.SchemaPackageClearDemo, map[string]any{"id": descriptor.ID}); refusal != nil {
+		t.Fatalf("clear-demo after upgrade load: %v", refusal)
+	}
+	if ids := recordIDs(); !slices.Equal(ids, []string{"user-order-1"}) {
+		t.Fatalf("clear-demo must never archive colliding user record, got %v", ids)
+	}
+}
+
 func TestInvariantMultiPackageTranslationsScopeByNamespaceAndTranslateFieldGroupsAndLabels(t *testing.T) {
 	builder := newInvariantTenant(t, "invariant-multi-pkg-source")
 	contact := invariantObject("contact", "Contact")

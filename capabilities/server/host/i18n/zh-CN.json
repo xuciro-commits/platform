@@ -3181,5 +3181,9 @@
   "module {module} requires {contract} interface {version} semantics {semantics}": "模块 {module} 需要契约 {contract}（接口 {version} · 语义 {semantics}）",
   "no available version of product {package} satisfies {constraint}": "产品包 {package} 没有满足 {constraint} 的可用版本",
   "product {package}@{version} does not satisfy {constraint}": "产品包 {package}@{version} 不满足版本约束 {constraint}",
-  "installed product {package} requires {requirement}; update it before switching {dependency} to {version}": "已安装包 {package} 依赖 {requirement}；将 {dependency} 切换至 {version} 前需先升级该包"
+  "installed product {package} requires {requirement}; update it before switching {dependency} to {version}": "已安装包 {package} 依赖 {requirement}；将 {dependency} 切换至 {version} 前需先升级该包",
+  "Load demo data": "加载种子数据",
+  "Load the sample records shipped with this package so you can explore the app with realistic data.": "加载本应用包自带的示例种子数据，方便体验完整业务流程。",
+  "This package has no demo data to load": "该应用包没有可加载的种子数据",
+  "This package's demo data is already loaded": "该应用包的种子数据已加载"
 }
