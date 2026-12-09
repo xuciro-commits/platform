@@ -1549,3 +1549,48 @@ test("input semantics: dynamic reference selects a real record and changing its 
   expect(saved.sourcekind).toBe("sales.customer");
   expect(saved.sourceid ?? "").toBe("");
 });
+
+test("ontology catalog: nested grouping scroll keeps timestamps lightweight and fetches only object definitions", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("console", message => {
+    if (message.type() === "error" && message.text().includes("Maximum update depth exceeded")) errors.push(message.text());
+  });
+  await signIn(page);
+  await page.route("**/v1/resources", async route => {
+    const response = await route.fetch();
+    const directory = await response.json();
+    const source = directory.resources.find((resource: Api.ResourceEntry) => resource.ref.kind === "object" && resource.changed?.at && !resource.archived);
+    expect(source).toBeTruthy();
+    const resources = Array.from({ length: 320 }, (_, i) => ({
+      ...source,
+      ref: { ...source.ref, name: `zz${String(Math.floor(i / 19)).padStart(2, "0")}.item${String(i).padStart(3, "0")}` },
+      title: `Window test ${i}`, project: `test-project-${i % 3}`, draft: "",
+    }));
+    await route.fulfill({ response, json: { ...directory, resources: [...directory.resources, ...resources] } });
+  });
+  const view = {version: 1, layout: "table", columns: ["title","name","namespace","project","source","owner","properties","state","version","updated"], sort: [], filters: [], search: "", group: "namespace", subGroup: "project", lanes: "", dates: "", until: "", after: "", scale: "day", month: "", density: "balanced", stickyStart: "none", stickyEnd: "none"};
+  const definitions = page.waitForResponse(response => new URL(response.url()).pathname === "/v1/definitions" && new URL(response.url()).searchParams.get("kind") === "object");
+  await page.goto("/ontology/object-types?scope=all&view=" + encodeURIComponent(JSON.stringify(view)));
+  const response = await definitions;
+  expect(response.ok()).toBeTruthy();
+  const body = await response.json();
+  expect(body.length).toBeGreaterThan(0);
+  expect(body.every((definition: {ref: {kind: string}}) => definition.ref.kind === "object")).toBeTruthy();
+  const region = page.getByRole("region", {name: "Records"});
+  await expect(region).toBeVisible();
+  const stamp = region.locator("time").first();
+  await expect(stamp).toBeVisible();
+  await expect(stamp).toHaveAttribute("title", /.+/);
+  await expect(region.locator("time[tabindex]")).toHaveCount(0);
+  await stamp.hover();
+  for (let i = 0; i < 36; i++) {
+    await region.evaluate((node, step) => { node.scrollTop = (node.scrollHeight - node.clientHeight) * (step % 10) / 9; }, i);
+    await page.waitForTimeout(65);
+    expect(await region.locator("tbody tr").count()).toBeGreaterThan(0);
+  }
+  await region.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  await expect(region.getByText("Window test 319", { exact: true })).toBeVisible();
+  expect(await region.locator("tbody tr").count()).toBeLessThan(100);
+  expect(errors).toEqual([]);
+});

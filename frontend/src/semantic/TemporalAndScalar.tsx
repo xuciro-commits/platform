@@ -17,7 +17,7 @@ import {
   PhoneIcon,
   PhotoIcon,
 } from "@heroicons/react/24/outline";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { type Api, useRead, reasonOf, send } from "../host";
 import { currentTimeZone, dateText, dayText, t, useFormatConfig } from "../i18n";
 import { MediaThumbnail } from "../pages/AttachmentGallery";
@@ -70,7 +70,10 @@ export function TemporalValue({
   color?: "primary" | "secondary";
   weight?: "normal" | "semibold";
 }) {
-  useFormatConfig();
+  const formatConfig = useFormatConfig();
+  const timeTitle = useCallback((node: HTMLTimeElement | null) => {
+    if (node) node.title = dateText(String(value));
+  }, [value, formatConfig.locale, formatConfig.zone]);
   if (value == null || value === "") return null;
   const raw = String(value).trim();
   if (!raw) return null;
@@ -89,15 +92,16 @@ export function TemporalValue({
   const effectiveMode = mode ?? (surface === "cell" || surface === "card" || surface === "inline" ? "relative" : "absolute");
   if (effectiveMode === "relative" || effectiveMode === "auto") {
     return (
-      <Text type={textTypeOf(size)} color={effectiveColor} hasTabularNumbers maxLines={1}>
-        <Timestamp
-          value={raw}
-          format={effectiveMode === "relative" ? (size === "xs" ? "relative_short" : "relative") : "auto"}
-          timezoneID={zone}
-          type={textTypeOf(size)}
-          color={effectiveColor}
-        />
-      </Text>
+      <Timestamp
+        value={raw}
+        format={effectiveMode === "relative" ? (size === "xs" ? "relative_short" : "relative") : "auto"}
+        timezoneID={zone}
+        type={textTypeOf(size)}
+        color={effectiveColor}
+        weight={weight}
+        hasTooltip={surface === "detail"}
+        ref={surface === "detail" ? undefined : timeTitle}
+      />
     );
   }
 

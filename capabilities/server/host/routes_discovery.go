@@ -76,7 +76,7 @@ func (h *Host) routesDiscovery(rt *routes) {
 	rt.handle(transport.Route{Pattern: "GET /v1/applications/{app}/{name}/records/{type}/{id}/diagnostic", Summary: "Original authorized record decisions and application runs without time-based execution attribution", Answer: runtimeprotocol.ApplicationDiagnostic{}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) (runtimeprotocol.ApplicationDiagnostic, *platform.Error) {
 		return t.ApplicationRecordDiagnostic(m, applicationRef(r), r.PathValue("type"), r.PathValue("id"), h.Now())
 	}))
-	rt.metadata(transport.Route{Pattern: "GET /v1/definitions", Summary: "Installed object, action and page definitions the caller may discover, with qualified references and dependencies", Answer: []platform.Definition{}}, viewRoute("definitions", "Asset discovery is unavailable because accepted owner metadata could not be read"))
+	rt.metadata(transport.Route{Pattern: "GET /v1/definitions", Summary: "Installed object, action and page definitions the caller may discover, with qualified references and dependencies", Answer: []platform.Definition{}, Query: []transport.Param{{Name: "kind", Description: "Optional asset kind"}}}, viewRoute("definitions", "Asset discovery is unavailable because accepted owner metadata could not be read"))
 	rt.metadata(transport.Route{Pattern: "GET /v1/dependencies", Summary: "Authorized declarations with forward dependencies and reverse impact from the same frozen description", Query: []transport.Param{{Name: "app", Description: "Asset owner; used alone to select an application"}, {Name: "kind", Description: "Focused asset kind"}, {Name: "name", Description: "Focused asset name"}}, Answer: releaseowner.DependencyView{}}, translating(func(r *http.Request, m platform.Member, t *Tenant) (releaseowner.DependencyView, *platform.Error) {
 		query := r.URL.Query()
 		var focus platform.AssetRef
@@ -153,14 +153,36 @@ func (t *Tenant) DispatchTargets(member platform.Member, id string, at time.Time
 
 func (t *Tenant) WriteView(kind string, m platform.Member, lang string, w http.ResponseWriter, r *http.Request) error {
 	m = t.authorizationMember(m)
-	return t.viewCache().WriteView(t.viewEpoch(), t.surfaceRights(m, kind == "definitions"), kind, lang, w, r, func() (any, error) {
+	cacheKind := kind
+	var assetKind platform.AssetKind
+	if kind == "definitions" {
+		assetKind = platform.AssetKind(r.URL.Query().Get("kind"))
+		if assetKind != "" {
+			if err := (platform.AssetRef{App: "build", Kind: assetKind, Name: "definition"}).Check(); err != nil {
+				http.Error(w, "Unknown asset kind", http.StatusBadRequest)
+				return nil
+			}
+			cacheKind += ":" + string(assetKind)
+		}
+	}
+	return t.viewCache().WriteView(t.viewEpoch(), t.surfaceRights(m, kind == "definitions"), cacheKind, lang, w, r, func() (any, error) {
 		switch kind {
 		case "entities":
 			return t.Entities(m), nil
 		case "catalog":
 			return t.Catalog(m), nil
 		case "definitions":
-			return t.DefinitionsFor(m)
+			definitions, err := t.DefinitionsFor(m)
+			if err != nil || assetKind == "" {
+				return definitions, err
+			}
+			selected := make([]platform.Definition, 0)
+			for _, definition := range definitions {
+				if definition.Ref.Kind == assetKind {
+					selected = append(selected, definition)
+				}
+			}
+			return selected, nil
 		}
 		return nil, nil
 	}, t.i18n.Translate)

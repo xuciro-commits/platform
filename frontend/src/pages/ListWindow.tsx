@@ -2,7 +2,7 @@ import { Section } from "@astryxdesign/core/Section";
 import type { TablePlugin } from "@astryxdesign/core/Table";
 import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { type Ref, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type Ref, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { t } from "../i18n";
 import type { Density } from "./view";
 
@@ -18,13 +18,16 @@ const styles = stylex.create({
   pinned: { zIndex: 3 },
 });
 
-export function useListWindow<T extends Record<string, unknown>>({ count, density, scrollKey, ready, page }: { count: number; density: Density; scrollKey: string; ready: string; page?: Page }) {
+export function useListWindow<T extends Record<string, unknown>>({ count, groupRows, density, scrollKey, ready, page }: { count: number; groupRows?: readonly boolean[]; density: Density; scrollKey: string; ready: string; page?: Page }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const innerRef = useRef<Ref<HTMLDivElement>>(undefined);
   const [node, setNode] = useState<HTMLDivElement | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(600);
-  const [rowHeight, setRowHeight] = useState(heights[density]);
+  const [measurement, setMeasurement] = useState<{ key: string; row?: number; group?: number }>();
+  const measured = measurement?.key === scrollKey ? measurement : undefined;
+  const rowHeight = measured?.row ?? heights[density];
+  const groupHeight = measured?.group ?? rowHeight;
   const attach = useCallback((element: HTMLDivElement | null) => {
     scrollRef.current = element;
     setNode(element);
@@ -32,18 +35,35 @@ export function useListWindow<T extends Record<string, unknown>>({ count, densit
     if (typeof inner === "function") inner(element);
     else if (inner) inner.current = element;
   }, []);
-  const first = Math.max(0, Math.min(count, Math.floor(scrollTop / rowHeight) - overscan));
-  const last = Math.min(count, first + Math.ceil(viewportHeight / rowHeight) + overscan * 2);
+  const offsets = useMemo(() => {
+    const values = [0];
+    for (let i = 0; i < count; i++) values.push(values[i] + (groupRows?.[i] ? groupHeight : rowHeight));
+    return values;
+  }, [count, groupRows, groupHeight, rowHeight]);
+  const indexAt = (offset: number) => {
+    let lo = 0, hi = count;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (offsets[mid] <= offset) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  };
+  const first = Math.max(0, indexAt(Math.min(scrollTop, Math.max(0, offsets[count] - viewportHeight))) - overscan);
+  const last = Math.min(count, indexAt(scrollTop + viewportHeight) + overscan + 1);
 
   useLayoutEffect(() => {
-    const counts = new Map<number, number>();
-    for (const row of scrollRef.current?.querySelector("tbody")?.rows ?? []) {
-      const height = Math.round(row.getBoundingClientRect().height * 2) / 2;
-      counts.set(height, (counts.get(height) ?? 0) + 1);
+    if (ready !== "ready" || (measured?.row && (!groupRows || measured.group))) return;
+    let row = measured?.row, group = measured?.group;
+    for (const element of node?.querySelector("tbody")?.rows ?? []) {
+      const height = Math.round(element.getBoundingClientRect().height * 2) / 2;
+      if (!height) continue;
+      if (element.hasAttribute("data-list-group")) group ??= height;
+      else row ??= height;
+      if (row && (!groupRows || group)) break;
     }
-    const measured = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
-    if (measured && Math.abs(measured - rowHeight) > 0.5) setRowHeight(measured);
-  });
+    if (row !== measured?.row || group !== measured?.group) setMeasurement({ key: scrollKey, row, group });
+  }, [node, ready, scrollKey, measured, groupRows, first, last]);
   useEffect(() => {
     if (!node) return;
     let restoring = Number(sessionStorage.getItem(scrollKey)) || 0;
@@ -83,8 +103,8 @@ export function useListWindow<T extends Record<string, unknown>>({ count, densit
         ...props,
         htmlProps: { ...props.htmlProps, ref: attach, role: "region", "aria-label": t("Records") },
         xstyle: [...props.xstyle, styles.scroller],
-        beforeTable: <>{props.beforeTable}{first > 0 && <Section variant="transparent" height={first * rowHeight} padding={0} />}</>,
-        afterTable: <>{last < count && <Section variant="transparent" height={(count - last) * rowHeight} padding={0} />}{props.afterTable}</>,
+        beforeTable: <>{props.beforeTable}{first > 0 && <Section variant="transparent" height={offsets[first]} padding={0} />}</>,
+        afterTable: <>{last < count && <Section variant="transparent" height={offsets[count] - offsets[last]} padding={0} />}{props.afterTable}</>,
       };
     },
   };

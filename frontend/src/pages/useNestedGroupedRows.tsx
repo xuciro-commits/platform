@@ -218,6 +218,7 @@ export function useNestedGroupedRows<Row extends Record<string, unknown>>({
           ...props,
           htmlProps: {
             ...props.htmlProps,
+            "data-list-group": "true",
             onClick: toggle,
           },
           xstyle: [...props.xstyle, header.level === 1 ? styles.rowPrimary : styles.rowSecondary],

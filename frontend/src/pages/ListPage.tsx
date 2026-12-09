@@ -18,7 +18,7 @@ import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { AdjustmentsHorizontalIcon, ArrowPathIcon, ArrowsPointingInIcon, ArrowsPointingOutIcon, Bars3BottomLeftIcon, CalendarDaysIcon, ChartBarIcon, MagnifyingGlassIcon, TableCellsIcon, ViewColumnsIcon } from "@heroicons/react/24/outline";
 import { AdjustmentsHorizontalIcon as AdjustmentsHorizontalSolidIcon } from "@heroicons/react/24/solid";
 import * as stylex from "@stylexjs/stylex";
-import { lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { HostRefusal, type Read, reread } from "../host";
 import { dayText, t } from "../i18n";
 import { navigate, usePath, useSearch } from "../router";
@@ -153,10 +153,13 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
     return sortPreparedRows(searched.filter((entry) => passing.has(entry.cells[idKey])), view.sort, group?.order, subGroup?.order);
   }, [all, view.filters, view.search, view.sort, group, subGroup, applyFilters, definition.columns, definition.remote]);
   if (exportRef) exportRef.current = () => ({ headers: orderedColumns.map((column) => t(column.header)), rows: shown.map((cells) => orderedColumns.map((column) => cells[column.key] ?? "")) });
+  const primaryGroup = useMemo(() => group ? { label: group.label, of: (cells: Cells) => cells.__group, order: group.order } : undefined, [group]);
+  const secondaryGroup = useMemo(() => subGroup ? { label: subGroup.label, of: (cells: Cells) => cells.__subGroup, order: subGroup.order } : undefined, [subGroup]);
+  const getRowKey = useCallback((cells: Cells) => cells[idKey], []);
   const grouped = useNestedGroupedRows<Cells>({
     data: shown,
-    primary: group ? { label: group.label, of: (cells) => cells.__group, order: group.order } : undefined,
-    secondary: subGroup ? { label: subGroup.label, of: (cells) => cells.__subGroup, order: subGroup.order } : undefined,
+    primary: primaryGroup,
+    secondary: secondaryGroup,
     collapsedGroups: collapsed,
     onToggleGroup: (key) =>
       setCollapsed((previous) => {
@@ -167,7 +170,7 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
         }
         return next;
       }),
-    getRowKey: (cells) => cells[idKey],
+    getRowKey,
     firstColumnKey: orderedColumns[0]?.key,
     hasSelection: Boolean(definition.bulk),
   });
@@ -248,7 +251,8 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
     transformHeaderCell: (props) => ({ ...props, xstyle: [...props.xstyle, stylex.defaultMarker()] }),
   };
   const rows = group ? grouped.data : shown;
-  const { first, last, plugin: windowing } = useListWindow<Cells>({ count: rows.length, density: view.density, scrollKey, ready: read.status, page: definition.page });
+  const groupRows = useMemo(() => group ? rows.map(isHeader) : undefined, [group, rows, isHeader]);
+  const { first, last, plugin: windowing } = useListWindow<Cells>({ count: rows.length, groupRows, density: view.density, scrollKey, ready: read.status, page: definition.page });
   const frame: TablePlugin<Cells> = {
     transformBodyCell: (props, column, cells) => {
       if (column.key === orderedColumns[0]?.key || !definition.columns.find((candidate) => candidate.key === column.key)?.edit || (group && isHeader(cells))) return props;

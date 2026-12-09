@@ -1,7 +1,7 @@
 import { Button } from "@astryxdesign/core/Button";
 import { HStack } from "@astryxdesign/core/Layout";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { usePageCommands } from "../commandScope";
 import { type Api, type Read, useRead } from "../host";
 import { t } from "../i18n";
@@ -27,11 +27,12 @@ const options = (values: string[], translate = false) => [...new Set(values.filt
 const titleOf = (def?: Api.Definition) => def?.entity?.title ?? def?.action?.title ?? def?.linkType?.title ?? def?.interface?.title ?? def?.propertyType?.title ?? def?.valueType?.title ?? def?.objectTypeGroup?.title;
 const archived = (row: Api.ResourceEntry) => row.archived || row.state === "archived";
 
-function catalogRows(resources: Api.ResourceEntry[], definitions: Api.Definition[], base: string, author?: Declared): Row[] {
+function catalogRows(resources: Api.ResourceEntry[], definitions: Api.Definition[], base: string, kind: string, relationshipView: boolean, author?: Declared): Row[] {
   const registered = new Map(resources.map((row) => [refKey(row.ref), row]));
   const published = new Map(definitions.map((def) => [refKey(def.ref), def]));
   const projectNames = new Map(resources.filter((row) => row.ref.kind === "app" && row.draft).map((row) => [row.draft, row.title]));
-  const keys = new Set([...registered.keys(), ...published.keys()]);
+  const matchesKind = (ref: Api.AssetRef) => ref.kind === kind || relationshipView && ref.kind === "object";
+  const keys = new Set([...resources.filter(row => matchesKind(row.ref)).map(row => refKey(row.ref)), ...definitions.filter(def => matchesKind(def.ref)).map(def => refKey(def.ref))]);
   return [...keys].flatMap((key) => {
     const resource = registered.get(key);
     const def = resource && !resource.canOpen ? undefined : published.get(key);
@@ -74,7 +75,8 @@ function CatalogList({ catalog, base, scope, relationshipView, wantsCreate, chan
 }) {
   const currentSearch = useSearch();
   const directory = useRead<Directory>("/v1/resources");
-  const definitions = useRead<Api.Definition[]>("/v1/definitions");
+  const definitions = useRead<Api.Definition[]>(`/v1/definitions?kind=${encodeURIComponent(catalog.kind)}`);
+  const relationshipObjects = useRead<Api.Definition[]>(relationshipView ? "/v1/definitions?kind=object" : null);
   const actions = useRead<Api.Action[]>(catalog.author ? "/v1/actions" : null);
   const entities = useRead<Api.EntityInfo[]>(catalog.author && !catalog.author.creator ? "/v1/entities" : null);
   const [creating, setCreating] = useState(false);
@@ -93,50 +95,52 @@ function CatalogList({ catalog, base, scope, relationshipView, wantsCreate, chan
 
   usePageCommands(canCreate && createAction ? [{ id: `create:${catalog.kind}`, label: t(createAction.title || "New"), run: () => setCreating(true) }] : []);
 
-  const read: Read<Row[]> = directory.status !== "ready" ? directory : definitions.status !== "ready" ? definitions : (() => {
-    const rows = catalogRows(directory.data.resources, definitions.data, base, catalog.author);
+  const read: Read<Row[]> = useMemo(() => directory.status !== "ready" ? directory : definitions.status !== "ready" ? definitions : relationshipView && relationshipObjects.status !== "ready" ? relationshipObjects : (() => {
+    const rows = catalogRows(directory.data.resources, relationshipView && relationshipObjects.status === "ready" ? definitions.data.concat(relationshipObjects.data) : definitions.data, base, catalog.kind, relationshipView, catalog.author);
     const selected = rows.filter((row) => row.ref.kind === catalog.kind).concat(relationshipView ? relationships(rows) : []);
     const data = selected.filter((row) => (scope === "all" || (scope === "platform") === (row.source === "Platform definition")) && (!catalog.instances || row.definition?.entity));
     return { status: "ready", data };
-  })();
-  const rows = read.status === "ready" ? read.data : [];
-  const column = (key: keyof Row, header: string, translate = false): ListColumn<Row> => ({
-    key, header, text: (row) => translate ? t(String(row[key] ?? "")) : String(row[key] ?? ""), value: (row) => String(row[key] ?? ""), options: options(rows.map((row) => String(row[key] ?? "")), translate),
-  });
-  const columns: ListColumn<Row>[] = [
-    { key: "title", header: catalog.author?.type === "build.object" ? "Label" : "Name", text: (row) => t(catalog.instances ? row.definition?.entity?.plural || row.title : row.title) },
-    { key: "name", header: "API name", text: (row) => row.ref.name, kind: "code" },
-    column("namespace", "Namespace"), column("project", "Project"), column("source", "Source", true),
-    { key: "owner", header: "Owner", text: (row) => row.ref.app, options: options(rows.map((row) => row.ref.app)) },
-    { ...column("package", "Package"), hiddenByDefault: true },
-    { ...column("access", "Access", true), hiddenByDefault: true },
-  ];
-  if (catalog.kind === "action" || catalog.kind === "link-type") columns.splice(2, 0, { key: "target", header: "Target", text: (row) => row.target ?? "" });
-  if (catalog.kind === "link-type") columns.splice(2, 0,
-    { key: "relationKind", header: "Type", text: (row) => t(row.relationKind ?? ""), options: options(rows.map((row) => row.relationKind ?? ""), true), value: (row) => row.relationKind ?? "" },
-    { key: "sourceObject", header: "Source object", text: (row) => row.sourceObject ?? "" },
-    { key: "field", header: "Reference field", text: (row) => row.field ?? "" },
-    { key: "inverse", header: "Inverse", text: (row) => row.inverse ?? "" });
-  if (catalog.kind === "object") columns.push({ key: "properties", header: "Properties", kind: "number", text: (row) => row.definition?.entity ? String(row.definition.entity.fields.length) : "", value: (row) => row.definition?.entity?.fields.length });
-  if (!catalog.instances) columns.push(
-    { ...column("state", "State", true), dot: (row) => row.state === "active" || row.state === "published" ? "success" : row.state === "draft" ? "warning" : undefined },
-    { key: "version", header: "Version", text: (row) => row.version },
-    { key: "updated", header: "Updated", kind: "time", text: (row) => row.updated },
-  );
-  const shape: ListShape<Row[], Row> = {
-    title: catalog.title, about: catalog.about, rows: (answer) => answer, id: (row) => row.id,
-    link: (row) => catalog.instances ? base + "/" + encodeURIComponent(row.ref.name) : row.href ?? "",
-    columns,
-    groups: [
-      { key: "namespace", label: "Namespace", of: (row) => row.namespace },
-      { key: "project", label: "Project", of: (row) => row.project },
-      { key: "source", label: "Source", of: (row) => t(row.source) },
-      { key: "owner", label: "Owner", of: (row) => row.ref.app },
-      ...(!catalog.instances ? [{ key: "state", label: "State", of: (row: Row) => t(row.state) }] : []),
-      ...(catalog.kind === "link-type" ? [{ key: "relationKind", label: "Type", of: (row: Row) => t(row.relationKind ?? "") }, { key: "sourceObject", label: "Source object", of: (row: Row) => row.sourceObject ?? "" }] : []),
-      ...(catalog.kind === "action" || catalog.kind === "link-type" ? [{ key: "target", label: "Target", of: (row: Row) => row.target ?? "" }] : []),
-    ],
-  };
+  })(), [directory, definitions, relationshipObjects, base, catalog, relationshipView, scope]);
+  const shape = useMemo<ListShape<Row[], Row>>(() => {
+    const rows = read.status === "ready" ? read.data : [];
+    const column = (key: keyof Row, header: string, translate = false): ListColumn<Row> => ({
+      key, header, text: (row) => translate ? t(String(row[key] ?? "")) : String(row[key] ?? ""), value: (row) => String(row[key] ?? ""), options: options(rows.map((row) => String(row[key] ?? "")), translate),
+    });
+    const columns: ListColumn<Row>[] = [
+      { key: "title", header: catalog.author?.type === "build.object" ? "Label" : "Name", text: (row) => t(catalog.instances ? row.definition?.entity?.plural || row.title : row.title) },
+      { key: "name", header: "API name", text: (row) => row.ref.name, kind: "code" },
+      column("namespace", "Namespace"), column("project", "Project"), column("source", "Source", true),
+      { key: "owner", header: "Owner", text: (row) => row.ref.app, options: options(rows.map((row) => row.ref.app)) },
+      { ...column("package", "Package"), hiddenByDefault: true },
+      { ...column("access", "Access", true), hiddenByDefault: true },
+    ];
+    if (catalog.kind === "action" || catalog.kind === "link-type") columns.splice(2, 0, { key: "target", header: "Target", text: (row) => row.target ?? "" });
+    if (catalog.kind === "link-type") columns.splice(2, 0,
+      { key: "relationKind", header: "Type", text: (row) => t(row.relationKind ?? ""), options: options(rows.map((row) => row.relationKind ?? ""), true), value: (row) => row.relationKind ?? "" },
+      { key: "sourceObject", header: "Source object", text: (row) => row.sourceObject ?? "" },
+      { key: "field", header: "Reference field", text: (row) => row.field ?? "" },
+      { key: "inverse", header: "Inverse", text: (row) => row.inverse ?? "" });
+    if (catalog.kind === "object") columns.push({ key: "properties", header: "Properties", kind: "number", text: (row) => row.definition?.entity ? String(row.definition.entity.fields.length) : "", value: (row) => row.definition?.entity?.fields.length });
+    if (!catalog.instances) columns.push(
+      { ...column("state", "State", true), dot: (row) => row.state === "active" || row.state === "published" ? "success" : row.state === "draft" ? "warning" : undefined },
+      { key: "version", header: "Version", text: (row) => row.version },
+      { key: "updated", header: "Updated", kind: "time", text: (row) => row.updated },
+    );
+    return {
+      title: catalog.title, about: catalog.about, rows: (answer) => answer, id: (row) => row.id,
+      link: (row) => catalog.instances ? base + "/" + encodeURIComponent(row.ref.name) : row.href ?? "",
+      columns,
+      groups: [
+        { key: "namespace", label: "Namespace", of: (row) => row.namespace },
+        { key: "project", label: "Project", of: (row) => row.project },
+        { key: "source", label: "Source", of: (row) => t(row.source) },
+        { key: "owner", label: "Owner", of: (row) => row.ref.app },
+        ...(!catalog.instances ? [{ key: "state", label: "State", of: (row: Row) => t(row.state) }] : []),
+        ...(catalog.kind === "link-type" ? [{ key: "relationKind", label: "Type", of: (row: Row) => t(row.relationKind ?? "") }, { key: "sourceObject", label: "Source object", of: (row: Row) => row.sourceObject ?? "" }] : []),
+        ...(catalog.kind === "action" || catalog.kind === "link-type" ? [{ key: "target", label: "Target", of: (row: Row) => row.target ?? "" }] : []),
+      ],
+    };
+  }, [read, catalog, base]);
   return (
     <>
       <ListView definition={shape} read={read} primary={
