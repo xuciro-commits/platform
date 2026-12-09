@@ -137,10 +137,25 @@ func NewWithConfig(cfg Config, browserOffer []byte) (*Bridge, error) {
 	}, nil
 }
 
+func (b *Bridge) preferPCMU() bool {
+	return b.recorder != nil || b.streamer != nil
+}
+
 // Offer is the session description to send the phone when the gateway dials out:
 // every codec of Opus and PCMU the browser offered, with their key-press events.
+// When recording or live-streaming is enabled, PCMU/8000 is offered exclusively if
+// supported by the browser so the PCMU media tap always receives audio.
 func (b *Bridge) Offer() []byte {
 	var codecs, events []codec
+	if b.preferPCMU() {
+		if c, ok := b.browser.find("pcmu", 8000); ok {
+			codecs = append(codecs, c)
+			if e, ok := b.browser.find(eventName, 8000); ok {
+				events = append(events, e)
+			}
+			return describe(b.local(), append(codecs, events...))
+		}
+	}
 	for _, want := range voices {
 		if c, ok := b.browser.find(want.name, want.rate); ok {
 			codecs = append(codecs, c)
@@ -159,7 +174,7 @@ func (b *Bridge) Answer(ctx context.Context, phoneOffer []byte) (phone, browser 
 	if err != nil {
 		return nil, nil, err
 	}
-	pv, bv, ok := shared(desc, b.browser)
+	pv, bv, ok := shared(desc, b.browser, b.preferPCMU())
 	if !ok {
 		return nil, nil, ErrCodec
 	}
@@ -181,7 +196,7 @@ func (b *Bridge) Accept(ctx context.Context, phoneAnswer []byte) ([]byte, error)
 	if err != nil {
 		return nil, err
 	}
-	pv, bv, ok := shared(desc, b.browser)
+	pv, bv, ok := shared(desc, b.browser, b.preferPCMU())
 	if !ok {
 		return nil, ErrCodec
 	}
@@ -212,10 +227,17 @@ func (b *Bridge) Close() error {
 	return nil
 }
 
-var voices = []codec{{name: "opus", rate: 48000}, {name: "pcmu", rate: 8000}}
+var (
+	voices          = []codec{{name: "opus", rate: 48000}, {name: "pcmu", rate: 8000}}
+	voicesPCMUFirst = []codec{{name: "pcmu", rate: 8000}, {name: "opus", rate: 48000}}
+)
 
-func shared(phone, browser description) (codec, codec, bool) {
-	for _, want := range voices {
+func shared(phone, browser description, preferPCMU bool) (codec, codec, bool) {
+	order := voices
+	if preferPCMU {
+		order = voicesPCMUFirst
+	}
+	for _, want := range order {
 		p, inPhone := phone.find(want.name, want.rate)
 		w, inBrowser := browser.find(want.name, want.rate)
 		if inPhone && inBrowser {
