@@ -16,14 +16,14 @@ import { type Api, request, reread, useRead, reasonOf } from "../../host";
 import { t } from "../../i18n";
 import { navigate, useSearch } from "../../router";
 import { PageTitle, useGutter } from "../../pages/frame";
-import { CatalogEntryCard, PackageCard, compareVersions, isOfficialPackageOrigin, kindLabel, kindPlace, packageKinds, listingLabel } from "../../pages/PackageCard";
-import { type InitialPackageSource, PackageImportWizard } from "../../pages/PackageImportWizard";
+import { PackageCard, kindLabel, kindPlace, packageKinds, listingLabel, sourceMeta } from "../../pages/PackageCard";
+import { marketProducts, matchesMarketVersion, marketStatus, marketRepresentative, localVersion, orderedMarketVersions, activeInstallation, packageInstallIntent, type MarketVersion, type VersionSelection } from "../../pages/packageMarket";
+import { PackageImportWizard } from "../../pages/PackageImportWizard";
 import { PackageLibraryManager } from "../../pages/PackageLibraryManager";
 import { PackageReview } from "../../pages/PackageReview";
 import { JUST_INSTALLED_KEY } from "./installations";
 
 type Tab = "all" | "available" | "updates" | "installed";
-type LocalCard = { view: Api.PackageView; otherVersions: number };
 
 const LIBRARY_TTL_MS = 5 * 60 * 1000;
 
@@ -38,47 +38,6 @@ function libraryNeedsRefresh(lib: Api.PackageLibraryView) {
   return !Number.isFinite(fetched) || Date.now() - fetched > LIBRARY_TTL_MS;
 }
 
-function rankLocalVersion(view: Api.PackageView): number {
-  if (view.update) return 3;
-  if (view.installed && view.installed.state !== "retired" && view.installed.version === view.descriptor.version) return 2;
-  return 1;
-}
-
-function collapseLocalVersions(list: Api.PackageView[], showAll: boolean): LocalCard[] {
-  if (showAll) return list.map((view) => ({ view, otherVersions: 0 }));
-  const groups = new Map<string, Api.PackageView[]>();
-  for (const view of list) {
-    const bucket = groups.get(view.descriptor.id) ?? [];
-    bucket.push(view);
-    groups.set(view.descriptor.id, bucket);
-  }
-  const out: LocalCard[] = [];
-  for (const bucket of groups.values()) {
-    bucket.sort((a, b) => rankLocalVersion(b) - rankLocalVersion(a) || compareVersions(b.descriptor.version, a.descriptor.version));
-    out.push({ view: bucket[0], otherVersions: bucket.length - 1 });
-  }
-  return out;
-}
-
-type RemoteCard = { entry: Api.PackageCatalogEntry; libraryId: string; libraryTitle: string; official: boolean; otherVersions: number };
-
-function collapseRemoteVersions(list: { entry: Api.PackageCatalogEntry; libraryId: string; libraryTitle: string; official: boolean }[], showAll: boolean): RemoteCard[] {
-  if (showAll) return list.map((item) => ({ ...item, otherVersions: 0 }));
-  const groups = new Map<string, { entry: Api.PackageCatalogEntry; libraryId: string; libraryTitle: string; official: boolean }[]>();
-  for (const item of list) {
-    const key = `${item.libraryId}:${item.entry.id}`;
-    const bucket = groups.get(key) ?? [];
-    bucket.push(item);
-    groups.set(key, bucket);
-  }
-  const out: RemoteCard[] = [];
-  for (const bucket of groups.values()) {
-    bucket.sort((a, b) => Number(b.official) - Number(a.official) || compareVersions(b.entry.version, a.entry.version));
-    out.push({ ...bucket[0], otherVersions: bucket.length - 1 });
-  }
-  return out;
-}
-
 function finishInstall(installedIds?: string[]) {
   try {
     if (installedIds?.length) sessionStorage.setItem(JUST_INSTALLED_KEY, JSON.stringify(installedIds));
@@ -90,11 +49,9 @@ function finishInstall(installedIds?: string[]) {
 export default function Marketplace() {
   const packages = useRead<Api.PackageView[]>("/v1/packages");
   const libraries = useRead<Api.PackageLibraryView[]>("/v1/packages/libraries");
-  const [selected, setSelected] = useState<{ view: Api.PackageView; mode: "install" | "manage" }>();
+  const [selected, setSelected] = useState<MarketVersion>();
   const [importing, setImporting] = useState(false);
-  const [importSource, setImportSource] = useState<InitialPackageSource>();
   const [managingLibraries, setManagingLibraries] = useState(false);
-  const [showAllVersions, setShowAllVersions] = useState(false);
   const [tab, setTab] = useState<Tab>("all");
   const [source, setSource] = useState("all");
   const [industry, setIndustry] = useState("all");
@@ -123,143 +80,36 @@ export default function Marketplace() {
     refreshLibraries();
   }, [libraries]);
 
-  const installedById = useMemo(() => {
-    const map = new Map<string, Api.InstalledPackage>();
-    for (const view of rows) {
-      if (view.installed && view.installed.state !== "retired") {
-        map.set(view.descriptor.id, view.installed);
-      }
-    }
-    return map;
-  }, [rows]);
-
-  const remoteEntries = useMemo(() => {
-    if (packages.status !== "ready" || libraries.status !== "ready") return [];
-    const existing = new Set(rows.map((view) => `${view.descriptor.id}@${view.descriptor.version}`));
-    const seen = new Set<string>();
-    const out: { entry: Api.PackageCatalogEntry; libraryId: string; libraryTitle: string; official: boolean }[] = [];
-    for (const lib of libraries.data) {
-      for (const entry of lib.entries ?? []) {
-        const key = `${entry.id}@${entry.version}`;
-        if (existing.has(key) || seen.has(key)) continue;
-        seen.add(key);
-        out.push({ entry, libraryId: lib.id, libraryTitle: libraryName(lib), official: Boolean(lib.builtin) });
-      }
-    }
-    return out;
-  }, [libraries, packages.status, rows]);
-
-  const coverFor = useMemo(() => {
-    const bySource = new Map<string, string>();
-    const officialByPackage = new Map<string, string>();
-    if (libraries.status === "ready") {
-      for (const lib of libraries.data) {
-        for (const entry of lib.entries ?? []) {
-          const cover = entry.listing?.cover;
-          if (!cover) continue;
-          const key = JSON.stringify([entry.id, entry.version, entry.url]);
-          if (!bySource.has(key)) bySource.set(key, cover);
-          if (lib.builtin && isOfficialPackageOrigin(entry.url) && !officialByPackage.has(entry.id)) {
-            officialByPackage.set(entry.id, cover);
-          }
-        }
-      }
-    }
-    return (view: Api.PackageView) => {
-      const { id, version } = view.descriptor;
-      if (!view.origin) return undefined;
-      return bySource.get(JSON.stringify([id, version, view.origin]))
-        ?? (isOfficialPackageOrigin(view.origin) ? officialByPackage.get(id) : undefined);
-    };
-  }, [libraries]);
-
+  const products = useMemo(() => packages.status === "ready" ? marketProducts(rows, libraries.status === "ready" ? libraries.data : []) : [], [packages.status, rows, libraries]);
   const facets = useMemo(() => {
     const industries = new Set<string>();
     const domains = new Set<string>();
-    for (const { entry } of remoteEntries) {
-      entry.listing?.industries?.forEach((value) => industries.add(value));
-      entry.listing?.domains?.forEach((value) => domains.add(value));
+    for (const product of products) for (const version of product.versions) {
+      version.entry?.listing?.industries?.forEach(value => industries.add(value));
+      (version.entry?.listing?.domains ?? version.entry?.listing?.capabilities)?.forEach(value => domains.add(value));
     }
     return { industries: [...industries].sort(), domains: [...domains].sort() };
-  }, [remoteEntries]);
+  }, [products]);
   const classified = industry !== "all" || domain !== "all" || stage !== "all";
-
-  const isLocalInstalled = (view: Api.PackageView) =>
-    Boolean(view.installed && view.installed.state !== "retired" && view.installed.version === view.descriptor.version);
-  const isLocalUpdate = (view: Api.PackageView) => Boolean(view.update);
-  const isLocalAvailable = (view: Api.PackageView) => !isLocalInstalled(view) && !isLocalUpdate(view);
-
-  const isRemoteUpdate = (entry: Api.PackageCatalogEntry) => {
-    const installed = installedById.get(entry.id);
-    return Boolean(installed && compareVersions(entry.version, installed.version) > 0);
+  const filtered = useMemo(() => products.flatMap(product => {
+    const matches = product.versions.filter(version => matchesMarketVersion(version, { source, kind, industry, domain, stage, query }));
+    if (!matches.length) return [];
+    return [{ product, matches, status: marketStatus(product, matches) }];
+  }), [products, source, kind, industry, domain, stage, query]);
+  const counts = {
+    all: filtered.length,
+    available: filtered.filter(row => row.status === "available").length,
+    updates: filtered.filter(row => row.status === "updates").length,
+    installed: filtered.filter(row => Boolean(activeInstallation(row.product))).length,
   };
-  const isRemoteAvailable = (entry: Api.PackageCatalogEntry) => !installedById.has(entry.id);
-
-  const baseLocalRaw = useMemo(() => {
-    const term = query.trim().toLowerCase();
-    return rows.filter((view) => {
-      const effectiveSource = view.source === "imported" && isOfficialPackageOrigin(view.origin) ? "official" : view.source;
-      if (source !== "all" && effectiveSource !== source) return false;
-      if (classified) return false;
-      if (kind !== "all" && view.kind !== kind) return false;
-      if (!term) return true;
-      return `${view.descriptor.title ?? ""} ${view.descriptor.id} ${view.descriptor.version} ${view.descriptor.description ?? ""}`.toLowerCase().includes(term);
-    });
-  }, [rows, source, query, classified, kind]);
-
-  const baseLocal = useMemo(() => collapseLocalVersions(baseLocalRaw, showAllVersions), [baseLocalRaw, showAllVersions]);
-
-  const baseRemoteRaw = useMemo(() => {
-    if (source !== "all" && source !== "official" && source !== "third-party") return [];
-    const term = query.trim().toLowerCase();
-    return remoteEntries.filter(({ entry, libraryTitle, official }) => {
-      if (source === "official" && !official) return false;
-      if (source === "third-party" && official) return false;
-      const listing = entry.listing;
-      if (stage !== "all" && listing?.stage !== stage) return false;
-      if (industry !== "all" && !listing?.industries?.includes(industry)) return false;
-      if (domain !== "all" && !listing?.domains?.includes(domain)) return false;
-      if (kind !== "all" && entry.kind !== kind) return false;
-      if (!term) return true;
-      return `${entry.title} ${entry.id} ${entry.version} ${entry.description ?? ""} ${libraryTitle} ${(listing?.keywords ?? []).join(" ")}`.toLowerCase().includes(term);
-    });
-  }, [remoteEntries, source, query, industry, domain, kind, stage]);
-
-  const baseRemote = useMemo(() => collapseRemoteVersions(baseRemoteRaw, showAllVersions), [baseRemoteRaw, showAllVersions]);
-
-  const counts = useMemo(() => ({
-    all: baseLocal.length + baseRemote.length,
-    available: baseLocal.filter(({ view }) => isLocalAvailable(view)).length + baseRemote.filter(({ entry }) => isRemoteAvailable(entry)).length,
-    updates: baseLocal.filter(({ view }) => isLocalUpdate(view)).length + baseRemote.filter(({ entry }) => isRemoteUpdate(entry)).length,
-    installed: baseLocal.filter(({ view }) => isLocalInstalled(view)).length,
-  }), [baseLocal, baseRemote, installedById]);
-
-  const filtered = useMemo(() => {
-    if (tab === "available") return baseLocal.filter(({ view }) => isLocalAvailable(view));
-    if (tab === "updates") return baseLocal.filter(({ view }) => isLocalUpdate(view));
-    if (tab === "installed") return baseLocal.filter(({ view }) => isLocalInstalled(view));
-    return baseLocal;
-  }, [baseLocal, tab]);
-
-  const filteredRemote = useMemo(() => {
-    if (tab === "installed") return [];
-    if (tab === "available") return baseRemote.filter(({ entry }) => isRemoteAvailable(entry));
-    if (tab === "updates") return baseRemote.filter(({ entry }) => isRemoteUpdate(entry));
-    return baseRemote;
-  }, [baseRemote, tab, installedById]);
-
-  const modeOf = (view: Api.PackageView): "install" | "manage" => {
-    const retired = view.installed?.state === "retired";
-    const current = Boolean(view.installed && !retired && view.installed.version === view.descriptor.version && !view.update && !view.downgrade && !view.rollback);
-    return current ? "manage" : "install";
-  };
-
-  const openRemoteImport = (entry: Api.PackageCatalogEntry) => {
-    setImportSource({ url: entry.url, sha256: entry.sha256 });
-    setImporting(true);
-  };
-
-  const totalVisible = filtered.length + filteredRemote.length;
+  const visible = filtered.flatMap(({ product, matches, status }) => {
+    if (tab === "installed" ? !activeInstallation(product) : tab !== "all" && status !== tab) return [];
+    const candidate = marketRepresentative(product, matches, tab === "installed");
+    return candidate ? [{ product, candidate, status: tab === "installed" ? "installed" as const : status }] : [];
+  });
+  const modeOf = (view: Api.PackageView): "install" | "manage" =>
+    packageInstallIntent(view) ? "install" : "manage";
+  const totalVisible = visible.length;
   const hasActiveFilter = Boolean(query.trim() || source !== "all" || kind !== "all" || classified || tab !== "all");
   const clearFilters = () => {
     setQuery("");
@@ -273,13 +123,18 @@ export default function Marketplace() {
   };
   const failedLibraries = libraries.status === "ready" ? libraries.data.filter((lib) => lib.status === "error") : [];
   const libraryProblem = syncFailure || failedLibraries.map((lib) => (lib.error ? `${libraryName(lib)}: ${lib.error}` : libraryName(lib))).join(" · ");
-  const hasCollapsedVersions = baseLocalRaw.length > baseLocal.length || baseRemoteRaw.length > baseRemote.length;
-  const selectedVersions = useMemo(() => {
-    if (!selected) return [];
-    return rows
-      .filter((view) => view.descriptor.id === selected.view.descriptor.id)
-      .sort((a, b) => compareVersions(b.descriptor.version, a.descriptor.version));
-  }, [rows, selected]);
+  const selectedProduct = selected && products.find(product => product.id === selected.id);
+  const versions = selectedProduct ? orderedMarketVersions(selectedProduct.versions) : [];
+  const versionSelection: VersionSelection | undefined = selected && versions.length > 1 ? {
+    value: selected.key,
+    options: versions.map(version => ({
+      value: version.key,
+      label: `${version.version} · ${localVersion(version)
+        ? sourceMeta(version.view.source, version.view.origin).label + (modeOf(version.view) === "manage" ? " · " + t("Installed") : "")
+        : libraryName(version.library) + " · " + version.entry.sha256.replace("sha256:", "").slice(0, 12)}`,
+    })),
+    onChange: key => { const next = versions.find(version => version.key === key); if (next) setSelected(next); },
+  } : undefined;
 
   return (
     <>
@@ -299,10 +154,7 @@ export default function Marketplace() {
                       alignment="end"
                       items={[
                         { id: "refresh-libraries", label: t("Refresh all"), onClick: refreshLibraries },
-                        ...(hasCollapsedVersions || showAllVersions
-                          ? [{ id: "toggle-versions", label: showAllVersions ? t("Group versions by package") : t("Show all versions"), onClick: () => setShowAllVersions((prev) => !prev) }]
-                          : []),
-                        { id: "import-package", label: t("Install from URL or file"), onClick: () => { setImportSource(undefined); setImporting(true); } },
+                        { id: "import-package", label: t("Install from URL or file"), onClick: () => { setImporting(true); } },
                       ]}
                     />
                   </HStack>
@@ -421,15 +273,15 @@ export default function Marketplace() {
               {packages.status === "ready" && totalVisible === 0 && (
                 <EmptyState
                   headingLevel={2}
-                  title={!hasActiveFilter && rows.length + remoteEntries.length === 0 ? t("No package versions are available.") : t("No matches")}
-                  description={!hasActiveFilter && rows.length + remoteEntries.length === 0 ? t("Review versions, dependencies and their installation scope before adding them to this workspace.") : t("Try a different search.")}
+                  title={!hasActiveFilter && products.length === 0 ? t("No package versions are available.") : t("No matches")}
+                  description={!hasActiveFilter && products.length === 0 ? t("Review versions, dependencies and their installation scope before adding them to this workspace.") : t("Try a different search.")}
                   actions={
                     hasActiveFilter ? (
                       <Button label={t("Clear all")} variant="secondary" onClick={clearFilters} />
                     ) : (
                       <HStack gap={2} wrap="wrap">
                         <Button label={t("Manage library")} variant="primary" onClick={() => setManagingLibraries(true)} />
-                        <Button label={t("Install from URL or file")} variant="secondary" onClick={() => { setImportSource(undefined); setImporting(true); }} />
+                        <Button label={t("Install from URL or file")} variant="secondary" onClick={() => { setImporting(true); }} />
                       </HStack>
                     )
                   }
@@ -437,26 +289,8 @@ export default function Marketplace() {
               )}
               {packages.status !== "loading" && totalVisible > 0 && (
                 <Grid columns={{ minWidth: 320, repeat: "fit" }} gap={4} role="list">
-                  {filtered.map(({ view, otherVersions }) => (
-                    <PackageCard
-                      key={`${view.descriptor.id}@${view.descriptor.version}`}
-                      view={view}
-                      cover={coverFor(view)}
-                      otherVersions={otherVersions}
-                      onInspect={() => setSelected({ view, mode: modeOf(view) })}
-                      onAction={() => setSelected({ view, mode: modeOf(view) })}
-                    />
-                  ))}
-                  {filteredRemote.map(({ entry, libraryTitle, official, otherVersions }) => (
-                    <CatalogEntryCard
-                      key={`remote:${entry.id}@${entry.version}`}
-                      entry={entry}
-                      libraryTitle={libraryTitle}
-                      official={official}
-                      otherVersions={otherVersions}
-                      installed={installedById.get(entry.id)}
-                      onSelect={() => openRemoteImport(entry)}
-                    />
+                  {visible.map(({ product, candidate, status }) => (
+                    <PackageCard key={product.id} product={product} candidate={candidate} status={status} onSelect={() => setSelected(candidate)} />
                   ))}
                 </Grid>
               )}
@@ -467,28 +301,23 @@ export default function Marketplace() {
           </LayoutContent>
         }
       />
-      {selected && (
+      {selected && localVersion(selected) && (
         <PackageReview
+          key={selected.key}
           view={selected.view}
-          mode={selected.mode}
-          versions={selectedVersions}
-          onSelectVersion={(nextView) => setSelected({ view: nextView, mode: modeOf(nextView) })}
+          mode={modeOf(selected.view)}
+          versionSelection={versionSelection}
           close={() => setSelected(undefined)}
-          done={(installedIds) => {
-            setSelected(undefined);
-            finishInstall(installedIds);
-          }}
+          done={(installedIds) => { setSelected(undefined); finishInstall(installedIds); }}
         />
       )}
-      {importing && (
+      {(importing || (selected && !localVersion(selected))) && (
         <PackageImportWizard
-          initialSource={importSource}
-          onClose={() => { setImporting(false); setImportSource(undefined); }}
-          onDone={(installedIds) => {
-            setImporting(false);
-            setImportSource(undefined);
-            finishInstall(installedIds);
-          }}
+          key={selected?.key ?? "manual"}
+          initialSource={selected && !localVersion(selected) ? { url: selected.entry.url, sha256: selected.entry.sha256 } : undefined}
+          versionSelection={versionSelection}
+          onClose={() => { setImporting(false); setSelected(undefined); }}
+          onDone={(installedIds) => { setImporting(false); setSelected(undefined); finishInstall(installedIds); }}
         />
       )}
       {managingLibraries && (

@@ -10,7 +10,8 @@ import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { useState } from "react";
 import type { Api, Read } from "../host";
 import { t } from "../i18n";
-import { isOfficialPackageOrigin, kindLabel, kindPlace, sourceMeta } from "./PackageCard";
+import { kindLabel, kindPlace, sourceMeta } from "./PackageCard";
+import { isOfficialPackageOrigin } from "./packageMarket";
 import { comparePackageFields, RecordComparison } from "./RecordComparison";
 
 function changeColor(kind: string): "green" | "blue" | "red" | "gray" {

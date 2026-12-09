@@ -3,6 +3,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { FileInput } from "@astryxdesign/core/FileInput";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
+import { Selector } from "@astryxdesign/core/Selector";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
@@ -13,7 +14,7 @@ import { type Api, request, reread, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
 import { waitPackageReferences } from "../host/packageReadiness";
 import { FormWizard, type WizardStep } from "./FormWizard";
-import { isOfficialPackageOrigin } from "./PackageCard";
+import { isOfficialPackageOrigin, packageInstallIntent, type VersionSelection } from "./packageMarket";
 import { type DependencyResolution, type ResolvedDependency, resolvePackageDependencies } from "./packageDependencies";
 import { PackageReviewContent } from "./PackageReviewContent";
 
@@ -39,10 +40,12 @@ const styles = stylex.create({
 
 export function PackageImportWizard({
   initialSource,
+  versionSelection,
   onClose,
   onDone,
 }: {
   initialSource?: InitialPackageSource;
+  versionSelection?: VersionSelection;
   onClose: () => void;
   onDone: (installedIds?: string[]) => void;
 }) {
@@ -76,6 +79,9 @@ export function PackageImportWizard({
     return packages.data.find((entry) => entry.descriptor.id === preview.descriptor.id && entry.descriptor.version === preview.descriptor.version);
   }, [packages, preview]);
 
+  const intent = packageInstallIntent(importedView);
+  const targetAction = actions.find(action => action.schema === intent?.schema);
+  const alreadyInstalled = Boolean(importedView?.installed && importedView.installed.state !== "retired" && importedView.installed.version === preview?.descriptor.version);
   const projectName = namespace ?? importedView?.space ?? "";
   const namedProject = Boolean(importedView?.space) && !importedView?.installed;
   const id = preview?.descriptor.id ?? "";
@@ -270,7 +276,7 @@ export function PackageImportWizard({
 
   const installImported = async () => {
     if (!preview) return;
-    const action = importedView?.update ? upgradeAction : installAction;
+    const action = targetAction;
     if (!action && acceptedVersion !== `${id}@${version}`) return;
     setBusy(true);
     setError("");
@@ -294,22 +300,22 @@ export function PackageImportWizard({
 
   const onNext = () => {
     if (step === 0) void inspectSource();
-    else if (step === 1) void importCandidate();
+    else if (step === 1) { if (alreadyInstalled && !hasBlockingPrecheck) onDone(); else void importCandidate(); }
     else if (step === 2) setStep(3);
     else void installImported();
   };
 
   const canProceed =
     step === 0 ? (sourceMode === "file" ? Boolean(file) : Boolean(url.trim()))
-    : step === 1 ? Boolean(preview && importAction && !hasBlockingPrecheck && (!hasAutoDeps || canInstallDeps))
+    : step === 1 ? Boolean(preview && !hasBlockingPrecheck && (alreadyInstalled || (importAction && (!hasAutoDeps || canInstallDeps))))
     : step === 2 ? Boolean(importedView && review.status === "ready" && preparation.status !== "loading" && reviewProblems.length === 0 && (!namedProject || projectName.trim()))
-    : Boolean(preview && (acceptedVersion === `${id}@${version}` || (importedView?.update ? upgradeAction : installAction)));
+    : Boolean(preview && (acceptedVersion === `${id}@${version}` || targetAction));
 
   const primaryLabel =
     step === 0 ? t("Inspect package")
-    : step === 1 ? (hasAutoDeps ? t("Install dependencies and continue") : t("Add to library"))
+    : step === 1 ? (alreadyInstalled ? t("Manage installation") : hasAutoDeps ? t("Install dependencies and continue") : t("Add to library"))
     : step === 2 ? t("Continue")
-    : acceptedVersion === `${id}@${version}` ? t("Check readiness") : importedView?.update ? t("Upgrade package") : t("Install package");
+    : acceptedVersion === `${id}@${version}` ? t("Check readiness") : t(intent?.label ?? "Install package");
 
   return (
     <FormWizard
@@ -325,6 +331,7 @@ export function PackageImportWizard({
       busy={busy}
       error={error}
     >
+      {versionSelection && !imported && step < 2 && <Selector label={t("Version")} value={versionSelection.value} options={versionSelection.options} onChange={versionSelection.onChange} isDisabled={busy} />}
       {step === 0 && (
         <VStack gap={4}>
           <SegmentedControl label={t("Source")} value={sourceMode} onChange={(next) => { setSourceMode(next as SourceMode); setError(""); }}>

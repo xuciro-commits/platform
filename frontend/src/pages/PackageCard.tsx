@@ -19,6 +19,7 @@ import * as stylex from "@stylexjs/stylex";
 import type { Api } from "../host";
 import { t, useLocale } from "../i18n";
 import { iconOf } from "./icons";
+import { isOfficialPackageOrigin, type MarketVersion, type MarketProduct, type MarketStatus } from "./packageMarket";
 
 const styles = stylex.create({
   action: { flexShrink: 0 },
@@ -80,18 +81,6 @@ export function listingLabel(value: string) {
   return t(listingLabels[value] ?? value);
 }
 
-export function isOfficialPackageOrigin(origin?: string): boolean {
-  if (!origin || origin === "local-file") return false;
-  try {
-    const parsed = new URL(origin);
-    return parsed.protocol === "https:"
-      && (parsed.hostname === "github.com" || parsed.hostname.endsWith(".githubusercontent.com"))
-      && parsed.pathname.startsWith("/xuciro-commits/platform-packages/");
-  } catch {
-    return false;
-  }
-}
-
 export function sourceMeta(source: string, origin?: string): { label: string; color: "green" | "blue" | "purple" | "gray"; icon: typeof CheckBadgeIcon } {
   if (source === "index") return { label: t("Built-in index"), color: "green", icon: CheckBadgeIcon };
   if (source === "product") return { label: t("Product version"), color: "blue", icon: CubeIcon };
@@ -99,16 +88,6 @@ export function sourceMeta(source: string, origin?: string): { label: string; co
   if (source === "imported") return { label: t("Local library"), color: "purple", icon: ArchiveBoxIcon };
   if (source === "installed") return { label: t("Installed"), color: "green", icon: CheckBadgeIcon };
   return { label: t("Retained"), color: "gray", icon: ArchiveBoxIcon };
-}
-
-export function compareVersions(left: string, right: string) {
-  const a = left.split(/[^0-9]+/).filter(Boolean).map(Number);
-  const b = right.split(/[^0-9]+/).filter(Boolean).map(Number);
-  for (let index = 0; index < Math.max(a.length, b.length); index++) {
-    const diff = (a[index] ?? 0) - (b[index] ?? 0);
-    if (diff !== 0) return diff;
-  }
-  return left.localeCompare(right);
 }
 
 export function packageCounts(view: Api.PackageView) {
@@ -139,177 +118,73 @@ function PackageSummary({ cover, summary }: { cover?: string; summary: string })
 }
 
 export function PackageCard({
-  view,
-  cover,
-  otherVersions = 0,
-  onInspect,
-  onAction,
+  product,
+  candidate,
+  status,
+  onSelect,
 }: {
-  view: Api.PackageView;
-  cover?: string;
-  otherVersions?: number;
-  onInspect: () => void;
-  onAction: () => void;
+  product: MarketProduct;
+  candidate: MarketVersion;
+  status: MarketStatus;
+  onSelect: () => void;
 }) {
-  const { id, version, title, description } = view.descriptor;
-  const display = t(title || id);
-  const summary = description ? t(description) : `${display} (${id})`;
-  const source = sourceMeta(view.source, view.origin);
-  const counts = packageCounts(view);
-  const installed = view.installed;
+  const locale = useLocale();
+  const view = "view" in candidate ? candidate.view : undefined;
+  const entry = candidate.entry;
+  const descriptor = view?.descriptor ?? entry!;
+  const localized = !view && locale === "zh-CN" ? entry?.locales?.["zh-CN"] : undefined;
+  const { id, version, title, description } = descriptor;
+  const display = localized?.title || t(title || id);
+  const summary = localized?.description || (description ? t(description) : `${display} (${id})`);
+  const listing = entry?.listing;
+  const source = "view" in candidate
+    ? sourceMeta(candidate.view.source, candidate.view.origin)
+    : { label: candidate.library.builtin ? t("Official library") : (candidate.library.title || candidate.library.url), icon: candidate.library.builtin ? CheckBadgeIcon : CloudArrowDownIcon, color: candidate.library.builtin ? "green" : "gray" };
+  const kind = view?.kind ?? entry?.kind;
+  const icon = view ? packageIcon(view) : iconOf(listing?.icon, kind === "capability" ? PuzzlePieceIcon : CubeIcon);
+  const installed = product.installed;
   const retired = installed?.state === "retired";
-  const current = Boolean(installed && !retired && installed.version === version && !view.update && !view.downgrade && !view.rollback);
-  const actionLabel = current
-    ? t("Manage")
-    : view.update
-      ? t("Upgrade")
-      : retired && installed?.version === version
-        ? t("Reinstall")
-        : t("Install");
-  const icon = packageIcon(view);
-  const parts = [
+  const actionLabel = status === "updates" ? t("Upgrade") : status === "installed" ? t("Manage") : retired && installed?.version === version ? t("Reinstall") : t("Install");
+  const counts = view ? packageCounts(view) : undefined;
+  const parts = counts ? [
     counts.apps > 0 ? `${counts.apps} ${counts.apps === 1 ? t("app root") : t("app roots")}` : "",
     counts.plugins > 0 ? `${counts.plugins} ${counts.plugins === 1 ? t("plugin capability") : t("plugin capabilities")}` : "",
-  ].filter(Boolean);
-
+  ].filter(Boolean) : [];
+  const otherVersions = new Set(product.versions.map(v => v.version)).size - 1;
   return (
     <VStack role="listitem" height="100%">
-      <ClickableCard label={display} elevation="none" padding={4} height="100%" onClick={onInspect}>
+      <ClickableCard label={display} elevation="none" padding={4} height="100%" onClick={onSelect}>
         <VStack gap={3} height="100%">
           <HStack gap={3} vAlign="start">
-            <VStack xstyle={styles.iconBox}>
-              <Icon icon={icon} size="md" color="secondary" />
-            </VStack>
+            <VStack xstyle={styles.iconBox}><Icon icon={icon} size="md" color="secondary" /></VStack>
             <StackItem size="fill">
               <VStack gap={0.5}>
                 <Text type="body" weight="medium" maxLines={1}>{display}</Text>
                 <HStack gap={1.5} vAlign="center">
                   <Icon icon={source.icon} size="xsm" color={source.color === "green" ? "success" : "secondary"} />
                   <Text type="supporting" color="secondary" maxLines={1}>{source.label}</Text>
-                  {installed && !retired && (
-                    <>
-                      <StatusDot variant="success" label={t("Installed")} />
-                      <Text type="supporting" color="secondary" maxLines={1}>{installed.version}</Text>
-                    </>
-                  )}
-                  {retired && (
-                    <>
-                      <StatusDot variant="neutral" label={t("Retired")} />
-                      <Text type="supporting" color="secondary" maxLines={1}>{t("Retired")}</Text>
-                    </>
-                  )}
+                  {installed && !retired && <><StatusDot variant="success" label={t("Installed")} /><Text type="supporting" color="secondary" maxLines={1}>{installed.version}</Text></>}
+                  {retired && <><StatusDot variant="neutral" label={t("Retired")} /><Text type="supporting" color="secondary" maxLines={1}>{t("Retired")}</Text></>}
                 </HStack>
               </VStack>
             </StackItem>
-            <Button
-              label={actionLabel}
-              variant="secondary"
-              size="sm"
-              xstyle={styles.action}
-              onClick={onAction}
-            />
+            <Button label={actionLabel} variant="secondary" size="sm" xstyle={styles.action} onClick={onSelect} />
           </HStack>
-          <PackageSummary cover={cover} summary={summary} />
-          <StackItem size="fill" />
-          <HStack gap={2} vAlign="center" hAlign="between">
-            <HStack gap={1.5} vAlign="center" xstyle={styles.badgeGroup}>
-              {view.kind && <Token label={kindLabel(view.kind)} color="gray" size="sm" />}
-              {parts.length > 0 && (
-                <Text type="supporting" color="secondary" maxLines={1}>{parts.join(" · ")}</Text>
-              )}
-            </HStack>
-            <StackItem size="fill">
-              <VStack xstyle={styles.slugWrap}>
-                <Text type="supporting" color="secondary" hasTabularNumbers maxLines={1}>
-                  {id} · {version}{otherVersions > 0 ? ` (+${otherVersions})` : ""}
-                </Text>
-              </VStack>
-            </StackItem>
-          </HStack>
-        </VStack>
-      </ClickableCard>
-    </VStack>
-  );
-}
-
-export function CatalogEntryCard({
-  entry,
-  libraryTitle,
-  official = false,
-  otherVersions = 0,
-  installed,
-  onSelect,
-}: {
-  entry: Api.PackageCatalogEntry;
-  libraryTitle: string;
-  official?: boolean;
-  otherVersions?: number;
-  installed?: Api.InstalledPackage;
-  onSelect: () => void;
-}) {
-  const locale = useLocale();
-  const localized = locale === "zh-CN" ? entry.locales?.["zh-CN"] : undefined;
-  const display = localized?.title || t(entry.title || entry.id);
-  const summary = localized?.description || (entry.description ? t(entry.description) : `${display} (${entry.id})`);
-  const icon = iconOf(entry.listing?.icon, entry.kind === "capability" ? PuzzlePieceIcon : CubeIcon);
-  const cover = entry.listing?.cover;
-  const activeInstalled = installed && installed.state !== "retired" ? installed : undefined;
-  const upgradable = Boolean(activeInstalled && compareVersions(entry.version, activeInstalled.version) > 0);
-  const actionLabel = upgradable ? t("Upgrade") : t("Install");
-
-  return (
-    <VStack role="listitem" height="100%">
-      <ClickableCard label={display} elevation="none" padding={4} height="100%" onClick={onSelect}>
-        <VStack gap={3} height="100%">
-          <HStack gap={3} vAlign="start">
-            <VStack xstyle={styles.iconBox}>
-              <Icon icon={icon} size="md" color="secondary" />
-            </VStack>
-            <StackItem size="fill">
-              <VStack gap={0.5}>
-                <Text type="body" weight="medium" maxLines={1}>{display}</Text>
-                <HStack gap={1.5} vAlign="center">
-                  <Icon icon={official ? CheckBadgeIcon : CloudArrowDownIcon} size="xsm" color={official ? "accent" : "secondary"} />
-                  <Text type="supporting" color="secondary" maxLines={1}>{libraryTitle || t("Market library")}</Text>
-                  {activeInstalled && (
-                    <>
-                      <StatusDot variant="success" label={t("Installed")} />
-                      <Text type="supporting" color="secondary" maxLines={1}>{activeInstalled.version}</Text>
-                    </>
-                  )}
-                </HStack>
-              </VStack>
-            </StackItem>
-            <Button
-              label={actionLabel}
-              variant="secondary"
-              size="sm"
-              xstyle={styles.action}
-              onClick={onSelect}
-            />
-          </HStack>
-          <PackageSummary cover={cover} summary={summary} />
+          <PackageSummary cover={product.cover ?? listing?.cover} summary={summary} />
           <StackItem size="fill" />
           <VStack gap={2}>
-            {(entry.kind || entry.listing?.stage || (entry.listing?.industries?.length ?? 0) > 0 || (entry.listing?.domains?.length ?? 0) > 0) && (
-              <HStack gap={1.5} vAlign="center" wrap="wrap">
-                {entry.kind && <Token label={kindLabel(entry.kind)} color="gray" size="sm" />}
-                {entry.listing?.stage === "stable" && <Token label={t("Stable")} color="green" size="sm" />}
-                {entry.listing?.stage === "test" && <Token label={t("Test")} color="orange" size="sm" />}
-                {entry.listing?.stage === "preview" && <Token label={t("Preview")} color="blue" size="sm" />}
-                {[...(entry.listing?.industries ?? []), ...(entry.listing?.domains ?? [])].slice(0, 3).map((value) => (
-                  <Token key={value} label={listingLabel(value)} color="gray" size="sm" />
-                ))}
-              </HStack>
-            )}
+            <HStack gap={1.5} vAlign="center" wrap="wrap">
+              {kind && <Token label={kindLabel(kind)} color="gray" size="sm" />}
+              {listing?.stage === "stable" && <Token label={t("Stable")} color="green" size="sm" />}
+              {listing?.stage === "test" && <Token label={t("Test")} color="orange" size="sm" />}
+              {listing?.stage === "preview" && <Token label={t("Preview")} color="blue" size="sm" />}
+              {[...new Set([...(listing?.industries ?? []), ...(listing?.domains ?? listing?.capabilities ?? [])])].slice(0, 3).map(value => <Token key={value} label={listingLabel(value)} color="gray" size="sm" />)}
+              {parts.length > 0 && <Text type="supporting" color="secondary" maxLines={1}>{parts.join(" · ")}</Text>}
+            </HStack>
             <HStack gap={2} vAlign="center">
-              {entry.listing?.source?.relation === "redesign" && (
-                <Text type="supporting" color="secondary" maxLines={1}>{t("Redesigned after {app}").replace("{app}", entry.listing.source.app)}</Text>
-              )}
+              {listing?.source?.relation === "redesign" && <Text type="supporting" color="secondary" maxLines={1}>{t("Redesigned after {app}").replace("{app}", listing.source.app)}</Text>}
               <StackItem size="fill" />
-              <Text type="supporting" color="secondary" hasTabularNumbers maxLines={1}>
-                {entry.id} · {entry.version}{otherVersions > 0 ? ` (+${otherVersions})` : ""}
-              </Text>
+              <Text type="supporting" color="secondary" hasTabularNumbers maxLines={1}>{id} · {version}{otherVersions > 0 ? ` (+${otherVersions})` : ""}</Text>
             </HStack>
           </VStack>
         </VStack>

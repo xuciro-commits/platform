@@ -11,7 +11,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { type Api, request, reread, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
 import { waitPackageReferences } from "../host/packageReadiness";
-import { sourceMeta } from "./PackageCard";
+import { packageInstallIntent, type VersionSelection } from "./packageMarket";
 import { type DependencyResolution, filterResolvedDependencyProblems, resolvePackageDependencies } from "./packageDependencies";
 import { PackageReviewContent } from "./PackageReviewContent";
 
@@ -31,22 +31,6 @@ const styles = stylex.create({
   },
 });
 
-function versionOptionLabel(candidate: Api.PackageView): string {
-  const version = candidate.descriptor.version;
-  const tags: string[] = [];
-  if (candidate.installed && candidate.installed.state !== "retired" && candidate.installed.version === version) {
-    tags.push(t("Installed"));
-  } else if (candidate.update) {
-    tags.push(t("Upgrade"));
-  } else if (candidate.rollback) {
-    tags.push(t("Roll back"));
-  } else if (candidate.downgrade) {
-    tags.push(t("Downgrade"));
-  }
-  tags.push(sourceMeta(candidate.source, candidate.origin).label);
-  return `${version} · ${tags.join(" · ")}`;
-}
-
 async function inspectPackage(body: Api.PackageInspectRequest) {
   return request<Api.PackagePreview>("/v1/packages/inspect", { body });
 }
@@ -54,15 +38,13 @@ async function inspectPackage(body: Api.PackageInspectRequest) {
 export function PackageReview({
   view,
   mode,
-  versions,
-  onSelectVersion,
+  versionSelection,
   close,
   done,
 }: {
   view: Api.PackageView;
   mode: Mode;
-  versions?: Api.PackageView[];
-  onSelectVersion?: (next: Api.PackageView) => void;
+  versionSelection?: VersionSelection;
   close: () => void;
   done: (installedIds?: string[]) => void;
 }) {
@@ -124,8 +106,8 @@ export function PackageReview({
   const importAction = actions.find((action) => action.schema === "platform.package.import");
   const baseInstallAction = actions.find((action) => action.schema === "platform.package.install");
   const baseUpgradeAction = actions.find((action) => action.schema === "platform.package.upgrade");
-  const installSchema = view.rollback ? "platform.package.rollback" : view.update ? "platform.package.upgrade" : view.downgrade ? "platform.package.downgrade" : "platform.package.install";
-  const installAction = actions.find((action) => action.schema === installSchema);
+  const intent = packageInstallIntent(view);
+  const installAction = actions.find((action) => action.schema === intent?.schema);
   const drainAction = actions.find((action) => action.schema === "platform.package.drain");
   const retireAction = actions.find((action) => action.schema === "platform.package.retire");
 
@@ -188,15 +170,9 @@ export function PackageReview({
     || resolvingDeps
     || (mode === "install" && preparation.status === "loading");
   const state = installed?.state ?? "";
-  const primaryLabel = view.rollback
-    ? t("Roll back package")
-    : view.update
-      ? (hasAutoDeps ? t("Upgrade dependencies and continue") : t("Upgrade package"))
-      : view.downgrade
-        ? t("Downgrade package")
-        : retired && installed?.version === version
-          ? t("Reinstall package")
-          : (hasAutoDeps ? t("Install dependencies and continue") : t("Install package"));
+  const primaryLabel = hasAutoDeps && intent?.schema === "platform.package.upgrade" ? t("Upgrade dependencies and continue")
+    : hasAutoDeps && intent?.schema === "platform.package.install" ? t("Install dependencies and continue")
+    : t(intent?.label ?? "Manage installation");
 
   const run = async (action: Api.Action | undefined, payload: Record<string, unknown>) => {
     if (!action && !waiting) return;
@@ -260,20 +236,7 @@ export function PackageReview({
           content={
             <LayoutContent isScrollable padding={5}>
               <VStack gap={5}>
-                {versions && versions.length > 1 && onSelectVersion && (
-                  <Selector
-                    label={t("Version")}
-                    value={version}
-                    onChange={(nextVersion) => {
-                      const matched = versions.find((candidate) => candidate.descriptor.version === nextVersion);
-                      if (matched) onSelectVersion(matched);
-                    }}
-                    options={versions.map((candidate) => ({
-                      value: candidate.descriptor.version,
-                      label: versionOptionLabel(candidate),
-                    }))}
-                  />
-                )}
+                {versionSelection && <Selector label={t("Version")} value={versionSelection.value} options={versionSelection.options} onChange={versionSelection.onChange} isDisabled={busy} />}
                 {failure && <Banner status="error" title={t("Not done")} description={failure} />}
                 {progress && <Banner status="info" title={progress} />}
                 {busy && waiting && !progress && <Banner status="info" title={t("Preparing reference records…")} />}

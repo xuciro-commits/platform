@@ -10,15 +10,19 @@ test.describe.serial("library tenant", () => {
 test("library tenant: a remote catalog lists its package beside the built-in index, filters by its listing, and its entry installs after the digest is checked", async ({ page }) => {
   const { bytes, version } = input("production-provider");
   const sha256 = "sha256:" + createHash("sha256").update(bytes).digest("hex");
+  const oldBytes = JSON.stringify({ ...JSON.parse(bytes.toString()), version: "0.0.1" });
+  const oldSha256 = "sha256:" + createHash("sha256").update(oldBytes).digest("hex");
   const catalog = JSON.stringify({ version: 1, title: "Acme packages", packages: [
     { id: "application.production-provider", version, title: "Acme production", description: "CRM from the Acme library", url: "./crm.json", sha256,
       listing: { icon: "cube", cover: "./cover.svg", industries: ["general"], capabilities: ["sales"], keywords: ["pipeline"], stage: "preview", source: { ecosystem: "frappe", app: "crm", relation: "redesign" } } },
+    { id: "application.production-provider", version: "0.0.1", title: "Acme production historical", url: "./old.json", sha256: oldSha256, listing: { cover: "./cover.svg", stage: "preview" } },
     { id: "acme.demo", version: "1.0.0", title: "Acme demo", url: "./crm.json", sha256, listing: { capabilities: ["hr"], stage: "test" } },
     { id: "acme.demo", version: "0.9.0", title: "Acme demo", url: "./crm.json", sha256, listing: { capabilities: ["hr"], stage: "preview" } },
   ] });
   const server = createServer((request, response) => {
     if (request.url === "/catalog.json") response.writeHead(200, { "content-type": "application/json" }).end(catalog);
     else if (request.url === "/cover.svg") response.writeHead(200, { "content-type": "image/svg+xml" }).end('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="#336699"/></svg>');
+    else if (request.url === "/old.json") response.writeHead(200, { "content-type": "application/json" }).end(oldBytes);
     else if (request.url === "/crm.json") response.writeHead(200, { "content-type": "application/json" }).end(bytes);
     else response.writeHead(404).end();
   });
@@ -35,7 +39,7 @@ test("library tenant: a remote catalog lists its package beside the built-in ind
     await manager.getByRole("textbox", { name: /Library URL/ }).fill(address);
     await manager.getByRole("textbox", { name: /Library name/ }).fill("Acme packages");
     await manager.getByRole("button", { name: "Add library", exact: true }).click();
-    await expect(manager.getByText("3 packages", { exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(manager.getByText("4 packages", { exact: true })).toBeVisible({ timeout: 20_000 });
     await expect(manager.getByRole("button", { name: "Remove", exact: true })).toHaveCount(1);
     await manager.getByRole("button", { name: "Close", exact: true }).last().click();
 
@@ -86,7 +90,16 @@ test("library tenant: a remote catalog lists its package beside the built-in ind
     await expect(page.getByRole("listitem").filter({ hasText: "Production batch provider" })).toContainText(version);
     await open(page, "Delivery", "Marketplace");
     const installedCard = page.getByRole("listitem").filter({ hasText: "Production batch provider" }).filter({ hasText: `application.production-provider · ${version}` });
+    await expect(page.getByRole("listitem").filter({ hasText: /application\.production-provider · / })).toHaveCount(1);
+    await expect(installedCard.getByRole("button", { name: "Manage", exact: true })).toBeVisible();
     await expect.poll(() => installedCard.evaluate((el, url) => Array.from(el.querySelectorAll("*")).some(child => getComputedStyle(child).backgroundImage.includes(url)), address.replace("catalog.json", "cover.svg"))).toBe(true);
+    await installedCard.getByRole("button", { name: "Manage", exact: true }).click();
+    const review = page.getByRole("dialog", { name: /Manage installation/ });
+    await review.getByRole("combobox", { name: "Version", exact: true }).click();
+    await page.getByRole("option", { name: /^0\.0\.1 · Acme packages/ }).click();
+    await expect(wizard.getByText(address.replace("catalog.json", "old.json"), { exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(wizard.getByText(oldSha256, { exact: true })).toBeVisible();
+    await expect(wizard.getByRole("button", { name: "Add to library", exact: true })).toBeVisible();
 
   } finally {
     server.close();

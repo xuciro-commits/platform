@@ -1,5 +1,5 @@
 import { type Api, reasonOf } from "../host";
-import { compareVersions } from "./PackageCard";
+import { compareVersions } from "./packageMarket";
 
 export type ResolvedDependency = {
   requirement: string;
