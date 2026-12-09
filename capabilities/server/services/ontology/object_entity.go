@@ -2,6 +2,7 @@ package ontology
 
 import (
 	"encoding/json"
+	"fmt"
 	"platformserver/kernel/protocol"
 	"reflect"
 	"slices"
@@ -155,7 +156,20 @@ func validateObject(o Object, model any, env ObjectRuntimeEnvironment) func(plat
 			}
 		}
 	}
-	if o.Extends == "" && len(members) == 0 {
+	type filteredReference struct {
+		field     Field
+		condition *platform.FieldCondition
+		index     []int
+	}
+	var filters []filteredReference
+	for _, field := range o.Fields {
+		if field.RefWhere == nil {
+			continue
+		}
+		column, _ := typ.FieldByName(GoName(field.Name))
+		filters = append(filters, filteredReference{field, field.RefWhere, column.Index})
+	}
+	if o.Extends == "" && len(members) == 0 && len(filters) == 0 {
 		return nil
 	}
 	return func(c platform.Caller, record any) *platform.Error {
@@ -166,6 +180,23 @@ func validateObject(o Object, model any, env ObjectRuntimeEnvironment) func(plat
 					if _, found := env.Member(id); !found {
 						return &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_REFERENCE}
 					}
+				}
+			}
+		}
+		if !c.Replaying && len(filters) > 0 {
+			id := value.Field(0).Interface().(platform.Record).ID
+			prior, exists := c.RecordValue(typ, id)
+			for _, filter := range filters {
+				ref := value.FieldByIndex(filter.index).String()
+				if ref == "" || exists && reflect.ValueOf(prior).FieldByIndex(filter.index).String() == ref {
+					continue
+				}
+				raw, refusal := c.ReadRecord(filter.field.Ref, ref, time.Time{})
+				var target map[string]json.RawMessage
+				var candidate any
+				if refusal != nil || json.Unmarshal(raw, &target) != nil || json.Unmarshal(target[filter.condition.Field], &candidate) != nil || candidate == nil ||
+					!filter.condition.Holds(fmt.Sprint(candidate), c.Rules()) {
+					return c.RefuseFields([]platform.FieldIssue{{Code: "reference_filter", Path: []string{filter.field.Name}, Message: "The selected record does not meet the reference filter."}})
 				}
 			}
 		}

@@ -370,3 +370,52 @@ test("ontology: consistent resource scopes and grouping", async ({ page }) => {
   await page.getByRole("button", { name: "Resource catalog" }).click();
   await expect(page.getByRole("radio", { name: "Business resources" })).toBeChecked();
 });
+
+test("reference field editor converts an existing text field and filters the records it can select", async ({ page }) => {
+  await signIn(page);
+  const target = "sales.filteritem", source = "sales.filterorder";
+  await submit(page, "build.object.create", "build.object", target, {
+    name: "filteritem", project: "sales", title: "Filter item", plural: "Filter items", display: "title",
+    fields: [{ name: "title", title: "Name", type: "text", required: true, search: true },
+      { name: "kind", title: "Item kind", type: "choice", choices: "goods:Goods,service:Service", required: true }],
+  });
+  await submit(page, "build.object.publish", "build.object", target, {}, 1);
+  await submit(page, target + ".create", target, "GOOD", { title: "Reference eligible", kind: "goods" });
+  await submit(page, target + ".create", target, "BAD", { title: "Reference excluded", kind: "service" });
+  await submit(page, "build.object.create", "build.object", source, {
+    name: "filterorder", project: "sales", title: "Filter order", plural: "Filter orders", display: "title",
+    fields: [{ name: "title", title: "Title", type: "text", required: true },
+      { name: "material", title: "Material", type: "text" }],
+  });
+  await submit(page, "build.object.publish", "build.object", source, {}, 1);
+  await submit(page, source + ".create", source, "ORDER", { title: "Existing order" });
+  await open(page, "Ontology", "Object types");
+  await page.getByRole("link", { name: "Filter order", exact: true }).click();
+  await page.getByRole("row", { name: /material.*Material/ }).getByRole("button", { name: /Row actions/ }).click();
+  await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+  const form = page.getByRole("dialog");
+  await form.getByRole("combobox", { name: /^Type/ }).click();
+  await page.getByRole("option", { name: "reference", exact: true }).click();
+  await form.getByRole("combobox", { name: "Refers to" }).fill("Filter item");
+  await page.getByRole("option", { name: "Filter item", exact: true }).click();
+  await form.getByRole("combobox", { name: "Reference filter" }).click();
+  await page.getByRole("option", { name: "Item kind", exact: true }).click();
+  await form.getByRole("combobox", { name: "Values" }).click();
+  await page.getByRole("option", { name: "Goods", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(form).toBeHidden();
+  await expect(page.getByText("Unpublished changes", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  const publish = page.getByRole("dialog", { name: /Publish/ });
+  await publish.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(publish).toBeHidden();
+  await page.goto("/ontology/objects/" + source + "/ORDER");
+  await edit(page, "Material");
+  const choice = page.getByRole("combobox", { name: "Material", exact: true });
+  await choice.fill("Reference");
+  await expect(page.getByRole("option", { name: "Reference eligible", exact: true })).toBeVisible();
+  await expect(page.getByRole("option", { name: "Reference excluded", exact: true })).toHaveCount(0);
+  await page.getByRole("option", { name: "Reference eligible", exact: true }).click();
+  await expect(property(page, "Material")).toContainText("Reference eligible");
+});

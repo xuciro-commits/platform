@@ -25,18 +25,19 @@ type InstallDraft struct {
 }
 
 type InstallDependents struct {
-	App             string
-	Entity          platform.RecordType
-	Actions         []platform.Action
-	GeneratedPage   string
-	Engine          platform.RuleEngine
-	Definitions     []platform.Definition
-	Bindings        map[string]string
-	Provisions      func(provider string) []platform.Provision
-	ProjectPage     func(platform.Page) (platform.Page, error)
-	ApplicationPage func(platform.Application) platform.Page
-	QueryReferences func(platform.Page) []platform.AssetRef
-	Begin           func() InstallDraft
+	App                   string
+	Entity                platform.RecordType
+	Actions               []platform.Action
+	GeneratedPage         string
+	Engine                platform.RuleEngine
+	CheckReferenceChanges bool
+	Definitions           []platform.Definition
+	Bindings              map[string]string
+	Provisions            func(provider string) []platform.Provision
+	ProjectPage           func(platform.Page) (platform.Page, error)
+	ApplicationPage       func(platform.Application) platform.Page
+	QueryReferences       func(platform.Page) []platform.AssetRef
+	Begin                 func() InstallDraft
 }
 
 func (c InstallDependents) Validate() error {
@@ -57,6 +58,23 @@ func (c InstallDependents) Validate() error {
 	}
 	draft := c.Begin()
 	if current := draft.Records.Type(e.Type); current != nil && current.Info().Go != reflect.TypeOf(e.Model) {
+		if c.CheckReferenceChanges {
+			next, err := records.Describe(c.App, e, func(reflect.Type) string { return "" })
+			if err != nil {
+				return err
+			}
+			for _, field := range next.Fields {
+				old, exists := current.Info().Field(field.Name)
+				if !exists || field.Type != "reference" || old.Type == field.Type && old.Ref == field.Ref {
+					continue
+				}
+				for _, row := range current.Rows().All() {
+					if !row.Value.FieldByIndex(old.Index).IsZero() {
+						return fmt.Errorf("field %s.%s contains existing values; changing its reference needs an explicit migration", e.Type, field.Name)
+					}
+				}
+			}
+		}
 		current.SetRows(records.Index[*records.Row]{})
 	}
 	if err := draft.Install(); err != nil {

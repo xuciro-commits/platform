@@ -22,6 +22,30 @@ func ConstraintEntity(info platform.RecordTypeInfo) platform.RecordTypeInfo {
 }
 
 func CheckConstraints(info platform.RecordTypeInfo, lookup func(string) (platform.RecordTypeInfo, bool), transactionBoundary bool, engines ...platform.RuleEngine) error {
+	for _, field := range info.Fields {
+		condition := field.RefWhere
+		if condition == nil {
+			continue
+		}
+		target, known := lookup(field.Ref)
+		if field.Ref == info.Type {
+			target, known = info, true
+		}
+		if field.Type != "reference" || !known || field.Ref == "enterprise.element" {
+			return fmt.Errorf("%s.%s reference filter needs a known record target", info.Type, field.Name)
+		}
+		property, ok := target.Field(condition.Field)
+		if !ok || property.Provenance == "live" || property.When != nil || (property.Type != "choice" && property.Type != "boolean") {
+			return fmt.Errorf("%s.%s reference filter needs a stored choice or boolean property of %s", info.Type, field.Name, field.Ref)
+		}
+		allowed := property.Choices
+		if property.Type == "boolean" {
+			allowed = []string{"true", "false"}
+		}
+		if len(condition.In) == 0 || len(condition.In) > 64 || slices.ContainsFunc(condition.In, func(value string) bool { return !slices.Contains(allowed, value) }) {
+			return fmt.Errorf("%s.%s reference filter contains unavailable values", info.Type, field.Name)
+		}
+	}
 	if len(info.Constraints) > 64 {
 		return fmt.Errorf("object supports at most 64 constraints")
 	}

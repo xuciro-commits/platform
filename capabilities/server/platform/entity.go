@@ -275,6 +275,7 @@ type FieldInfo struct {
 	ChoiceTitles []string          `json:"choiceTitles,omitempty"`
 	Ref          string            `json:"ref,omitempty"`
 	RefType      string            `json:"refType,omitempty"`
+	RefWhere     *FieldCondition   `json:"refWhere,omitempty"`
 	Stereotype   string            `json:"stereotype,omitempty"`
 	Stereotypes  []string          `json:"stereotypes,omitempty"`
 	Inverse      string            `json:"inverse,omitempty"`

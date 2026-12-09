@@ -21,6 +21,7 @@ func (c Caller) ReadQueryVersion(app, name string, version int, inputs json.RawM
 	return nil, Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "Retained queries require the host read path")
 }
 
+// ReadRecord uses the current decision time when now is zero.
 func (c Caller) ReadRecord(typ, id string, now time.Time) (json.RawMessage, *Error) {
 	if c.rt != nil {
 		return c.rt.ReadRecord(c, typ, id, now)

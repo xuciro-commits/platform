@@ -57,7 +57,7 @@ const styles = stylex.create({
   scroll: { overflowX: "auto", maxWidth: "100%" },
 });
 const metadata = {
-  fields: { title: "Fields", add: "Add field", show: ["name", "title", "type", "group", "markings"], edit: ["name", "title", "type", "choices", "ref", "required", "search", "group", "aside", "when", "default", "formula"] },
+  fields: { title: "Fields", add: "Add field", show: ["name", "title", "type", "group", "markings"], edit: ["name", "title", "type", "choices", "ref", "refWhere", "refType", "inverse", "sourceType", "required", "search", "group", "aside", "when", "default", "formula"] },
   states: { title: "States", add: "Add state", show: ["name", "title", "tone"], edit: ["name", "title", "tone", "description"] },
   actions: { title: "Transitions", add: "Add transition", show: ["name", "title", fromStates, "to"], edit: ["name", "title", fromStates, "to", "description"] },
   access: { title: "Access", add: "Add access rule", show: ["role", "read", "create", "edit", "archive"], edit: ["role", "read", "create", "edit", "archive"] },
@@ -366,7 +366,16 @@ function DefinitionForm({ slot, row, field, fields, states, entities, subject, c
 }) {
   const [values, setValues] = useState(row);
   const [to, setTo] = useState(targetOf(row) ?? "");
-  const set = (name: string, value: unknown) => setValues((previous) => ({ ...previous, [name]: value }));
+  const set = (name: string, value: unknown) => setValues((previous) => {
+    const next = { ...previous, [name]: value };
+    if (slot === "fields" && name === "type" && value !== previous.type) {
+      for (const key of ["ref", "refWhere", "refType", "inverse", "stereotype", "stereotypes", "oneOf", "choices", "sourceType", "default"]) delete next[key];
+    }
+    if (slot === "fields" && name === "ref" && value !== previous.ref) {
+      for (const key of ["refWhere", "inverse", "stereotype", "stereotypes", "oneOf", "default"]) delete next[key];
+    }
+    return next;
+  });
   const columns = field.fields?.length ? field.fields : slot === "actions" ? [
     { name: "name", title: "Name", type: "text", required: true },
     { name: "title", title: "What people call it", type: "text", required: true },
@@ -382,14 +391,30 @@ function DefinitionForm({ slot, row, field, fields, states, entities, subject, c
   });
   const described = { fields: columns } as Api.EntityInfo;
   const expressions = useFieldExpressions(slot === "fields" ? fields : [], slot === "fields" ? values : {});
-  const written = ["ref", "when", "default", "formula"];
+  const written = ["ref", "refWhere", "refType", "inverse", "sourceType", "choices", "when", "default", "formula"];
   const stateOptions = states.flatMap((state) => state.name ? [{ value: state.name, label: t(state.title ?? state.name) }] : []);
-  const selectedType = entities.find((entity) => entity.type === values.ref);
+  const targetTypes = entities.some(entity => entity.type === subject) ? entities : [...entities, { type: subject, title: subject }];
+  const selectedType = targetTypes.find(entity => entity.type === values.ref);
+  const referenceFilter = values.refWhere as Api.FieldCondition | undefined;
+  const targetConditions = values.ref === subject ? conditionSources(fields, states) : (entities.find(entity => entity.type === values.ref)?.fields ?? [])
+    .filter(field => field.provenance !== "live" && !field.when)
+    .flatMap(field => {
+      const title = t(field.title);
+      if (field.type === "choice") return [{ name: field.name, title, values: (field.choices ?? []).map((value, i) => ({ value, label: t(field.choiceTitles?.[i] ?? value) })) }];
+      if (field.type === "boolean") return [{ name: field.name, title, values: [{ value: "true", label: t("Yes") }, { value: "false", label: t("No") }] }];
+      return [];
+    });
+  const changingShape = slot === "fields" && Boolean(row.name) && (values.type !== row.type || values.ref !== row.ref);
   const missing = !values.name || !values.title || (slot === "fields" && (!values.type || values.type === "reference" && !values.ref)) ||
     (slot === "actions" && (!values.from?.length || !to));
   const apply = () => {
     const next = { ...values };
-    if (slot === "fields" && next.type !== "reference") delete next.ref;
+    if (slot === "fields") {
+      if (next.type !== "reference") for (const key of ["ref", "refWhere", "inverse", "stereotype", "stereotypes", "oneOf"]) delete next[key];
+      if (next.type !== "choice") delete next.choices;
+      if (next.type !== "text") delete next.refType;
+      if (next.type !== "text" && next.type !== "longtext") delete next.sourceType;
+    }
     if (next.markings && (!next.markings.level || next.markings.level === "internal") && !next.markings.compartments?.length) delete next.markings;
     if (slot === "actions" && to !== targetOf(row)) {
       next.transaction = {
@@ -410,15 +435,35 @@ function DefinitionForm({ slot, row, field, fields, states, entities, subject, c
             {inputs.filter((parameter) => !written.includes(parameter.name)).map((parameter) => (
               <ParameterInput key={parameter.name} parameter={parameter} described={described} value={values[parameter.name]} onChange={(value) => set(parameter.name, value)} />
             ))}
+            {changingShape && <Banner status="warning" title={t("Field type or reference target changed")} description={t("This changes the draft only. Publishing checks existing records and dependencies; populated fields need an explicit migration.")} />}
+            {slot === "fields" && values.type === "choice" && (
+              <ParameterInput parameter={{ name: "choices", type: "string", description: label("choices") }} described={described} value={values.choices} onChange={value => set("choices", value)} />
+            )}
             {slot === "fields" && values.type === "reference" && (
               <Typeahead label={t("Refers to")} isRequired hasEntriesOnFocus debounceMs={0}
                 value={typeof values.ref === "string" && values.ref ? { id: values.ref, label: selectedType?.title ?? values.ref } : null}
                 onChange={(next) => set("ref", next?.id ?? "")}
                 searchSource={{
-                  bootstrap: () => entities.slice(0, 50).map((entity) => ({ id: entity.type, label: t(entity.title) })),
-                  search: (query) => entities.filter((entity) => `${entity.title} ${entity.type}`.toLowerCase().includes(query.toLowerCase()))
+                  bootstrap: () => targetTypes.slice(0, 50).map((entity) => ({ id: entity.type, label: t(entity.title) })),
+                  search: (query) => targetTypes.filter((entity) => `${entity.title} ${entity.type}`.toLowerCase().includes(query.toLowerCase()))
                     .map((entity) => ({ id: entity.type, label: t(entity.title) })),
                 }} />
+            )}
+            {slot === "fields" && values.type === "reference" && selectedType && selectedType.type !== "enterprise.element" && (
+              <>
+                <ConditionBuilder key={String(values.ref)} label={t("Reference filter")} value={referenceFilter ? referenceFilter.field + "=" + referenceFilter.in.join(",") : ""}
+                  sources={targetConditions} onChange={value => { const [field, allowed] = value.split("="); set("refWhere", field && allowed ? { field, in: allowed.split(",") } : undefined); }} />
+                <Text type="supporting" color="secondary">{t("Only matching records can be selected and submitted.")}</Text>
+                <ParameterInput parameter={{ name: "inverse", type: "string", description: label("inverse") }} described={described} value={values.inverse} onChange={value => set("inverse", value)} />
+              </>
+            )}
+            {slot === "fields" && (values.type === "text" || values.type === "longtext") && (
+              <Selector label={t("Text source")} hasClear value={typeof values.sourceType === "string" ? values.sourceType : null}
+                options={["user-input", "external-input", "record", "generated"].map(value => ({ value, label: t(value) }))} onChange={value => set("sourceType", value ?? "")} />
+            )}
+            {slot === "fields" && values.type === "text" && (
+              <Selector label={t("Target type field")} hasClear value={typeof values.refType === "string" ? values.refType : null}
+                options={fields.filter(field => field.name !== values.name && (field.type === "text" || field.type === "choice")).map(field => ({ value: String(field.name), label: t(String(field.title ?? field.name)) }))} onChange={value => set("refType", value ?? "")} />
             )}
             {slot === "fields" && inputs.some((parameter) => parameter.name === "when") && (
               <ConditionBuilder label={label("when")} value={typeof values.when === "string" ? values.when : ""}

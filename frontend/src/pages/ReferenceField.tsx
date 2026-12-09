@@ -40,6 +40,7 @@ type ReferenceInputProps = {
   status?: InputStatus;
   stereotypes?: string[];
   allowCreate?: boolean;
+  filter?: Api.FieldCondition;
   onNameChange?: (label: string) => void;
   onChange: (value: string) => void;
 };
@@ -48,7 +49,8 @@ export function ReferenceInput(props: ReferenceInputProps) {
   return props.type === elementType ? <ElementInput {...props} /> : <RecordReferenceInput {...props} />;
 }
 
-function RecordReferenceInput({ type, id, name, label, description, required, focused, labelHidden, status, onNameChange, onChange, control, allowCreate = true }: ReferenceInputProps) {
+function RecordReferenceInput({ type, id, name, label, description, required, focused, labelHidden, status, onNameChange, onChange, control, filter, allowCreate: requestedCreate = true }: ReferenceInputProps) {
+  const allowCreate = requestedCreate && !filter;
   const CreateReference = useReferenceCreation();
   const [picked, setPicked] = useState<Reference>();
   const [creating, setCreating] = useState<string | false>(false);
@@ -58,6 +60,8 @@ function RecordReferenceInput({ type, id, name, label, description, required, fo
   const actions = useRead<Api.Action[]>("/v1/actions");
   const target = types.status === "ready" ? types.data.find((item) => item.type === type) : undefined;
   const create = allowCreate && actions.status === "ready" ? canCreate(actions.data, type) : undefined;
+  const property = target?.fields.find(field => field.name === filter?.field);
+  const filterDomain = filter ? JSON.stringify([[filter.field, "in", filter.in.map(value => property?.type === "boolean" ? value === "true" : value)]]) : "";
   const display = target?.display;
   const displayRef = useRef(display);
   displayRef.current = display;
@@ -70,12 +74,13 @@ function RecordReferenceInput({ type, id, name, label, description, required, fo
     const cache = new Map<string, Reference>();
     const withCreate = (items: Reference[], labelText: string) => labelText ? [...items, { id: createOption, label: labelText }] : items;
     const find = async (query: string, context?: SearchContext<Reference>) => {
+      if (filter && !property) return [];
       const needle = query.toLocaleLowerCase();
       const shownFirst = [...cache.values()].filter((item) => item.label.toLocaleLowerCase().includes(needle));
-      if (shownFirst.length > 0) context?.update(withCreate(shownFirst, createLabelRef.current));
+      if (!filter && shownFirst.length > 0) context?.update(withCreate(shownFirst, createLabelRef.current));
       try {
         const [answer, described, catalog] = await Promise.all([
-          request<Api.RecordPage>(`/v1/records/${encodeURIComponent(type)}?${new URLSearchParams(query ? { search: query, limit: "9" } : { limit: "9" })}`),
+          request<Api.RecordPage>(`/v1/records/${encodeURIComponent(type)}?${new URLSearchParams({ ...(query ? { search: query } : {}), limit: "9", ...(filterDomain ? { domain: filterDomain } : {}) })}`),
           displayRef.current && (!allowCreate || createLabelRef.current) ? undefined : request<Api.EntityInfo[]>("/v1/entities"),
           !allowCreate || createLabelRef.current ? undefined : request<Api.Action[]>("/v1/actions"),
         ]);
@@ -89,7 +94,7 @@ function RecordReferenceInput({ type, id, name, label, description, required, fo
           label: shown(plain(field ? row[field] : row.id)) || String(row.id),
         }));
         for (const item of found) cache.set(item.id, item);
-        const combined = context ? [...shownFirst, ...found.filter((item) => !shownFirst.some((early) => early.id === item.id))] : found;
+        const combined = context && !filter ? [...shownFirst, ...found.filter((item) => !shownFirst.some((early) => early.id === item.id))] : found;
         return withCreate(combined.slice(0, 9), resolvedCreate);
       } catch {
         setSearchFailed(true);
@@ -97,7 +102,7 @@ function RecordReferenceInput({ type, id, name, label, description, required, fo
       }
     };
     return { bootstrap: async () => { const rows = await find(""); return lastQueryRef.current ? [] : rows; }, search: find };
-  }, [type, allowCreate]);
+  }, [type, allowCreate, filterDomain, Boolean(property)]);
   const selection = id ? { id, label: name ?? (picked?.id === id ? picked.label : known || id) } : null;
   const handleCreated = async (createdId: string) => {
     const fallbackLabel = (typeof creating === "string" && creating) || lastQueryRef.current || createdId;
@@ -188,7 +193,7 @@ export function OneOfInput({ title, members, values, names, status, onChange }: 
         <SegmentedControl label={title} size="sm" value={active.name} onChange={setPicked}>
           {members.map((member) => <SegmentedControlItem key={member.name} value={member.name} label={t(member.title)} />)}
         </SegmentedControl>
-        <ReferenceInput key={active.name} type={String(active.ref)} id={String(values[active.name] ?? "")} name={names?.[active.name]} label={t(active.title)} labelHidden
+        <ReferenceInput key={active.name} type={String(active.ref)} filter={active.refWhere} id={String(values[active.name] ?? "")} name={names?.[active.name]} label={t(active.title)} labelHidden
           stereotypes={stereotypesOf(active)} status={status} onChange={(next) => onChange(active.name, next)} />
       </VStack>
     </Field>

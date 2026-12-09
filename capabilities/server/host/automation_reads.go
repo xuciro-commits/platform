@@ -36,9 +36,15 @@ func (d *stagedDecision) ReadQueryVersion(c platform.Caller, app, name string, v
 	return d.tenant.queryReads(d.Records).QueryVersion(c, app, name, version, inputs, now)
 }
 func (r runtime) ReadRecord(c platform.Caller, typ, id string, now time.Time) (json.RawMessage, *platform.Error) {
+	if now.IsZero() {
+		now = time.Now()
+	}
 	return r.t.objectOwner(r.t.Projection).ReadRecordFrom(r.t.Projection, c, typ, id, now)
 }
 func (d *stagedDecision) ReadRecord(c platform.Caller, typ, id string, now time.Time) (json.RawMessage, *platform.Error) {
+	if now.IsZero() {
+		now = d.At
+	}
 	return d.tenant.objectOwner(d.Records).ReadRecordFrom(d.Records, c, typ, id, now)
 }
 

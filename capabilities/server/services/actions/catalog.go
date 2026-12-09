@@ -88,6 +88,7 @@ func describeInputReferences(payload []platform.Field, fields []platform.FieldIn
 		field := fields[fieldIndex]
 		if field.Type == "reference" {
 			out[i].Ref = field.Ref
+			out[i].RefWhere = field.RefWhere
 		}
 		if field.RefType != "" && slices.ContainsFunc(payload, func(p platform.Field) bool { return p.Name == field.RefType }) {
 			out[i].RefType = field.RefType

@@ -249,6 +249,11 @@ func describeFields(e Entity, t reflect.Type, from int, typeOf func(reflect.Type
 		f.Aside = sf.Tag.Get("rail") == "true"
 		f.OneOf = sf.Tag.Get("oneof")
 		f.RefType = sf.Tag.Get("refType")
+		if raw := sf.Tag.Get("refWhere"); raw != "" {
+			if err := json.Unmarshal([]byte(raw), &f.RefWhere); err != nil {
+				return nil, fmt.Errorf("%s.%s reference filter: %w", e.Type, name, err)
+			}
+		}
 		if roles := sf.Tag.Get("read"); roles != "" {
 			f.Read = strings.Split(roles, ",")
 		}

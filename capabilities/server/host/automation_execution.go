@@ -158,6 +158,9 @@ func (r *flowExecutionRuntime) mayRead(c platform.Caller, typ, id string, at tim
 }
 
 func (r *flowExecutionRuntime) ReadRecord(c platform.Caller, typ, id string, at time.Time) (output json.RawMessage, refusal *platform.Error) {
+	if at.IsZero() {
+		at = r.At
+	}
 	defer automation.RecoverRetained(r.FailDecision, &refusal)
 	if refusal := r.mayRead(c, typ, id, at); refusal != nil {
 		return nil, refusal

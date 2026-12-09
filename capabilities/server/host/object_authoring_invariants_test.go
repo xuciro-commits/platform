@@ -215,3 +215,48 @@ func TestInvariantK26ProjectRolesActOnlyInTheirProject(t *testing.T) {
 		t.Fatalf("replay differs in %v", differing)
 	}
 }
+
+func TestInvariantK23ReferenceFieldConversionAndSelectionFilter(t *testing.T) {
+	live := newInvariantTenant(t, "invariant-reference-filter")
+	const target, source = "invariantproject.material", "invariantproject.order"
+	material := invariantObject("material", "Material")
+	material["fields"] = []ontology.Field{{Name: "note", Title: "Name", Type: "text"}, {Name: "kind", Title: "Kind", Type: "choice", Choices: "goods,service"}}
+	live.accept(t, "build.object.create", build.ObjectType, "MATERIAL", material)
+	live.accept(t, "build.object.publish", build.ObjectType, "MATERIAL", nil)
+	live.accept(t, target+".create", target, "GOODS", map[string]any{"note": "Goods", "kind": "goods"})
+	live.accept(t, target+".create", target, "SERVICE", map[string]any{"note": "Service", "kind": "service"})
+	order := invariantObject("order", "Order")
+	order["fields"] = []ontology.Field{{Name: "note", Title: "Note", Type: "text"}, {Name: "material", Title: "Material", Type: "text"}}
+	live.accept(t, "build.object.create", build.ObjectType, "ORDER", order)
+	live.accept(t, "build.object.publish", build.ObjectType, "ORDER", nil)
+	live.accept(t, source+".create", source, "OLD", map[string]any{"note": "Existing", "material": "a legacy code"})
+	fields := []ontology.Field{{Name: "note", Title: "Note", Type: "text"}, {Name: "material", Title: "Material", Type: "reference", Ref: target, RefWhere: &platform.FieldCondition{Field: "kind", In: []string{"goods"}}}}
+	live.accept(t, "build.object.edit", build.ObjectType, "ORDER", map[string]any{"fields": fields})
+	if _, refusal := live.Submit(live.member(t), live.submission("build.object.publish", build.ObjectType, "ORDER", nil), invariantClock); refusal == nil {
+		t.Fatal("populated text silently converted to a reference")
+	}
+	live.accept(t, source+".edit", source, "OLD", map[string]any{"material": ""})
+	live.accept(t, "build.object.publish", build.ObjectType, "ORDER", nil)
+	request := live.submission(source+".edit", source, "OLD", map[string]any{"material": "GOODS"})
+	if _, err := live.decisionDefinition(build.ID, request, live.releases.Active()); err != nil {
+		t.Fatalf("decision definition: %v", err)
+	}
+	live.accept(t, source+".edit", source, "OLD", map[string]any{"material": "GOODS"})
+	for _, id := range []string{"SERVICE", "MISSING"} {
+		if _, refusal := live.Submit(live.member(t), live.submission(source+".edit", source, "OLD", map[string]any{"material": id}), invariantClock); refusal == nil {
+			t.Fatalf("forbidden reference accepted: %s", id)
+		}
+		if _, refusal := live.Submit(live.member(t), live.submission(source+".create", source, "BAD-"+id, map[string]any{"material": id}), invariantClock); refusal == nil {
+			t.Fatalf("forbidden new reference accepted: %s", id)
+		}
+	}
+	// Existing accepted references remain historical facts when the target changes.
+	live.accept(t, target+".edit", target, "GOODS", map[string]any{"kind": "service"})
+	live.accept(t, source+".edit", source, "OLD", map[string]any{"note": "Updated without reselecting"})
+	if _, refusal := live.Submit(live.member(t), live.submission(source+".create", source, "BAD-STALE", map[string]any{"material": "GOODS"}), invariantClock); refusal == nil {
+		t.Fatal("new selection of no-longer-matching record accepted")
+	}
+	if diff := differingTypes(live.recordImage(t), live.restore(t, live.entries).recordImage(t)); len(diff) > 0 {
+		t.Fatalf("replay differs: %v", diff)
+	}
+}

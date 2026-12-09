@@ -114,6 +114,9 @@ func CompileObjectShape(o Object, app, builderRole string) platform.RecordType {
 				tag += fmt.Sprintf(` oneof:%q`, f.OneOf)
 			}
 		}
+		if f.RefWhere != nil {
+			tag += fmt.Sprintf(` refWhere:%q`, platform.Raw(f.RefWhere))
+		}
 		if f.RefType != "" {
 			tag += fmt.Sprintf(` refType:%q`, f.RefType)
 		}
