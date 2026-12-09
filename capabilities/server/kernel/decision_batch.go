@@ -296,10 +296,8 @@ func (d *Decision) InputDecision(src ResultSources, app, name string, m platform
 	if src.Controlled || len(d.Intents) > 0 || len(d.Observations) > 0 || len(d.Allocated) > 0 || len(d.OperationCancels) > 0 {
 		return nil, fmt.Errorf("connector input contains effects without a decision")
 	}
-	for ledger, staged := range d.Logs {
-		if !proto.Equal(ledger.LastAccepted(src.Tenant), staged.Last(src.Tenant)) {
-			return nil, fmt.Errorf("connector input contains an unpublished decision")
-		}
+	if d.hasUnpublishedDecision(src.Tenant) {
+		return nil, fmt.Errorf("connector input contains an unpublished decision")
 	}
 	plan, err := d.ChangePlan(src.Control)
 	if err != nil {

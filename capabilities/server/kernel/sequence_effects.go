@@ -80,7 +80,7 @@ func (s *Sequence) ApplyEffectResult(raw []byte, h EffectApply) (acceptedformat.
 func (d *Decision) EffectDecision(src ResultSources, result *acceptedformat.Effect, app string, at time.Time) error {
 	var err error
 	if len(d.Events) == 0 && (len(d.Observations) > 0 || len(d.Allocated) > 0 ||
-		len(d.Logs) > 0 || src.Pending) {
+		d.hasUnpublishedDecision(src.Tenant) || src.Pending) {
 		err = fmt.Errorf("effect answer has unrepresented changes")
 	} else {
 		eventRows := map[string]bool{}

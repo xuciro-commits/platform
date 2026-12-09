@@ -134,7 +134,7 @@ func (d *Decision) WorkDecision(src ResultSources, result *acceptedformat.Work, 
 		}
 		result.Authorizations = extra
 	} else if d.Records.WriteCount() > 0 || d.Failure != nil || src.Pending ||
-		len(d.Observations) > 0 || len(d.Allocated) > 0 || len(d.Logs) > 0 || len(d.OperationCancels) > 0 {
+		len(d.Observations) > 0 || len(d.Allocated) > 0 || d.hasUnpublishedDecision(src.Tenant) || len(d.OperationCancels) > 0 {
 		return fmt.Errorf("work has effects without a decision")
 	} else {
 		plan, err := d.ChangePlan(src.Control)
@@ -190,4 +190,13 @@ func SealWork(result acceptedformat.Work) ([]byte, error) {
 		return nil, err
 	}
 	return raw, nil
+}
+
+func (d *Decision) hasUnpublishedDecision(tenant string) bool {
+	for ledger, staged := range d.Logs {
+		if ledger == nil || staged == nil || !proto.Equal(ledger.LastAccepted(tenant), staged.Last(tenant)) {
+			return true
+		}
+	}
+	return false
 }

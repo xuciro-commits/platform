@@ -153,39 +153,8 @@ func (t *Tenant) DispatchTargets(member platform.Member, id string, at time.Time
 
 func (t *Tenant) WriteView(kind string, m platform.Member, lang string, w http.ResponseWriter, r *http.Request) error {
 	m = t.authorizationMember(m)
-	cacheKind := kind
-	var assetKind platform.AssetKind
-	if kind == "definitions" {
-		assetKind = platform.AssetKind(r.URL.Query().Get("kind"))
-		if assetKind != "" {
-			if err := (platform.AssetRef{App: "build", Kind: assetKind, Name: "definition"}).Check(); err != nil {
-				http.Error(w, "Unknown asset kind", http.StatusBadRequest)
-				return nil
-			}
-			cacheKind += ":" + string(assetKind)
-		}
-	}
-	return t.viewCache().WriteView(t.viewEpoch(), t.surfaceRights(m, kind == "definitions"), cacheKind, lang, w, r, func() (any, error) {
-		switch kind {
-		case "entities":
-			return t.Entities(m), nil
-		case "catalog":
-			return t.Catalog(m), nil
-		case "definitions":
-			definitions, err := t.DefinitionsFor(m)
-			if err != nil || assetKind == "" {
-				return definitions, err
-			}
-			selected := make([]platform.Definition, 0)
-			for _, definition := range definitions {
-				if definition.Ref.Kind == assetKind {
-					selected = append(selected, definition)
-				}
-			}
-			return selected, nil
-		}
-		return nil, nil
-	}, t.i18n.Translate)
+	return t.viewCache().WriteNamedView(t.viewEpoch(), t.surfaceRights(m, kind == "definitions"), kind, lang, w, r,
+		func() any { return t.Entities(m) }, func() any { return t.Catalog(m) }, func() ([]platform.Definition, error) { return t.DefinitionsFor(m) }, t.i18n.Translate)
 }
 
 func (h *Host) routesApplications(rt *routes) {

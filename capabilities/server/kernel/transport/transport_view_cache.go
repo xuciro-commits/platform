@@ -536,3 +536,43 @@ func AnswerLookup[T any](w http.ResponseWriter, status int, value *T, err error,
 	}
 	AnswerOr(w, status, value, err)
 }
+
+func (c *ViewCache) WriteNamedView(
+	gen uint64, key, kind, lang string, w http.ResponseWriter, r *http.Request,
+	entities func() any, catalog func() any, definitions func() ([]platform.Definition, error),
+	translate func(any, string) any,
+) error {
+	cacheKind := kind
+	var assetKind platform.AssetKind
+	if kind == "definitions" {
+		assetKind = platform.AssetKind(r.URL.Query().Get("kind"))
+		if assetKind != "" {
+			if err := (platform.AssetRef{App: "build", Kind: assetKind, Name: "definition"}).Check(); err != nil {
+				http.Error(w, "Unknown asset kind", http.StatusBadRequest)
+				return nil
+			}
+			cacheKind += ":" + string(assetKind)
+		}
+	}
+	return c.WriteView(gen, key, cacheKind, lang, w, r, func() (any, error) {
+		switch kind {
+		case "entities":
+			return entities(), nil
+		case "catalog":
+			return catalog(), nil
+		case "definitions":
+			items, err := definitions()
+			if err != nil || assetKind == "" {
+				return items, err
+			}
+			selected := make([]platform.Definition, 0)
+			for _, item := range items {
+				if item.Ref.Kind == assetKind {
+					selected = append(selected, item)
+				}
+			}
+			return selected, nil
+		}
+		return nil, nil
+	}, translate)
+}

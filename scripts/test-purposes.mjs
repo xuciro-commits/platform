@@ -244,6 +244,12 @@ WriteAtomicConcurrent|并发原子文件写入无临时文件碰撞且落盘内�
 K72GroupDirectScheduledAttachmentsAndUnreadOverride|多人临时群聊资料与踢人、定时消息队列附件保留、跨会话转发、撤回权限回收及手动未读覆盖
 K9PackageUpgradeRemovedObjectAndLocalizedReview|产品包升降版移除内部对象不被自身派生标准动作误阻断且卸载审阅按语言本地化
 RebindPreservesUnderscoreOwnedObjectReferences|产品包命名空间重绑定保留带下划线自有对象引用且不截断类型名
+ManualTextReleaseGate|产品包发行基线门禁拦截未声明输入来源的新增可写文本字段并放行存量基线
+ManualActionReleaseGate|显式动作文本参数同样受发行基线输入来源门禁约束且兼容已发布存量参数
+ManualInputGateRetainsDeclaredReferences|输入治理门禁禁止通过只读角色或移除静态引用与枚举声明将结构化输入降级为自由文本
+K23ReferenceFieldConversionAndSelectionFilter|字段设计器支持引用改型与多条件同时满足过滤校验并保护既有非空字段与历史重放一致性
+DiscoveryPreservesReferenceSemanticsWithoutMutatingAcceptedPayload|动作目录与MCP输入描述暴露获授权引用与动态溯源元数据且不改动已接受动作负载版本
+WorkDecisionAllowsIdempotentForkedLog|工作结算放行幂等重放产生的未推进分叉日志并继续拦截无事件发布的未提交日志变更
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };
