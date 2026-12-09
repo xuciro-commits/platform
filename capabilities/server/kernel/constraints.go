@@ -181,6 +181,9 @@ func (k ConstraintCheck) check(c platform.Caller, info platform.RecordTypeInfo, 
 }
 
 func (k ConstraintCheck) Record(c platform.Caller, info platform.RecordTypeInfo, after, before *records.Row) *platform.Error {
+	if after != nil && records.Header(after.Value).Archived {
+		return nil
+	}
 	for _, rule := range info.Constraints {
 		if rule.Level == "txn" {
 			continue
@@ -214,7 +217,7 @@ func (k ConstraintCheck) Final() *platform.Error {
 		scanAll := false
 		for i, rule := range info.Constraints {
 			plans[i] = k.readPlan(info, rule)
-			if !(!plans[i].unknown && (plans[i].local || rule.Kind == "unique" && rule.Reads == nil)) && k.ruleMayDependOnWrites(info, rule, plans[i], refs) {
+			if info.Ledger == nil && !(!plans[i].unknown && (plans[i].local || rule.Kind == "unique" && rule.Reads == nil)) && k.ruleMayDependOnWrites(info, rule, plans[i], refs) {
 				ruleDepends[i] = true
 				scanAll = true
 			}
@@ -262,9 +265,15 @@ func (k ConstraintCheck) Final() *platform.Error {
 				}
 				return row
 			}
+			if r := ensureRow(); r == nil || records.Header(r.Value).Archived {
+				continue
+			}
 			for i, rule := range info.Constraints {
 				write, touched := k.Writes[ref]
 				if !touched {
+					if info.Ledger != nil {
+						continue
+					}
 					if !ruleDepends[i] && !(rule.Kind == "unique" && rule.Reads == nil && rule.Scope != "" && rule.Scope != "tenant") {
 						continue
 					}

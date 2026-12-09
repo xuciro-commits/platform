@@ -278,13 +278,12 @@ func (t *Tenant) stageEffectAnswer(draft *stagedDecision, x platform.Effect, out
 }
 
 func (d *stagedDecision) finishStaged(at time.Time) *platform.Error {
-	if d.Failure != nil {
-		return d.Failure
+	for _, step := range []func() *platform.Error{func() *platform.Error { return d.Failure }, func() *platform.Error { return d.answerRequests(at) }, d.stageObservers, d.CheckFinalConstraints} {
+		if err := step(); err != nil {
+			return err
+		}
 	}
-	if err := d.answerRequests(at); err != nil {
-		return err
-	}
-	return d.stageObservers()
+	return nil
 }
 
 func (d *stagedDecision) answerRequests(now time.Time) *platform.Error {
