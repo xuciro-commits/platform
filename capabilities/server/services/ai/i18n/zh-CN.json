@@ -29,5 +29,13 @@
   "Choose which accepted fields may become training candidates, for how long, and by what quality rule.": "选择哪些已接受字段可成为训练候选、保留多久以及适用的质量规则。",
   "Withdraw a candidate from every later export.": "将候选从之后的所有导出中撤回。",
   "A person configures AI providers, models and limits": "AI 供应商、模型与限额由人配置",
-  "A person configures AI training and reviews candidates": "AI 训练策略与候选样本由人配置和审阅"
+  "A person configures AI training and reviews candidates": "AI 训练策略与候选样本由人配置和审阅",
+  "Live voice transcription model": "实时语音转写模型",
+  "The enabled speech-to-text model (<provider>/<model>) used for real-time call captions; empty disables live captions.": "用于通话中实时字幕的已启用语音转写模型（<服务商>/<模型>）；留空则关闭实时字幕。",
+  "Post-call transcription model": "挂断后完整转写模型",
+  "The enabled speech-to-text model (<provider>/<model>) used for full dual-channel transcription after hangup; empty falls back to the live voice model.": "用于通话挂断后双声道完整转写的已启用语音转写模型（<服务商>/<模型>）；留空则回退到实时语音转写模型。",
+  "Call summary model": "通话纪要模型",
+  "The enabled text model (<provider>/<model>) used to summarize calls and extract action items; empty falls back to the default app model.": "用于生成通话纪要与待办事项的已启用文本模型（<服务商>/<模型>）；留空则回退到应用默认模型。",
+  "Call summary prompt": "通话纪要提示词",
+  "System prompt sent with the call transcript when generating structured call summaries and action items.": "生成结构化通话纪要与行动项时随逐字稿一同发送的系统提示词。"
 }

@@ -25,6 +25,9 @@ export default listPage<Api.Model[], Api.Model>({
     row: (model) => [
       { schema: "ai.model.enable", initial: { access: model.access, dailyTokens: model.dailyTokens ?? 0 }, fixed: { expectedRevision: model.revision } },
       { schema: "platform.setting.set", id: "ai/app-model", label: "Use for assistant", fixed: { value: `${model.provider}/${model.model}` } },
+      { schema: "platform.setting.set", id: "ai/voice-live-asr-model", label: "Use for live voice transcription", fixed: { value: `${model.provider}/${model.model}` } },
+      { schema: "platform.setting.set", id: "ai/voice-post-asr-model", label: "Use for post-call transcription", fixed: { value: `${model.provider}/${model.model}` } },
+      { schema: "platform.setting.set", id: "ai/voice-summary-model", label: "Use for call summary", fixed: { value: `${model.provider}/${model.model}` } },
       { schema: "ai.model.disable" },
     ],
   },

@@ -6889,6 +6889,13 @@ export type Viewpoint = {
   relationships: string[];
 };
 
+export type VoiceConfig = {
+  liveAsrModel: string;
+  postAsrModel: string;
+  summaryModel: string;
+  summaryPrompt: string;
+};
+
 export type WindowReference = {
   source: string;
   aggregate?: string;

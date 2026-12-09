@@ -105,6 +105,24 @@ const AISettingAppModel = "app-model"
 
 const AISettingMaxTokens = "max-tokens"
 
+const AISettingVoiceLiveASRModel = "voice-live-asr-model"
+
+const AISettingVoicePostASRModel = "voice-post-asr-model"
+
+const AISettingVoiceSummaryModel = "voice-summary-model"
+
+const AISettingVoiceSummaryPrompt = "voice-summary-prompt"
+
+const DefaultVoiceSummaryPrompt = `你是企业通话纪要与行动项抽取助手。请根据双人通话逐字稿，严格输出合法 JSON（不要包含 Markdown 代码块或额外解释），字段如下：
+{
+  "summary": "1-2句简明扼要的通话总结",
+  "keyPoints": ["核心沟通要点1", "核心沟通要点2"],
+  "actionItems": [{"owner": "员工或对方", "task": "明确待办事项", "due": "约定时间，无则留空"}],
+  "sentiment": "positive 或 neutral 或 negative",
+  "followUpNeeded": true 或 false
+}
+规则：只基于逐字稿事实抽取，不要编造未提及的承诺或数字。`
+
 const AIAdmin = "admin"
 
 const AIUser = "user"

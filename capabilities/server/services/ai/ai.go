@@ -25,23 +25,27 @@ var languageFiles embed.FS
 var languages = platform.LoadLanguages(languageFiles, "i18n")
 
 const (
-	ID                   = runtimeprotocol.AIApp
-	ProviderType         = runtimeprotocol.AIProviderType
-	ModelType            = runtimeprotocol.AIModelType
-	SchemaProviderAdd    = runtimeprotocol.AISchemaProviderAdd
-	SchemaProviderEdit   = runtimeprotocol.AISchemaProviderEdit
-	SchemaProviderRemove = runtimeprotocol.AISchemaProviderRemove
-	SchemaModelEnable    = runtimeprotocol.AISchemaModelEnable
-	SchemaModelDisable   = runtimeprotocol.AISchemaModelDisable
-	LimitType            = runtimeprotocol.AILimitType
-	SchemaLimitSet       = runtimeprotocol.AISchemaLimitSet
-	SchemaLimitRemove    = runtimeprotocol.AISchemaLimitRemove
-	SettingDailyTokens   = runtimeprotocol.AISettingDailyTokens
-	SettingPerMinute     = runtimeprotocol.AISettingPerMinute
-	SettingAppModel      = runtimeprotocol.AISettingAppModel
-	SettingMaxTokens     = runtimeprotocol.AISettingMaxTokens
-	Admin                = runtimeprotocol.AIAdmin
-	User                 = runtimeprotocol.AIUser
+	ID                        = runtimeprotocol.AIApp
+	ProviderType              = runtimeprotocol.AIProviderType
+	ModelType                 = runtimeprotocol.AIModelType
+	SchemaProviderAdd         = runtimeprotocol.AISchemaProviderAdd
+	SchemaProviderEdit        = runtimeprotocol.AISchemaProviderEdit
+	SchemaProviderRemove      = runtimeprotocol.AISchemaProviderRemove
+	SchemaModelEnable         = runtimeprotocol.AISchemaModelEnable
+	SchemaModelDisable        = runtimeprotocol.AISchemaModelDisable
+	LimitType                 = runtimeprotocol.AILimitType
+	SchemaLimitSet            = runtimeprotocol.AISchemaLimitSet
+	SchemaLimitRemove         = runtimeprotocol.AISchemaLimitRemove
+	SettingDailyTokens        = runtimeprotocol.AISettingDailyTokens
+	SettingPerMinute          = runtimeprotocol.AISettingPerMinute
+	SettingAppModel           = runtimeprotocol.AISettingAppModel
+	SettingMaxTokens          = runtimeprotocol.AISettingMaxTokens
+	SettingVoiceLiveASRModel  = runtimeprotocol.AISettingVoiceLiveASRModel
+	SettingVoicePostASRModel  = runtimeprotocol.AISettingVoicePostASRModel
+	SettingVoiceSummaryModel  = runtimeprotocol.AISettingVoiceSummaryModel
+	SettingVoiceSummaryPrompt = runtimeprotocol.AISettingVoiceSummaryPrompt
+	Admin                     = runtimeprotocol.AIAdmin
+	User                      = runtimeprotocol.AIUser
 )
 
 type Vendor = runtimeprotocol.AIVendor
@@ -157,7 +161,15 @@ func (a *AI) Manifest() platform.Manifest {
 			{Name: SettingPerMinute, Title: "Calls per minute", Type: "integer", Default: "60",
 				Description: "How many model calls each person or agent may make a minute, unless an AI limit says otherwise; 0: no limit."},
 			{Name: SettingMaxTokens, Title: "Most tokens one answer", Type: "integer", Default: "8192",
-				Description: "Organization-wide generation budget per call. New model options must fit within it; 0 requires a reviewed model limit."}}}
+				Description: "Organization-wide generation budget per call. New model options must fit within it; 0 requires a reviewed model limit."},
+			{Name: SettingVoiceLiveASRModel, Title: "Live voice transcription model", Type: "text", Default: "",
+				Description: "The enabled speech-to-text model (<provider>/<model>) used for real-time call captions; empty disables live captions."},
+			{Name: SettingVoicePostASRModel, Title: "Post-call transcription model", Type: "text", Default: "",
+				Description: "The enabled speech-to-text model (<provider>/<model>) used for full dual-channel transcription after hangup; empty falls back to the live voice model."},
+			{Name: SettingVoiceSummaryModel, Title: "Call summary model", Type: "text", Default: "",
+				Description: "The enabled text model (<provider>/<model>) used to summarize calls and extract action items; empty falls back to the default app model."},
+			{Name: SettingVoiceSummaryPrompt, Title: "Call summary prompt", Type: "text", Default: runtimeprotocol.DefaultVoiceSummaryPrompt,
+				Description: "System prompt sent with the call transcript when generating structured call summaries and action items."}}}
 }
 
 func (a *AI) Declarations() []*pb.AuthorityDeclaration { return a.authority.Declarations() }

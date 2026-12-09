@@ -1,0 +1,185 @@
+package gateway
+
+import (
+	"crypto/rand"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	pb "platformkernel/gen/platform/kernel/v1alpha1"
+	"platformserver/kernel/protocol"
+	"platformserver/platform"
+)
+
+const transcribeMaxBytes = 32 << 20
+
+type VoiceConfig struct {
+	LiveASRModel  string `json:"liveAsrModel"`
+	PostASRModel  string `json:"postAsrModel"`
+	SummaryModel  string `json:"summaryModel"`
+	SummaryPrompt string `json:"summaryPrompt"`
+}
+
+func (r Runtime) VoiceConfig() VoiceConfig {
+	live := strings.TrimSpace(r.Settings(protocol.AIApp, protocol.AISettingVoiceLiveASRModel))
+	post := strings.TrimSpace(r.Settings(protocol.AIApp, protocol.AISettingVoicePostASRModel))
+	if post == "" {
+		post = live
+	}
+	summary := strings.TrimSpace(r.Settings(protocol.AIApp, protocol.AISettingVoiceSummaryModel))
+	if summary == "" {
+		summary = strings.TrimSpace(r.Settings(protocol.AIApp, protocol.AISettingAppModel))
+	}
+	prompt := strings.TrimSpace(r.Settings(protocol.AIApp, protocol.AISettingVoiceSummaryPrompt))
+	if prompt == "" {
+		prompt = protocol.DefaultVoiceSummaryPrompt
+	}
+	return VoiceConfig{
+		LiveASRModel:  live,
+		PostASRModel:  post,
+		SummaryModel:  summary,
+		SummaryPrompt: prompt,
+	}
+}
+
+func (r Runtime) TranscribeAudio(m platform.Member, purpose, modelOverride, filename string, audio []byte, language string, now time.Time) ([]byte, *platform.Error, *platform.AIError) {
+	if r.Suspended != nil && r.Suspended(protocol.AIApp) {
+		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "The AI service is suspended"), nil
+	}
+	if r.Models == nil {
+		return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}, nil
+	}
+	name := strings.TrimSpace(modelOverride)
+	if name == "" {
+		cfg := r.VoiceConfig()
+		if strings.EqualFold(strings.TrimSpace(purpose), "live") {
+			name = cfg.LiveASRModel
+		} else {
+			name = cfg.PostASRModel
+		}
+	}
+	if name == "" {
+		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "No voice transcription model is configured in AI settings"), nil
+	}
+	model, pv, err := r.Models.Callable(m, name)
+	if err != nil {
+		return nil, err, nil
+	}
+	if r.ModelAllowed != nil {
+		if err := r.ModelAllowed(m, model.Name()); err != nil {
+			return nil, err, nil
+		}
+	}
+	if pv.Wire == "anthropic" {
+		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "This provider does not support audio transcription"), nil
+	}
+	if !r.Available(pv.ID, now, false) {
+		return nil, nil, &platform.AIError{Status: http.StatusServiceUnavailable, Detail: fmt.Sprintf("the provider %s failed repeatedly; transcription waits", pv.ID)}
+	}
+	if !r.Available(pv.ID, now, true) {
+		return nil, nil, &platform.AIError{Status: http.StatusServiceUnavailable, Detail: fmt.Sprintf("the provider %s failed repeatedly; transcription waits", pv.ID)}
+	}
+	started := time.Now()
+	dispatched := false
+	status, answer, failure := r.Provider(pv, func() { dispatched = true }).Transcribe(pv, model.Model, filename, audio, language)
+	r.Report(pv.ID, failure == nil && status < 500 && status != http.StatusTooManyRequests, now)
+	if !dispatched {
+		if failure != nil {
+			return nil, nil, failure
+		}
+		return nil, nil, &platform.AIError{Status: http.StatusBadGateway, Detail: "The transcription call was not dispatched"}
+	}
+	u := platform.AIUsage{
+		Call:            "transcribe:" + rand.Text(),
+		At:              now,
+		Member:          m.ID,
+		Model:           model.Name(),
+		Millis:          time.Since(started).Milliseconds(),
+		Input:           max(1, len(audio)/1600),
+		TokensEstimated: true,
+		Outcome:         "ok",
+	}
+	if failure != nil {
+		u.Outcome = failure.Detail
+	} else if status/100 != 2 {
+		u.Outcome = fmt.Sprintf("HTTP %d: transcription failed", status)
+		failure = &platform.AIError{Status: status, Detail: strings.TrimSpace(string(answer))}
+	}
+	if r.Meter != nil {
+		_ = r.Meter(m, u)
+	}
+	if failure != nil {
+		return nil, nil, failure
+	}
+	return answer, nil, nil
+}
+
+func (r Runtime) ServeTranscribe(w http.ResponseWriter, req *http.Request, m platform.Member, now time.Time, say func(string) string, said func(*platform.Error) *platform.Error, reply func(http.ResponseWriter, *platform.Error), writeJSON func(http.ResponseWriter, int, any)) {
+	TranscribeEndpoint{
+		Say: say, Said: said, Reply: reply, JSON: writeJSON,
+		Transcribe: func(purpose, model, filename string, audio []byte, language string) ([]byte, *platform.Error, *platform.AIError) {
+			return r.TranscribeAudio(m, purpose, model, filename, audio, language, now)
+		},
+	}.Serve(w, req)
+}
+
+func ServeProviderModels(w http.ResponseWriter, models []protocol.CatalogModel, err *platform.Error, failure *platform.AIError, say func(string) string, reply func(http.ResponseWriter, *platform.Error), writeJSON func(http.ResponseWriter, int, any)) {
+	switch {
+	case err != nil:
+		reply(w, err)
+	case failure != nil:
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": map[string]any{"code": "PROVIDER_ERROR", "status": failure.Status, "detail": say(failure.Detail)}})
+	default:
+		writeJSON(w, http.StatusOK, models)
+	}
+}
+
+type TranscribeEndpoint struct {
+	Transcribe func(purpose, model, filename string, audio []byte, language string) ([]byte, *platform.Error, *platform.AIError)
+	Say        func(string) string
+	Said       func(*platform.Error) *platform.Error
+	Reply      func(http.ResponseWriter, *platform.Error)
+	JSON       func(http.ResponseWriter, int, any)
+}
+
+func (e TranscribeEndpoint) Serve(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, transcribeMaxBytes)
+	if err := r.ParseMultipartForm(transcribeMaxBytes); err != nil {
+		e.Reply(w, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT})
+		return
+	}
+	f, hdr, err := r.FormFile("file")
+	if err != nil {
+		e.Reply(w, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "An audio file is required"))
+		return
+	}
+	defer f.Close()
+	audio, err := io.ReadAll(io.LimitReader(f, transcribeMaxBytes))
+	if err != nil || len(audio) == 0 {
+		e.Reply(w, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "The audio file is empty"))
+		return
+	}
+	filename := "audio.wav"
+	if hdr != nil && strings.TrimSpace(hdr.Filename) != "" {
+		filename = hdr.Filename
+	}
+	raw, refusal, failure := e.Transcribe(
+		r.FormValue("purpose"),
+		r.FormValue("model"),
+		filename,
+		audio,
+		r.FormValue("language"),
+	)
+	switch {
+	case refusal != nil:
+		e.Reply(w, e.Said(refusal))
+	case failure != nil:
+		e.JSON(w, http.StatusBadGateway, map[string]any{"error": map[string]any{"code": "PROVIDER_ERROR", "status": failure.Status, "detail": e.Say(failure.Detail)}})
+	default:
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(raw)
+	}
+}

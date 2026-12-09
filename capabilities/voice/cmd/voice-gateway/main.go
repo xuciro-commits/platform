@@ -135,10 +135,16 @@ func run(ctx context.Context, logger *slog.Logger, o options) error {
 	if llmModel == "" {
 		llmModel = strings.TrimSpace(os.Getenv("PLATFORM_VOICE_LLM_MODEL"))
 	}
-	pipeline := transcribe.NewPipeline(transcribe.Config{
+	pipeCfg := transcribe.Config{
 		ASRBaseURL: asrURL, ASRAPIKey: asrKey, ASRModel: o.asrModel,
 		LLMBaseURL: llmURL, LLMAPIKey: llmKey, LLMModel: llmModel,
-	})
+	}
+	if o.platform != "" && o.tenant != "" && o.cred != "" {
+		pipeCfg.PlatformBaseURL = o.platform
+		pipeCfg.PlatformTenant = o.tenant
+		pipeCfg.PlatformToken = tokenFrom(o.cred)
+	}
+	pipeline := transcribe.NewPipeline(pipeCfg)
 	var desk *gateway.Desk
 	var client *records.Client
 	if o.platform != "" {

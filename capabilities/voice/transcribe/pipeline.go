@@ -20,14 +20,17 @@ import (
 
 // Config configures the OpenAI-compatible ASR and LLM endpoints.
 type Config struct {
-	ASRBaseURL string // e.g. http://192.168.31.59:8090/v1
-	ASRAPIKey  string
-	ASRModel   string // e.g. sensevoice-small or mlx-whisper-large-v3-turbo
-	Language   string // optional hint, e.g. zh
-	LLMBaseURL string // e.g. http://127.0.0.1:3425/v1
-	LLMAPIKey  string // e.g. magpie
-	LLMModel   string // e.g. workbuddy/deepseek-v4.1-flash
-	HTTPClient *http.Client
+	PlatformBaseURL string
+	PlatformTenant  string
+	PlatformToken   func() (string, error)
+	ASRBaseURL      string // standalone fallback when PlatformBaseURL is empty
+	ASRAPIKey       string
+	ASRModel        string // standalone fallback model
+	Language        string // optional hint, e.g. zh
+	LLMBaseURL      string // standalone fallback when PlatformBaseURL is empty
+	LLMAPIKey       string
+	LLMModel        string
+	HTTPClient      *http.Client
 }
 
 // Segment is one timestamped utterance from a stereo or mono transcription.
@@ -91,6 +94,7 @@ type Pipeline struct {
 }
 
 func NewPipeline(cfg Config) *Pipeline {
+	cfg.PlatformBaseURL = strings.TrimRight(strings.TrimSpace(cfg.PlatformBaseURL), "/")
 	cfg.ASRBaseURL = strings.TrimRight(strings.TrimSpace(cfg.ASRBaseURL), "/")
 	cfg.LLMBaseURL = strings.TrimRight(strings.TrimSpace(cfg.LLMBaseURL), "/")
 	if cfg.ASRModel == "" {
@@ -103,30 +107,36 @@ func NewPipeline(cfg Config) *Pipeline {
 	return &Pipeline{cfg: cfg, http: client}
 }
 
-// Enabled reports whether at least ASR transcription is configured.
-func (p *Pipeline) Enabled() bool { return p != nil && p.cfg.ASRBaseURL != "" }
+// Enabled reports whether Platform AI Gateway or standalone ASR is configured.
+func (p *Pipeline) Enabled() bool {
+	return p != nil && (p.cfg.PlatformBaseURL != "" || p.cfg.ASRBaseURL != "")
+}
 
-// TranscribeFile uploads a WAV/audio file to the OpenAI-compatible /audio/transcriptions endpoint.
+func (p *Pipeline) usePlatform() bool {
+	return p != nil && p.cfg.PlatformBaseURL != "" && p.cfg.PlatformToken != nil
+}
+
+// TranscribeFile uploads a WAV/audio file for post-call full transcription.
 func (p *Pipeline) TranscribeFile(ctx context.Context, audioPath, modelOverride string) (Transcript, error) {
 	if !p.Enabled() {
-		return Transcript{}, errors.New("transcribe: ASR base URL is not configured")
+		return Transcript{}, errors.New("transcribe: ASR is not configured")
 	}
 	f, err := os.Open(audioPath)
 	if err != nil {
 		return Transcript{}, fmt.Errorf("open audio: %w", err)
 	}
 	defer f.Close()
-	return p.TranscribeReader(ctx, filepath.Base(audioPath), f, modelOverride)
+	return p.transcribePurpose(ctx, "post", filepath.Base(audioPath), f, modelOverride)
 }
 
-// TranscribeReader uploads audio bytes to /audio/transcriptions.
+// TranscribeReader uploads audio bytes for real-time live captioning.
 func (p *Pipeline) TranscribeReader(ctx context.Context, filename string, r io.Reader, modelOverride string) (Transcript, error) {
+	return p.transcribePurpose(ctx, "live", filename, r, modelOverride)
+}
+
+func (p *Pipeline) transcribePurpose(ctx context.Context, purpose, filename string, r io.Reader, modelOverride string) (Transcript, error) {
 	if !p.Enabled() {
-		return Transcript{}, errors.New("transcribe: ASR base URL is not configured")
-	}
-	model := strings.TrimSpace(modelOverride)
-	if model == "" {
-		model = p.cfg.ASRModel
+		return Transcript{}, errors.New("transcribe: ASR is not configured")
 	}
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
@@ -137,8 +147,21 @@ func (p *Pipeline) TranscribeReader(ctx context.Context, filename string, r io.R
 	if _, err := io.Copy(part, r); err != nil {
 		return Transcript{}, err
 	}
-	_ = mw.WriteField("model", model)
-	_ = mw.WriteField("response_format", "verbose_json")
+	model := strings.TrimSpace(modelOverride)
+	endpoint := p.cfg.ASRBaseURL + "/audio/transcriptions"
+	if p.usePlatform() {
+		endpoint = p.cfg.PlatformBaseURL + "/v1/ai/transcribe"
+		_ = mw.WriteField("purpose", purpose)
+		if model != "" {
+			_ = mw.WriteField("model", model)
+		}
+	} else {
+		if model == "" {
+			model = p.cfg.ASRModel
+		}
+		_ = mw.WriteField("model", model)
+		_ = mw.WriteField("response_format", "verbose_json")
+	}
 	if p.cfg.Language != "" {
 		_ = mw.WriteField("language", p.cfg.Language)
 	}
@@ -147,12 +170,19 @@ func (p *Pipeline) TranscribeReader(ctx context.Context, filename string, r io.R
 	}
 
 	started := time.Now()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.cfg.ASRBaseURL+"/audio/transcriptions", &body)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, &body)
 	if err != nil {
 		return Transcript{}, err
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
-	if p.cfg.ASRAPIKey != "" {
+	if p.usePlatform() {
+		token, err := p.cfg.PlatformToken()
+		if err != nil {
+			return Transcript{}, err
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Platform-Tenant", p.cfg.PlatformTenant)
+	} else if p.cfg.ASRAPIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+p.cfg.ASRAPIKey)
 	}
 	res, err := p.http.Do(req)
@@ -190,18 +220,121 @@ const summarySystemPrompt = `你是企业通话纪要与行动项抽取助手。
 }
 规则：只基于逐字稿事实抽取，不要编造未提及的承诺或数字。`
 
-// Summarize sends a transcript to the configured OpenAI-compatible chat model
-// (e.g. Magpie DeepSeek) and parses a structured business summary.
-func (p *Pipeline) Summarize(ctx context.Context, transcript string, meta CallMeta) (Summary, error) {
-	if p == nil || p.cfg.LLMBaseURL == "" || p.cfg.LLMModel == "" {
-		return Summary{}, errors.New("transcribe: LLM summarizer is not configured")
+type platformVoiceConfig struct {
+	LiveASRModel  string `json:"liveAsrModel"`
+	PostASRModel  string `json:"postAsrModel"`
+	SummaryModel  string `json:"summaryModel"`
+	SummaryPrompt string `json:"summaryPrompt"`
+}
+
+func (p *Pipeline) fetchPlatformVoiceConfig(ctx context.Context) (platformVoiceConfig, error) {
+	token, err := p.cfg.PlatformToken()
+	if err != nil {
+		return platformVoiceConfig{}, err
 	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.cfg.PlatformBaseURL+"/v1/ai/voice-config", nil)
+	if err != nil {
+		return platformVoiceConfig{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Platform-Tenant", p.cfg.PlatformTenant)
+	res, err := p.http.Do(req)
+	if err != nil {
+		return platformVoiceConfig{}, err
+	}
+	defer res.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if err != nil {
+		return platformVoiceConfig{}, err
+	}
+	if res.StatusCode >= 300 {
+		return platformVoiceConfig{}, fmt.Errorf("voice-config error (%d): %s", res.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	var cfg platformVoiceConfig
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return platformVoiceConfig{}, err
+	}
+	return cfg, nil
+}
+
+// Summarize sends a transcript to Platform's metered /v1/ai/chat (using the
+// admin-configured summary model & prompt) or standalone OpenAI-compatible LLM.
+func (p *Pipeline) Summarize(ctx context.Context, transcript string, meta CallMeta) (Summary, error) {
 	text := strings.TrimSpace(transcript)
 	if text == "" {
 		return Summary{Model: p.cfg.LLMModel, Summary: "通话无有效语音内容。", Sentiment: "neutral"}, nil
 	}
 	userPrompt := fmt.Sprintf("通话方向：%s\n对方号码：%s\n时长：%d秒\n\n逐字稿：\n%s",
 		meta.Direction, meta.Number, meta.Seconds, text)
+
+	if p.usePlatform() {
+		vc, err := p.fetchPlatformVoiceConfig(ctx)
+		if err != nil {
+			return Summary{}, err
+		}
+		if vc.SummaryModel == "" {
+			return Summary{}, errors.New("transcribe: no call summary model configured in AI settings")
+		}
+		sysPrompt := strings.TrimSpace(vc.SummaryPrompt)
+		if sysPrompt == "" {
+			sysPrompt = summarySystemPrompt
+		}
+		token, err := p.cfg.PlatformToken()
+		if err != nil {
+			return Summary{}, err
+		}
+		payload := map[string]any{
+			"model": vc.SummaryModel,
+			"messages": []map[string]string{
+				{"role": "system", "content": sysPrompt},
+				{"role": "user", "content": userPrompt},
+			},
+			"maxTokens": 1024,
+		}
+		rawReq, _ := json.Marshal(payload)
+		started := time.Now()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.cfg.PlatformBaseURL+"/v1/ai/chat", bytes.NewReader(rawReq))
+		if err != nil {
+			return Summary{}, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Platform-Tenant", p.cfg.PlatformTenant)
+		res, err := p.http.Do(req)
+		if err != nil {
+			return Summary{}, fmt.Errorf("platform chat request: %w", err)
+		}
+		defer res.Body.Close()
+		rawRes, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+		if err != nil {
+			return Summary{}, err
+		}
+		if res.StatusCode >= 300 {
+			return Summary{}, fmt.Errorf("platform chat error (%d): %s", res.StatusCode, strings.TrimSpace(string(rawRes)))
+		}
+		var chatAns struct {
+			Text  string `json:"text"`
+			Model string `json:"model"`
+		}
+		if err := json.Unmarshal(rawRes, &chatAns); err != nil {
+			return Summary{}, fmt.Errorf("decode platform chat response: %w", err)
+		}
+		content := extractJSON(chatAns.Text)
+		var sum Summary
+		if err := json.Unmarshal([]byte(content), &sum); err != nil {
+			sum = Summary{Summary: strings.TrimSpace(chatAns.Text), Sentiment: "neutral"}
+		}
+		sum.Model = vc.SummaryModel
+		if chatAns.Model != "" {
+			sum.Model = chatAns.Model
+		}
+		sum.ElapsedMs = time.Since(started).Milliseconds()
+		return sum, nil
+	}
+
+	if p == nil || p.cfg.LLMBaseURL == "" || p.cfg.LLMModel == "" {
+		return Summary{}, errors.New("transcribe: LLM summarizer is not configured")
+	}
 	payload := map[string]any{
 		"model": p.cfg.LLMModel,
 		"messages": []map[string]string{
@@ -272,7 +405,7 @@ func (p *Pipeline) Process(ctx context.Context, audioPath string, meta CallMeta)
 		GeneratedAt: time.Now().UTC(),
 		Transcript:  tr,
 	}
-	if p.cfg.LLMBaseURL != "" && p.cfg.LLMModel != "" {
+	if p.usePlatform() || (p.cfg.LLMBaseURL != "" && p.cfg.LLMModel != "") {
 		sum, err := p.Summarize(ctx, tr.Text, meta)
 		if err != nil {
 			intel.SummaryErr = err.Error()

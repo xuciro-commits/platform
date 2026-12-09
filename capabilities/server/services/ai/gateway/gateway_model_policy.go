@@ -156,7 +156,9 @@ func CatalogModel(pv platform.AIProvider, raw json.RawMessage, at time.Time) (pr
 	if slices.Contains(d.Architecture.Output, "embeddings") {
 		c.Purposes = []string{"embedding"}
 	}
-	if slices.Contains(d.Architecture.Output, "text") || slices.Contains(d.OutputModalities, "text") {
+	if slices.Contains(c.InputModalities, "audio") {
+		c.Purposes = []string{"transcription"}
+	} else if slices.Contains(d.Architecture.Output, "text") || slices.Contains(d.OutputModalities, "text") {
 		c.Purposes = []string{"generation", "agent"}
 	}
 	if pv.Vendor == "deepseek" && len(d.Effort.Levels) > 0 {
@@ -210,6 +212,12 @@ func PurposeSetting(purpose string) (string, string) {
 		return protocol.AgentApp, protocol.SettingAgentModel
 	case "embedding":
 		return protocol.KnowledgeApp, protocol.SettingKnowledgeEmbeddingModel
+	case "voice-live-asr":
+		return protocol.AIApp, protocol.AISettingVoiceLiveASRModel
+	case "voice-post-asr", "transcription":
+		return protocol.AIApp, protocol.AISettingVoicePostASRModel
+	case "voice-summary":
+		return protocol.AIApp, protocol.AISettingVoiceSummaryModel
 	default:
 		return protocol.AIApp, protocol.AISettingAppModel
 	}
