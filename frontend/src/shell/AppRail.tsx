@@ -23,6 +23,7 @@ import { MemberMenu } from "./MemberMenu";
 const styles = stylex.create({
   rail: { backgroundColor: colorVars["--color-background-body"] },
   middle: { minHeight: 0, scrollbarWidth: "none" },
+  dividerWrap: { width: "60%", paddingBlock: 2 },
   anchor: { position: "relative" },
   unread: { position: "absolute", insetBlockStart: 0, insetInlineEnd: 0, pointerEvents: "none" },
 });
@@ -171,7 +172,7 @@ export function AppRail({
     </Tip>
   );
   return (
-    <VStack padding={2} paddingBlockStart={3} gap={2} hAlign="center" height="100%" xstyle={styles.rail}>
+    <VStack padding={2} paddingBlockStart={3} gap={3} hAlign="center" height="100%" xstyle={styles.rail}>
       <VStack gap={3} hAlign="center">
         {logo}
         <VStack gap={1} hAlign="center">
@@ -181,26 +182,35 @@ export function AppRail({
         </VStack>
       </VStack>
       <StackItem size="fill">
-        <VStack gap={1} hAlign="center" isScrollable height="100%" xstyle={styles.middle}>
+        <VStack gap={3} hAlign="center" isScrollable height="100%" xstyle={styles.middle}>
           {groups.map((links, index) => (
             <Fragment key={index}>
-              <Divider />
-              {links}
+              <HStack xstyle={styles.dividerWrap}>
+                <Divider />
+              </HStack>
+              <VStack gap={1} hAlign="center">
+                {links}
+              </VStack>
             </Fragment>
           ))}
         </VStack>
       </StackItem>
-      <VStack gap={1} hAlign="center">
-        {collapsed && (
-          <VStack xstyle={motionStyles.popEnter}>
-            <Tip label={t("Show sidebar")} keys="mod+b">
-              <IconButton label={t("Show sidebar")} variant="ghost" icon={<Icon icon={ChevronDoubleRightIcon} />} onClick={onExpand} />
-            </Tip>
-          </VStack>
-        )}
-        {notifications}
-        {of("manage")}
-        {member}
+      <VStack gap={2} hAlign="center">
+        <HStack xstyle={styles.dividerWrap}>
+          <Divider />
+        </HStack>
+        <VStack gap={1} hAlign="center">
+          {collapsed && (
+            <VStack xstyle={motionStyles.popEnter}>
+              <Tip label={t("Show sidebar")} keys="mod+b">
+                <IconButton label={t("Show sidebar")} variant="ghost" icon={<Icon icon={ChevronDoubleRightIcon} />} onClick={onExpand} />
+              </Tip>
+            </VStack>
+          )}
+          {notifications}
+          {of("manage")}
+          {member}
+        </VStack>
       </VStack>
     </VStack>
   );

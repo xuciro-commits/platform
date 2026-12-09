@@ -1,17 +1,23 @@
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
+import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { FileInput } from "@astryxdesign/core/FileInput";
-import { HStack, VStack } from "@astryxdesign/core/Layout";
-import { Link } from "@astryxdesign/core/Link";
+import { Icon } from "@astryxdesign/core/Icon";
+import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { Heading, Text } from "@astryxdesign/core/Text";
+import { borderVars, colorVars, radiusVars } from "@astryxdesign/core/theme/tokens.stylex";
+import { ChevronRightIcon, LinkIcon } from "@heroicons/react/24/outline";
+import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import { useRecordHref } from "../recordRoutes";
 import { type Api, type Read, request, requestBlob, reread, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
 import { AttachmentGallery, useFilePasteAndDrop } from "./AttachmentGallery";
+import { iconOf } from "./icons";
 import { kindOf, MediaPreview } from "./MediaPreview";
 import type { Values } from "./describe";
 import { shown } from "./values";
@@ -19,8 +25,87 @@ import { shown } from "./values";
 type Section = Read<Api.RecordSectionView>;
 type Attached = { id: string; revision?: number; name: string; size: number; contentType: string; by?: string };
 
+const styles = stylex.create({
+  header: {
+    borderBlockEndColor: colorVars["--color-border"],
+    borderBlockEndStyle: "solid",
+    borderBlockEndWidth: borderVars["--border-width"],
+  },
+  tile: {
+    display: "grid",
+    placeItems: "center",
+    width: 24,
+    height: 24,
+    flexShrink: 0,
+    borderRadius: radiusVars["--radius-inner"],
+    backgroundColor: colorVars["--color-background-muted"],
+  },
+});
+
 export function relatedGroups(section: Api.RecordSectionView) {
   return [...(section.related ?? []), ...(section.linked ?? [])].filter((group) => group.total > 0);
+}
+
+function RelatedGroupCard({
+  group,
+  type,
+  route,
+  domain,
+  limit,
+  alwaysShowAll,
+}: {
+  group: NonNullable<Api.RecordSectionView["related"]>[number];
+  type?: Api.EntityInfo;
+  route: string;
+  domain: unknown[];
+  limit: number;
+  alwaysShowAll?: boolean;
+}) {
+  const rows = group.records as (Values & { id: string })[];
+  const summaryFields = (type?.fields ?? []).filter((f) =>
+    f.name !== type?.display && (f.type === "choice" || f.type === "money" || f.type === "decimal" || f.type === "integer")
+  ).slice(0, 3);
+  const showViewAll = alwaysShowAll || group.total > limit;
+  return (
+    <Card padding={0}>
+      <HStack gap={2} vAlign="center" paddingInline={4} paddingBlock={3} xstyle={styles.header}>
+        <HStack xstyle={styles.tile}>
+          <Icon icon={iconOf(type?.icon, LinkIcon)} size="sm" />
+        </HStack>
+        <Heading level={3} accessibilityLevel={2}>{t(group.title)}</Heading>
+        <Badge variant="neutral" label={String(group.total)} />
+        <StackItem size="fill" />
+        {showViewAll && (
+          <Button
+            label={t("View all")}
+            variant="ghost"
+            size="sm"
+            href={`${route}?${new URLSearchParams({ domain: JSON.stringify(domain) })}`}
+          />
+        )}
+      </HStack>
+      <List density="balanced" hasDividers edge="bleed">
+        {rows.slice(0, limit).map((row) => {
+          const summary = summaryFields
+            .map((f) => {
+              const v = shown(row[f.name]);
+              return v ? `${t(f.title)}: ${f.type === "choice" ? t(v) : v}` : "";
+            })
+            .filter(Boolean)
+            .join(" · ");
+          return (
+            <ListItem
+              key={row.id}
+              label={(type && shown(row[type.display])) || row.id}
+              description={summary || undefined}
+              href={`${route}/${encodeURIComponent(row.id)}`}
+              endContent={<Icon icon={ChevronRightIcon} size="sm" color="secondary" />}
+            />
+          );
+        })}
+      </List>
+    </Card>
+  );
 }
 
 export function RecordLinks({ read, id, entities }: { read: Section; id: string; entities: Api.EntityInfo[] }) {
@@ -29,7 +114,7 @@ export function RecordLinks({ read, id, entities }: { read: Section; id: string;
   if (read.status !== "ready") return <Banner status="warning" title={t("Links could not be loaded")} description={read.reason} />;
   const groups = relatedGroups(read.data);
   return (
-    <VStack gap={5}>
+    <VStack gap={4}>
       {read.data.partial && <Banner status="warning" title={t("Some links are unavailable")} />}
       {!groups.length && <EmptyState headingLevel={3} title={t("No related records")} />}
       {groups.map((group) => {
@@ -42,16 +127,16 @@ export function RecordLinks({ read, id, entities }: { read: Section; id: string;
           : refField?.refType
             ? [[refField.refType, "=", rows[0]?.[refField.refType] ?? ""], [group.field, "=", id]]
             : [[group.field, "=", id]];
-        const route = href(group.type);
         return (
-          <VStack key={`${group.type}/${group.field}/${linked}`} gap={2}>
-            <List header={`${t(group.title)} · ${group.total}`}>
-              {rows.slice(0, 5).map((row) => (
-                <ListItem key={row.id} label={(type && shown(row[type.display])) || row.id} href={`${route}/${encodeURIComponent(row.id)}`} />
-              ))}
-            </List>
-            <Link href={`${route}?${new URLSearchParams({ domain: JSON.stringify(domain) })}`}>{t("View all")}</Link>
-          </VStack>
+          <RelatedGroupCard
+            key={`${group.type}/${group.field}/${linked}`}
+            group={group}
+            type={type}
+            route={href(group.type)}
+            domain={domain}
+            limit={5}
+            alwaysShowAll
+          />
         );
       })}
     </VStack>
@@ -187,33 +272,15 @@ export function DownstreamDocuments({ read, id, entities, inlineTypes }: { read:
           : refField?.refType
             ? [[refField.refType, "=", rows[0]?.[refField.refType] ?? ""], [group.field, "=", id]]
             : [[group.field, "=", id]];
-        const route = href(group.type);
-        const summaryFields = (type?.fields ?? []).filter((f) =>
-          f.name !== type?.display && (f.type === "choice" || f.type === "money" || f.type === "decimal" || f.type === "integer")
-        ).slice(0, 3);
         return (
-          <VStack key={`${group.type}/${group.field}/${linked}`} gap={2}>
-            <List header={`${t(group.title)} · ${group.total}`}>
-              {rows.slice(0, 10).map((row) => {
-                const summary = summaryFields
-                  .map((f) => {
-                    const v = shown(row[f.name]);
-                    return v ? `${t(f.title)}: ${f.type === "choice" ? t(v) : v}` : "";
-                  })
-                  .filter(Boolean)
-                  .join(" · ");
-                return (
-                  <ListItem
-                    key={row.id}
-                    label={(type && shown(row[type.display])) || row.id}
-                    description={summary || undefined}
-                    href={`${route}/${encodeURIComponent(row.id)}`}
-                  />
-                );
-              })}
-            </List>
-            {group.total > 10 && <Link href={`${route}?${new URLSearchParams({ domain: JSON.stringify(domain) })}`}>{t("View all")}</Link>}
-          </VStack>
+          <RelatedGroupCard
+            key={`${group.type}/${group.field}/${linked}`}
+            group={group}
+            type={type}
+            route={href(group.type)}
+            domain={domain}
+            limit={10}
+          />
         );
       })}
     </VStack>

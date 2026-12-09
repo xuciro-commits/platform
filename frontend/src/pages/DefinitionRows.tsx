@@ -1,16 +1,22 @@
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
+import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { FormLayout } from "@astryxdesign/core/FormLayout";
+import { Icon, type IconType } from "@astryxdesign/core/Icon";
 import { HStack, Layout, LayoutContent, LayoutFooter, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { MoreMenu } from "@astryxdesign/core/MoreMenu";
 import { MultiSelector } from "@astryxdesign/core/MultiSelector";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow } from "@astryxdesign/core/Table";
 import { Heading, Text } from "@astryxdesign/core/Text";
+import { borderVars, colorVars, radiusVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { useToast } from "@astryxdesign/core/Toast";
 import { Typeahead } from "@astryxdesign/core/Typeahead";
+import { ArrowsRightLeftIcon, ShieldCheckIcon, TableCellsIcon, TagIcon } from "@heroicons/react/24/outline";
+import * as stylex from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import { type Api, reread, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
@@ -27,6 +33,29 @@ type DefinitionRow = Values & { name?: string; title?: string; role?: string; fr
 type Slot = "fields" | "states" | "actions" | "access";
 const fromStates = "from";
 const slots: Slot[] = ["fields", "states", "actions", "access"];
+const slotIcons: Record<Slot, IconType> = {
+  fields: TableCellsIcon,
+  states: TagIcon,
+  actions: ArrowsRightLeftIcon,
+  access: ShieldCheckIcon,
+};
+const styles = stylex.create({
+  header: {
+    borderBlockEndColor: colorVars["--color-border"],
+    borderBlockEndStyle: "solid",
+    borderBlockEndWidth: borderVars["--border-width"],
+  },
+  tile: {
+    display: "grid",
+    placeItems: "center",
+    width: 24,
+    height: 24,
+    flexShrink: 0,
+    borderRadius: radiusVars["--radius-inner"],
+    backgroundColor: colorVars["--color-background-muted"],
+  },
+  scroll: { overflowX: "auto", maxWidth: "100%" },
+});
 const metadata = {
   fields: { title: "Fields", add: "Add field", show: ["name", "title", "type", "group", "markings"], edit: ["name", "title", "type", "choices", "ref", "required", "search", "group", "aside", "when", "default", "formula"] },
   states: { title: "States", add: "Add state", show: ["name", "title", "tone"], edit: ["name", "title", "tone", "description"] },
@@ -70,25 +99,29 @@ export function DefinitionRows({ described, source, entities, catalog, id, revis
   const extendsType = typeof source.extends === "string" ? source.extends : undefined;
   const isExtension = Boolean(extendsType);
   const edit = described.edit;
-  return slots.map((slot) => {
-    const field = described.field(slot);
-    if (!field) return null;
-    const action = edit?.payload.find((parameter) => parameter.name === slot);
-    return (
-      <DefinitionTable key={slot} slot={slot} field={field} rows={rowsOf(source, slot)} fields={fields} states={states} access={access}
-        entities={entities} subject={`${String(source.namespace || "build")}.${source.name}`}
-        bound={slot === "actions" && bound} isExtension={isExtension} extendsType={extendsType}
-        catalog={catalog}
-        objectId={id}
-        objectRevision={revision}
-        refreshing={refreshing}
-        save={action && edit ? async (rows) => {
-          const accepted = await send(edit, id, { [slot]: rows }, revision);
-          onAccepted(accepted.revision);
-          reread();
-        } : undefined} />
-    );
-  });
+  return (
+    <VStack gap={5}>
+      {slots.map((slot) => {
+        const field = described.field(slot);
+        if (!field) return null;
+        const action = edit?.payload.find((parameter) => parameter.name === slot);
+        return (
+          <DefinitionTable key={slot} slot={slot} field={field} rows={rowsOf(source, slot)} fields={fields} states={states} access={access}
+            entities={entities} subject={`${String(source.namespace || "build")}.${source.name}`}
+            bound={slot === "actions" && bound} isExtension={isExtension} extendsType={extendsType}
+            catalog={catalog}
+            objectId={id}
+            objectRevision={revision}
+            refreshing={refreshing}
+            save={action && edit ? async (rows) => {
+              const accepted = await send(edit, id, { [slot]: rows }, revision);
+              onAccepted(accepted.revision);
+              reread();
+            } : undefined} />
+        );
+      })}
+    </VStack>
+  );
 }
 
 type SavedRows = Promise<void>;
@@ -168,14 +201,20 @@ function DefinitionTable({ slot, field, rows, fields: objectFields, states, acce
   };
   const writableCount = objectFields.filter((candidate) => candidate.name && candidate.name !== "base" && !candidate.readOnly).length;
   return (
-    <VStack gap={3}>
-      <HStack gap={2} vAlign="center">
-        <StackItem size="fill"><Heading level={3}>{title}</Heading></StackItem>
+    <Card padding={0}>
+      <HStack gap={2} vAlign="center" paddingInline={4} paddingBlock={3} xstyle={styles.header}>
+        <HStack xstyle={styles.tile}>
+          <Icon icon={slotIcons[slot]} size="sm" />
+        </HStack>
+        <Heading level={3}>{title}</Heading>
+        <Badge variant="neutral" label={String(displayedRows.length)} />
+        <StackItem size="fill" />
         {slot === "actions" && (
-          <>
+          <HStack gap={2} vAlign="center">
             <Button
               label={t("Create action")}
               variant="secondary"
+              size="sm"
               isDisabled={busy || writableCount === 0}
               tooltip={writableCount === 0 ? t("Add at least one editable field before creating an action.") : undefined}
               onClick={() => setCreatingAction(true)}
@@ -183,30 +222,41 @@ function DefinitionTable({ slot, field, rows, fields: objectFields, states, acce
             <Button
               label={t("Create transition")}
               variant="secondary"
+              size="sm"
               isDisabled={busy || states.length < 2}
               tooltip={states.length < 2 ? t("Add at least two states before creating a transition.") : undefined}
               onClick={() => setCreatingTransition(true)}
             />
-          </>
+          </HStack>
         )}
-        {canWrite && slot !== "actions" && <Button label={t(schema.add)} variant="secondary" isDisabled={busy} onClick={() => { setFailure(""); setEditing({ index: -1, row: {} }); }} />}
+        {canWrite && slot !== "actions" && <Button label={t(schema.add)} variant="secondary" size="sm" isDisabled={busy} onClick={() => { setFailure(""); setEditing({ index: -1, row: {} }); }} />}
       </HStack>
-      {bound && <Text type="supporting">{t("Transitions use the linked action types.")}</Text>}
-      {failure && !editing && removing === undefined && <Banner status="error" title={t("Not saved")} description={failure} />}
+      {bound && (
+        <VStack paddingInline={4} paddingBlockStart={3}>
+          <Text type="supporting" color="secondary">{t("Transitions use the linked action types.")}</Text>
+        </VStack>
+      )}
+      {failure && !editing && removing === undefined && (
+        <VStack paddingInline={4} paddingBlockStart={3}>
+          <Banner status="error" title={t("Not saved")} description={failure} />
+        </VStack>
+      )}
       {displayedRows.length === 0 && !bound && (
-        <Text type="supporting" color="secondary">
-          {slot === "fields"
-            ? t("No fields yet. Add fields to define the data stored on each record.")
-            : slot === "states"
-              ? t("No lifecycle states yet. Add states if records move through stages.")
-              : slot === "actions"
-                ? (states.length < 2 ? t("Add at least two states to define transitions, or add an editable field to create an action.") : t("No transitions or actions yet."))
-                : t("No role rules yet. Without rules, only workspace administrators and builders can access records.")}
-        </Text>
+        <VStack paddingInline={4} paddingBlock={4}>
+          <Text type="supporting" color="secondary">
+            {slot === "fields"
+              ? t("No fields yet. Add fields to define the data stored on each record.")
+              : slot === "states"
+                ? t("No lifecycle states yet. Add states if records move through stages.")
+                : slot === "actions"
+                  ? (states.length < 2 ? t("Add at least two states to define transitions, or add an editable field to create an action.") : t("No transitions or actions yet."))
+                  : t("No role rules yet. Without rules, only workspace administrators and builders can access records.")}
+          </Text>
+        </VStack>
       )}
       {displayedRows.length > 0 && (
-        <VStack ref={tableWrap}>
-        <Table aria-label={title} density="compact">
+        <VStack ref={tableWrap} paddingInline={2} paddingBlockEnd={1} xstyle={styles.scroll}>
+        <Table aria-label={title} density="balanced" dividers="rows">
           <TableHeader><TableRow>
             {schema.show.map((name) => <TableHeaderCell key={name}>{label(name)}</TableHeaderCell>)}
             {canWrite && <TableHeaderCell>{t("Actions")}</TableHeaderCell>}
@@ -305,7 +355,7 @@ function DefinitionTable({ slot, field, rows, fields: objectFields, states, acce
           }}
         />
       )}
-    </VStack>
+    </Card>
   );
 }
 

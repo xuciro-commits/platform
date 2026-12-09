@@ -1,15 +1,37 @@
+import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
+import { Card } from "@astryxdesign/core/Card";
+import { Icon } from "@astryxdesign/core/Icon";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
-import { SemanticValue, StatusValue } from "../semantic";
 import { Table } from "@astryxdesign/core/Table";
-import { Heading, Text } from "@astryxdesign/core/Text";
+import { Heading } from "@astryxdesign/core/Text";
+import { borderVars, colorVars, radiusVars } from "@astryxdesign/core/theme/tokens.stylex";
+import { DocumentTextIcon, TableCellsIcon } from "@heroicons/react/24/outline";
+import * as stylex from "@stylexjs/stylex";
 import { useMemo } from "react";
 import type { Api } from "../host";
 import { t } from "../i18n";
+import { SemanticValue, StatusValue } from "../semantic";
 import { type Described, describe, type Values } from "./describe";
 import { FieldGroup, type Editor } from "./RecordFields";
-import { dots } from "./Transitions";
-import { present } from "./values";
+
+const styles = stylex.create({
+  header: {
+    borderBlockEndColor: colorVars["--color-border"],
+    borderBlockEndStyle: "solid",
+    borderBlockEndWidth: borderVars["--border-width"],
+  },
+  tile: {
+    display: "grid",
+    placeItems: "center",
+    width: 24,
+    height: 24,
+    flexShrink: 0,
+    borderRadius: radiusVars["--radius-inner"],
+    backgroundColor: colorVars["--color-background-muted"],
+  },
+  scroll: { overflowX: "auto", maxWidth: "100%" },
+});
 
 function fieldOf(raw: unknown): Api.FieldInfo | undefined {
   if (!raw || typeof raw !== "object") return undefined;
@@ -81,19 +103,32 @@ export function ObjectPreview({ definition, source, catalog }: { definition: Val
   const state = preview.state(samples[0]);
 
   return (
-    <VStack gap={8}>
+    <VStack gap={6}>
       <Banner status="info" title={t("Preview only")} description={t("These example rows use the unpublished definition and are not saved.")} />
-      <VStack gap={3}>
-        <Heading level={2}>{t("List preview")}</Heading>
-        <Table aria-label={t("List preview")} data={samples} columns={columns} idKey="id" density="balanced" dividers="rows" />
-      </VStack>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center">
-          <Heading level={2}>{t("Record preview")}</Heading>
+      <Card padding={0}>
+        <HStack gap={2} vAlign="center" paddingInline={4} paddingBlock={3} xstyle={styles.header}>
+          <HStack xstyle={styles.tile}>
+            <Icon icon={TableCellsIcon} size="sm" />
+          </HStack>
+          <Heading level={3} accessibilityLevel={2}>{t("List preview")}</Heading>
+          <Badge variant="neutral" label={String(samples.length)} />
+        </HStack>
+        <VStack paddingInline={2} paddingBlockEnd={1} xstyle={styles.scroll}>
+          <Table aria-label={t("List preview")} data={samples} columns={columns} idKey="id" density="balanced" dividers="rows" />
+        </VStack>
+      </Card>
+      <Card padding={0}>
+        <HStack gap={2} vAlign="center" paddingInline={4} paddingBlock={3} xstyle={styles.header}>
+          <HStack xstyle={styles.tile}>
+            <Icon icon={DocumentTextIcon} size="sm" />
+          </HStack>
+          <Heading level={3} accessibilityLevel={2}>{t("Record preview")}</Heading>
           {state && <StatusValue label={t(state.title)} tone={state.tone} size="sm" appearance="pill" />}
         </HStack>
-        <FieldGroup described={preview} editor={editor} sections={preview.sections} direction="horizontal-labels" refs={{}} restricted={new Set()} />
-      </VStack>
+        <VStack padding={4}>
+          <FieldGroup described={preview} editor={editor} sections={preview.sections} direction="horizontal-labels" refs={{}} restricted={new Set()} />
+        </VStack>
+      </Card>
     </VStack>
   );
 }

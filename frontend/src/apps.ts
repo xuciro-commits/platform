@@ -370,14 +370,30 @@ function menuEntries(entries: Api.ApplicationPage[] | undefined, entities: Api.E
       const linkMatch = CROSS_APP_LINK_RE.exec((page.body ?? "").trim());
       if (linkMatch) {
         const [, targetHref, targetAppId, targetPageId] = linkMatch;
-        const targetView = allViews.find((v) => (v.name || v.app) === targetAppId);
-        if (!targetView) return [];
-        const targetPage = findMenuPage(targetView, targetPageId);
-        const targetObj = targetPage?.object;
+        const slugIdx = targetPageId.indexOf(".");
+        const pageSlug = slugIdx >= 0 ? targetPageId.slice(slugIdx + 1) : targetPageId;
+        let resolvedView = allViews.find((v) => (v.name || v.app) === targetAppId);
+        let resolvedPage = resolvedView ? findMenuPage(resolvedView, targetPageId) : undefined;
+        let resolvedHref = targetHref;
+        if (!resolvedPage && slugIdx >= 0) {
+          for (const candidateView of allViews) {
+            const candidateAppId = candidateView.name || candidateView.app;
+            const candidatePageId = `${candidateAppId}.${pageSlug}`;
+            const found = findMenuPage(candidateView, candidatePageId);
+            if (found) {
+              resolvedView = candidateView;
+              resolvedPage = found;
+              resolvedHref = `/${candidateAppId}/${candidatePageId}`;
+              break;
+            }
+          }
+        }
+        if (!resolvedView || !resolvedPage) return [];
+        const targetObj = resolvedPage.object;
         const resolvedIcon = targetObj
           ? iconOf(entities.find((entity) => entity.type === targetObj)?.icon, ArrowTopRightOnSquareIcon)
           : ArrowTopRightOnSquareIcon;
-        return [{ id: page.name, label: page.title, icon: resolvedIcon, href: targetHref, kind: "page" }];
+        return [{ id: page.name, label: page.title, icon: resolvedIcon, href: resolvedHref, kind: "page" }];
       }
       return [{ id: page.name, label: page.title, icon: DocumentTextIcon, kind: "note", body: page.body }];
     }
@@ -475,7 +491,8 @@ export function installedApps(views: Api.ApplicationView[], entities: Api.Entity
     }
     const id = view.name || view.app;
     const builtinIcon = id === "build" ? WrenchScrewdriverIcon : undefined;
-    return [{ id, label: view.title, description: view.description, icon: view.icon ? iconOf(view.icon, RectangleGroupIcon) : (builtinIcon ?? RectangleGroupIcon), badge: !view.icon && !builtinIcon, group: "installed", sections, dashboard, packageId: view.package, hasDemo: view.hasDemo, canLoadDemo: view.canLoadDemo, surface: view.surface }];
+    const group: RailGroup = id === "build" ? "build" : "installed";
+    return [{ id, label: view.title, description: view.description, icon: view.icon ? iconOf(view.icon, RectangleGroupIcon) : (builtinIcon ?? RectangleGroupIcon), badge: !view.icon && !builtinIcon, group, sections, dashboard, packageId: view.package, hasDemo: view.hasDemo, canLoadDemo: view.canLoadDemo, surface: view.surface }];
   });
 }
 
