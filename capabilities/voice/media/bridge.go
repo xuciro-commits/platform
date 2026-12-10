@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/pion/rtp"
 	"github.com/pion/webrtc/v4"
@@ -23,9 +24,13 @@ var (
 	ErrAddress = errors.New("voice media: an address the phone and the browser can reach is required")
 )
 
-// Bridge joins one call's phone leg and browser leg. Create it with the browser's
-// offer, then either Answer the phone's offer (incoming call) or send Offer to the
-// phone and Accept its answer (outgoing call). Close it when the call ends.
+const (
+	pcmuFrameBytes = 160 // 20ms @ 8000 Hz
+	pcmuFrameStep  = 20 * time.Millisecond
+	pcmuSilence    = 0xff
+	aiDefaultSSRC  = 0x504c4149 // "PLAI"
+)
+
 // Config configures the media bridge, including optional public NAT IP, ICE servers,
 // and an optional stereo PCMU WAV recorder.
 type Config struct {
@@ -59,6 +64,16 @@ type Bridge struct {
 	mu             sync.Mutex
 	started        bool
 	pc             *webrtc.PeerConnection
+	aiPlaying      atomic.Bool
+	phoneOutMu     sync.Mutex
+	phoneSeq       uint16
+	phoneTS        uint32
+	phoneSSRC      uint32
+	phoneInit      bool
+	webOutMu       sync.Mutex
+	webSeq         uint16
+	webTS          uint32
+	webInit        bool
 	stats          counters
 }
 
@@ -79,11 +94,9 @@ type Stats struct {
 	ToPhone        int64
 	ToBrowser      int64
 	Browser        string
-	// PhoneBytes and BrowserBytes are payload bytes; BrowserLoud counts browser
-	// packets large enough to carry speech rather than comfort noise.
-	PhoneBytes   int64
-	BrowserBytes int64
-	BrowserLoud  int64
+	PhoneBytes     int64
+	BrowserBytes   int64
+	BrowserLoud    int64
 }
 
 func (b *Bridge) Stats() Stats {
@@ -141,10 +154,7 @@ func (b *Bridge) preferPCMU() bool {
 	return b.recorder != nil || b.streamer != nil
 }
 
-// Offer is the session description to send the phone when the gateway dials out:
-// every codec of Opus and PCMU the browser offered, with their key-press events.
-// When recording or live-streaming is enabled, PCMU/8000 is offered exclusively if
-// supported by the browser so the PCMU media tap always receives audio.
+// Offer is the session description to send the phone when the gateway dials out.
 func (b *Bridge) Offer() []byte {
 	var codecs, events []codec
 	if b.preferPCMU() {
@@ -390,7 +400,17 @@ func (b *Bridge) fromPhone() {
 		}
 		h := plain(p.Header)
 		h.PayloadType = pt
-		if b.track.write(h, p.Payload) {
+		b.webOutMu.Lock()
+		if b.webInit {
+			h.SequenceNumber = b.webSeq
+			h.Timestamp = b.webTS
+		}
+		b.webSeq = h.SequenceNumber + 1
+		b.webTS = h.Timestamp + uint32(len(p.Payload))
+		b.webInit = true
+		okWrite := b.track.write(h, p.Payload)
+		b.webOutMu.Unlock()
+		if okWrite {
 			b.stats.toBrowser.Add(1)
 		}
 	}
@@ -410,6 +430,11 @@ func (b *Bridge) fromBrowser(t *webrtc.TrackRemote) {
 		}
 		b.stats.fromBrowser.Add(1)
 		b.stats.browserBytes.Add(int64(len(p.Payload)))
+		// While AI TTS is actively speaking to the phone, suppress browser comfort noise
+		// so the phone leg hears clean monotonic RTP speech without packet collisions.
+		if b.aiPlaying.Load() {
+			continue
+		}
 		if b.recordPCMU && p.PayloadType == b.browserVoicePT {
 			b.recorder.WriteBrowser(p.Payload)
 		}
@@ -419,16 +444,141 @@ func (b *Bridge) fromBrowser(t *webrtc.TrackRemote) {
 		if len(p.Payload) > 20 {
 			b.stats.browserLoud.Add(1)
 		}
-		out := rtp.Packet{Header: plain(p.Header), Payload: p.Payload}
-		out.PayloadType = pt
-		n, err := out.MarshalTo(buf)
-		if err != nil {
-			continue
+		b.phoneOutMu.Lock()
+		hdr := plain(p.Header)
+		hdr.PayloadType = pt
+		if b.phoneInit {
+			hdr.SequenceNumber = b.phoneSeq
+			hdr.Timestamp = b.phoneTS
+			hdr.SSRC = b.phoneSSRC
+		} else {
+			b.phoneSSRC = hdr.SSRC
+			b.phoneInit = true
 		}
-		if _, err := b.conn.WriteToUDP(buf[:n], b.phone.Load()); err == nil {
-			b.stats.toPhone.Add(1)
+		b.phoneSeq = hdr.SequenceNumber + 1
+		b.phoneTS = hdr.Timestamp + uint32(len(p.Payload))
+		out := rtp.Packet{Header: hdr, Payload: p.Payload}
+		n, err := out.MarshalTo(buf)
+		if err == nil {
+			if _, werr := b.conn.WriteToUDP(buf[:n], b.phone.Load()); werr == nil {
+				b.stats.toPhone.Add(1)
+			}
+		}
+		b.phoneOutMu.Unlock()
+	}
+}
+
+// PlayPCMU streams 8 kHz G.711 PCMU audio in 20ms (160-byte) RTP frames simultaneously
+// to the phone leg, the monitoring browser leg, and the stereo call recorder.
+// Cancellation of ctx halts downlink audio within <= 20ms and returns exact playedSamples
+// and interrupted=true so the caller's barge-in watermark can be reported accurately.
+func (b *Bridge) PlayPCMU(ctx context.Context, pcmu []byte) (int, bool) {
+	if b == nil || len(pcmu) == 0 {
+		return 0, false
+	}
+	select {
+	case <-b.done:
+		return 0, false
+	default:
+	}
+
+	b.aiPlaying.Store(true)
+	defer b.aiPlaying.Store(false)
+
+	buf := make([]byte, 512)
+	frame := make([]byte, pcmuFrameBytes)
+	started := time.Now()
+	played := 0
+	frameIdx := 0
+
+	for off := 0; off < len(pcmu); off += pcmuFrameBytes {
+		select {
+		case <-b.done:
+			return played, false
+		case <-ctx.Done():
+			return played, true
+		default:
+		}
+
+		chunk := pcmu[off:min(len(pcmu), off+pcmuFrameBytes)]
+		copy(frame, chunk)
+		for i := len(chunk); i < pcmuFrameBytes; i++ {
+			frame[i] = pcmuSilence
+		}
+
+		// 1. Send to phone SIP/RTP leg
+		b.phoneOutMu.Lock()
+		if !b.phoneInit {
+			b.phoneSeq = 1
+			b.phoneTS = 160
+			b.phoneSSRC = aiDefaultSSRC
+			b.phoneInit = true
+		}
+		hdr := rtp.Header{
+			Version:        2,
+			Marker:         frameIdx == 0,
+			PayloadType:    b.phoneVoicePT,
+			SequenceNumber: b.phoneSeq,
+			Timestamp:      b.phoneTS,
+			SSRC:           b.phoneSSRC,
+		}
+		b.phoneSeq++
+		b.phoneTS += pcmuFrameBytes
+		pkt := rtp.Packet{Header: hdr, Payload: frame}
+		if n, err := pkt.MarshalTo(buf); err == nil {
+			if dst := b.phone.Load(); dst != nil {
+				if _, werr := b.conn.WriteToUDP(buf[:n], dst); werr == nil {
+					b.stats.toPhone.Add(1)
+				}
+			}
+		}
+		b.phoneOutMu.Unlock()
+
+		// 2. Mirror to monitoring browser WebRTC track so human supervisor hears AI live
+		b.webOutMu.Lock()
+		if !b.webInit {
+			b.webSeq = 1
+			b.webTS = 160
+			b.webInit = true
+		}
+		webHdr := rtp.Header{
+			Version:        2,
+			Marker:         frameIdx == 0,
+			PayloadType:    b.browserVoicePT,
+			SequenceNumber: b.webSeq,
+			Timestamp:      b.webTS,
+		}
+		b.webSeq++
+		b.webTS += pcmuFrameBytes
+		okWeb := b.track.write(webHdr, frame)
+		b.webOutMu.Unlock()
+		if okWeb {
+			b.stats.toBrowser.Add(1)
+		}
+
+		// 3. Record AI voice onto agent channel of stereo call recording
+		if b.recordPCMU {
+			b.recorder.WriteBrowser(chunk)
+		}
+
+		played += len(chunk)
+		frameIdx++
+
+		target := started.Add(time.Duration(frameIdx) * pcmuFrameStep)
+		if wait := time.Until(target); wait > 0 {
+			timer := time.NewTimer(wait)
+			select {
+			case <-b.done:
+				timer.Stop()
+				return played, false
+			case <-ctx.Done():
+				timer.Stop()
+				return played, true
+			case <-timer.C:
+			}
 		}
 	}
+	return played, false
 }
 
 // plain drops what one side negotiated and the other did not: header extensions and padding.

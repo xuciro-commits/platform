@@ -259,6 +259,7 @@ SessionEpochCancellationAndStaleGuard|实时会话任务代际取消过期晚到
 TrivialBackchannelFilter|实时会话L0寒暄与语气词本地零延迟过滤及业务意图放行
 L1RouterZeroThinkingAndInheritance|L1意图门卫槽位自动继承默认模型并强制关闭思考链与限制输出令牌
 RuntimeAutomaticFailover|主模型服务商5xx故障或熔断时自动无感切换至灾备回退模型
+SessionHydrateIdempotentAndAIGreeting|来电零秒备料单会话幂等防重与切换AI自动应答时主动播报欢迎语
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };

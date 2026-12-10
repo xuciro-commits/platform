@@ -68,6 +68,10 @@ Today is %s.`
 
 const l1SpokenPrompt = `Convert the verified business result below into 1-2 natural, polite spoken sentences for live voice playback to the customer. State only confirmed facts; never invent promises or read raw URLs/JSON.`
 
+const l1DirectReplyPrompt = `You are the spoken AI voice assistant on a live telephone/voice session.
+Reply to the customer's latest remark in 1-2 short, warm, natural spoken sentences (no markdown, no bullet lists, no URLs).
+Use ONLY facts already confirmed in the session's completed tasks below; if they ask a business detail not yet checked, ask one clarifying question politely.`
+
 func (e Engine) now() time.Time {
 	if e.Now != nil {
 		return e.Now()
@@ -78,20 +82,41 @@ func (e Engine) now() time.Time {
 func (e Engine) HandleInput(ctx context.Context, m platform.Member, s *Session, in ConversationInput) ConversationView {
 	now := e.now()
 	switch strings.TrimSpace(in.Type) {
+	case "session.hydrate":
+		cp, shouldHydrate := s.MarkHydrated(in, now)
+		if shouldHydrate {
+			goal := cmp.Or(strings.TrimSpace(in.Goal), fmt.Sprintf("来电自动备料：检索号码或对方 %s 关联的联系人、所属组织及近期活跃业务单据", cp))
+			task, taskCtx := s.startTask(goal, "", "hydrate", now)
+			seedRefs := slices.Clone(in.SeedRefs)
+			go e.runL2TaskWithSeeds(taskCtx, m, s, task, seedRefs, false)
+		}
 	case "utterance.delta":
 		s.AppendUtterance(in, false, now)
 	case "utterance.interrupted":
 		s.InterruptUtterance(in.UtteranceSeq, in.SpokenChars, now)
 	case "control.transfer":
 		brief := e.buildHandoffBrief(s)
-		s.TransferControl(in.TargetController, brief, now)
+		prev, next := s.TransferControl(in.TargetController, brief, now)
+		if next == "ai" && prev != "ai" {
+			snap := s.Snapshot()
+			hasAI := slices.ContainsFunc(snap.Utterances, func(u Utterance) bool { return u.Role == "ai" })
+			if len(snap.Utterances) == 0 {
+				s.AppendUtterance(ConversationInput{
+					Role:    "ai",
+					Speaker: "AI",
+					Text:    "您好，这里是智能语音助手，请问有什么可以帮您？",
+				}, true, now)
+			} else if last := snap.Utterances[len(snap.Utterances)-1]; last.Role == "customer" && !hasAI {
+				go e.evaluateL1AndDispatch(m, s, last)
+			}
+		}
 	case "task.cancelled":
 		s.CancelTask(strings.TrimSpace(in.TaskID), now)
 	case "task.requested":
 		goal := cmp.Or(strings.TrimSpace(in.Goal), strings.TrimSpace(in.Text))
 		if goal != "" {
 			task, taskCtx := s.startTask(goal, "", "query", now)
-			go e.runL2Task(taskCtx, m, s, task)
+			go e.runL2TaskWithSeeds(taskCtx, m, s, task, nil, true)
 		}
 	case "task.confirm":
 		e.confirmTaskWrite(ctx, s, strings.TrimSpace(in.TaskID), true, now)
@@ -99,8 +124,14 @@ func (e Engine) HandleInput(ctx context.Context, m platform.Member, s *Session, 
 		e.confirmTaskWrite(ctx, s, strings.TrimSpace(in.TaskID), false, now)
 	default:
 		u := s.AppendUtterance(in, true, now)
-		if u.Role != "ai" && !isTrivialBackchannel(u.Text) {
-			go e.evaluateL1AndDispatch(m, s, u)
+		if u.Role != "ai" {
+			if isTrivialBackchannel(u.Text) {
+				if u.Role == "customer" && s.Controller() == "ai" && strings.TrimSpace(u.Text) != "" {
+					go e.emitAIDirectReply(m, s, u)
+				}
+			} else {
+				go e.evaluateL1AndDispatch(m, s, u)
+			}
 		}
 	}
 	return s.Snapshot()
@@ -136,9 +167,21 @@ func (e Engine) evaluateL1AndDispatch(m platform.Member, s *Session, trigger Utt
 		brief := e.buildHandoffBrief(s)
 		if snap.Controller == "ai" {
 			s.TransferControl("handoff", brief, now)
+			s.AppendUtterance(ConversationInput{
+				Role:    "ai",
+				Speaker: "AI",
+				Text:    "好的，正在为您转接人工客服专员，请稍候。",
+			}, true, now)
 		}
 	case "cancel_task":
 		s.CancelTask(dec.TaskID, now)
+		if trigger.Role == "customer" && s.Controller() == "ai" {
+			s.AppendUtterance(ConversationInput{
+				Role:    "ai",
+				Speaker: "AI",
+				Text:    "好的，已为您取消刚才的查询，请问还有其他需要帮您的吗？",
+			}, true, now)
+		}
 	case "update_task":
 		goal := cmp.Or(strings.TrimSpace(dec.Goal), trigger.Text)
 		target := dec.TaskID
@@ -150,7 +193,7 @@ func (e Engine) evaluateL1AndDispatch(m platform.Member, s *Session, trigger Utt
 			kind = "action"
 		}
 		task, taskCtx := s.startTask(goal, target, kind, now)
-		go e.runL2Task(taskCtx, m, s, task)
+		go e.runL2TaskWithSeeds(taskCtx, m, s, task, nil, true)
 	case "new_task":
 		goal := cmp.Or(strings.TrimSpace(dec.Goal), trigger.Text)
 		kind := "query"
@@ -158,12 +201,54 @@ func (e Engine) evaluateL1AndDispatch(m platform.Member, s *Session, trigger Utt
 			kind = "action"
 		}
 		task, taskCtx := s.startTask(goal, "", kind, now)
-		go e.runL2Task(taskCtx, m, s, task)
+		go e.runL2TaskWithSeeds(taskCtx, m, s, task, nil, true)
+	default:
+		if trigger.Role == "customer" && s.Controller() == "ai" {
+			e.emitAIDirectReply(m, s, trigger)
+		}
+	}
+}
+
+func (e Engine) emitAIDirectReply(m platform.Member, s *Session, trigger Utterance) {
+	snap := s.Snapshot()
+	if snap.Controller != "ai" {
+		return
+	}
+	var ctxBuf strings.Builder
+	for _, t := range snap.Tasks {
+		if t.Status == "done" && t.Summary != "" {
+			fmt.Fprintf(&ctxBuf, "Confirmed fact: %s\n", t.Summary)
+		}
+	}
+	start := max(0, len(snap.Utterances)-6)
+	for _, u := range snap.Utterances[start:] {
+		fmt.Fprintf(&ctxBuf, "[%s] %s\n", u.Speaker, u.Text)
+	}
+	caller := protocol.WithAICaller(m, &protocol.AICaller{Kind: "assistant", Name: "conversation-router"})
+	temp := 0.3
+	ans, refusal, failure := e.Runtime.Chat(caller, platform.ChatRequest{
+		Model:       "@conversation-router",
+		Temperature: &temp,
+		MaxTokens:   160,
+		Messages: []platform.Message{
+			{Role: "system", Content: l1DirectReplyPrompt},
+			{Role: "user", Content: ctxBuf.String()},
+		},
+	}, protocol.AIStageRuntime, e.now())
+	spoken := "您好，我在听，请讲。"
+	if refusal == nil && failure == nil && strings.TrimSpace(ans.Content) != "" {
+		spoken = strings.TrimSpace(ans.Content)
+	}
+	if s.Controller() == "ai" {
+		s.AppendUtterance(ConversationInput{Role: "ai", Speaker: "AI", Text: spoken}, true, e.now())
 	}
 }
 
 func latestMutableTaskID(tasks []ConversationTask) string {
 	for i := len(tasks) - 1; i >= 0; i-- {
+		if tasks[i].Kind == "hydrate" {
+			continue
+		}
 		if tasks[i].Status == "running" || tasks[i].Status == "done" || tasks[i].Status == "confirmation_required" {
 			return tasks[i].ID
 		}
@@ -186,6 +271,9 @@ func (e Engine) classifyIntent(m platform.Member, snap ConversationView, trigger
 	var tasksBuf strings.Builder
 	tStart := max(0, len(snap.Tasks)-5)
 	for _, t := range snap.Tasks[tStart:] {
+		if t.Kind == "hydrate" {
+			continue
+		}
 		fmt.Fprintf(&tasksBuf, "- id=%s status=%s goal=%s\n", t.ID, t.Status, t.Goal)
 	}
 	userMsg := fmt.Sprintf("Dialogue:\n%s\nActive/Recent Tasks:\n%s\nLatest Utterance: [%s] %s",
@@ -241,12 +329,12 @@ func heuristicFallbackDecision(snap ConversationView, trigger Utterance) routerD
 	return routerDecision{Decision: "none", ReadOnly: true}
 }
 
-func (e Engine) runL2Task(ctx context.Context, m platform.Member, s *Session, task ConversationTask) {
+func (e Engine) runL2TaskWithSeeds(ctx context.Context, m platform.Member, s *Session, task ConversationTask, seedRefs []string, allowSpeak bool) {
 	if ctx.Err() != nil || e.Tools.Host == nil {
 		return
 	}
 	snap := s.Snapshot()
-	if !s.reportProgress(task.ID, task.Epoch, " Preparing workspace tools…", e.now()) {
+	if !s.reportProgress(task.ID, task.Epoch, "Preparing workspace tools…", e.now()) {
 		return
 	}
 	caller := protocol.WithAICaller(m, &protocol.AICaller{Kind: "assistant", Name: "conversation-agent", Run: snap.ID})
@@ -265,7 +353,7 @@ func (e Engine) runL2Task(ctx context.Context, m platform.Member, s *Session, ta
 		pt := specToChatTool(spec)
 		if ro {
 			queryTools = append(queryTools, pt)
-		} else {
+		} else if task.Kind != "hydrate" {
 			actionToolsByTarget[name] = append(actionToolsByTarget[name], pt)
 		}
 	}
@@ -277,12 +365,21 @@ func (e Engine) runL2Task(ctx context.Context, m platform.Member, s *Session, ta
 	}
 	cpLabel := cmp.Or(snap.Counterparty, "unverified")
 	sysPrompt := fmt.Sprintf(l2AgentPrompt, snap.Controller, cpLabel, e.now().Format(time.DateOnly))
+	userContent := fmt.Sprintf("Recent dialogue:\n%s\nTask goal: %s", contextBuf.String(), task.Goal)
+	if len(seedRefs) > 0 {
+		userContent += "\nKnown matched references: " + strings.Join(seedRefs, ", ")
+	}
 	messages := []platform.Message{
 		{Role: "system", Content: sysPrompt},
-		{Role: "user", Content: fmt.Sprintf("Recent dialogue:\n%s\nTask goal: %s", contextBuf.String(), task.Goal)},
+		{Role: "user", Content: userContent},
 	}
 
 	collectedRefs := []string{}
+	for _, sr := range seedRefs {
+		if strings.Contains(sr, "/") {
+			collectedRefs = appendUniqueRef(collectedRefs, sr)
+		}
+	}
 	collectedFacts := map[string]any{}
 	queriedObjects := map[string]bool{}
 	if snap.SubjectRef != "" && strings.Contains(snap.SubjectRef, "/") {
@@ -294,7 +391,7 @@ func (e Engine) runL2Task(ctx context.Context, m platform.Member, s *Session, ta
 			return
 		}
 		offered := slices.Clone(queryTools)
-		if len(queriedObjects) > 0 {
+		if len(queriedObjects) > 0 && task.Kind != "hydrate" {
 			for _, list := range actionToolsByTarget {
 				offered = append(offered, list...)
 			}
@@ -319,7 +416,7 @@ func (e Engine) runL2Task(ctx context.Context, m platform.Member, s *Session, ta
 		messages = append(messages, platform.Message{Role: "assistant", Content: ans.Content, ToolCalls: ans.ToolCalls})
 		if len(ans.ToolCalls) == 0 {
 			doneTask, controller, ok := s.completeTask(task.ID, task.Epoch, ans.Content, collectedFacts, collectedRefs, e.now())
-			if ok && controller == "ai" && strings.TrimSpace(doneTask.Summary) != "" {
+			if ok && allowSpeak && controller == "ai" && strings.TrimSpace(doneTask.Summary) != "" {
 				e.emitAISpokenReply(caller, s, doneTask)
 			}
 			return
@@ -387,7 +484,9 @@ func (e Engine) emitAISpokenReply(caller platform.Member, s *Session, done Conve
 	if refusal == nil && failure == nil && strings.TrimSpace(ans.Content) != "" {
 		spoken = strings.TrimSpace(ans.Content)
 	}
-	s.AppendUtterance(ConversationInput{Role: "ai", Speaker: "AI", Text: spoken}, true, e.now())
+	if s.Controller() == "ai" {
+		s.AppendUtterance(ConversationInput{Role: "ai", Speaker: "AI", Text: spoken}, true, e.now())
+	}
 }
 
 func (e Engine) confirmTaskWrite(ctx context.Context, s *Session, taskID string, approve bool, now time.Time) {

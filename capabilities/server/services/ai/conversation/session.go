@@ -62,6 +62,7 @@ type ConversationView struct {
 	Controller   string             `json:"controller"`
 	HumanMember  string             `json:"humanMember,omitempty"`
 	Counterparty string             `json:"counterparty,omitempty"`
+	Hydrated     bool               `json:"hydrated,omitempty"`
 	Epoch        int64              `json:"epoch"`
 	HandoffBrief string             `json:"handoffBrief,omitempty"`
 	Utterances   []Utterance        `json:"utterances"`
@@ -83,19 +84,20 @@ type ConversationEvent struct {
 }
 
 type ConversationInput struct {
-	Type             string `json:"type"`
-	ChannelKind      string `json:"channelKind,omitempty"`
-	SubjectRef       string `json:"subjectRef,omitempty"`
-	Counterparty     string `json:"counterparty,omitempty"`
-	HumanMember      string `json:"humanMember,omitempty"`
-	Role             string `json:"role,omitempty"`
-	Speaker          string `json:"speaker,omitempty"`
-	Text             string `json:"text,omitempty"`
-	UtteranceSeq     int    `json:"utteranceSeq,omitempty"`
-	SpokenChars      int    `json:"spokenChars,omitempty"`
-	TaskID           string `json:"taskId,omitempty"`
-	Goal             string `json:"goal,omitempty"`
-	TargetController string `json:"targetController,omitempty"`
+	Type             string   `json:"type"`
+	ChannelKind      string   `json:"channelKind,omitempty"`
+	SubjectRef       string   `json:"subjectRef,omitempty"`
+	Counterparty     string   `json:"counterparty,omitempty"`
+	HumanMember      string   `json:"humanMember,omitempty"`
+	Role             string   `json:"role,omitempty"`
+	Speaker          string   `json:"speaker,omitempty"`
+	Text             string   `json:"text,omitempty"`
+	UtteranceSeq     int      `json:"utteranceSeq,omitempty"`
+	SpokenChars      int      `json:"spokenChars,omitempty"`
+	TaskID           string   `json:"taskId,omitempty"`
+	Goal             string   `json:"goal,omitempty"`
+	TargetController string   `json:"targetController,omitempty"`
+	SeedRefs         []string `json:"seedRefs,omitempty"`
 }
 
 type heldProposal struct {
@@ -214,6 +216,28 @@ func (s *Session) Snapshot() ConversationView {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.cloneViewLocked()
+}
+
+func (s *Session) Controller() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.view.Controller
+}
+
+func (s *Session) MarkHydrated(in ConversationInput, now time.Time) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.applyMetadataLocked(in)
+	if tc := strings.ToLower(strings.TrimSpace(in.TargetController)); tc == "ai" || tc == "human" {
+		s.view.Controller = tc
+	}
+	cp := strings.TrimSpace(s.view.Counterparty)
+	if s.view.Hydrated || cp == "" {
+		return cp, false
+	}
+	s.view.Hydrated = true
+	s.view.UpdatedAt = now
+	return cp, true
 }
 
 func (s *Session) cloneViewLocked() ConversationView {

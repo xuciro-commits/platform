@@ -1751,6 +1751,7 @@ export type ConversationInput = {
   taskId?: string;
   goal?: string;
   targetController?: string;
+  seedRefs?: string[];
 };
 
 export type ConversationTask = {
@@ -1777,6 +1778,7 @@ export type ConversationView = {
   controller: string;
   humanMember?: string;
   counterparty?: string;
+  hydrated?: boolean;
   epoch: number;
   handoffBrief?: string;
   utterances: Utterance[];
@@ -6238,6 +6240,15 @@ export type SourcePull = {
   cursor?: string;
 };
 
+export type SpeakRequest = {
+  model?: string;
+  input: string;
+  voice?: string;
+  responseFormat?: string;
+  speed?: number;
+  sampleRate?: number;
+};
+
 export type Stamp = {
   by?: string;
   at?: string;
@@ -6977,6 +6988,7 @@ export type Viewpoint = {
 export type VoiceConfig = {
   liveAsrModel: string;
   postAsrModel: string;
+  ttsModel: string;
   summaryModel: string;
   summaryPrompt: string;
 };

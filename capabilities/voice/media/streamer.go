@@ -12,6 +12,8 @@ const (
 	vadSilenceSamples = pcmuSampleRate * 5 / 10 // 500ms trailing silence triggers flush
 	vadMaxSamples     = pcmuSampleRate * 4      // 4.0s max utterance cap for low-latency streaming
 	vadEnergyThresh   = 320.0                   // ~-40 dBFS RMS on 16-bit PCM
+	vadBargeInThresh  = 480.0                   // ~-36.5 dBFS RMS for genuine caller barge-in speech
+	vadBargeInMinRuns = 5                       // 5 * 20ms = 100ms sustained remote voice triggers interrupt
 )
 
 // SpeechSegment is a single-speaker mono 8kHz 16-bit WAV utterance emitted in real time.
@@ -29,14 +31,17 @@ type SegmentHandler func(SpeechSegment)
 // so agent (browser) and remote (phone) utterances stream independently with 100%
 // speaker attribution and sub-second latency.
 type LiveStreamer struct {
-	onSegment SegmentHandler
-	mu        sync.Mutex
-	closed    bool
-	start     time.Time
-	agent     vadChannel
-	remote    vadChannel
-	queue     chan SpeechSegment
-	wg        sync.WaitGroup
+	onSegment         SegmentHandler
+	bargeMu           sync.RWMutex
+	onBargeIn         func()
+	mu                sync.Mutex
+	closed            bool
+	start             time.Time
+	agent             vadChannel
+	remote            vadChannel
+	remoteBargeInRuns int
+	queue             chan SpeechSegment
+	wg                sync.WaitGroup
 }
 
 type vadChannel struct {
@@ -63,6 +68,18 @@ func NewLiveStreamer(onSegment SegmentHandler) *LiveStreamer {
 	return s
 }
 
+// SetBargeInHandler registers or clears a non-blocking callback fired as soon as
+// sustained remote (phone) speech (~100ms) is detected so active AI TTS playback
+// can halt immediately.
+func (s *LiveStreamer) SetBargeInHandler(fn func()) {
+	if s == nil {
+		return
+	}
+	s.bargeMu.Lock()
+	s.onBargeIn = fn
+	s.bargeMu.Unlock()
+}
+
 func (s *LiveStreamer) drain() {
 	defer s.wg.Done()
 	for seg := range s.queue {
@@ -75,7 +92,7 @@ func (s *LiveStreamer) WriteBrowser(pcmu []byte) {
 	if s == nil || len(pcmu) == 0 {
 		return
 	}
-	s.feed(&s.agent, pcmu)
+	s.feed(&s.agent, pcmu, false)
 }
 
 // WritePhone feeds a PCMU frame from the phone (remote) leg.
@@ -83,10 +100,10 @@ func (s *LiveStreamer) WritePhone(pcmu []byte) {
 	if s == nil || len(pcmu) == 0 {
 		return
 	}
-	s.feed(&s.remote, pcmu)
+	s.feed(&s.remote, pcmu, true)
 }
 
-func (s *LiveStreamer) feed(ch *vadChannel, pcmu []byte) {
+func (s *LiveStreamer) feed(ch *vadChannel, pcmu []byte, isRemote bool) {
 	pcm := make([]int16, len(pcmu))
 	var sumSq float64
 	for i, b := range pcmu {
@@ -98,10 +115,21 @@ func (s *LiveStreamer) feed(ch *vadChannel, pcmu []byte) {
 	rms := math.Sqrt(sumSq / float64(len(pcm)))
 	active := rms >= vadEnergyThresh
 
+	var fireBargeIn bool
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
 		return
+	}
+	if isRemote {
+		if rms >= vadBargeInThresh {
+			s.remoteBargeInRuns++
+			if s.remoteBargeInRuns == vadBargeInMinRuns {
+				fireBargeIn = true
+			}
+		} else {
+			s.remoteBargeInRuns = 0
+		}
 	}
 	now := time.Now()
 	if s.start.IsZero() {
@@ -130,6 +158,14 @@ func (s *LiveStreamer) feed(ch *vadChannel, pcmu []byte) {
 	}
 	s.mu.Unlock()
 
+	if fireBargeIn {
+		s.bargeMu.RLock()
+		fn := s.onBargeIn
+		s.bargeMu.RUnlock()
+		if fn != nil {
+			fn()
+		}
+	}
 	if emit != nil {
 		s.enqueue(*emit)
 	}
@@ -145,12 +181,19 @@ func (ch *vadChannel) flush(endSec float64) *SpeechSegment {
 	wav := encodeMonoWAV(ch.samples, pcmuSampleRate)
 	seg := SpeechSegment{
 		Speaker:  ch.speaker,
-		StartSec: math.Round(ch.startSec*100) / 100,
+		StartSec: math.Round(startOrZero(ch.startSec)*100) / 100,
 		EndSec:   math.Round(endSec*100) / 100,
 		WAV:      wav,
 	}
 	ch.samples = ch.samples[:0]
 	return &seg
+}
+
+func startOrZero(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	return v
 }
 
 func (s *LiveStreamer) enqueue(seg SpeechSegment) {

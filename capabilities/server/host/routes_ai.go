@@ -56,11 +56,14 @@ func (h *Host) routesAI(rt *routes) {
 	rt.handle(transport.Route{Pattern: "GET /v1/ai/routing", Summary: "Resolved L0-L3 tiered model routing matrix, enforced policies and provider health", Answer: protocol.AIRoutingMatrix{}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) (protocol.AIRoutingMatrix, *platform.Error) {
 		return t.gatewayRuntime().RoutingMatrix(h.Now(), say(t, m, r)), nil
 	}))
-	rt.handle(transport.Route{Pattern: "GET /v1/ai/voice-config", Summary: "Resolved voice transcription and call summary model settings", Answer: gateway.VoiceConfig{}}, transport.Answering(func(_ *http.Request, _ platform.Member, t *Tenant) (gateway.VoiceConfig, *platform.Error) {
+	rt.handle(transport.Route{Pattern: "GET /v1/ai/voice-config", Summary: "Resolved voice transcription, speech synthesis and call summary model settings", Answer: gateway.VoiceConfig{}}, transport.Answering(func(_ *http.Request, _ platform.Member, t *Tenant) (gateway.VoiceConfig, *platform.Error) {
 		return t.gatewayRuntime().VoiceConfig(), nil
 	}))
 	rt.handle(transport.Route{Pattern: "POST /v1/ai/transcribe", Summary: "Transcribe audio through an enabled voice model; the call is metered"}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
 		t.gatewayRuntime().ServeTranscribe(w, r, m, h.Now(), say(t, m, r), said(t, m, r), replyErr, WriteJSON)
+	})
+	rt.handle(transport.Route{Pattern: "POST /v1/ai/speak", Summary: "Synthesize spoken audio through an enabled L0 TTS model; the call is metered", Body: gateway.SpeakRequest{}}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
+		t.gatewayRuntime().ServeSpeak(w, r, m, h.Now(), say(t, m, r), said(t, m, r), replyErr, WriteJSON)
 	})
 	rt.handle(transport.Route{Pattern: "GET /v1/ai/conversations/{id}", Summary: "Read live conversation runtime snapshot", Answer: conversation.ConversationView{}}, func(w http.ResponseWriter, r *http.Request, _ platform.Member, t *Tenant) {
 		conversation.ServeRead(w, t.ID, r.PathValue("id"), h.Now(), WriteJSON)

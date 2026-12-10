@@ -76,3 +76,33 @@ func TestTrivialBackchannelFilter(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionHydrateIdempotentAndAIGreeting(t *testing.T) {
+	now := time.Date(2026, 12, 10, 1, 0, 0, 0, time.UTC)
+	hub := HubFor("test-tenant-hydrate")
+	sess := hub.GetOrCreate("call-hydrate-1", now)
+
+	cp, first := sess.MarkHydrated(ConversationInput{
+		Type:         "session.hydrate",
+		Counterparty: "13893985312",
+		HumanMember:  "admin-1",
+	}, now)
+	if !first || cp != "13893985312" {
+		t.Fatalf("expected first MarkHydrated to return true, got first=%v cp=%q", first, cp)
+	}
+	if _, second := sess.MarkHydrated(ConversationInput{
+		Type:         "session.hydrate",
+		Counterparty: "13893985312",
+	}, now.Add(time.Second)); second {
+		t.Fatal("expected duplicate MarkHydrated on same session to be idempotent false")
+	}
+
+	eng := Engine{Now: func() time.Time { return now.Add(2 * time.Second) }}
+	view := eng.HandleInput(t.Context(), sess.proposals["none"].member, sess, ConversationInput{
+		Type:             "control.transfer",
+		TargetController: "ai",
+	})
+	if view.Controller != "ai" || len(view.Utterances) != 1 || view.Utterances[0].Role != "ai" {
+		t.Fatalf("expected switching fresh session to AI controller to emit spoken greeting, got %+v", view)
+	}
+}

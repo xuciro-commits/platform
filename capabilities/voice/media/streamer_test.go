@@ -17,8 +17,6 @@ func TestLiveStreamerEmitsSeparateAgentAndRemoteUtterances(t *testing.T) {
 		mu.Unlock()
 	})
 
-	// 20ms frame = 160 bytes at 8kHz.
-	// 0x00 decodes to high-amplitude PCM (~-32124), 0x7f decodes to 0 (silence).
 	loud := make([]byte, 160)
 	for i := range loud {
 		loud[i] = 0x00
@@ -28,7 +26,6 @@ func TestLiveStreamerEmitsSeparateAgentAndRemoteUtterances(t *testing.T) {
 		silent[i] = 0x7f
 	}
 
-	// Agent speaks 500ms (25 frames) then 600ms silence (30 frames) -> should emit 1 agent segment.
 	for i := 0; i < 25; i++ {
 		st.WriteBrowser(loud)
 	}
@@ -36,7 +33,6 @@ func TestLiveStreamerEmitsSeparateAgentAndRemoteUtterances(t *testing.T) {
 		st.WriteBrowser(silent)
 	}
 
-	// Remote speaks 500ms (25 frames), then Close() flushes pending utterance.
 	for i := 0; i < 25; i++ {
 		st.WritePhone(loud)
 	}
@@ -116,5 +112,50 @@ func TestBridgePrefersPCMUWhenRecordingOrStreaming(t *testing.T) {
 	pvPCMU, _, ok := shared(phoneDesc, streamBridge.browser, true)
 	if !ok || pvPCMU.name != "pcmu" {
 		t.Fatalf("preferPCMU shared codec should be pcmu, got %+v ok=%v", pvPCMU, ok)
+	}
+}
+
+func TestWAVToPCMU8kAndBargeInInterrupt(t *testing.T) {
+	samples24k := make([]int16, 2400)
+	for i := range samples24k {
+		samples24k[i] = 4096
+	}
+	wav24k := encodeMonoWAV(samples24k, 24000)
+	pcmu, err := WAVToPCMU8k(wav24k)
+	if err != nil {
+		t.Fatalf("WAVToPCMU8k failed: %v", err)
+	}
+	if len(pcmu) != 800 {
+		t.Fatalf("expected 800 samples at 8kHz, got %d", len(pcmu))
+	}
+	decoded := ulawToLinear(pcmu[10])
+	if decoded < 3500 || decoded > 4700 {
+		t.Fatalf("expected u-law roundtrip near 4096, got %d", decoded)
+	}
+
+	st := NewLiveStreamer(func(SpeechSegment) {})
+	defer st.Close()
+	fired := 0
+	st.SetBargeInHandler(func() { fired++ })
+
+	loud := make([]byte, 160)
+	for i := range loud {
+		loud[i] = 0x00
+	}
+	for i := 0; i < 10; i++ {
+		st.WriteBrowser(loud)
+	}
+	if fired != 0 {
+		t.Fatalf("browser speech must not trigger remote barge-in, fired=%d", fired)
+	}
+	for i := 0; i < 4; i++ {
+		st.WritePhone(loud)
+	}
+	if fired != 0 {
+		t.Fatalf("expected 80ms noise click not to trigger barge-in yet")
+	}
+	st.WritePhone(loud)
+	if fired != 1 {
+		t.Fatalf("expected barge-in to fire at 100ms sustained remote voice, fired=%d", fired)
 	}
 }

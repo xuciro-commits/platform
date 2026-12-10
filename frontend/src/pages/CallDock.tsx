@@ -281,11 +281,13 @@ export function CallDock() {
 
   if (!ringing.length && !mine.length && !failure) return null;
   const who = (call: Call) => call.contact || call.number;
+  const entityList = entities.status === "ready" ? entities.data : [];
+  const actionList = catalog.status === "ready" ? catalog.data : [];
   return (
     <VStack gap={2}>
       {failure && <Banner status="error" title={t("The call could not be connected")} description={failure} isDismissable onDismiss={() => setFailure("")} />}
       {mine.map((call) => {
-        const showCopilot = call.state === "connected" && !collapsedFor.has(call.id);
+        const showCopilot = !collapsedFor.has(call.id);
         const toggleCopilot = () => setCollapsedFor((prev) => {
           const next = new Set(prev);
           if (!next.delete(call.id)) next.add(call.id);
@@ -299,14 +301,12 @@ export function CallDock() {
               description={call.state === "connected" ? duration(since.get(key(call)) ?? now, now) : call.contact ? call.number : t("Ringing")}
               endContent={(
                 <HStack gap={2}>
-                  {call.state === "connected" && (
-                    <Button
-                      label={showCopilot ? t("Hide captions") : t("Live captions")}
-                      variant="secondary"
-                      size="sm"
-                      onClick={toggleCopilot}
-                    />
-                  )}
+                  <Button
+                    label={showCopilot ? t("Hide captions") : t("Live captions")}
+                    variant="secondary"
+                    size="sm"
+                    onClick={toggleCopilot}
+                  />
                   {call.canHangUp && <Button label={t("Hang up")} variant="destructive" size="sm" isLoading={busy === key(call)} clickAction={() => hangUp(call)} />}
                 </HStack>
               )}
@@ -315,26 +315,49 @@ export function CallDock() {
               <LiveConversationCopilot
                 sessionId={call.id}
                 counterparty={who(call)}
-                entities={entities.status === "ready" ? entities.data : []}
-                actions={catalog.status === "ready" ? catalog.data : []}
+                entities={entityList}
+                actions={actionList}
               />
             )}
           </VStack>
         );
       })}
-      {ringing.filter((call) => !sessions.has(key(call))).map((call) => (
-        <Banner
-          key={key(call)}
-          status="info"
-          title={t("Incoming call from {name}").replace("{name}", who(call))}
-          description={call.contact ? call.number : undefined}
-          endContent={(
-            <HStack gap={2}>
-              <Button label={t("Answer call")} variant="primary" size="sm" isLoading={busy === key(call)} clickAction={() => take(call)} />
-            </HStack>
-          )}
-        />
-      ))}
+      {ringing.filter((call) => !sessions.has(key(call))).map((call) => {
+        const showCopilot = !collapsedFor.has(call.id);
+        const toggleCopilot = () => setCollapsedFor((prev) => {
+          const next = new Set(prev);
+          if (!next.delete(call.id)) next.add(call.id);
+          return next;
+        });
+        return (
+          <VStack key={key(call)} gap={2}>
+            <Banner
+              status="info"
+              title={t("Incoming call from {name}").replace("{name}", who(call))}
+              description={call.contact ? call.number : undefined}
+              endContent={(
+                <HStack gap={2}>
+                  <Button
+                    label={showCopilot ? t("Hide captions") : t("Live captions")}
+                    variant="secondary"
+                    size="sm"
+                    onClick={toggleCopilot}
+                  />
+                  <Button label={t("Answer call")} variant="primary" size="sm" isLoading={busy === key(call)} clickAction={() => take(call)} />
+                </HStack>
+              )}
+            />
+            {showCopilot && (
+              <LiveConversationCopilot
+                sessionId={call.id}
+                counterparty={who(call)}
+                entities={entityList}
+                actions={actionList}
+              />
+            )}
+          </VStack>
+        );
+      })}
     </VStack>
   );
 }

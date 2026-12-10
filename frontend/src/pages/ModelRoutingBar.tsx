@@ -67,7 +67,10 @@ export function ModelRoutingBar() {
   };
 
   const missingRecommended = slots.some(
-    (s) => !s.effective && s.compatible.length > 0 && (s.slot === "generation" || s.slot === "voice-live-asr"),
+    (s) =>
+      !s.effective &&
+      s.compatible.length > 0 &&
+      (s.slot === "generation" || s.slot === "voice-live-asr" || s.slot === "voice-tts"),
   );
 
   const autoAssign = async () => {
@@ -77,7 +80,7 @@ export function ModelRoutingBar() {
     try {
       for (const s of slots) {
         if (s.configured || s.compatible.length === 0) continue;
-        if (s.slot === "generation" || s.slot === "voice-live-asr") {
+        if (s.slot === "generation" || s.slot === "voice-live-asr" || s.slot === "voice-tts") {
           await send(setAction, s.setting, { value: s.compatible[0] });
         }
         if (s.slot === "fallback" && s.compatible.length > 1) {

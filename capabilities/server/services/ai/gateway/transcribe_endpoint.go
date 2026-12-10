@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,13 +14,26 @@ import (
 	"platformserver/platform"
 )
 
-const transcribeMaxBytes = 32 << 20
+const (
+	transcribeMaxBytes = 32 << 20
+	speakMaxBytes      = 1 << 20
+)
 
 type VoiceConfig struct {
 	LiveASRModel  string `json:"liveAsrModel"`
 	PostASRModel  string `json:"postAsrModel"`
+	TTSModel      string `json:"ttsModel"`
 	SummaryModel  string `json:"summaryModel"`
 	SummaryPrompt string `json:"summaryPrompt"`
+}
+
+type SpeakRequest struct {
+	Model          string  `json:"model,omitempty"`
+	Input          string  `json:"input"`
+	Voice          string  `json:"voice,omitempty"`
+	ResponseFormat string  `json:"responseFormat,omitempty"`
+	Speed          float64 `json:"speed,omitempty"`
+	SampleRate     int     `json:"sampleRate,omitempty"`
 }
 
 func (r Runtime) VoiceConfig() VoiceConfig {
@@ -28,6 +42,7 @@ func (r Runtime) VoiceConfig() VoiceConfig {
 	if post == "" {
 		post = live
 	}
+	tts := strings.TrimSpace(r.Settings(protocol.AIApp, protocol.AISettingVoiceTTSModel))
 	summary := strings.TrimSpace(r.Settings(protocol.AIApp, protocol.AISettingVoiceSummaryModel))
 	if summary == "" {
 		summary = strings.TrimSpace(r.Settings(protocol.AIApp, protocol.AISettingAppModel))
@@ -39,6 +54,7 @@ func (r Runtime) VoiceConfig() VoiceConfig {
 	return VoiceConfig{
 		LiveASRModel:  live,
 		PostASRModel:  post,
+		TTSModel:      tts,
 		SummaryModel:  summary,
 		SummaryPrompt: prompt,
 	}
@@ -116,6 +132,85 @@ func (r Runtime) TranscribeAudio(m platform.Member, purpose, modelOverride, file
 	return answer, nil, nil
 }
 
+func (r Runtime) SynthesizeSpeech(m platform.Member, req SpeakRequest, now time.Time) ([]byte, string, *platform.Error, *platform.AIError) {
+	if r.Suspended != nil && r.Suspended(protocol.AIApp) {
+		return nil, "", platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "The AI service is suspended"), nil
+	}
+	if r.Models == nil {
+		return nil, "", &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}, nil
+	}
+	text := strings.TrimSpace(req.Input)
+	if text == "" {
+		return nil, "", platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Speech input text is required"), nil
+	}
+	name := strings.TrimSpace(req.Model)
+	if name == "" {
+		name = r.VoiceConfig().TTSModel
+	}
+	if name == "" {
+		return nil, "", platform.Refuse(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "No speech synthesis model is configured in AI settings"), nil
+	}
+	model, pv, err := r.Models.Callable(m, name)
+	if err != nil {
+		return nil, "", err, nil
+	}
+	if r.ModelAllowed != nil {
+		if err := r.ModelAllowed(m, model.Name()); err != nil {
+			return nil, "", err, nil
+		}
+	}
+	if pv.Wire == "anthropic" {
+		return nil, "", platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "This provider does not support speech synthesis"), nil
+	}
+	if !r.Available(pv.ID, now, false) || !r.Available(pv.ID, now, true) {
+		return nil, "", nil, &platform.AIError{Status: http.StatusServiceUnavailable, Detail: fmt.Sprintf("the provider %s failed repeatedly; speech synthesis waits", pv.ID)}
+	}
+	format := strings.ToLower(strings.TrimSpace(req.ResponseFormat))
+	if format == "" {
+		format = "wav"
+	}
+	started := time.Now()
+	dispatched := false
+	status, audio, failure := r.Provider(pv, func() { dispatched = true }).SynthesizeSpeech(pv, model.Model, text, strings.TrimSpace(req.Voice), format, req.Speed, req.SampleRate)
+	r.Report(pv.ID, failure == nil && status < 500 && status != http.StatusTooManyRequests, now)
+	if !dispatched {
+		if failure != nil {
+			return nil, "", nil, failure
+		}
+		return nil, "", nil, &platform.AIError{Status: http.StatusBadGateway, Detail: "The speech synthesis call was not dispatched"}
+	}
+	u := platform.AIUsage{
+		Call:            "speak:" + rand.Text(),
+		At:              now,
+		Member:          m.ID,
+		Model:           model.Name(),
+		Millis:          time.Since(started).Milliseconds(),
+		Input:           max(1, len([]rune(text))),
+		Output:          max(1, len(audio)/1600),
+		TokensEstimated: true,
+		Outcome:         "ok",
+	}
+	if failure != nil {
+		u.Outcome = failure.Detail
+	} else if status/100 != 2 {
+		u.Outcome = fmt.Sprintf("HTTP %d: speech synthesis failed", status)
+		failure = &platform.AIError{Status: status, Detail: strings.TrimSpace(string(audio))}
+	}
+	if r.Meter != nil {
+		_ = r.Meter(m, u)
+	}
+	if failure != nil {
+		return nil, "", nil, failure
+	}
+	contentType := "audio/wav"
+	if format == "pcm" {
+		contentType = "audio/pcm"
+	} else if format == "mp3" {
+		contentType = "audio/mpeg"
+	}
+	return audio, contentType, nil, nil
+}
+
 func (r Runtime) ServeTranscribe(w http.ResponseWriter, req *http.Request, m platform.Member, now time.Time, say func(string) string, said func(*platform.Error) *platform.Error, reply func(http.ResponseWriter, *platform.Error), writeJSON func(http.ResponseWriter, int, any)) {
 	TranscribeEndpoint{
 		Say: say, Said: said, Reply: reply, JSON: writeJSON,
@@ -123,6 +218,25 @@ func (r Runtime) ServeTranscribe(w http.ResponseWriter, req *http.Request, m pla
 			return r.TranscribeAudio(m, purpose, model, filename, audio, language, now)
 		},
 	}.Serve(w, req)
+}
+
+func (r Runtime) ServeSpeak(w http.ResponseWriter, req *http.Request, m platform.Member, now time.Time, say func(string) string, said func(*platform.Error) *platform.Error, reply func(http.ResponseWriter, *platform.Error), writeJSON func(http.ResponseWriter, int, any)) {
+	var body SpeakRequest
+	if json.NewDecoder(http.MaxBytesReader(w, req.Body, speakMaxBytes)).Decode(&body) != nil {
+		reply(w, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT})
+		return
+	}
+	audio, contentType, refusal, failure := r.SynthesizeSpeech(m, body, now)
+	switch {
+	case refusal != nil:
+		reply(w, said(refusal))
+	case failure != nil:
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": map[string]any{"code": "PROVIDER_ERROR", "status": failure.Status, "detail": say(failure.Detail)}})
+	default:
+		w.Header().Set("Content-Type", contentType)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(audio)
+	}
 }
 
 func ServeProviderModels(w http.ResponseWriter, models []protocol.CatalogModel, err *platform.Error, failure *platform.AIError, say func(string) string, reply func(http.ResponseWriter, *platform.Error), writeJSON func(http.ResponseWriter, int, any)) {

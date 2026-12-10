@@ -7,6 +7,7 @@ import (
 	"net"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"platformvoice/media"
@@ -61,6 +62,7 @@ func (c *Call) Connect(ctx context.Context, browserOffer []byte) ([]byte, error)
 	}
 	c.logSessions(c.Remote, phone)
 	c.join(br)
+	startConversationAudioLoop(c.Done(), captionID, br, streamer, c.captionPipeline, c.log)
 	return browser, nil
 }
 
@@ -122,6 +124,7 @@ func (g *Gateway) DialBrowser(ctx context.Context, r DialRequest, browserOffer [
 	}
 	call.logSessions(call.Remote, r.Offer)
 	call.join(br)
+	startConversationAudioLoop(call.Done(), recKey, br, streamer, captionPipeline, g.log)
 	return call, browser, nil
 }
 
@@ -199,4 +202,169 @@ func newLiveCaptionStreamer(callID string, hub *CaptionHub, pipe *transcribe.Pip
 			ElapsedMs: tr.ElapsedMs,
 		})
 	})
+}
+
+type speechLogger interface {
+	Info(string, ...any)
+	Warn(string, ...any)
+}
+
+// startConversationAudioLoop subscribes to the call's Conversation Runtime SSE stream.
+// Whenever AI holds dialogue control and emits a spoken AI utterance, it synthesizes
+// L0 TTS audio via POST /v1/ai/speak, streams 20ms G.711 PCMU RTP packets to the phone
+// and supervisor browser, and cuts playback immediately with an exact spokenChars
+// watermark if remote hardware VAD detects caller barge-in.
+func startConversationAudioLoop(
+	callDone <-chan struct{},
+	callID string,
+	br *media.Bridge,
+	streamer *media.LiveStreamer,
+	pipe *transcribe.Pipeline,
+	log speechLogger,
+) {
+	if br == nil || pipe == nil || !pipe.Enabled() || strings.TrimSpace(callID) == "" {
+		return
+	}
+	callCtx, cancelCall := context.WithCancel(context.Background())
+	go func() {
+		select {
+		case <-callDone:
+		case <-br.Done():
+		}
+		cancelCall()
+	}()
+
+	speakQueue := make(chan transcribe.RuntimeUtterance, 8)
+	var activeCancelMu sync.Mutex
+	var activeCancel context.CancelFunc
+
+	abortCurrent := func() {
+		activeCancelMu.Lock()
+		fn := activeCancel
+		activeCancelMu.Unlock()
+		if fn != nil {
+			fn()
+		}
+	}
+
+	// Worker goroutine: serializes TTS synthesis + RTP playback, preemptable by new speech or caller barge-in.
+	go func() {
+		for {
+			select {
+			case <-callCtx.Done():
+				return
+			case utt, ok := <-speakQueue:
+				if !ok {
+					return
+				}
+				text := strings.TrimSpace(utt.Text)
+				if text == "" {
+					continue
+				}
+				synthCtx, cancelSynth := context.WithTimeout(callCtx, 20*time.Second)
+				wav, err := pipe.SynthesizeSpeech(synthCtx, text)
+				cancelSynth()
+				if err != nil {
+					if log != nil {
+						log.Warn("ai speech synthesis failed", "call", callID, "seq", utt.Seq, "error", err)
+					}
+					continue
+				}
+				pcmu, err := media.WAVToPCMU8k(wav)
+				if err != nil || len(pcmu) == 0 {
+					if log != nil && err != nil {
+						log.Warn("ai speech wav decode failed", "call", callID, "seq", utt.Seq, "error", err)
+					}
+					continue
+				}
+
+				playCtx, cancelPlay := context.WithCancel(callCtx)
+				bargeTriggered := false
+				activeCancelMu.Lock()
+				activeCancel = cancelPlay
+				activeCancelMu.Unlock()
+
+				if streamer != nil {
+					streamer.SetBargeInHandler(func() {
+						bargeTriggered = true
+						cancelPlay()
+					})
+				}
+
+				played, interrupted := br.PlayPCMU(playCtx, pcmu)
+
+				if streamer != nil {
+					streamer.SetBargeInHandler(nil)
+				}
+				activeCancelMu.Lock()
+				activeCancel = nil
+				activeCancelMu.Unlock()
+				cancelPlay()
+
+				if interrupted && bargeTriggered && callCtx.Err() == nil {
+					runes := []rune(text)
+					spokenChars := len(runes)
+					if len(pcmu) > 0 {
+						spokenChars = max(1, min(len(runes), played*len(runes)/len(pcmu)))
+					}
+					intCtx, cancelInt := context.WithTimeout(callCtx, 5*time.Second)
+					_ = pipe.InterruptConversationUtterance(intCtx, callID, utt.Seq, spokenChars)
+					cancelInt()
+					if log != nil {
+						log.Info("caller barge-in interrupted ai speech", "call", callID, "seq", utt.Seq, "playedSamples", played, "totalSamples", len(pcmu), "spokenChars", spokenChars)
+					}
+				}
+			}
+		}
+	}()
+
+	// SSE subscriber goroutine: tracks new AI utterances and control transfers.
+	go func() {
+		defer close(speakQueue)
+		lastSpokenSeq := 0
+		initialized := false
+		for callCtx.Err() == nil {
+			_ = pipe.StreamConversationEvents(callCtx, callID, func(evt transcribe.ConversationStreamEvent) {
+				switch evt.Type {
+				case "session.snapshot":
+					if evt.Snapshot != nil && !initialized {
+						initialized = true
+						// Record existing history watermark; speak latest AI greeting if session just started in AI mode.
+						n := len(evt.Snapshot.Utterances)
+						for i, u := range evt.Snapshot.Utterances {
+							if i == n-1 && evt.Snapshot.Controller == "ai" && u.Role == "ai" && u.Final && !u.Interrupted && u.Seq > lastSpokenSeq {
+								lastSpokenSeq = u.Seq
+								select {
+								case speakQueue <- u:
+								default:
+								}
+							} else if u.Seq > lastSpokenSeq {
+								lastSpokenSeq = u.Seq
+							}
+						}
+					}
+				case "control.transferred":
+					if evt.Controller == "human" {
+						abortCurrent()
+					}
+				case "utterance.final":
+					if evt.Utterance != nil && evt.Utterance.Role == "ai" && !evt.Utterance.Interrupted && evt.Utterance.Seq > lastSpokenSeq {
+						lastSpokenSeq = evt.Utterance.Seq
+						select {
+						case speakQueue <- *evt.Utterance:
+						default:
+						}
+					}
+				}
+			})
+			if callCtx.Err() != nil {
+				return
+			}
+			select {
+			case <-callCtx.Done():
+				return
+			case <-time.After(time.Second):
+			}
+		}
+	}()
 }

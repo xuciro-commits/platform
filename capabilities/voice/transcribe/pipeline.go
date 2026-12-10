@@ -1,9 +1,11 @@
-// Package transcribe provides an OpenAI-compatible post-call speech intelligence
-// pipeline: audio transcription (/v1/audio/transcriptions) followed by structured
-// LLM call summarization (/v1/chat/completions).
+// Package transcribe provides an OpenAI-compatible speech intelligence
+// pipeline: audio transcription (/v1/audio/transcriptions), speech synthesis
+// (/v1/audio/speech or Platform /v1/ai/speak), real-time Conversation Runtime
+// event streaming, and post-call structured LLM summarization.
 package transcribe
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -18,7 +20,7 @@ import (
 	"time"
 )
 
-// Config configures the OpenAI-compatible ASR and LLM endpoints.
+// Config configures the OpenAI-compatible ASR, TTS, and LLM endpoints.
 type Config struct {
 	PlatformBaseURL string
 	PlatformTenant  string
@@ -95,7 +97,33 @@ type Intelligence struct {
 	SummaryErr  string     `json:"summaryError,omitempty"`
 }
 
-// Pipeline runs ASR transcription and optional LLM summarization.
+// RuntimeUtterance mirrors an utterance emitted by Platform Conversation Runtime.
+type RuntimeUtterance struct {
+	Seq         int    `json:"seq"`
+	Role        string `json:"role"`
+	Speaker     string `json:"speaker"`
+	Text        string `json:"text"`
+	Final       bool   `json:"final"`
+	Interrupted bool   `json:"interrupted,omitempty"`
+}
+
+// RuntimeSnapshot mirrors the initial snapshot in a Conversation Runtime stream.
+type RuntimeSnapshot struct {
+	ID         string             `json:"id"`
+	Controller string             `json:"controller"`
+	Utterances []RuntimeUtterance `json:"utterances"`
+}
+
+// ConversationStreamEvent is one SSE event from GET /v1/ai/conversations/{id}/events.
+type ConversationStreamEvent struct {
+	Type       string            `json:"type"`
+	Seq        int64             `json:"seq"`
+	Controller string            `json:"controller,omitempty"`
+	Snapshot   *RuntimeSnapshot  `json:"snapshot,omitempty"`
+	Utterance  *RuntimeUtterance `json:"utterance,omitempty"`
+}
+
+// Pipeline runs ASR transcription, L0 TTS synthesis, Conversation Runtime streaming, and LLM summarization.
 type Pipeline struct {
 	cfg  Config
 	http *http.Client
@@ -218,6 +246,76 @@ func (p *Pipeline) transcribePurpose(ctx context.Context, purpose, filename stri
 	return out, nil
 }
 
+// SynthesizeSpeech requests L0 spoken audio (8 kHz WAV) through Platform's metered
+// POST /v1/ai/speak endpoint (or standalone OpenAI-compatible /audio/speech fallback).
+func (p *Pipeline) SynthesizeSpeech(ctx context.Context, text string) ([]byte, error) {
+	clean := strings.TrimSpace(text)
+	if clean == "" {
+		return nil, nil
+	}
+	if p.usePlatform() {
+		token, err := p.cfg.PlatformToken()
+		if err != nil {
+			return nil, err
+		}
+		rawReq, _ := json.Marshal(map[string]any{
+			"input":          clean,
+			"responseFormat": "wav",
+			"sampleRate":     8000,
+		})
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.cfg.PlatformBaseURL+"/v1/ai/speak", bytes.NewReader(rawReq))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Platform-Tenant", p.cfg.PlatformTenant)
+		res, err := p.http.Do(req)
+		if err != nil {
+			return nil, fmt.Errorf("platform speak request: %w", err)
+		}
+		defer res.Body.Close()
+		audio, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+		if err != nil {
+			return nil, err
+		}
+		if res.StatusCode >= 300 {
+			return nil, fmt.Errorf("platform speak error (%d): %s", res.StatusCode, strings.TrimSpace(string(audio)))
+		}
+		return audio, nil
+	}
+	if p == nil || p.cfg.ASRBaseURL == "" {
+		return nil, errors.New("transcribe: TTS endpoint is not configured")
+	}
+	rawReq, _ := json.Marshal(map[string]any{
+		"model":           "apple-neural-zh",
+		"input":           clean,
+		"response_format": "wav",
+		"sample_rate":     8000,
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.cfg.ASRBaseURL+"/audio/speech", bytes.NewReader(rawReq))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if p.cfg.ASRAPIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+p.cfg.ASRAPIKey)
+	}
+	res, err := p.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	audio, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode >= 300 {
+		return nil, fmt.Errorf("tts error (%d): %s", res.StatusCode, strings.TrimSpace(string(audio)))
+	}
+	return audio, nil
+}
+
 const summarySystemPrompt = `你是企业通话文本校对与纪要助手。输入是双人电话语音识别（ASR）原始逐字稿，可能存在同音错别字、断句零碎、串音或乱码碎片。请严格输出合法 JSON（不要包含 Markdown 代码块或额外解释），同时完成「通话总结」与「对话全文校对」两部分：
 {
   "summary": "1-2句简明扼要的通话总结",
@@ -236,6 +334,7 @@ const summarySystemPrompt = `你是企业通话文本校对与纪要助手。输
 type platformVoiceConfig struct {
 	LiveASRModel  string `json:"liveAsrModel"`
 	PostASRModel  string `json:"postAsrModel"`
+	TTSModel      string `json:"ttsModel"`
 	SummaryModel  string `json:"summaryModel"`
 	SummaryPrompt string `json:"summaryPrompt"`
 }
@@ -406,7 +505,6 @@ func (p *Pipeline) Summarize(ctx context.Context, transcript string, meta CallMe
 	content := extractJSON(completion.Choices[0].Message.Content)
 	var sum Summary
 	if err := json.Unmarshal([]byte(content), &sum); err != nil {
-		// Graceful fallback: preserve raw summary text if the model did not emit strict JSON.
 		sum = Summary{Summary: strings.TrimSpace(completion.Choices[0].Message.Content), Sentiment: "neutral"}
 	}
 	sum.Model = p.cfg.LLMModel
@@ -440,28 +538,13 @@ func (p *Pipeline) Process(ctx context.Context, audioPath string, meta CallMeta)
 	return intel, nil
 }
 
-// PushConversationUtterance streams a live utterance into Platform's unified
-// Conversation Runtime (/v1/ai/conversations/{id}/events) so L1/L2 agents can
-// prepare records and assist the active dialogue in real time.
-func (p *Pipeline) PushConversationUtterance(ctx context.Context, callID, speaker, text string) error {
-	if !p.usePlatform() || strings.TrimSpace(callID) == "" || strings.TrimSpace(text) == "" {
+func (p *Pipeline) postConversationEvent(ctx context.Context, callID string, payload map[string]any) error {
+	if !p.usePlatform() || strings.TrimSpace(callID) == "" {
 		return nil
 	}
 	token, err := p.cfg.PlatformToken()
 	if err != nil {
 		return err
-	}
-	role := "customer"
-	if speaker == "员工" || strings.EqualFold(speaker, "agent") || strings.EqualFold(speaker, "human") {
-		role = "human"
-	}
-	payload := map[string]any{
-		"type":        "utterance.final",
-		"channelKind": "voice",
-		"subjectRef":  "phone.call/" + callID,
-		"role":        role,
-		"speaker":     speaker,
-		"text":        strings.TrimSpace(text),
 	}
 	raw, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.cfg.PlatformBaseURL+"/v1/ai/conversations/"+callID+"/events", bytes.NewReader(raw))
@@ -478,6 +561,99 @@ func (p *Pipeline) PushConversationUtterance(ctx context.Context, callID, speake
 	defer res.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
 	return nil
+}
+
+// HydrateConversation triggers zero-second caller context hydration on ringing/dialing
+// so customer contacts, organizations, and recent business records surface before answer.
+func (p *Pipeline) HydrateConversation(ctx context.Context, callID, counterparty, humanMember string, seedRefs []string) error {
+	if strings.TrimSpace(counterparty) == "" {
+		return nil
+	}
+	return p.postConversationEvent(ctx, callID, map[string]any{
+		"type":         "session.hydrate",
+		"channelKind":  "voice",
+		"subjectRef":   "phone.call/" + callID,
+		"counterparty": strings.TrimSpace(counterparty),
+		"humanMember":  strings.TrimSpace(humanMember),
+		"seedRefs":     seedRefs,
+	})
+}
+
+// PushConversationUtterance streams a live utterance into Platform's unified
+// Conversation Runtime (/v1/ai/conversations/{id}/events) so L1/L2 agents can
+// prepare records and assist the active dialogue in real time.
+func (p *Pipeline) PushConversationUtterance(ctx context.Context, callID, speaker, text string) error {
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	role := "customer"
+	if speaker == "员工" || strings.EqualFold(speaker, "agent") || strings.EqualFold(speaker, "human") {
+		role = "human"
+	}
+	return p.postConversationEvent(ctx, callID, map[string]any{
+		"type":        "utterance.final",
+		"channelKind": "voice",
+		"subjectRef":  "phone.call/" + callID,
+		"role":        role,
+		"speaker":     speaker,
+		"text":        strings.TrimSpace(text),
+	})
+}
+
+// InterruptConversationUtterance reports the exact spoken character watermark when
+// remote hardware VAD detects the caller barging in over active AI TTS playback.
+func (p *Pipeline) InterruptConversationUtterance(ctx context.Context, callID string, utteranceSeq, spokenChars int) error {
+	return p.postConversationEvent(ctx, callID, map[string]any{
+		"type":         "utterance.interrupted",
+		"utteranceSeq": utteranceSeq,
+		"spokenChars":  spokenChars,
+	})
+}
+
+// StreamConversationEvents subscribes to GET /v1/ai/conversations/{id}/events (SSE)
+// until ctx ends or the connection closes, invoking handle for each conversation event.
+func (p *Pipeline) StreamConversationEvents(ctx context.Context, callID string, handle func(ConversationStreamEvent)) error {
+	if !p.usePlatform() || strings.TrimSpace(callID) == "" || handle == nil {
+		return nil
+	}
+	token, err := p.cfg.PlatformToken()
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.cfg.PlatformBaseURL+"/v1/ai/conversations/"+callID+"/events", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Platform-Tenant", p.cfg.PlatformTenant)
+	streamClient := &http.Client{Transport: p.http.Transport}
+	res, err := streamClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode >= 300 {
+		raw, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
+		return fmt.Errorf("conversation stream (%d): %s", res.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	scanner := bufio.NewScanner(res.Body)
+	scanner.Buffer(make([]byte, 64<<10), 2<<20)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if payload == "" {
+			continue
+		}
+		var evt ConversationStreamEvent
+		if json.Unmarshal([]byte(payload), &evt) == nil && evt.Type != "" {
+			handle(evt)
+		}
+	}
+	return scanner.Err()
 }
 
 func extractJSON(s string) string {

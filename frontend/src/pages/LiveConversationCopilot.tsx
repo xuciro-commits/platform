@@ -10,7 +10,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { Token } from "@astryxdesign/core/Token";
 import { colorVars, radiusVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { type Api, reasonOf, useConversationRuntime, useVoiceCaptions } from "../host";
 import { t } from "../i18n";
 import { formatMoneyValue } from "../semantic";
@@ -91,6 +91,16 @@ export function LiveConversationCopilot({
 
   const utterances = runtime.conversation?.utterances ?? [];
   const recentCaptions = captions.items.slice(-8);
+  const hydratedRef = useRef("");
+
+  useEffect(() => {
+    const clean = (counterparty ?? "").trim();
+    if (!clean || !sessionId || runtime.conversation?.hydrated || hydratedRef.current === `${sessionId}:${clean}`) {
+      return;
+    }
+    hydratedRef.current = `${sessionId}:${clean}`;
+    void runtime.dispatch({ type: "session.hydrate", counterparty: clean }).catch(() => undefined);
+  }, [counterparty, runtime, sessionId]);
 
   const act = async (input: Api.ConversationInput) => {
     setSending(true);

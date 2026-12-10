@@ -181,6 +181,7 @@ func (d *Desk) Incoming(c *Call) {
 		return
 	}
 	c.RecordID = id
+	go d.hydrateCall(id, c.Caller, preferred, party)
 	d.tryHold(id)
 	defer d.release(id)
 	receive := map[string]any{"line": lineLabel}
@@ -265,6 +266,8 @@ func (d *Desk) Incoming(c *Call) {
 
 func (d *Desk) outgoing(r Record) {
 	defer d.release(r.ID)
+	party := d.contact(r.Number)
+	go d.hydrateCall(r.ID, r.Number, r.Agent, party)
 	key := "voice:" + r.ID
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -294,7 +297,7 @@ func (d *Desk) outgoing(r Record) {
 		lineID = call.Line
 	}
 	connect := map[string]any{"agent": r.Agent, "line": lineID, "answer": string(answer)}
-	d.contact(r.Number).into(connect)
+	party.into(connect)
 	d.connect(call, r.ID, key, connect)
 }
 
@@ -316,7 +319,6 @@ func (d *Desk) dial(ctx context.Context, r Record) (*Call, []byte, error) {
 				call.Line = route.Line.ID
 				return call, answer, nil
 			}
-			// Explicit line selection never falls back silently to another line.
 			if r.Line != "" {
 				return call, answer, dialErr
 			}
@@ -548,8 +550,23 @@ func (d *Desk) release(id string) {
 	delete(d.held, id)
 }
 
+func (d *Desk) hydrateCall(callID, number, agent string, party Party) {
+	if d.pipeline == nil || !d.pipeline.Enabled() || callID == "" || number == "" {
+		return
+	}
+	var seeds []string
+	if party.Contact != "" {
+		seeds = append(seeds, "party.contact/"+party.Contact)
+	}
+	if party.Organization != "" {
+		seeds = append(seeds, "party.organization/"+party.Organization)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = d.pipeline.HydrateConversation(ctx, callID, number, agent, seeds)
+}
+
 func (d *Desk) runPostCallIntelligence(audioPath string, meta transcribe.CallMeta) {
-	// Wait briefly for the media bridge to flush the stereo WAV file.
 	time.Sleep(150 * time.Millisecond)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

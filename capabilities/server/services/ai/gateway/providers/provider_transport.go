@@ -134,3 +134,29 @@ func (c Client) Transcribe(pv platform.AIProvider, model, filename string, audio
 	answer, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	return resp.StatusCode, answer, nil
 }
+
+// SynthesizeSpeech sends text to an OpenAI-compatible /audio/speech endpoint and returns raw audio bytes.
+func (c Client) SynthesizeSpeech(pv platform.AIProvider, model, input, voice, responseFormat string, speed float64, sampleRate int) (int, []byte, *platform.AIError) {
+	payload := map[string]any{
+		"model": model,
+		"input": input,
+	}
+	if voice != "" {
+		payload["voice"] = voice
+	} else {
+		payload["voice"] = "alloy"
+	}
+	if responseFormat != "" {
+		payload["response_format"] = responseFormat
+	} else {
+		payload["response_format"] = "wav"
+	}
+	if speed > 0 {
+		payload["speed"] = speed
+	}
+	if sampleRate > 0 {
+		payload["sample_rate"] = sampleRate
+	}
+	body, _ := json.Marshal(payload)
+	return c.Request(pv, http.MethodPost, "/audio/speech", body, aiTimeout)
+}
