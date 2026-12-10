@@ -1785,6 +1785,10 @@ export type ConversationView = {
   humanMember?: string;
   counterparty?: string;
   hydrated?: boolean;
+  closed?: boolean;
+  closedAt?: string;
+  summary?: string;
+  summaryRefs?: string[];
   epoch: number;
   handoffBrief?: string;
   utterances: Utterance[];
@@ -7023,6 +7027,9 @@ export type WebChatSessionView = {
   contact?: string;
   controller: string;
   agentName?: string;
+  closed?: boolean;
+  closedAt?: string;
+  summary?: string;
   messages: WebChatMessage[];
   updatedAt: string;
 };

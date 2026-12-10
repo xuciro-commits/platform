@@ -84,17 +84,17 @@ Given the recent dialogue utterances and active background tasks, output ONLY va
 
 Rules:
 1. "none": small talk, greetings, acknowledgements, or answers already present in completed tasks.
-2. "new_task": a speaker asks to check/look up/verify business records (orders, contacts, leads, tickets, quotes, warranties, invoices, tasks) or requests a business action. Write a concise self-contained "goal" in the dialogue's language.
+2. "new_task": a speaker asks to check/look up/verify business records (orders, contacts, leads, tickets, quotes, warranties, invoices, tasks), asks about knowledge documents/manuals/policies/warranty terms/troubleshooting/specifications, or requests a business action. Write a concise self-contained "goal" in the dialogue's language.
 3. "update_task": the speaker refines, narrows, or corrects an in-progress or just-run task (e.g. adding a warehouse, date, number, or saying "no, the other one"). Set "taskId" to that task's ID and "goal" to the merged updated query.
 4. "cancel_task": the speaker explicitly abandons a pending request ("never mind, don't check/cancel that"). Set "taskId".
 5. "transfer_human": the customer asks for a human representative ("转人工", "找客服专员", "human agent").`
 
 const l2AgentPrompt = `You are the unified L2 enterprise execution agent backing a live conversation (%s channel).
-Use the workspace query tools first to look up accurate facts. Never guess IDs, numbers, or statuses.
+Use the workspace query tools (for CRM/ERP records) and search_knowledge (for policies, product manuals, warranty terms, SOPs, troubleshooting guides, and uploaded files) first to look up accurate facts. Never guess IDs, numbers, clauses, or statuses.
 Controller mode: %s. Counterparty: %s.
 Rules:
-- Filter queries tightly with domain or search, cap limit <= 10.
-- Reply concisely (1-3 sentences) in the conversation's language stating exact record IDs, statuses, amounts, and dates found.
+- Filter record queries tightly with domain or search, cap limit <= 10; call search_knowledge whenever policies, manuals, specifications, or troubleshooting steps are relevant.
+- Reply concisely (1-3 sentences) in the conversation's language stating exact record IDs, document titles, clauses, statuses, amounts, and dates found.
 - If a data change is requested, query the target record first, then invoke at most one action tool so it can be held for confirmation.
 - If controller mode is "ai" on an external customer channel, NEVER disclose records unrelated to the counterparty and NEVER promise unauthorized exceptions.
 Today is %s.`
@@ -454,6 +454,8 @@ func (e Engine) HandleInput(ctx context.Context, m platform.Member, s *Session, 
 				threadRoot:        in.ThreadRoot,
 			})
 		}
+	case "session.close":
+		return e.CloseSession(ctx, m, s)
 	case "task.confirm":
 		e.confirmTaskWrite(ctx, m, s, strings.TrimSpace(in.TaskID), true, now)
 	case "task.reject":
@@ -701,7 +703,7 @@ func heuristicFallbackDecision(snap ConversationView, trigger Utterance) routerD
 			}
 		}
 	}
-	for _, bizCue := range []string{"\u67e5", "\u5355", "\u8ba2", "\u5ba2\u6237", "\u5e93\u5b58", "\u62a5\u4ef7", "\u4fdd\u4fee", "\u53d1\u8d27", "\u591a\u5c11", "\u72b6\u6001", "\u6539", "\u66f4\u65b0", "\u521b\u5efa", "order", "status", "check", "find", "update", "create"} {
+	for _, bizCue := range []string{"\u67e5", "\u5355", "\u8ba2", "\u5ba2\u6237", "\u5e93\u5b58", "\u62a5\u4ef7", "\u4fdd\u4fee", "\u8d28\u4fdd", "\u624b\u518c", "\u6761\u6b3e", "\u653f\u7b56", "\u89c4\u5b9a", "\u6587\u6863", "\u6545\u969c", "\u6392\u67e5", "\u53d1\u8d27", "\u591a\u5c11", "\u72b6\u6001", "\u6539", "\u66f4\u65b0", "\u521b\u5efa", "order", "status", "check", "find", "update", "create", "policy", "manual", "warranty", "guide", "troubleshoot"} {
 		if strings.Contains(strings.ToLower(text), bizCue) {
 			return routerDecision{Decision: "new_task", Goal: text, ReadOnly: true}
 		}
@@ -709,15 +711,138 @@ func heuristicFallbackDecision(snap ConversationView, trigger Utterance) routerD
 	return routerDecision{Decision: "none", ReadOnly: true}
 }
 
+func hydrationEntityPriority(info platform.RecordTypeInfo) int {
+	if !isCRMTimelineTarget(info.Type + "/_probe") {
+		return 0
+	}
+	score := 1
+	if info.Display != "" {
+		score += 2
+	}
+	for _, f := range info.Fields {
+		if f.Search {
+			score += 2
+		}
+		if f.Name == info.Display {
+			score++
+		}
+	}
+	return score
+}
+
+func (e Engine) matchCounterpartyRecords(m platform.Member, counterparty string) ([]string, []string) {
+	if e.Tools.Host == nil || strings.TrimSpace(counterparty) == "" {
+		return nil, nil
+	}
+	var tokens []string
+	for _, tok := range strings.Fields(counterparty) {
+		clean := strings.Trim(tok, ",.;:()[]{}\"'")
+		if len([]rune(clean)) >= 2 && !slices.Contains(tokens, clean) {
+			tokens = append(tokens, clean)
+			if len(tokens) >= 4 {
+				break
+			}
+		}
+	}
+	if len(tokens) == 0 {
+		return nil, nil
+	}
+	surface := e.Tools.Host.ModelToolCatalog(m)
+	type scoredEntity struct {
+		info  platform.RecordTypeInfo
+		score int
+	}
+	var pool []scoredEntity
+	for _, info := range surface.Entities {
+		if sc := hydrationEntityPriority(info); sc > 0 {
+			pool = append(pool, scoredEntity{info: info, score: sc})
+		}
+	}
+	slices.SortFunc(pool, func(a, b scoredEntity) int {
+		if a.score != b.score {
+			return b.score - a.score
+		}
+		return strings.Compare(a.info.Type, b.info.Type)
+	})
+	limit := min(len(pool), 6)
+	candidates := make([]platform.RecordTypeInfo, 0, limit)
+	for i := 0; i < limit; i++ {
+		candidates = append(candidates, pool[i].info)
+	}
+	var refs []string
+	var labels []string
+	now := e.now()
+	for _, info := range candidates {
+		for _, tok := range tokens {
+			raw, err := e.Tools.Host.QueryModelObjects(m, protocol.ModelObjectQuery{
+				Set:   platform.ObjectSet{Object: info.Type, Search: tok},
+				Limit: 3,
+			}, now)
+			if err != nil || len(raw) == 0 {
+				continue
+			}
+			var page struct {
+				Records []map[string]any `json:"records"`
+			}
+			if json.Unmarshal(raw, &page) != nil {
+				continue
+			}
+			for _, rec := range page.Records {
+				id, _ := rec["id"].(string)
+				if id == "" {
+					continue
+				}
+				ref := info.Type + "/" + id
+				if slices.Contains(refs, ref) {
+					continue
+				}
+				refs = append(refs, ref)
+				lbl := ""
+				for _, k := range []string{info.Display, "name", "title"} {
+					if k != "" {
+						if s, _ := rec[k].(string); strings.TrimSpace(s) != "" {
+							lbl = strings.TrimSpace(s)
+							break
+						}
+					}
+				}
+				labels = append(labels, cmp.Or(lbl, ref))
+				if len(refs) >= 4 {
+					return refs, labels
+				}
+			}
+		}
+	}
+	return refs, labels
+}
+
 func (e Engine) runL2TaskWithSeeds(ctx context.Context, m platform.Member, s *Session, task ConversationTask, seedRefs []string, opts replyOptions) {
 	if ctx.Err() != nil || e.Tools.Host == nil {
 		return
 	}
 	snap := s.Snapshot()
+	var hydratedLabels []string
+	if task.Kind == "hydrate" && strings.TrimSpace(snap.Counterparty) != "" {
+		matchedRefs, labels := e.matchCounterpartyRecords(m, snap.Counterparty)
+		hydratedLabels = labels
+		for _, mr := range matchedRefs {
+			if !slices.Contains(seedRefs, mr) {
+				seedRefs = append(seedRefs, mr)
+			}
+		}
+	}
 	if e.appModel() == "" {
+		if task.Kind == "hydrate" {
+			summary := ""
+			if len(hydratedLabels) > 0 {
+				summary = "已自动关联客户档案：" + strings.Join(hydratedLabels, "、")
+			}
+			s.completeTask(task.ID, task.Epoch, summary, nil, seedRefs, e.now())
+			return
+		}
 		msg := e.say("Choose a default model in AI configuration")
 		s.failTask(task.ID, task.Epoch, msg, e.now())
-		if snap.ChannelID != "" && task.Kind != "hydrate" && (opts.forceChannelReply || snap.Controller == "ai") {
+		if snap.ChannelID != "" && (opts.forceChannelReply || snap.Controller == "ai") {
 			s.AppendUtterance(ConversationInput{Role: "ai", Speaker: "AI", Text: msg}, true, e.now())
 			e.postToWorkChannel(context.Background(), m, snap.ChannelID, opts.threadRoot, msg, nil)
 		}
@@ -1034,6 +1159,20 @@ func extractRefsFromStructured(structured map[string]any) []string {
 		tID, _ := target["id"].(string)
 		if tObj != "" && tID != "" {
 			out = appendUniqueRef(out, tObj+"/"+tID)
+		}
+	}
+	switch refs := structured["refs"].(type) {
+	case []string:
+		for _, r := range refs {
+			if strings.Contains(r, "/") {
+				out = appendUniqueRef(out, r)
+			}
+		}
+	case []any:
+		for _, item := range refs {
+			if r, ok := item.(string); ok && strings.Contains(r, "/") {
+				out = appendUniqueRef(out, r)
+			}
 		}
 	}
 	return out

@@ -295,8 +295,10 @@ func (g Tools) compileSet(m platform.Member) (runtimeprotocol.ModelToolCatalog, 
 	if surface.Epoch != 0 {
 		roleHolder = platform.Member{Roles: surface.Roles, Grants: surface.Grants}
 	}
-	byName := map[string]generatedTool{}
-	var order []string
+	byName := map[string]generatedTool{
+		"search_knowledge": {spec: buildKnowledgeToolSpec(), kind: "knowledge"},
+	}
+	order := []string{"search_knowledge"}
 	entities := map[string]platform.RecordTypeInfo{}
 	for _, info := range surface.Entities {
 		entities[info.Type] = info
@@ -379,6 +381,20 @@ func excludedMCPAction(a platform.Action) bool {
 		a.Schema == "work.question.answer" ||
 		a.Schema == runtimeprotocol.WorkQuestionRequestSchema ||
 		strings.HasPrefix(a.Schema, "agent.run.")
+}
+
+func buildKnowledgeToolSpec() map[string]any {
+	props := map[string]any{
+		"query": map[string]any{"type": "string", "description": "Keywords or natural-language question to search across knowledge documents, manuals, policies, uploaded text files, and knowledge-indexed record fields"},
+		"limit": map[string]any{"type": "integer", "description": "Maximum passages to return (1..12, default 6)"},
+	}
+	return map[string]any{
+		"name":        "search_knowledge",
+		"title":       "Search workspace knowledge & files",
+		"description": "Search workspace knowledge documents, product manuals, policies, contracts, uploaded text files, and knowledge-indexed record fields using hybrid keyword and semantic retrieval.",
+		"annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false, "openWorldHint": false},
+		"inputSchema": map[string]any{"type": "object", "properties": props, "required": []string{"query"}},
+	}
 }
 
 func buildQueryToolSpec(name string, info platform.RecordTypeInfo) map[string]any {
@@ -517,6 +533,36 @@ func (g Tools) Call(ctx context.Context, origin string, m platform.Member, name 
 	}
 	if args == nil {
 		args = map[string]any{}
+	}
+	if tool.kind == "knowledge" {
+		q, _ := args["query"].(string)
+		q = strings.TrimSpace(q)
+		if q == "" {
+			return answer(map[string]any{"error": "query is required"}, true)
+		}
+		limit := 6
+		if parsed, ok := parseIntArg(args["limit"]); ok && parsed > 0 {
+			limit = min(parsed, 12)
+		}
+		passages := g.Host.SearchModelKnowledge(m, q, limit, g.Now())
+		var refs []string
+		links := map[string]string{}
+		for _, p := range passages {
+			docRef, _, _ := strings.Cut(strings.TrimSpace(p.Document), "#")
+			if typ, id, ok := strings.Cut(docRef, "/"); ok && typ != "" && id != "" {
+				if !slices.Contains(refs, docRef) {
+					refs = append(refs, docRef)
+				}
+				links[docRef] = workspaceURL(origin, surface.Applications, typ, id)
+			}
+		}
+		return answer(map[string]any{
+			"query":    q,
+			"total":    len(passages),
+			"passages": passages,
+			"refs":     refs,
+			"links":    links,
+		}, false)
 	}
 	if tool.kind == "query" {
 		q, singleID, problem := parseObjectQuery(tool.objectInfo.Type, args)

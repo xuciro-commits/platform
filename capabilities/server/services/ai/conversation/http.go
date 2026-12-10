@@ -114,6 +114,11 @@ func RegisterRuntimeRoutes(
 			ServeWebChatMessage(w, r, tid, r.PathValue("id"), op, eng, deps.ReplyErr, deps.WriteJSON)
 		}
 	})
+	public("POST /v1/webchat/sessions/{id}/close", "Close a visitor webchat session and archive an L3 service summary to linked CRM records", WebChatMessageInput{}, WebChatSessionView{}, func(w http.ResponseWriter, r *http.Request) {
+		if tid, op, eng, ok := deps.WebChat(w, r, ""); ok {
+			ServeWebChatClose(w, r, tid, r.PathValue("id"), op, eng, deps.ReplyErr, deps.WriteJSON)
+		}
+	})
 }
 
 func ServeRead(

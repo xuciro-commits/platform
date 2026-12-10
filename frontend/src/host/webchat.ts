@@ -18,6 +18,8 @@ type WebChatSsePayload = {
   message?: Api.WebChatMessage;
   controller?: string;
   agentName?: string;
+  closed?: boolean;
+  summary?: string;
 };
 
 const STORAGE_KEY = "platform:webchat-session";
@@ -69,6 +71,15 @@ function applyWebChatEvent(
       ...prev,
       controller: evt.controller ?? prev.controller,
       agentName: evt.agentName ?? prev.agentName,
+      updatedAt: evt.at,
+    };
+  }
+  if (evt.type === "webchat.closed") {
+    return {
+      ...prev,
+      closed: true,
+      closedAt: evt.at,
+      summary: evt.summary ?? prev.summary,
       updatedAt: evt.at,
     };
   }
@@ -127,6 +138,19 @@ export async function postWebChatMessage(
   return publicJson<Api.WebChatSessionView>(
     `/v1/webchat/sessions/${encodeURIComponent(sessionId)}/messages`,
     { visitorToken, ...input },
+    visitorToken,
+    tenant,
+  );
+}
+
+export async function closeWebChatSession(
+  sessionId: string,
+  visitorToken: string,
+  tenant?: string,
+): Promise<Api.WebChatSessionView> {
+  return publicJson<Api.WebChatSessionView>(
+    `/v1/webchat/sessions/${encodeURIComponent(sessionId)}/close`,
+    { visitorToken },
     visitorToken,
     tenant,
   );

@@ -245,11 +245,13 @@ export function RecordActivity({ described, id, comments, catalog, entities }: {
     const rawComments = [...((comments.data.comments ?? []) as Comment[])].sort(
       (a, b) => Date.parse(b.created.at) - Date.parse(a.created.at),
     );
-    let seenCallIntel = false;
+    const seenIntelKeys = new Set<string>();
     for (const message of rawComments) {
-      if (parseCallIntelligence(message.text)) {
-        if (seenCallIntel) continue;
-        seenCallIntel = true;
+      const parsed = parseCallIntelligence(message.text);
+      if (parsed) {
+        const intelKey = `${parsed.kind}:${parsed.summary.slice(0, 64)}:${parsed.transcript.length}`;
+        if (seenIntelKeys.has(intelKey)) continue;
+        seenIntelKeys.add(intelKey);
       }
       events.push({ kind: "comment", key: message.id, at: message.created.at, by: message.by, text: message.text });
     }

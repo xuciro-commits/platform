@@ -1,10 +1,72 @@
 package conversation
 
 import (
+	"bytes"
+	"context"
+	"io"
+	"os"
+	"platformserver/platform"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
+
+type memFileStore struct {
+	mu   sync.Mutex
+	data map[string][]byte
+}
+
+func newMemFileStore() *memFileStore {
+	return &memFileStore{data: map[string][]byte{}}
+}
+
+func (m *memFileStore) Put(_ context.Context, key string, raw []byte, _ string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cp := make([]byte, len(raw))
+	copy(cp, raw)
+	m.data[key] = cp
+	return nil
+}
+
+func (m *memFileStore) Get(_ context.Context, key string) (io.ReadCloser, int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	raw, ok := m.data[key]
+	if !ok {
+		return nil, 0, os.ErrNotExist
+	}
+	cp := make([]byte, len(raw))
+	copy(cp, raw)
+	return io.NopCloser(bytes.NewReader(cp)), int64(len(cp)), nil
+}
+
+func (m *memFileStore) Exists(_ context.Context, key string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, ok := m.data[key]
+	return ok
+}
+
+func (m *memFileStore) Delete(_ context.Context, key string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.data, key)
+	return nil
+}
+
+func (m *memFileStore) Inventory(_ context.Context, prefix, _ string, _ int) (platform.FileInventoryPage, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var page platform.FileInventoryPage
+	for k, v := range m.data {
+		if strings.HasPrefix(k, prefix) {
+			page.Files = append(page.Files, platform.StoredFile{Key: k, Size: int64(len(v))})
+		}
+	}
+	return page, nil
+}
 
 func TestSessionEpochCancellationAndStaleGuard(t *testing.T) {
 	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
@@ -151,5 +213,75 @@ func TestWebChatTokenIsolationAndHumanAutoTakeover(t *testing.T) {
 	after := room.snapshot(false)
 	if sess.Controller() != "human" || after.Controller != "human" || after.AgentName != "许强" {
 		t.Fatalf("expected seamless human takeover synced to webchat room, got sess=%s room=%+v", sess.Controller(), after)
+	}
+}
+
+func TestSessionAndWebChatPersistenceAcrossHubReload(t *testing.T) {
+	now := time.Date(2026, 12, 10, 3, 0, 0, 0, time.UTC)
+	tenant := "test-tenant-persist-reload"
+	store := newMemFileStore()
+	BindTenantFiles(tenant, store)
+
+	room, created := WebChatHubFor(tenant).startOrResume(WebChatStartRequest{
+		VisitorName:  "林志远",
+		Organization: "苏州汇川智能装备有限公司",
+		Contact:      "13800138001",
+	}, now)
+	if !created {
+		t.Fatal("expected webchat room to be created")
+	}
+	initial := room.snapshot(true)
+	WebChatHubFor(tenant).AppendMessage(initial.SessionID, WebChatMessage{
+		ID:      "wcm-1",
+		Role:    "customer",
+		Speaker: "林志远",
+		Body:    "帮我查一下多轴伺服质保期",
+		At:      now.Add(time.Second),
+	})
+
+	sess := HubFor(tenant).GetOrCreate(initial.SessionID, now)
+	sess.MarkHydrated(ConversationInput{
+		ChannelKind:  "webchat",
+		ChannelID:    initial.SessionID,
+		Counterparty: "林志远 苏州汇川智能装备有限公司",
+	}, now)
+	doneTask, _ := sess.startTask("查询多轴伺服质保手册", "", "query", now.Add(2*time.Second))
+	sess.completeTask(doneTask.ID, doneTask.Epoch, "多轴伺服系统标准整机质保期 36 个月", nil, []string{"knowledge.document/DOC-01", "party.contact/CON-01"}, now.Add(3*time.Second))
+	inFlight, _ := sess.startTask("长耗时未完成查询", "", "query", now.Add(4*time.Second))
+	if inFlight.Status != "running" {
+		t.Fatalf("expected running task before crash, got %+v", inFlight)
+	}
+	sess.RememberIngested("MSG-EXT-01")
+	sess.TransferControl("human", "专员接管跟进", now.Add(5*time.Second))
+	WebChatHubFor(tenant).SyncControl(initial.SessionID, "human", "许强", now.Add(5*time.Second))
+
+	EvictInMemoryCache(tenant)
+	BindTenantFiles(tenant, store)
+
+	if WebChatHubFor(tenant).getAuthorized(initial.SessionID, "wc_bad_token") != nil {
+		t.Fatal("expected wrong token after reload to still be rejected")
+	}
+	reloadedRoom := WebChatHubFor(tenant).getAuthorized(initial.SessionID, initial.VisitorToken)
+	if reloadedRoom == nil {
+		t.Fatal("expected webchat room to hydrate lazily from FileStore after restart")
+	}
+	rsnap := reloadedRoom.snapshot(false)
+	if rsnap.Controller != "human" || rsnap.AgentName != "许强" || len(rsnap.Messages) != 1 || rsnap.Messages[0].Body != "帮我查一下多轴伺服质保期" {
+		t.Fatalf("unexpected reloaded webchat snapshot: %+v", rsnap)
+	}
+
+	reloadedSess := HubFor(tenant).Get(initial.SessionID)
+	if reloadedSess == nil {
+		t.Fatal("expected conversation session to hydrate lazily from FileStore after restart")
+	}
+	if reloadedSess.RememberIngested("MSG-EXT-01") {
+		t.Fatal("expected ingested message watermark to survive restart without duplicate trigger")
+	}
+	ssnap := reloadedSess.Snapshot()
+	if !ssnap.Hydrated || ssnap.Controller != "human" || len(ssnap.Tasks) != 2 {
+		t.Fatalf("unexpected reloaded session snapshot: %+v", ssnap)
+	}
+	if ssnap.Tasks[0].Status != "done" || len(ssnap.Tasks[0].Refs) != 2 || ssnap.Tasks[1].Status != "cancelled" {
+		t.Fatalf("expected pre-crash running task sanitized to cancelled while done task refs preserved: %+v", ssnap.Tasks)
 	}
 }

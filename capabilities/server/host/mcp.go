@@ -17,6 +17,9 @@ func (h *Host) mcp(w http.ResponseWriter, r *http.Request, m platform.Member, t 
 	aigateway.Tools{Host: t, Now: h.Now}.Serve(w, r, m)
 }
 func (t *Tenant) TenantID() string { return t.ID }
+func (t *Tenant) SearchModelKnowledge(m platform.Member, q string, limit int, at time.Time) []protocol.Passage {
+	return t.Knowledge(&m, "", q, limit, at)
+}
 func (t *Tenant) ModelToolCatalog(m platform.Member) protocol.ModelToolCatalog {
 	if img := t.readImage.Load(); img != nil && !t.quarantined() {
 		if hit, ok := img.state.viewCache().ModelTools(img.state.viewEpoch(), img.state.surfaceRights(img.state.authorizationMember(m), true)); ok {

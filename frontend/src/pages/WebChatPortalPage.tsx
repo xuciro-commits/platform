@@ -13,11 +13,13 @@ import { Token } from "@astryxdesign/core/Token";
 import {
   ArrowTopRightOnSquareIcon,
   ChatBubbleLeftRightIcon,
+  CheckCircleIcon,
   SparklesIcon,
   UserIcon,
 } from "@heroicons/react/24/outline";
 import { useEffect, useState } from "react";
 import {
+  closeWebChatSession,
   postWebChatMessage,
   readStoredWebChat,
   reasonOf,
@@ -90,7 +92,7 @@ export function WebChatPortalPage() {
 
   const handleSend = async (body: string) => {
     const clean = body.trim();
-    if (!clean || !creds || busy) return;
+    if (!clean || !creds || busy || activeSession?.closed) return;
     setBusy(true);
     setFailure("");
     setDraft("");
@@ -111,7 +113,7 @@ export function WebChatPortalPage() {
   };
 
   const handleRequestHuman = async () => {
-    if (!creds || busy) return;
+    if (!creds || busy || activeSession?.closed) return;
     setBusy(true);
     setFailure("");
     try {
@@ -129,6 +131,24 @@ export function WebChatPortalPage() {
     }
   };
 
+  const handleEndChat = async () => {
+    if (!creds || busy || activeSession?.closed) return;
+    setBusy(true);
+    setFailure("");
+    try {
+      const updated = await closeWebChatSession(
+        creds.sessionId,
+        creds.visitorToken,
+        creds.tenant || tenantParam,
+      );
+      stream.setSession({ ...updated, visitorToken: creds.visitorToken });
+    } catch (problem) {
+      setFailure(reasonOf(problem));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const resetSession = () => {
     saveStoredWebChat(null);
     setCreds(null);
@@ -136,23 +156,25 @@ export function WebChatPortalPage() {
     setFailure("");
   };
 
+  const isClosed = Boolean(activeSession?.closed);
   const controller = activeSession?.controller ?? "ai";
-  const statusBadge =
-    controller === "human" ? (
-      <Token
-        size="sm"
-        color="green"
-        label={
-          activeSession?.agentName
-            ? t("{name} · Human specialist").replace("{name}", activeSession.agentName)
-            : t("Human specialist online")
-        }
-      />
-    ) : controller === "handoff" ? (
-      <Token size="sm" color="red" label={t("Connecting human specialist…")} />
-    ) : (
-      <Token size="sm" color="blue" label={t("AI assistant online")} />
-    );
+  const statusBadge = isClosed ? (
+    <Token size="sm" label={t("Conversation ended")} />
+  ) : controller === "human" ? (
+    <Token
+      size="sm"
+      color="green"
+      label={
+        activeSession?.agentName
+          ? t("{name} · Human specialist").replace("{name}", activeSession.agentName)
+          : t("Human specialist online")
+      }
+    />
+  ) : controller === "handoff" ? (
+    <Token size="sm" color="red" label={t("Connecting human specialist…")} />
+  ) : (
+    <Token size="sm" color="blue" label={t("AI assistant online")} />
+  );
 
   return (
     <Layout
@@ -168,7 +190,7 @@ export function WebChatPortalPage() {
               {creds && statusBadge}
             </HStack>
             <HStack gap={2} vAlign="center" wrap="wrap">
-              {creds && controller === "ai" && (
+              {creds && !isClosed && controller === "ai" && (
                 <Button
                   size="sm"
                   variant="secondary"
@@ -176,6 +198,16 @@ export function WebChatPortalPage() {
                   label={t("Talk to human")}
                   isLoading={busy}
                   onClick={() => void handleRequestHuman()}
+                />
+              )}
+              {creds && !isClosed && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={<Icon icon={CheckCircleIcon} size="sm" />}
+                  label={t("End chat")}
+                  isLoading={busy}
+                  onClick={() => void handleEndChat()}
                 />
               )}
               {creds && workspaceSession?.tenant && (
@@ -190,7 +222,7 @@ export function WebChatPortalPage() {
               {creds && (
                 <Button
                   size="sm"
-                  variant="ghost"
+                  variant={isClosed ? "primary" : "ghost"}
                   label={t("New inquiry")}
                   onClick={resetSession}
                 />
@@ -271,20 +303,27 @@ export function WebChatPortalPage() {
           ) : (
             <VStack height="100%" gap={2}>
               {failure && <Banner status="error" title={t("Not done")} description={failure} />}
-              {controller === "handoff" && (
+              {!isClosed && controller === "handoff" && (
                 <Banner
                   status="info"
                   title={t("Connecting human specialist…")}
                   description={t("Your conversation history and account context have been prepared for our specialist.")}
                 />
               )}
+              {isClosed && (
+                <Banner
+                  status="success"
+                  title={t("AI service summary")}
+                  description={activeSession?.summary || t("This conversation has ended. Start a new inquiry anytime if you need further assistance.")}
+                />
+              )}
               <ChatLayout
                 composer={
                   <ChatComposer
-                    placeholder={t("Type your message…")}
+                    placeholder={isClosed ? t("Conversation ended") : t("Type your message…")}
                     value={draft}
                     onChange={setDraft}
-                    isDisabled={busy}
+                    isDisabled={busy || isClosed}
                     onSubmit={(val) => void handleSend(val)}
                   />
                 }

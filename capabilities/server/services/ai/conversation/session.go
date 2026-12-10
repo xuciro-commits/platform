@@ -66,6 +66,10 @@ type ConversationView struct {
 	HumanMember  string             `json:"humanMember,omitempty"`
 	Counterparty string             `json:"counterparty,omitempty"`
 	Hydrated     bool               `json:"hydrated,omitempty"`
+	Closed       bool               `json:"closed,omitempty"`
+	ClosedAt     *time.Time         `json:"closedAt,omitempty"`
+	Summary      string             `json:"summary,omitempty"`
+	SummaryRefs  []string           `json:"summaryRefs,omitempty"`
 	Epoch        int64              `json:"epoch"`
 	HandoffBrief string             `json:"handoffBrief,omitempty"`
 	Utterances   []Utterance        `json:"utterances"`
@@ -84,6 +88,9 @@ type ConversationEvent struct {
 	Controller     string            `json:"controller,omitempty"`
 	Previous       string            `json:"previous,omitempty"`
 	HandoffBrief   string            `json:"handoffBrief,omitempty"`
+	Closed         bool              `json:"closed,omitempty"`
+	Summary        string            `json:"summary,omitempty"`
+	SummaryRefs    []string          `json:"summaryRefs,omitempty"`
 }
 
 type ConversationInput struct {
@@ -115,7 +122,9 @@ type heldProposal struct {
 
 type Session struct {
 	mu           sync.Mutex
+	persistMu    sync.Mutex
 	tenant       string
+	files        platform.FileStore
 	view         ConversationView
 	eventSeq     int64
 	utteranceSeq int
@@ -129,6 +138,7 @@ type Session struct {
 type Hub struct {
 	mu       sync.Mutex
 	tenant   string
+	files    platform.FileStore
 	sessions map[string]*Session
 	order    []string
 }
@@ -169,19 +179,57 @@ func inferChannelBinding(id string) (string, string) {
 }
 
 func (h *Hub) Get(id string) *Session {
+	clean := strings.TrimSpace(id)
+	if clean == "" {
+		return nil
+	}
+	h.mu.Lock()
+	if s, ok := h.sessions[clean]; ok {
+		h.mu.Unlock()
+		return s
+	}
+	files := h.files
+	tenant := h.tenant
+	h.mu.Unlock()
+
+	restored := loadPersistedSession(files, tenant, clean)
+	if restored == nil {
+		return nil
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.sessions[strings.TrimSpace(id)]
+	if existing, ok := h.sessions[clean]; ok {
+		return existing
+	}
+	h.sessions[clean] = restored
+	h.order = append(h.order, clean)
+	return restored
 }
 
 func (h *Hub) GetOrCreate(id string, now time.Time) *Session {
 	id = strings.TrimSpace(id)
+	h.mu.Lock()
+	if s, ok := h.sessions[id]; ok {
+		h.mu.Unlock()
+		return s
+	}
+	files := h.files
+	tenant := h.tenant
+	h.mu.Unlock()
+
+	restored := loadPersistedSession(files, tenant, id)
+
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if s, ok := h.sessions[id]; ok {
 		return s
 	}
 	h.pruneLocked(now)
+	if restored != nil {
+		h.sessions[id] = restored
+		h.order = append(h.order, id)
+		return restored
+	}
 	kind, chID := inferChannelBinding(id)
 	controller := "human"
 	if kind == "webchat" {
@@ -189,6 +237,7 @@ func (h *Hub) GetOrCreate(id string, now time.Time) *Session {
 	}
 	s := &Session{
 		tenant: h.tenant,
+		files:  h.files,
 		view: ConversationView{
 			ID:          id,
 			ChannelKind: kind,
@@ -271,58 +320,114 @@ func (s *Session) RememberIngested(msgID string) bool {
 		return true
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if slices.Contains(s.ingested, clean) {
+		s.mu.Unlock()
 		return false
 	}
 	s.ingested = append(s.ingested, clean)
 	if len(s.ingested) > maxIngestedIDsKept {
 		s.ingested = s.ingested[len(s.ingested)-maxIngestedIDsKept:]
 	}
+	s.mu.Unlock()
+	s.persist()
 	return true
 }
 
 func (s *Session) AutoTakeoverFromHandoff(humanMember, humanSpeaker string, now time.Time) bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if hm := strings.TrimSpace(humanMember); hm != "" {
 		s.view.HumanMember = hm
 	}
 	if s.view.Controller != "handoff" {
+		s.mu.Unlock()
 		return false
 	}
 	prev := s.view.Controller
 	s.view.Controller = "human"
+	tenant := s.tenant
+	channelID := s.view.ChannelID
 	s.emitLocked(ConversationEvent{
 		Type:         "control.transferred",
 		Previous:     prev,
 		Controller:   "human",
 		HandoffBrief: s.view.HandoffBrief,
 	}, now)
-	if s.tenant != "" && s.view.ChannelID != "" {
-		WebChatHubFor(s.tenant).SyncControl(s.view.ChannelID, "human", humanSpeaker, now)
+	s.mu.Unlock()
+	s.persist()
+	if tenant != "" && channelID != "" {
+		WebChatHubFor(tenant).SyncControl(channelID, "human", humanSpeaker, now)
 	}
 	return true
 }
 
 func (s *Session) MarkHydrated(in ConversationInput, now time.Time) (string, bool) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.applyMetadataLocked(in)
 	if tc := strings.ToLower(strings.TrimSpace(in.TargetController)); tc == "ai" || tc == "human" {
 		s.view.Controller = tc
 	}
 	cp := strings.TrimSpace(s.view.Counterparty)
 	if s.view.Hydrated || cp == "" {
+		s.mu.Unlock()
 		return cp, false
 	}
 	s.view.Hydrated = true
 	s.view.UpdatedAt = now
+	s.mu.Unlock()
+	s.persist()
 	return cp, true
+}
+
+func (s *Session) MarkClosed(summary string, refs []string, now time.Time) {
+	s.mu.Lock()
+	closedAt := now
+	s.view.Closed = true
+	s.view.ClosedAt = &closedAt
+	s.view.Summary = strings.TrimSpace(summary)
+	s.view.SummaryRefs = slices.Clone(refs)
+	s.emitLocked(ConversationEvent{
+		Type:        "session.closed",
+		Closed:      true,
+		Summary:     s.view.Summary,
+		SummaryRefs: slices.Clone(refs),
+	}, now)
+	s.mu.Unlock()
+	s.persist()
+}
+
+func (s *Session) cancelActiveTasks(now time.Time) {
+	s.mu.Lock()
+	changed := false
+	for i := range s.view.Tasks {
+		t := &s.view.Tasks[i]
+		if t.Status == "running" || t.Status == "confirmation_required" {
+			s.superseded[t.ID] = true
+			if cancel, ok := s.cancels[t.ID]; ok {
+				cancel()
+				delete(s.cancels, t.ID)
+			}
+			delete(s.proposals, t.ID)
+			t.Status = "cancelled"
+			t.PendingWrite = nil
+			t.UpdatedAt = now
+			cp := *t
+			s.emitLocked(ConversationEvent{Type: "task.cancelled", Task: &cp}, now)
+			changed = true
+		}
+	}
+	s.mu.Unlock()
+	if changed {
+		s.persist()
+	}
 }
 
 func (s *Session) cloneViewLocked() ConversationView {
 	cp := s.view
+	if s.view.ClosedAt != nil {
+		t := *s.view.ClosedAt
+		cp.ClosedAt = &t
+	}
+	cp.SummaryRefs = slices.Clone(s.view.SummaryRefs)
 	cp.Utterances = slices.Clone(s.view.Utterances)
 	cp.Tasks = make([]ConversationTask, len(s.view.Tasks))
 	for i, t := range s.view.Tasks {
@@ -405,7 +510,6 @@ func normalizeRole(role, speaker string) string {
 
 func (s *Session) AppendUtterance(in ConversationInput, final bool, now time.Time) Utterance {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.applyMetadataLocked(in)
 	text := strings.TrimSpace(in.Text)
 	role := normalizeRole(in.Role, in.Speaker)
@@ -430,6 +534,7 @@ func (s *Session) AppendUtterance(in ConversationInput, final bool, now time.Tim
 			last.At = now
 			cp := *last
 			s.emitLocked(ConversationEvent{Type: "utterance.delta", Utterance: &cp}, now)
+			s.mu.Unlock()
 			return cp
 		}
 	}
@@ -441,6 +546,8 @@ func (s *Session) AppendUtterance(in ConversationInput, final bool, now time.Tim
 			last.At = now
 			cp := *last
 			s.emitLocked(ConversationEvent{Type: "utterance.final", Utterance: &cp}, now)
+			s.mu.Unlock()
+			s.persist()
 			return cp
 		}
 	}
@@ -463,12 +570,15 @@ func (s *Session) AppendUtterance(in ConversationInput, final bool, now time.Tim
 	}
 	cp := u
 	s.emitLocked(ConversationEvent{Type: evtType, Utterance: &cp}, now)
+	s.mu.Unlock()
+	if final {
+		s.persist()
+	}
 	return u
 }
 
 func (s *Session) InterruptUtterance(seq, spokenChars int, now time.Time) *Utterance {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	idx := -1
 	if seq > 0 {
 		idx = slices.IndexFunc(s.view.Utterances, func(u Utterance) bool { return u.Seq == seq })
@@ -481,6 +591,7 @@ func (s *Session) InterruptUtterance(seq, spokenChars int, now time.Time) *Utter
 		}
 	}
 	if idx < 0 {
+		s.mu.Unlock()
 		return nil
 	}
 	u := &s.view.Utterances[idx]
@@ -493,6 +604,8 @@ func (s *Session) InterruptUtterance(seq, spokenChars int, now time.Time) *Utter
 	u.Final = true
 	cp := *u
 	s.emitLocked(ConversationEvent{Type: "utterance.interrupted", Utterance: &cp}, now)
+	s.mu.Unlock()
+	s.persist()
 	return &cp
 }
 
@@ -517,6 +630,7 @@ func (s *Session) TransferControl(target, brief string, now time.Time) (string, 
 		HandoffBrief: s.view.HandoffBrief,
 	}, now)
 	s.mu.Unlock()
+	s.persist()
 	if tenant != "" && channelID != "" {
 		WebChatHubFor(tenant).SyncControl(channelID, target, humanMember, now)
 	}
@@ -561,8 +675,12 @@ func (s *Session) startTask(goal, supersedes, kind string, now time.Time) (Conve
 
 func (s *Session) CancelTask(taskID string, now time.Time) bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.cancelTaskLocked(taskID, now)
+	ok := s.cancelTaskLocked(taskID, now)
+	s.mu.Unlock()
+	if ok {
+		s.persist()
+	}
+	return ok
 }
 
 func (s *Session) cancelTaskLocked(taskID string, now time.Time) bool {
@@ -629,13 +747,14 @@ func (s *Session) reportProgress(taskID string, epoch int64, progress string, no
 
 func (s *Session) completeTask(taskID string, epoch int64, summary string, facts map[string]any, refs []string, now time.Time) (ConversationTask, string, bool) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	delete(s.cancels, taskID)
 	if s.isStaleLocked(taskID, epoch) {
+		s.mu.Unlock()
 		return ConversationTask{}, "", false
 	}
 	idx := slices.IndexFunc(s.view.Tasks, func(t ConversationTask) bool { return t.ID == taskID })
 	if idx < 0 {
+		s.mu.Unlock()
 		return ConversationTask{}, "", false
 	}
 	t := &s.view.Tasks[idx]
@@ -646,19 +765,23 @@ func (s *Session) completeTask(taskID string, epoch int64, summary string, facts
 	t.Refs = refs
 	t.UpdatedAt = now
 	cp := *t
+	ctrl := s.view.Controller
 	s.emitLocked(ConversationEvent{Type: "task.result", Task: &cp}, now)
-	return cp, s.view.Controller, true
+	s.mu.Unlock()
+	s.persist()
+	return cp, ctrl, true
 }
 
 func (s *Session) holdTaskWrite(taskID string, epoch int64, summary string, refs []string, write *gateway.AssistantWrite, call platform.ToolCall, member platform.Member, now time.Time) bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	delete(s.cancels, taskID)
 	if s.isStaleLocked(taskID, epoch) {
+		s.mu.Unlock()
 		return false
 	}
 	idx := slices.IndexFunc(s.view.Tasks, func(t ConversationTask) bool { return t.ID == taskID })
 	if idx < 0 {
+		s.mu.Unlock()
 		return false
 	}
 	title := ""
@@ -676,18 +799,21 @@ func (s *Session) holdTaskWrite(taskID string, epoch int64, summary string, refs
 	t.UpdatedAt = now
 	cp := *t
 	s.emitLocked(ConversationEvent{Type: "task.confirmation_required", Task: &cp}, now)
+	s.mu.Unlock()
+	s.persist()
 	return true
 }
 
 func (s *Session) failTask(taskID string, epoch int64, reason string, now time.Time) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	delete(s.cancels, taskID)
 	if s.isStaleLocked(taskID, epoch) {
+		s.mu.Unlock()
 		return
 	}
 	idx := slices.IndexFunc(s.view.Tasks, func(t ConversationTask) bool { return t.ID == taskID })
 	if idx < 0 {
+		s.mu.Unlock()
 		return
 	}
 	t := &s.view.Tasks[idx]
@@ -697,4 +823,6 @@ func (s *Session) failTask(taskID string, epoch int64, reason string, now time.T
 	t.UpdatedAt = now
 	cp := *t
 	s.emitLocked(ConversationEvent{Type: "task.result", Task: &cp}, now)
+	s.mu.Unlock()
+	s.persist()
 }

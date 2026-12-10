@@ -4,6 +4,7 @@ export { type VoiceCaption, type VoiceCaptionStatus, useVoiceCaptions } from "./
 export { type ConversationStreamStatus, sendConversationInput, useConversationRuntime } from "./conversation";
 export {
   type WebChatStreamStatus,
+  closeWebChatSession,
   postWebChatMessage,
   readStoredWebChat,
   saveStoredWebChat,

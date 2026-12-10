@@ -76,6 +76,7 @@ export function LiveConversationCopilot({
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState("");
 
+  const isClosed = Boolean(runtime.conversation?.closed);
   const controller = runtime.conversation?.controller ?? (channelKind === "webchat" ? "ai" : "human");
   const tasks = useMemo(
     () => (runtime.conversation?.tasks ?? []).filter((entry) => entry.status !== "cancelled").slice(-4).reverse(),
@@ -92,8 +93,14 @@ export function LiveConversationCopilot({
         }
       }
     }
-    return out.slice(0, 4);
-  }, [tasks]);
+    for (const ref of runtime.conversation?.summaryRefs ?? []) {
+      if (!seen.has(ref)) {
+        seen.add(ref);
+        out.push(ref);
+      }
+    }
+    return out.slice(0, 6);
+  }, [runtime.conversation?.summaryRefs, tasks]);
 
   const utterances = runtime.conversation?.utterances ?? [];
   const recentCaptions = captions.items.slice(-8);
@@ -132,7 +139,7 @@ export function LiveConversationCopilot({
 
   const submitEntry = async () => {
     const clean = prompt.trim();
-    if (!clean || sending) return;
+    if (!clean || sending || isClosed) return;
     setPrompt("");
     if (allowDialogueInput && inputMode === "utterance") {
       await act({
@@ -161,20 +168,41 @@ export function LiveConversationCopilot({
                   : t("Connecting runtime")
               }
             />
-            {controller === "handoff" && <Token size="sm" color="red" label={t("Handoff requested")} />}
+            {isClosed && <Token size="sm" label={t("Archived")} />}
+            {!isClosed && controller === "handoff" && <Token size="sm" color="red" label={t("Handoff requested")} />}
           </HStack>
-          <SegmentedControl
-            size="sm"
-            label={t("Dialogue control")}
-            value={controller === "handoff" ? "human" : controller}
-            onChange={(target) => void act({ type: "control.transfer", targetController: target })}
-          >
-            <SegmentedControlItem value="human" label={t("Human · AI copilot")} />
-            <SegmentedControlItem value="ai" label={isTextChannel ? t("AI auto-reply") : t("AI speaker")} />
-          </SegmentedControl>
+          <HStack gap={2} vAlign="center" wrap="wrap">
+            {!isClosed && utterances.length > 0 && (
+              <Button
+                size="sm"
+                variant="secondary"
+                label={t("Close & archive")}
+                isLoading={sending}
+                onClick={() => void act({ type: "session.close" })}
+              />
+            )}
+            <SegmentedControl
+              size="sm"
+              label={t("Dialogue control")}
+              isDisabled={isClosed}
+              value={controller === "handoff" ? "human" : controller}
+              onChange={(target) => void act({ type: "control.transfer", targetController: target })}
+            >
+              <SegmentedControlItem value="human" label={t("Human · AI copilot")} />
+              <SegmentedControlItem value="ai" label={isTextChannel ? t("AI auto-reply") : t("AI speaker")} />
+            </SegmentedControl>
+          </HStack>
         </HStack>
 
-        {controller === "handoff" && (
+        {isClosed && (
+          <Banner
+            status="success"
+            title={t("Session archived to CRM timeline")}
+            description={runtime.conversation?.summary || undefined}
+          />
+        )}
+
+        {!isClosed && controller === "handoff" && (
           <VStack gap={2}>
             <Banner
               status="warning"
@@ -209,6 +237,7 @@ export function LiveConversationCopilot({
                 <SegmentedControl
                   size="sm"
                   label={t("Live dialogue stream")}
+                  isDisabled={isClosed}
                   value={inputMode}
                   onChange={(mode) => setInputMode(mode as "utterance" | "copilot")}
                 >
@@ -243,7 +272,7 @@ export function LiveConversationCopilot({
                       />
                       <Text type="body">{u.text}</Text>
                     </HStack>
-                    {!isTextChannel && u.role === "ai" && !u.interrupted && u.text.length > 6 && (
+                    {!isTextChannel && !isClosed && u.role === "ai" && !u.interrupted && u.text.length > 6 && (
                       <Button
                         size="sm"
                         variant="ghost"
@@ -266,6 +295,7 @@ export function LiveConversationCopilot({
                 <TextInput
                   label={allowDialogueInput && inputMode === "utterance" ? t("Dialogue utterance") : t("Silent copilot command")}
                   isLabelHidden
+                  isDisabled={isClosed}
                   placeholder={
                     allowDialogueInput && inputMode === "utterance"
                       ? t("Simulate customer or voice utterance to trigger real-time perception…")
@@ -286,7 +316,7 @@ export function LiveConversationCopilot({
                 variant="secondary"
                 label={allowDialogueInput && inputMode === "utterance" ? t("Send utterance") : t("Dispatch")}
                 isLoading={sending}
-                isDisabled={!prompt.trim()}
+                isDisabled={isClosed || !prompt.trim()}
                 onClick={() => void submitEntry()}
               />
             </HStack>
@@ -294,7 +324,7 @@ export function LiveConversationCopilot({
 
           <VStack gap={2}>
             <Text type="label" color="secondary">{t("Active tasks & prepared records")}</Text>
-            {tasks.length === 0 ? (
+            {tasks.length === 0 && allRefs.length === 0 ? (
               <VStack xstyle={styles.feedBox}>
                 <Text type="supporting" color="secondary">
                   {t("When the counterparty asks about orders, warranties, or accounts, background tasks and cards surface here automatically.")}
@@ -310,7 +340,7 @@ export function LiveConversationCopilot({
                           {task.status === "running" && <Spinner size="sm" />}
                           <Text type="supporting" weight="medium">{task.goal}</Text>
                         </HStack>
-                        {task.status === "running" && (
+                        {task.status === "running" && !isClosed && (
                           <Button
                             size="sm"
                             variant="ghost"
@@ -334,7 +364,7 @@ export function LiveConversationCopilot({
                           }
                         />
                       )}
-                      {task.pendingWrite && (
+                      {task.pendingWrite && !isClosed && (
                         <Card padding={2}>
                           <VStack gap={2}>
                             <Text type="supporting" weight="semibold">{task.pendingWrite.title}</Text>

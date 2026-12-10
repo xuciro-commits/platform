@@ -288,5 +288,13 @@
   "Start live chat": "开始在线对话",
   "Your conversation history and account context have been prepared for our specialist.": "您的对话记录与关联业务资料已同步给客服专员，无需重复描述。",
   "Type your message…": "输入消息并按回车发送…",
-  "Specialist": "客服专员"
+  "Specialist": "客服专员",
+  "AI conversation summary": "AI 会话纪要",
+  "Conversation dialogue": "会话对话记录",
+  "Close & archive": "结束并归档",
+  "Session archived to CRM timeline": "会话已归档至客户时间线",
+  "End chat": "结束对话",
+  "Conversation ended": "会话已结束",
+  "AI service summary": "AI 服务纪要",
+  "This conversation has ended. Start a new inquiry anytime if you need further assistance.": "当前咨询已结束并归档。如有新的问题，可随时发起新咨询。"
 }

@@ -57,6 +57,9 @@ type WebChatSessionView struct {
 	Contact      string           `json:"contact,omitempty"`
 	Controller   string           `json:"controller"`
 	AgentName    string           `json:"agentName,omitempty"`
+	Closed       bool             `json:"closed,omitempty"`
+	ClosedAt     *time.Time       `json:"closedAt,omitempty"`
+	Summary      string           `json:"summary,omitempty"`
 	Messages     []WebChatMessage `json:"messages"`
 	UpdatedAt    time.Time        `json:"updatedAt"`
 }
@@ -69,10 +72,15 @@ type WebChatEvent struct {
 	Message    *WebChatMessage     `json:"message,omitempty"`
 	Controller string              `json:"controller,omitempty"`
 	AgentName  string              `json:"agentName,omitempty"`
+	Closed     bool                `json:"closed,omitempty"`
+	Summary    string              `json:"summary,omitempty"`
 }
 
 type webChatRoom struct {
 	mu          sync.Mutex
+	persistMu   sync.Mutex
+	tenant      string
+	files       platform.FileStore
 	token       string
 	view        WebChatSessionView
 	channelInit bool
@@ -82,6 +90,7 @@ type webChatRoom struct {
 type WebChatHub struct {
 	mu     sync.Mutex
 	tenant string
+	files  platform.FileStore
 	rooms  map[string]*webChatRoom
 	order  []string
 }
@@ -128,10 +137,41 @@ func tokenMatches(expected, got string) bool {
 	return subtle.ConstantTimeCompare([]byte(e), []byte(g)) == 1
 }
 
-func (h *WebChatHub) getAuthorized(sessionID, token string) *webChatRoom {
+func (h *WebChatHub) findRoom(sessionID string) *webChatRoom {
+	clean := strings.TrimSpace(sessionID)
+	if clean == "" {
+		return nil
+	}
 	h.mu.Lock()
-	room := h.rooms[strings.TrimSpace(sessionID)]
+	if room := h.rooms[clean]; room != nil {
+		h.mu.Unlock()
+		return room
+	}
+	files := h.files
+	tenant := h.tenant
 	h.mu.Unlock()
+
+	restored := loadPersistedWebChatRoom(files, tenant, clean)
+	if restored == nil {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if existing := h.rooms[clean]; existing != nil {
+		return existing
+	}
+	for len(h.order) >= maxWebChatRoomsPerTenant {
+		oldest := h.order[0]
+		h.order = h.order[1:]
+		delete(h.rooms, oldest)
+	}
+	h.rooms[clean] = restored
+	h.order = append(h.order, clean)
+	return restored
+}
+
+func (h *WebChatHub) getAuthorized(sessionID, token string) *webChatRoom {
+	room := h.findRoom(sessionID)
 	if room == nil || !tokenMatches(room.token, token) {
 		return nil
 	}
@@ -139,13 +179,12 @@ func (h *WebChatHub) getAuthorized(sessionID, token string) *webChatRoom {
 }
 
 func (h *WebChatHub) startOrResume(req WebChatStartRequest, now time.Time) (*webChatRoom, bool) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
 	if req.SessionID != "" && req.VisitorToken != "" {
-		if existing := h.rooms[strings.TrimSpace(req.SessionID)]; existing != nil && tokenMatches(existing.token, req.VisitorToken) {
+		if existing := h.getAuthorized(req.SessionID, req.VisitorToken); existing != nil {
 			return existing, false
 		}
 	}
+	h.mu.Lock()
 	for len(h.order) >= maxWebChatRoomsPerTenant {
 		oldest := h.order[0]
 		h.order = h.order[1:]
@@ -155,7 +194,9 @@ func (h *WebChatHub) startOrResume(req WebChatStartRequest, now time.Time) (*web
 	tok := newVisitorToken()
 	visitorName := cmp.Or(strings.TrimSpace(req.VisitorName), "访客")
 	room := &webChatRoom{
-		token: tok,
+		tenant: h.tenant,
+		files:  h.files,
+		token:  tok,
 		view: WebChatSessionView{
 			Tenant:       h.tenant,
 			SessionID:    sid,
@@ -170,6 +211,8 @@ func (h *WebChatHub) startOrResume(req WebChatStartRequest, now time.Time) (*web
 	}
 	h.rooms[sid] = room
 	h.order = append(h.order, sid)
+	h.mu.Unlock()
+	room.persist()
 	return room, true
 }
 
@@ -177,6 +220,10 @@ func (r *webChatRoom) snapshot(includeToken bool) WebChatSessionView {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	cp := r.view
+	if r.view.ClosedAt != nil {
+		t := *r.view.ClosedAt
+		cp.ClosedAt = &t
+	}
 	if includeToken {
 		cp.VisitorToken = r.token
 	} else {
@@ -195,6 +242,10 @@ func (r *webChatRoom) subscribe() (WebChatSessionView, <-chan WebChatEvent, func
 	ch := make(chan WebChatEvent, 32)
 	r.mu.Lock()
 	snap := r.view
+	if r.view.ClosedAt != nil {
+		t := *r.view.ClosedAt
+		snap.ClosedAt = &t
+	}
 	snap.VisitorToken = ""
 	snap.Messages = slices.Clone(r.view.Messages)
 	r.subs[ch] = struct{}{}
@@ -217,15 +268,13 @@ func (r *webChatRoom) emitLocked(evt WebChatEvent) {
 }
 
 func (h *WebChatHub) AppendMessage(sessionID string, msg WebChatMessage) {
-	h.mu.Lock()
-	room := h.rooms[strings.TrimSpace(sessionID)]
-	h.mu.Unlock()
+	room := h.findRoom(sessionID)
 	if room == nil || strings.TrimSpace(msg.Body) == "" {
 		return
 	}
 	room.mu.Lock()
-	defer room.mu.Unlock()
 	if msg.ID != "" && slices.ContainsFunc(room.view.Messages, func(m WebChatMessage) bool { return m.ID == msg.ID }) {
+		room.mu.Unlock()
 		return
 	}
 	if msg.ID == "" {
@@ -246,17 +295,16 @@ func (h *WebChatHub) AppendMessage(sessionID string, msg WebChatMessage) {
 		At:        msg.At,
 		Message:   &cp,
 	})
+	room.mu.Unlock()
+	room.persist()
 }
 
 func (h *WebChatHub) SyncControl(sessionID, controller, agentName string, now time.Time) {
-	h.mu.Lock()
-	room := h.rooms[strings.TrimSpace(sessionID)]
-	h.mu.Unlock()
+	room := h.findRoom(sessionID)
 	if room == nil {
 		return
 	}
 	room.mu.Lock()
-	defer room.mu.Unlock()
 	changed := room.view.Controller != controller
 	if controller != "" {
 		room.view.Controller = controller
@@ -271,6 +319,7 @@ func (h *WebChatHub) SyncControl(sessionID, controller, agentName string, now ti
 		}
 	}
 	if !changed {
+		room.mu.Unlock()
 		return
 	}
 	room.view.UpdatedAt = now
@@ -281,6 +330,30 @@ func (h *WebChatHub) SyncControl(sessionID, controller, agentName string, now ti
 		Controller: room.view.Controller,
 		AgentName:  room.view.AgentName,
 	})
+	room.mu.Unlock()
+	room.persist()
+}
+
+func (h *WebChatHub) CloseRoom(sessionID, summary string, now time.Time) {
+	room := h.findRoom(sessionID)
+	if room == nil {
+		return
+	}
+	room.mu.Lock()
+	closedAt := now
+	room.view.Closed = true
+	room.view.ClosedAt = &closedAt
+	room.view.Summary = strings.TrimSpace(summary)
+	room.view.UpdatedAt = now
+	room.emitLocked(WebChatEvent{
+		Type:      "webchat.closed",
+		SessionID: room.view.SessionID,
+		At:        now,
+		Closed:    true,
+		Summary:   room.view.Summary,
+	})
+	room.mu.Unlock()
+	room.persist()
 }
 
 func (e Engine) ensureWebChatChannel(ctx context.Context, operator platform.Member, room *webChatRoom) {
@@ -295,6 +368,7 @@ func (e Engine) ensureWebChatChannel(ctx context.Context, operator platform.Memb
 	org := room.view.Organization
 	contact := room.view.Contact
 	room.mu.Unlock()
+	room.persist()
 
 	if e.Tools.Host == nil {
 		return
@@ -463,6 +537,10 @@ func ServeWebChatMessage(
 		replyErr(w, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "Session not found"})
 		return
 	}
+	if room.snapshot(false).Closed {
+		replyErr(w, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "This conversation has already ended"))
+		return
+	}
 	engine.ensureWebChatChannel(r.Context(), operator, room)
 	s := HubFor(tenant).GetOrCreate(strings.TrimSpace(sessionID), engine.now())
 
@@ -481,6 +559,30 @@ func ServeWebChatMessage(
 			return
 		}
 	}
+	writeOut(w, http.StatusOK, room.snapshot(false))
+}
+
+func ServeWebChatClose(
+	w http.ResponseWriter,
+	r *http.Request,
+	tenant, sessionID string,
+	operator platform.Member,
+	engine Engine,
+	replyErr func(http.ResponseWriter, *platform.Error),
+	writeOut func(http.ResponseWriter, int, any),
+) {
+	var in WebChatMessageInput
+	if r.ContentLength != 0 && json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in) != nil {
+		replyErr(w, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Invalid webchat payload"))
+		return
+	}
+	room := WebChatHubFor(tenant).getAuthorized(sessionID, extractVisitorToken(r, in.VisitorToken))
+	if room == nil {
+		replyErr(w, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "Session not found"})
+		return
+	}
+	s := HubFor(tenant).GetOrCreate(strings.TrimSpace(sessionID), engine.now())
+	engine.CloseSession(r.Context(), operator, s)
 	writeOut(w, http.StatusOK, room.snapshot(false))
 }
 

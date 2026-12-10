@@ -41,6 +41,10 @@ func (h *stubAssistantHost) QueryModelObjects(_ platform.Member, _ runtimeprotoc
 	}), nil
 }
 
+func (h *stubAssistantHost) SearchModelKnowledge(platform.Member, string, int, time.Time) []runtimeprotocol.Passage {
+	return nil
+}
+
 func (h *stubAssistantHost) SubmitModelAction(_ context.Context, _ platform.Member, sub *pb.Submission, _ time.Time) (*pb.ChangeRecord, *platform.Error, []platform.FieldIssue) {
 	h.submitted++
 	return &pb.ChangeRecord{ChangeId: "chg-1", Submission: sub}, nil, nil

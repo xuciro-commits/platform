@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,10 +14,14 @@ import (
 	"platformserver/kernel/protocol"
 	"platformserver/platform"
 	"platformserver/services/actions"
+	"platformserver/services/ai/conversation"
 	agentowner "platformserver/services/ai/delegation"
+	"platformserver/services/ai/gateway"
+	"platformserver/services/ai/sources"
 	build "platformserver/services/resources/authoring"
 	controlowner "platformserver/services/security/control"
 	"platformserver/services/work"
+	"platformserver/services/work/activity"
 )
 
 func TestInvariantK70PushQuietHoursAndExternalBridgeIdempotency(t *testing.T) {
@@ -296,5 +301,189 @@ func TestInvariantK73UnifiedConversationRuntimeMessagesAndWebChatHandoff(t *test
 	}
 	if len(imStream.Messages) < 2 {
 		t.Fatalf("expected Conversation Runtime to post assistant reply into CH-INTERNAL-IM, got %+v", imStream.Messages)
+	}
+}
+
+func TestInvariantK74DurableWebChatRecoveryKnowledgeSearchAndCRMTimelineArchive(t *testing.T) {
+	id := "invariant-k74-persist-knowledge-archive"
+	seats := []protocol.Seat{
+		{Subjects: []string{"admin"}, Member: platform.Member{ID: "admin", Tenant: id, Roles: map[string]string{
+			"platform":         "admin",
+			build.ID:           build.Builder,
+			sources.ID:         sources.Editor,
+			"invariantproject": "manager",
+		}}},
+		{Subjects: []string{"agent1"}, Member: platform.Member{ID: "agent1", Tenant: id, Roles: map[string]string{
+			"invariantproject": "manager",
+		}}},
+	}
+	live := newInvariantTenantWithApps(t, id, []platform.Service{
+		work.New(id, actions.NewAuthority),
+		activity.New(id, actions.NewAuthority),
+		sources.New(id, actions.NewAuthority),
+	}, seats...)
+	h := NewHost(Tokens(map[string]string{"admin": "admin", "agent1": "agent1"}), live.Tenant)
+	handler := h.Handler()
+
+	live.accept(t, "build.object.create", build.ObjectType, "CUST-OBJ", map[string]any{
+		"name": "customer", "title": "Customer", "plural": "Customers", "display": "name",
+		"fields": []map[string]any{
+			{"name": "name", "title": "Name", "type": "text", "required": true, "search": true},
+			{"name": "company", "title": "Company", "type": "text", "search": true},
+			{"name": "phone", "title": "Phone", "type": "text", "search": true},
+		},
+	})
+	live.accept(t, "build.object.publish", build.ObjectType, "CUST-OBJ", map[string]any{})
+	live.accept(t, "invariantproject.customer.create", "invariantproject.customer", "CUST-01", map[string]any{
+		"name":    "林志远",
+		"company": "苏州汇川智能装备有限公司",
+		"phone":   "13800138001",
+	})
+
+	adminMember, _ := live.Member("admin")
+	agentMember, _ := live.Member("agent1")
+	createDoc := func(docID, title, text string, apps []string) {
+		sub := &pb.Submission{
+			TenantId:       id,
+			PrincipalId:    "admin",
+			Authority:      sources.ID,
+			IdempotencyKey: "k74-doc-" + docID,
+			Target:         &pb.EntityRef{Type: sources.DocumentType, Id: docID},
+			Schema:         &pb.SchemaRef{Name: sources.DocumentType + ".create", Version: 1},
+			Payload: platform.Raw(map[string]any{
+				"title": title,
+				"text":  text,
+				"apps":  apps,
+			}),
+		}
+		if _, err := live.Submit(adminMember, sub, invariantClock.Add(time.Second)); err != nil {
+			t.Fatalf("create knowledge doc %s: %v", docID, err)
+		}
+	}
+	createDoc("DOC-SERVO-WARRANTY", "多轴伺服系统质保手册", "多轴伺服系统标准整机质保期为 36 个月，伺服电机编码器支持 48 小时备件先行替换。", []string{"invariantproject"})
+	createDoc("DOC-HR-CONFIDENTIAL", "多轴伺服研发绩效薪酬保密规范", "内部高管薪酬系数与多轴伺服团队奖金方案。", []string{"hrsecret"})
+
+	tools := gateway.Tools{Host: live.Tenant, Now: func() time.Time { return invariantClock.Add(2 * time.Second) }}
+	kres := tools.Call(t.Context(), "https://erp.local", agentMember, "search_knowledge", map[string]any{
+		"query": "多轴伺服 质保期",
+		"limit": 6,
+	})
+	if isErr, _ := kres["isError"].(bool); isErr {
+		t.Fatalf("expected search_knowledge to succeed, got %+v", kres)
+	}
+	structured, _ := kres["structuredContent"].(map[string]any)
+	refs, _ := structured["refs"].([]string)
+	if !slices.Contains(refs, "knowledge.document/DOC-SERVO-WARRANTY") {
+		t.Fatalf("expected DOC-SERVO-WARRANTY in search_knowledge refs, got %+v", structured)
+	}
+	if slices.Contains(refs, "knowledge.document/DOC-HR-CONFIDENTIAL") {
+		t.Fatalf("expected restricted app knowledge doc DOC-HR-CONFIDENTIAL to be excluded for agent1, got %+v", refs)
+	}
+
+	publicReq := func(method, path string, body any, token string) *httptest.ResponseRecorder {
+		var raw []byte
+		if body != nil {
+			raw, _ = json.Marshal(body)
+		}
+		req := httptest.NewRequest(method, path, bytes.NewReader(raw))
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if token != "" {
+			req.Header.Set("X-Webchat-Token", token)
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	startRes := publicReq(http.MethodPost, "/v1/webchat/sessions", map[string]any{
+		"tenant":         id,
+		"visitorName":    "林志远",
+		"organization":   "苏州汇川智能装备有限公司",
+		"contact":        "13800138001",
+		"initialMessage": "你好，请问多轴伺服系统标准质保期是多久？",
+	}, "")
+	if startRes.Code != http.StatusOK {
+		t.Fatalf("expected 200 starting webchat, got %d: %s", startRes.Code, startRes.Body.String())
+	}
+	var wcSnap conversation.WebChatSessionView
+	_ = json.Unmarshal(startRes.Body.Bytes(), &wcSnap)
+	sid := wcSnap.SessionID
+	tok := wcSnap.VisitorToken
+
+	var convSnap conversation.ConversationView
+	matchedCustomer := false
+	for range 40 {
+		cres := msgHTTP(t, handler, id, "admin", http.MethodGet, "/v1/ai/conversations/"+sid, nil)
+		_ = json.Unmarshal(cres.Body.Bytes(), &convSnap)
+		for _, tk := range convSnap.Tasks {
+			if tk.Status == "done" && slices.Contains(tk.Refs, "invariantproject.customer/CUST-01") {
+				matchedCustomer = true
+			}
+		}
+		if matchedCustomer && len(wcSnap.Messages) >= 2 {
+			break
+		}
+		wres := publicReq(http.MethodGet, "/v1/webchat/sessions/"+sid, nil, tok)
+		_ = json.Unmarshal(wres.Body.Bytes(), &wcSnap)
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !matchedCustomer {
+		t.Fatalf("expected zero-second hydration to match invariantproject.customer/CUST-01, got tasks=%+v", convSnap.Tasks)
+	}
+
+	conversation.EvictInMemoryCache(id)
+
+	afterRestartWC := publicReq(http.MethodGet, "/v1/webchat/sessions/"+sid, nil, tok)
+	if afterRestartWC.Code != http.StatusOK {
+		t.Fatalf("expected 200 reading webchat session after cold restart, got %d: %s", afterRestartWC.Code, afterRestartWC.Body.String())
+	}
+	var recoveredWC conversation.WebChatSessionView
+	_ = json.Unmarshal(afterRestartWC.Body.Bytes(), &recoveredWC)
+	if recoveredWC.SessionID != sid || len(recoveredWC.Messages) < 2 {
+		t.Fatalf("expected webchat messages recovered across restart, got %+v", recoveredWC)
+	}
+
+	afterRestartConv := msgHTTP(t, handler, id, "admin", http.MethodGet, "/v1/ai/conversations/"+sid, nil)
+	var recoveredConv conversation.ConversationView
+	_ = json.Unmarshal(afterRestartConv.Body.Bytes(), &recoveredConv)
+	if !recoveredConv.Hydrated || len(recoveredConv.Tasks) == 0 {
+		t.Fatalf("expected conversation runtime state recovered across restart, got %+v", recoveredConv)
+	}
+
+	closeRes := publicReq(http.MethodPost, "/v1/webchat/sessions/"+sid+"/close", map[string]any{}, tok)
+	if closeRes.Code != http.StatusOK {
+		t.Fatalf("expected 200 closing webchat session, got %d: %s", closeRes.Code, closeRes.Body.String())
+	}
+	var closedWC conversation.WebChatSessionView
+	_ = json.Unmarshal(closeRes.Body.Bytes(), &closedWC)
+	if !closedWC.Closed || strings.TrimSpace(closedWC.Summary) == "" {
+		t.Fatalf("expected webchat closed=true with non-empty summary, got %+v", closedWC)
+	}
+
+	postAfterClose := publicReq(http.MethodPost, "/v1/webchat/sessions/"+sid+"/messages", map[string]any{"body": "还能发消息吗"}, tok)
+	if postAfterClose.Code != http.StatusConflict {
+		t.Fatalf("expected 409 posting to closed webchat session, got %d", postAfterClose.Code)
+	}
+
+	cmtRes := msgHTTP(t, handler, id, "admin", http.MethodGet, "/v1/records/invariantproject.customer/CUST-01/sections/comments", nil)
+	if cmtRes.Code != http.StatusOK {
+		t.Fatalf("expected 200 reading customer comments section, got %d: %s", cmtRes.Code, cmtRes.Body.String())
+	}
+	var section struct {
+		Comments []struct {
+			Text string `json:"text"`
+		} `json:"comments"`
+	}
+	_ = json.Unmarshal(cmtRes.Body.Bytes(), &section)
+	foundSummaryComment := false
+	for _, c := range section.Comments {
+		if strings.Contains(c.Text, "### AI 会话纪要") && strings.Contains(c.Text, "### 会话对话记录") {
+			foundSummaryComment = true
+		}
+	}
+	if !foundSummaryComment {
+		t.Fatalf("expected archived L3 conversation summary comment on CRM customer timeline, got %+v", section.Comments)
 	}
 }

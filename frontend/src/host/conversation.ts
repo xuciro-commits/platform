@@ -16,6 +16,9 @@ export type ConversationEvent = {
   controller?: string;
   previous?: string;
   handoffBrief?: string;
+  closed?: boolean;
+  summary?: string;
+  summaryRefs?: string[];
 };
 
 function parseSseFrame(frame: string): { event: string; data: string } | null {
@@ -38,6 +41,16 @@ function applyConversationEvent(prev: Api.ConversationView | null, evt: Conversa
       ...prev,
       controller: evt.controller,
       handoffBrief: evt.handoffBrief ?? prev.handoffBrief,
+      updatedAt: evt.at,
+    };
+  }
+  if (evt.type === "session.closed") {
+    return {
+      ...prev,
+      closed: true,
+      closedAt: evt.at,
+      summary: evt.summary ?? prev.summary,
+      summaryRefs: evt.summaryRefs ?? prev.summaryRefs,
       updatedAt: evt.at,
     };
   }

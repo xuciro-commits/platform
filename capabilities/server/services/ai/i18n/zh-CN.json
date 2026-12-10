@@ -71,5 +71,6 @@
   "Conversation ID is required": "必须提供会话标识",
   "Invalid conversation event payload": "会话事件请求格式无效",
   "Invalid webchat payload": "在线客服请求格式无效",
-  "Session not found": "未找到该客服会话"
+  "Session not found": "未找到该客服会话",
+  "This conversation has already ended": "当前会话已结束归档"
 }

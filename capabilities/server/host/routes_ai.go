@@ -2,7 +2,6 @@ package host
 
 import (
 	"cmp"
-	"context"
 	"net/http"
 	"platformserver/kernel/protocol"
 	transport "platformserver/kernel/transport"
@@ -14,14 +13,13 @@ import (
 )
 
 func (t *Tenant) conversationEngine(now func() time.Time, m platform.Member, r *http.Request) conversation.Engine {
+	conversation.BindTenantFiles(t.ID, t.files())
 	return conversation.Engine{Runtime: t.gatewayRuntime(), Tools: gateway.Tools{Host: t, Now: now}, Now: now,
 		Say: func(k string) string {
-			l, _ := recordRead(t, context.Background(), func(t *Tenant) (string, *platform.Error) { return t.Language(m, r), nil })
-			return t.i18n.Say(l, k)
+			return t.i18n.Say(readOnly(t, func(t *Tenant) string { return t.Language(m, r) }), k)
 		},
 		DisplayName: func(id string) string {
-			n, _ := recordRead(t, context.Background(), func(t *Tenant) (string, *platform.Error) { return t.IdentityProfile.MemberDisplayName(id), nil })
-			return n
+			return readOnly(t, func(t *Tenant) string { return t.IdentityProfile.MemberDisplayName(id) })
 		}}
 }
 
@@ -83,8 +81,8 @@ func (h *Host) routesAI(rt *routes) {
 			}
 			return "", platform.Member{}, conversation.Engine{}, false
 		}
-		op, _ := recordRead(t, r.Context(), func(t *Tenant) (platform.Member, *platform.Error) {
-			return conversation.ResolveOperator(t.IdentityProfile.MessageDirectory(h.Now()), t.Member, t.ID), nil
+		op := readOnly(t, func(t *Tenant) platform.Member {
+			return conversation.ResolveOperator(t.IdentityProfile.MessageDirectory(h.Now()), t.Member, t.ID)
 		})
 		return t.ID, op, t.conversationEngine(h.Now, op, r), true
 	}})
