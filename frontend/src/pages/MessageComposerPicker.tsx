@@ -23,6 +23,59 @@ import { formatRecordChipLabel, type RecordPickItem, type RecordTypeChip } from 
 
 export type TokenTrigger = { kind: "@" | "#" | "/"; start: number; end: number; query: string };
 
+export function findEditableNode(root: HTMLDivElement | null): HTMLElement | null {
+  return root?.querySelector<HTMLElement>('[contenteditable="true"]') ?? null;
+}
+
+export function readEditableCaretOffset(root: HTMLDivElement | null, fallback: number): number {
+  const editable = findEditableNode(root);
+  const selection = window.getSelection();
+  if (!editable || !selection || selection.rangeCount === 0) return fallback;
+  const range = selection.getRangeAt(0);
+  if (!editable.contains(range.endContainer)) return fallback;
+  const prefix = range.cloneRange();
+  prefix.selectNodeContents(editable);
+  prefix.setEnd(range.endContainer, range.endOffset);
+  return prefix.toString().length;
+}
+
+export function placeEditableCaret(root: HTMLDivElement | null, targetOffset: number): void {
+  const editable = findEditableNode(root);
+  const selection = window.getSelection();
+  if (!editable || !selection) return;
+  editable.focus();
+  const walker = document.createTreeWalker(editable, NodeFilter.SHOW_TEXT);
+  let remaining = Math.max(0, targetOffset);
+  let current = walker.nextNode();
+  const range = document.createRange();
+  while (current) {
+    const len = current.textContent?.length ?? 0;
+    if (remaining <= len) {
+      range.setStart(current, remaining);
+      range.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return;
+    }
+    remaining -= len;
+    current = walker.nextNode();
+  }
+  range.selectNodeContents(editable);
+  range.collapse(false);
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+export function openComposerFilePicker(onSelect: (files: FileList) => void): void {
+  const picker = document.createElement("input");
+  picker.type = "file";
+  picker.multiple = true;
+  picker.onchange = () => {
+    if (picker.files && picker.files.length > 0) onSelect(picker.files);
+  };
+  picker.click();
+}
+
 export type ComposerSuggestion =
   | { id: string; kind: "member"; label: string; subtitle: string; memberId: string; avatar?: string; isChannelAll?: boolean; isAgent?: boolean; inChannel?: boolean }
   | { id: string; kind: "record"; label: string; subtitle: string; ref: string; type: string; badge?: string }
@@ -156,7 +209,7 @@ export function MessageComposerPicker({
   if (!isRecordPickerOpen && suggestions.length === 0) return null;
 
   return (
-    <Card padding={2}>
+    <Card padding={2} width="100%">
       <VStack gap={2} onMouseDown={keepFocus}>
         {isRecordPickerOpen && (
           <HStack gap={1.5} vAlign="center" hAlign="between" wrap="wrap">

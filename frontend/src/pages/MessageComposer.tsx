@@ -2,15 +2,14 @@ import { Banner } from "@astryxdesign/core/Banner";
 import {
   ChatComposer,
   ChatComposerDrawer,
+  ChatComposerInput,
+  type ChatComposerInputHandle,
   ChatSendButton,
-  useChatComposerContext,
 } from "@astryxdesign/core/Chat";
-import { FileInput } from "@astryxdesign/core/FileInput";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
-import { TextArea } from "@astryxdesign/core/TextArea";
 import { Token } from "@astryxdesign/core/Token";
 import { borderVars, colorVars, radiusVars } from "@astryxdesign/core/theme/tokens.stylex";
 import {
@@ -19,10 +18,11 @@ import {
   ClockIcon,
   FaceSmileIcon,
   HashtagIcon,
+  PaperClipIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
-import { type ChangeEvent, type KeyboardEvent, type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { type Api, reasonOf, request } from "../host";
 import { t } from "../i18n";
 import { useFilePasteAndDrop } from "./AttachmentGallery";
@@ -31,8 +31,12 @@ import { kindOf } from "./MediaPreview";
 import {
   type ComposerSuggestion,
   findComposerTrigger,
+  findEditableNode,
   MessageComposerPicker,
   MessageComposerTokens,
+  openComposerFilePicker,
+  placeEditableCaret,
+  readEditableCaretOffset,
   useComposerSuggestions,
 } from "./MessageComposerPicker";
 import {
@@ -55,54 +59,10 @@ const styles = stylex.create({
     borderWidth: borderVars["--border-width"],
     borderStyle: "dashed",
     borderColor: colorVars["--color-border-emphasized"],
-    borderRadius: radiusVars["--radius-container"],
+    borderRadius: radiusVars["--radius-chat"],
     backgroundColor: colorVars["--color-background-muted"],
   },
-  embeddedTextArea: {
-    borderWidth: 0,
-    boxShadow: "none",
-    backgroundColor: "transparent",
-  },
 });
-
-function ComposerTextAreaInput({
-  inputRef, value, disabled, onChange, onSyncCaret,
-}: {
-  inputRef: RefObject<HTMLTextAreaElement | null>;
-  value: string;
-  disabled: boolean;
-  onChange: (nextValue: string, event: ChangeEvent<HTMLTextAreaElement>) => void;
-  onSyncCaret: (caret: number) => void;
-}) {
-  const composerCtx = useChatComposerContext();
-  useEffect(() => {
-    const controlRef = composerCtx?.inputControlRef;
-    if (!controlRef) return;
-    controlRef.current = { focus: () => inputRef.current?.focus() };
-    return () => { controlRef.current = null; };
-  }, [composerCtx?.inputControlRef, inputRef]);
-
-  return (
-    <TextArea
-      ref={inputRef}
-      label={t("Message")}
-      isLabelHidden
-      rows={2}
-      controlXstyle={styles.embeddedTextArea}
-      placeholder={t("Write a message… (@ member, # record, / command)")}
-      enterKeyHint="send"
-      value={value}
-      isDisabled={disabled}
-      onClick={(event) => onSyncCaret((event.target as HTMLTextAreaElement).selectionStart ?? value.length)}
-      onKeyUp={(event) => {
-        if (event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "Home" || event.key === "End") {
-          onSyncCaret((event.target as HTMLTextAreaElement).selectionStart ?? value.length);
-        }
-      }}
-      onChange={onChange}
-    />
-  );
-}
 
 export function MessageComposer({
   scopeKey,
@@ -155,11 +115,13 @@ export function MessageComposer({
   onOpenPoll?: () => void;
   onOpenSchedule?: (body: string, refs: string[], attachments: MessageAttachment[]) => void;
 }) {
-  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const editorRootRef = useRef<HTMLDivElement>(null);
+  const inputHandleRef = useRef<ChatComposerInputHandle>(null);
+  const pendingCaretRef = useRef<number | null>(null);
   const lastTypingAt = useRef(0);
   const localUrlsRef = useRef<string[]>([]);
   const [body, setBody] = useState(() => readDraft(scopeKey));
-  const [caret, setCaret] = useState(0);
+  const [caret, setCaret] = useState(() => readDraft(scopeKey).length);
   const [activeIdx, setActiveIdx] = useState(0);
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
   const [selectedRecordType, setSelectedRecordType] = useState("all");
@@ -180,7 +142,9 @@ export function MessageComposer({
 
   useEffect(() => {
     releaseLocalUrls();
-    setBody(readDraft(scopeKey));
+    const saved = readDraft(scopeKey);
+    setBody(saved);
+    setCaret(saved.length);
     setRefs([]);
     setRefTitles({});
     setMentionAll(false);
@@ -200,8 +164,19 @@ export function MessageComposer({
   }, [draftSeed, scopeKey]);
 
   useEffect(() => {
-    if (replyTo) inputRef.current?.focus();
+    if (replyTo) inputHandleRef.current?.focus();
   }, [replyTo]);
+
+  useEffect(() => {
+    const nextCaret = pendingCaretRef.current;
+    if (nextCaret === null) return;
+    pendingCaretRef.current = null;
+    placeEditableCaret(editorRootRef.current, nextCaret);
+    const frame = window.requestAnimationFrame(() => {
+      placeEditableCaret(editorRootRef.current, nextCaret);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [body]);
 
   const trigger = findComposerTrigger(body, caret);
   const isPickerOpen = Boolean(trigger) && trigger?.start !== dismissedAt;
@@ -239,23 +214,29 @@ export function MessageComposer({
 
   const selectedIndex = suggestions.length > 0 ? Math.min(activeIdx, suggestions.length - 1) : 0;
 
-  const focusAt = (nextText: string, nextCaret: number) => {
-    const node = inputRef.current;
-    if (node) {
-      node.value = nextText;
-      node.focus();
-      node.setSelectionRange(nextCaret, nextCaret);
+  const currentCaret = () => {
+    const editable = findEditableNode(editorRootRef.current);
+    if (editable && document.activeElement === editable) {
+      return readEditableCaretOffset(editorRootRef.current, Math.min(caret, body.length));
     }
+    return Math.min(caret, body.length);
+  };
+
+  const focusAt = (nextText: string, nextCaret: number) => {
+    pendingCaretRef.current = nextCaret;
     setBody(nextText);
     writeDraft(scopeKey, nextText);
     setCaret(nextCaret);
     setActiveIdx(0);
     setDismissedAt(null);
+    if (nextText === body) {
+      pendingCaretRef.current = null;
+      placeEditableCaret(editorRootRef.current, nextCaret);
+    }
   };
 
   const insertEmoji = (emoji: string) => {
-    const node = inputRef.current;
-    const pos = node ? (node.selectionStart ?? body.length) : body.length;
+    const pos = currentCaret();
     const before = body.slice(0, pos);
     const after = body.slice(pos);
     focusAt(`${before}${emoji}${after}`, before.length + emoji.length);
@@ -271,8 +252,7 @@ export function MessageComposer({
       }
       return;
     }
-    const node = inputRef.current;
-    const pos = node ? (node.selectionStart ?? body.length) : body.length;
+    const pos = currentCaret();
     const before = body.slice(0, pos);
     const after = body.slice(pos);
     const inserted = `${before.length > 0 && !/\s$/.test(before) ? " " : ""}${symbol}`;
@@ -285,6 +265,7 @@ export function MessageComposer({
       const remaining = `${body.slice(0, trigger.start)}${body.slice(trigger.end)}`.trim();
       setBody(remaining);
       writeDraft(scopeKey, remaining);
+      setCaret(remaining.length);
       if (item.action === "poll") onOpenPoll?.();
       else onOpenSchedule?.(remaining, refs, attachments);
       return;
@@ -338,6 +319,10 @@ export function MessageComposer({
     }
   };
 
+  const openFilePicker = () => {
+    if (!disabled && !uploading && !sending) openComposerFilePicker((files) => void uploadFiles(files));
+  };
+
   const pasteDrop = useFilePasteAndDrop({
     enabled: !disabled && !uploading && !sending,
     onFiles: (incoming) => void uploadFiles(incoming),
@@ -363,6 +348,7 @@ export function MessageComposer({
       });
       releaseLocalUrls();
       setBody("");
+      setCaret(0);
       writeDraft(scopeKey, "");
       setRefs([]);
       setRefTitles({});
@@ -376,7 +362,7 @@ export function MessageComposer({
     }
   };
 
-  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if ((isRecordPickerOpen || suggestions.length > 0) && !(event.metaKey || event.ctrlKey)) {
       if (event.key === "ArrowDown" && suggestions.length > 0) {
@@ -421,7 +407,6 @@ export function MessageComposer({
       gap={2}
       padding={pasteDrop.isDragOver ? 2 : 0}
       xstyle={pasteDrop.isDragOver ? styles.dropActive : undefined}
-      onKeyDown={onKeyDown}
       onPaste={pasteDrop.onPaste}
       {...pasteDrop.dropProps}
     >
@@ -438,7 +423,7 @@ export function MessageComposer({
         drawer={
           hasDrawer ? (
             <ChatComposerDrawer>
-              <VStack gap={1.5}>
+              <VStack gap={1.5} width="100%">
                 {replyTo && (
                   <HStack gap={2} vAlign="center" hAlign="between">
                     <HStack gap={1.5} vAlign="center">
@@ -496,15 +481,27 @@ export function MessageComposer({
           ) : undefined
         }
         input={
-          <ComposerTextAreaInput
-            inputRef={inputRef}
+          <ChatComposerInput
+            ref={editorRootRef}
+            handleRef={inputHandleRef}
+            label={t("Message")}
+            placeholder={t("Write a message… (@ member, # record, / command)")}
             value={body}
-            disabled={Boolean(disabled || sending)}
-            onSyncCaret={setCaret}
-            onChange={(nextValue, event) => {
+            maxRows={6}
+            hasHistory={false}
+            pasteAsToken={false}
+            isDisabled={Boolean(disabled || sending)}
+            onKeyDown={onKeyDown}
+            onClick={() => setCaret(readEditableCaretOffset(editorRootRef.current, body.length))}
+            onKeyUp={(event) => {
+              if (event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "Home" || event.key === "End") {
+                setCaret(readEditableCaretOffset(editorRootRef.current, body.length));
+              }
+            }}
+            onChange={(nextValue) => {
               setBody(nextValue);
               writeDraft(scopeKey, nextValue);
-              setCaret(event.target.selectionStart ?? nextValue.length);
+              setCaret(readEditableCaretOffset(editorRootRef.current, nextValue.length));
               setActiveIdx(0);
               setDismissedAt(null);
               const now = Date.now();
@@ -517,19 +514,15 @@ export function MessageComposer({
         }
         footerActions={
           <HStack gap={1} vAlign="center">
-            <FileInput
+            <IconButton
+              size="sm"
+              variant="ghost"
               label={t("Attach file")}
-              isLabelHidden
-              placeholder={t("Attach file")}
-              mode="input"
-              isMultiple
-              value={null}
+              tooltip={t("Attach file")}
               isLoading={uploading}
-              isDisabled={disabled || uploading}
-              onChange={(selected) => {
-                if (!selected) return;
-                void uploadFiles(Array.isArray(selected) ? selected : [selected]);
-              }}
+              isDisabled={disabled || uploading || sending}
+              icon={<Icon icon={PaperClipIcon} size="sm" />}
+              onClick={openFilePicker}
             />
             <EmojiPickerPopover
               label={t("Insert emoji")}

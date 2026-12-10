@@ -373,7 +373,7 @@ test.describe("messages · stage 10 & P10.1 enterprise communication gate", () =
     await expect(schedDialog).toBeVisible();
     await schedDialog.getByRole("button", { name: "Schedule message", exact: true }).click();
     await expect(schedDialog).toBeHidden();
-    await expect(composer).toHaveValue("");
+    await expect(composer).toHaveText("");
 
     await expect(page.getByText("1 scheduled")).toBeVisible();
     await page.getByRole("button", { name: "Manage scheduled", exact: true }).click();
@@ -382,7 +382,7 @@ test.describe("messages · stage 10 & P10.1 enterprise communication gate", () =
     await manageDialog.getByRole("button", { name: "Restore to draft", exact: true }).click();
     await expect(manageDialog).toBeHidden();
     await expect(page.getByText("1 scheduled")).toHaveCount(0);
-    await expect(composer).toHaveValue("Scheduled vendor cutoff reminder");
+    await expect(composer).toHaveText("Scheduled vendor cutoff reminder");
     await composer.fill("");
 
     const targetRow = page.getByText(/🏭 Visual inspection ready/).first();
