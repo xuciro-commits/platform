@@ -15,6 +15,7 @@ import {
   ChatBubbleLeftRightIcon,
   CheckIcon,
   HashtagIcon,
+  LinkIcon,
   LockClosedIcon,
   PlusIcon,
   TagIcon,
@@ -185,6 +186,7 @@ export function MessagesDirectoryView({
   errorReason,
   onNewChannel,
   onNewDirect,
+  onOpenExternalBridge,
   onJoinChannel,
 }: {
   channels: ChannelNavItem[];
@@ -193,6 +195,7 @@ export function MessagesDirectoryView({
   errorReason?: string;
   onNewChannel: () => void;
   onNewDirect: () => void;
+  onOpenExternalBridge?: () => void;
   onJoinChannel: (channelId: string) => AsyncDone;
 }) {
   const gutter = useGutter();
@@ -240,7 +243,16 @@ export function MessagesDirectoryView({
           <PageTitle
             title={t("Channels")}
             actions={
-              <HStack gap={2}>
+              <HStack gap={2} wrap="wrap">
+                {onOpenExternalBridge && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon={<Icon icon={LinkIcon} size="sm" />}
+                    label={t("External IM bridges")}
+                    onClick={onOpenExternalBridge}
+                  />
+                )}
                 <Button
                   size="sm"
                   variant="secondary"

@@ -54,6 +54,15 @@ function applyConversationEvent(prev: Api.ConversationView | null, evt: Conversa
       updatedAt: evt.at,
     };
   }
+  if (evt.type === "session.reopened") {
+    return {
+      ...prev,
+      closed: false,
+      closedAt: undefined,
+      controller: evt.controller ?? prev.controller,
+      updatedAt: evt.at,
+    };
+  }
   if ((evt.type === "utterance.delta" || evt.type === "utterance.final" || evt.type === "utterance.interrupted") && evt.utterance) {
     const incoming = evt.utterance;
     const list = [...prev.utterances];
@@ -84,6 +93,20 @@ function applyConversationEvent(prev: Api.ConversationView | null, evt: Conversa
 
 export function sendConversationInput(conversationId: string, body: Api.ConversationInput): Promise<Api.ConversationView> {
   return request<Api.ConversationView>(`/v1/ai/conversations/${encodeURIComponent(conversationId)}/events`, { body });
+}
+
+export function updateExternalIMBridge(
+  provider: string,
+  body: Api.ExternalBridgeUpdateRequest,
+): Promise<Api.ExternalBridgeConfig> {
+  return request<Api.ExternalBridgeConfig>(`/v1/ai/im-bridges/${encodeURIComponent(provider)}`, { body });
+}
+
+export function simulateExternalIMBridge(
+  provider: string,
+  body: Api.ExternalBridgeInboundInput,
+): Promise<Api.ExternalBridgeWebhookAnswer> {
+  return request<Api.ExternalBridgeWebhookAnswer>(`/v1/ai/im-bridges/${encodeURIComponent(provider)}/simulate`, { body });
 }
 
 export function useConversationRuntime(conversationId: string | null): {

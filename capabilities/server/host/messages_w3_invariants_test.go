@@ -487,3 +487,255 @@ func TestInvariantK74DurableWebChatRecoveryKnowledgeSearchAndCRMTimelineArchive(
 		t.Fatalf("expected archived L3 conversation summary comment on CRM customer timeline, got %+v", section.Comments)
 	}
 }
+
+func TestInvariantK75ExternalIMBridgesWeComFeishuDingTalkUnifiedRuntimeAndArchive(t *testing.T) {
+	actions.SetAllowPrivateOutbound(true)
+	defer actions.SetAllowPrivateOutbound(false)
+
+	id := "invariant-k75-external-im-bridges"
+	seats := []protocol.Seat{
+		{Subjects: []string{"admin"}, Member: platform.Member{ID: "admin", Tenant: id, Roles: map[string]string{
+			"platform":         "admin",
+			build.ID:           build.Builder,
+			sources.ID:         sources.Editor,
+			"invariantproject": "manager",
+		}}},
+		{Subjects: []string{"peer"}, Member: platform.Member{ID: "peer", Tenant: id, Roles: map[string]string{
+			"invariantproject": "manager",
+		}}},
+	}
+	live := newInvariantTenantWithApps(t, id, []platform.Service{
+		work.New(id, actions.NewAuthority),
+		activity.New(id, actions.NewAuthority),
+		sources.New(id, actions.NewAuthority),
+	}, seats...)
+	h := NewHost(Tokens(map[string]string{"admin": "admin", "peer": "peer"}), live.Tenant)
+	handler := h.Handler()
+
+	live.accept(t, "build.object.create", build.ObjectType, "CUST-K75", map[string]any{
+		"name": "customer", "title": "Customer", "plural": "Customers", "display": "name",
+		"fields": []map[string]any{
+			{"name": "name", "title": "Name", "type": "text", "required": true, "search": true},
+			{"name": "company", "title": "Company", "type": "text", "search": true},
+			{"name": "phone", "title": "Phone", "type": "text", "search": true},
+		},
+	})
+	live.accept(t, "build.object.publish", build.ObjectType, "CUST-K75", map[string]any{})
+	live.accept(t, "invariantproject.customer.create", "invariantproject.customer", "CUST-EXT-01", map[string]any{
+		"name":    "林志远",
+		"company": "苏州汇川智能装备有限公司",
+		"phone":   "13800138001",
+	})
+
+	if denied := msgHTTP(t, handler, id, "peer", http.MethodGet, "/v1/ai/im-bridges", nil); denied.Code != http.StatusForbidden {
+		t.Fatalf("expected non-admin peer denied from reading bridge tokens with 403, got %d", denied.Code)
+	}
+
+	ovRes := msgHTTP(t, handler, id, "admin", http.MethodGet, "/v1/ai/im-bridges", nil)
+	if ovRes.Code != http.StatusOK {
+		t.Fatalf("expected 200 reading im-bridges overview, got %d: %s", ovRes.Code, ovRes.Body.String())
+	}
+	var overview conversation.ExternalBridgeOverview
+	_ = json.Unmarshal(ovRes.Body.Bytes(), &overview)
+	tokensByProvider := map[string]string{}
+	for _, b := range overview.Bridges {
+		tokensByProvider[b.Provider] = b.VerifyToken
+	}
+	for _, p := range []string{"wecom", "feishu", "dingtalk", "webhook"} {
+		if !strings.HasPrefix(tokensByProvider[p], "eb_") {
+			t.Fatalf("expected auto-generated eb_* token for %s, got %+v", p, overview.Bridges)
+		}
+	}
+
+	var outboundPayloads []map[string]any
+	outboundSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		outboundPayloads = append(outboundPayloads, body)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"errcode":0}`))
+	}))
+	defer outboundSrv.Close()
+
+	updRes := msgHTTP(t, handler, id, "admin", http.MethodPost, "/v1/ai/im-bridges/wecom", map[string]any{
+		"outboundUrl": outboundSrv.URL,
+	})
+	if updRes.Code != http.StatusOK {
+		t.Fatalf("expected 200 updating wecom outboundUrl, got %d: %s", updRes.Code, updRes.Body.String())
+	}
+
+	rawWebhook := func(method, target string, raw []byte, ctype, token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, target, bytes.NewReader(raw))
+		if ctype != "" {
+			req.Header.Set("Content-Type", ctype)
+		}
+		if token != "" {
+			req.Header.Set("X-Bridge-Token", token)
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	if bad := rawWebhook(http.MethodGet, "/v1/im/webhooks/wecom?tenant="+id+"&echostr=wx_echo_ok&token=eb_forged", nil, "", ""); bad.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 on forged wecom token, got %d", bad.Code)
+	}
+	wxVerify := rawWebhook(http.MethodGet, "/v1/im/webhooks/wecom?tenant="+id+"&echostr=wx_echo_ok&token="+tokensByProvider["wecom"], nil, "", "")
+	if wxVerify.Code != http.StatusOK || wxVerify.Body.String() != "wx_echo_ok" {
+		t.Fatalf("expected wecom echostr handshake 200 'wx_echo_ok', got %d %q", wxVerify.Code, wxVerify.Body.String())
+	}
+
+	fsChalBody, _ := json.Marshal(map[string]any{
+		"type":      "url_verification",
+		"token":     tokensByProvider["feishu"],
+		"challenge": "feishu_challenge_ok",
+	})
+	fsVerify := rawWebhook(http.MethodPost, "/v1/im/webhooks/feishu?tenant="+id, fsChalBody, "application/json", "")
+	if fsVerify.Code != http.StatusOK || !strings.Contains(fsVerify.Body.String(), "feishu_challenge_ok") {
+		t.Fatalf("expected feishu url_verification 200 challenge response, got %d %s", fsVerify.Code, fsVerify.Body.String())
+	}
+
+	wxXML := []byte(`<xml><FromUserName><![CDATA[wx_lin_01]]></FromUserName><SenderName><![CDATA[林志远]]></SenderName><MsgType><![CDATA[text]]></MsgType><Content><![CDATA[你好，我想确认下多轴伺服系统的报价与质保期]]></Content><MsgId>wx-evt-1001</MsgId><ChatId>wx_room_suzhou</ChatId></xml>`)
+	wxRes1 := rawWebhook(http.MethodPost, "/v1/im/webhooks/wecom?tenant="+id, wxXML, "application/xml", tokensByProvider["wecom"])
+	if wxRes1.Code != http.StatusOK {
+		t.Fatalf("expected 200 on wecom XML inbound message, got %d: %s", wxRes1.Code, wxRes1.Body.String())
+	}
+	var wxAns1 conversation.ExternalBridgeWebhookAnswer
+	_ = json.Unmarshal(wxRes1.Body.Bytes(), &wxAns1)
+	if !strings.HasPrefix(wxAns1.ChannelID, "EXT-WECOM-") || wxAns1.Deduplicated {
+		t.Fatalf("unexpected first wecom webhook answer: %+v", wxAns1)
+	}
+
+	wxResDup := rawWebhook(http.MethodPost, "/v1/im/webhooks/wecom?tenant="+id, wxXML, "application/xml", tokensByProvider["wecom"])
+	var wxAnsDup conversation.ExternalBridgeWebhookAnswer
+	_ = json.Unmarshal(wxResDup.Body.Bytes(), &wxAnsDup)
+	if !wxAnsDup.Deduplicated {
+		t.Fatalf("expected duplicate wecom MsgId replay to report deduplicated=true, got %+v", wxAnsDup)
+	}
+
+	dtPayload, _ := json.Marshal(map[string]any{
+		"msgId":             "dt-evt-2001",
+		"conversationId":    "dt_room_suzhou",
+		"conversationTitle": "苏州汇川采购对接群",
+		"senderId":          "dt_lin",
+		"senderNick":        "林志远",
+		"sessionWebhook":    outboundSrv.URL,
+		"text":              map[string]any{"content": "请转人工专员核对交期"},
+	})
+	dtRes := rawWebhook(http.MethodPost, "/v1/im/webhooks/dingtalk?tenant="+id, dtPayload, "application/json", tokensByProvider["dingtalk"])
+	if dtRes.Code != http.StatusOK {
+		t.Fatalf("expected 200 on dingtalk inbound webhook, got %d: %s", dtRes.Code, dtRes.Body.String())
+	}
+	var dtAns conversation.ExternalBridgeWebhookAnswer
+	_ = json.Unmarshal(dtRes.Body.Bytes(), &dtAns)
+	if !strings.HasPrefix(dtAns.ChannelID, "EXT-DINGTALK-") {
+		t.Fatalf("unexpected dingtalk channel ID: %+v", dtAns)
+	}
+
+	var wxConv conversation.ConversationView
+	matchedCRM := false
+	for range 40 {
+		cres := msgHTTP(t, handler, id, "admin", http.MethodGet, "/v1/ai/conversations/"+wxAns1.ChannelID, nil)
+		_ = json.Unmarshal(cres.Body.Bytes(), &wxConv)
+		for _, tk := range wxConv.Tasks {
+			if tk.Status == "done" && slices.Contains(tk.Refs, "invariantproject.customer/CUST-EXT-01") {
+				matchedCRM = true
+			}
+		}
+		if matchedCRM {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !matchedCRM {
+		t.Fatalf("expected WeCom zero-second hydration to match invariantproject.customer/CUST-EXT-01, got %+v", wxConv.Tasks)
+	}
+
+	sbRes := msgHTTP(t, handler, id, "admin", http.MethodGet, "/v1/messages/sidebar", nil)
+	var sidebar protocol.MessagesSidebarView
+	_ = json.Unmarshal(sbRes.Body.Bytes(), &sidebar)
+	foundWeComGroup, foundDingTalkGroup := false, false
+	for _, ch := range sidebar.Channels {
+		if ch.ID == wxAns1.ChannelID && ch.Group == "企业微信" {
+			foundWeComGroup = true
+		}
+		if ch.ID == dtAns.ChannelID && ch.Group == "钉钉" {
+			foundDingTalkGroup = true
+		}
+	}
+	if !foundWeComGroup || !foundDingTalkGroup {
+		t.Fatalf("expected WeCom and DingTalk channels grouped in sidebar, got %+v", sidebar.Channels)
+	}
+
+	adminMember, _ := live.Member("admin")
+	prevOutboundCount := len(outboundPayloads)
+	humanReplySub := &pb.Submission{
+		TenantId:       id,
+		PrincipalId:    "admin",
+		Authority:      protocol.WorkApp,
+		IdempotencyKey: "k75-human-dingtalk-reply",
+		Target:         &pb.EntityRef{Type: protocol.WorkMessageType, Id: "MSG-K75-HUMAN-DT"},
+		Schema:         &pb.SchemaRef{Name: protocol.SchemaMessagePost, Version: 1},
+		Payload: platform.Raw(map[string]any{
+			"channel": dtAns.ChannelID,
+			"body":    "林总您好，已为您锁定本周五华东专车发货。",
+		}),
+	}
+	if _, err := live.Submit(adminMember, humanReplySub, invariantClock.Add(5*time.Second)); err != nil {
+		t.Fatalf("human reply to DingTalk channel failed: %v", err)
+	}
+	if len(outboundPayloads) <= prevOutboundCount {
+		t.Fatalf("expected specialist reply in Messages to push outbound webhook to DingTalk sessionWebhook")
+	}
+
+	conversation.EvictInMemoryCache(id)
+
+	ovAfter := msgHTTP(t, handler, id, "admin", http.MethodGet, "/v1/ai/im-bridges", nil)
+	var overviewAfter conversation.ExternalBridgeOverview
+	_ = json.Unmarshal(ovAfter.Body.Bytes(), &overviewAfter)
+	if len(overviewAfter.Rooms) < 2 || len(overviewAfter.Deliveries) == 0 {
+		t.Fatalf("expected external IM bridge rooms and deliveries recovered across cold restart: %+v", overviewAfter)
+	}
+
+	closeSimRes := msgHTTP(t, handler, id, "admin", http.MethodPost, "/v1/ai/im-bridges/wecom/simulate", map[string]any{
+		"externalRoomId": "wx_room_suzhou",
+		"senderName":     "林志远",
+		"body":           "#结束会话",
+	})
+	if closeSimRes.Code != http.StatusOK {
+		t.Fatalf("expected 200 closing wecom session, got %d: %s", closeSimRes.Code, closeSimRes.Body.String())
+	}
+	var closeAns conversation.ExternalBridgeWebhookAnswer
+	_ = json.Unmarshal(closeSimRes.Body.Bytes(), &closeAns)
+	if !closeAns.Closed || strings.TrimSpace(closeAns.Summary) == "" {
+		t.Fatalf("expected WeCom session closed with L3/fallback summary, got %+v", closeAns)
+	}
+
+	cmtRes := msgHTTP(t, handler, id, "admin", http.MethodGet, "/v1/records/invariantproject.customer/CUST-EXT-01/sections/comments", nil)
+	var section struct {
+		Comments []struct {
+			Text string `json:"text"`
+		} `json:"comments"`
+	}
+	_ = json.Unmarshal(cmtRes.Body.Bytes(), &section)
+	foundTimelineArchive := false
+	for _, c := range section.Comments {
+		if strings.Contains(c.Text, "### AI 会话纪要") && strings.Contains(c.Text, "### 会话对话记录") {
+			foundTimelineArchive = true
+		}
+	}
+	if !foundTimelineArchive {
+		t.Fatalf("expected WeCom session summary archived onto CRM customer timeline, got %+v", section.Comments)
+	}
+
+	reopenSimRes := msgHTTP(t, handler, id, "admin", http.MethodPost, "/v1/ai/im-bridges/wecom/simulate", map[string]any{
+		"externalRoomId": "wx_room_suzhou",
+		"senderName":     "林志远",
+		"body":           "补充问一下备件先行替换需要提供什么序列号？",
+	})
+	var reopenAns conversation.ExternalBridgeWebhookAnswer
+	_ = json.Unmarshal(reopenSimRes.Body.Bytes(), &reopenAns)
+	if reopenAns.Closed || reopenAns.ChannelID != wxAns1.ChannelID {
+		t.Fatalf("expected subsequent customer message on same WeCom room to reopen session seamlessly, got %+v", reopenAns)
+	}
+}

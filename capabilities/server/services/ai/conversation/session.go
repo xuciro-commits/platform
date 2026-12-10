@@ -168,14 +168,27 @@ func randomID(prefix string) string {
 	return prefix + "-" + base64.RawURLEncoding.EncodeToString(b)
 }
 
+func isExternalCustomerChannel(id string) bool {
+	return strings.HasPrefix(id, "WEB-") || strings.HasPrefix(id, "EXT-")
+}
+
 func inferChannelBinding(id string) (string, string) {
-	if strings.HasPrefix(id, "WEB-") {
+	switch {
+	case strings.HasPrefix(id, "WEB-"):
 		return "webchat", id
-	}
-	if strings.HasPrefix(id, "CH-") || strings.HasPrefix(id, "DM-") || strings.HasPrefix(id, "GDM-") {
+	case strings.HasPrefix(id, "EXT-WECOM-"):
+		return BridgeWeCom, id
+	case strings.HasPrefix(id, "EXT-FEISHU-"):
+		return BridgeFeishu, id
+	case strings.HasPrefix(id, "EXT-DINGTALK-"):
+		return BridgeDingTalk, id
+	case strings.HasPrefix(id, "EXT-"):
+		return BridgeWebhook, id
+	case strings.HasPrefix(id, "CH-") || strings.HasPrefix(id, "DM-") || strings.HasPrefix(id, "GDM-"):
 		return "messages", id
+	default:
+		return "voice", ""
 	}
-	return "voice", ""
 }
 
 func (h *Hub) Get(id string) *Session {
@@ -234,6 +247,8 @@ func (h *Hub) GetOrCreate(id string, now time.Time) *Session {
 	controller := "human"
 	if kind == "webchat" {
 		controller = "ai"
+	} else if strings.HasPrefix(id, "EXT-") {
+		controller = ExternalBridgeHubFor(h.tenant).DefaultControllerForChannel(id)
 	}
 	s := &Session{
 		tenant: h.tenant,
@@ -312,6 +327,16 @@ func (s *Session) ChannelBinding() (string, string, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.view.ChannelKind, s.view.ChannelID, s.view.ThreadRoot
+}
+
+func (s *Session) HasIngested(msgID string) bool {
+	clean := strings.TrimSpace(msgID)
+	if clean == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Contains(s.ingested, clean)
 }
 
 func (s *Session) RememberIngested(msgID string) bool {
@@ -393,6 +418,27 @@ func (s *Session) MarkClosed(summary string, refs []string, now time.Time) {
 	}, now)
 	s.mu.Unlock()
 	s.persist()
+}
+
+func (s *Session) Reopen(defaultController string, now time.Time) bool {
+	s.mu.Lock()
+	if !s.view.Closed {
+		s.mu.Unlock()
+		return false
+	}
+	s.view.Closed = false
+	s.view.ClosedAt = nil
+	ctrl := strings.ToLower(strings.TrimSpace(defaultController))
+	if ctrl == "ai" || ctrl == "human" {
+		s.view.Controller = ctrl
+	}
+	s.emitLocked(ConversationEvent{
+		Type:       "session.reopened",
+		Controller: s.view.Controller,
+	}, now)
+	s.mu.Unlock()
+	s.persist()
+	return true
 }
 
 func (s *Session) cancelActiveTasks(now time.Time) {
@@ -743,6 +789,39 @@ func (s *Session) reportProgress(taskID string, epoch int64, progress string, no
 	cp := s.view.Tasks[idx]
 	s.emitLocked(ConversationEvent{Type: "task.progress", Task: &cp}, now)
 	return true
+}
+
+func (s *Session) attachTaskRefs(taskID string, epoch int64, refs []string, now time.Time) {
+	if len(refs) == 0 {
+		return
+	}
+	s.mu.Lock()
+	if s.isStaleLocked(taskID, epoch) {
+		s.mu.Unlock()
+		return
+	}
+	idx := slices.IndexFunc(s.view.Tasks, func(t ConversationTask) bool { return t.ID == taskID })
+	if idx < 0 {
+		s.mu.Unlock()
+		return
+	}
+	changed := false
+	for _, r := range refs {
+		clean := strings.TrimSpace(r)
+		if strings.Contains(clean, "/") && !slices.Contains(s.view.Tasks[idx].Refs, clean) && len(s.view.Tasks[idx].Refs) < 8 {
+			s.view.Tasks[idx].Refs = append(s.view.Tasks[idx].Refs, clean)
+			changed = true
+		}
+	}
+	if !changed {
+		s.mu.Unlock()
+		return
+	}
+	s.view.Tasks[idx].UpdatedAt = now
+	cp := s.view.Tasks[idx]
+	s.emitLocked(ConversationEvent{Type: "task.progress", Task: &cp}, now)
+	s.mu.Unlock()
+	s.persist()
 }
 
 func (s *Session) completeTask(taskID string, epoch int64, summary string, facts map[string]any, refs []string, now time.Time) (ConversationTask, string, bool) {

@@ -1,7 +1,13 @@
 export type { Api } from "./contract";
 export { useLiveChanges } from "./changes";
 export { type VoiceCaption, type VoiceCaptionStatus, useVoiceCaptions } from "./captions";
-export { type ConversationStreamStatus, sendConversationInput, useConversationRuntime } from "./conversation";
+export {
+  type ConversationStreamStatus,
+  sendConversationInput,
+  simulateExternalIMBridge,
+  updateExternalIMBridge,
+  useConversationRuntime,
+} from "./conversation";
 export {
   type WebChatStreamStatus,
   closeWebChatSession,

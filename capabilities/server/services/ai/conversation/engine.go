@@ -203,15 +203,19 @@ func (e Engine) postToWorkChannel(ctx context.Context, m platform.Member, channe
 	}
 	now := e.now()
 	if _, refusal, _ := e.Tools.Host.SubmitModelAction(ctx, postCaller, sub, now); refusal == nil {
-		if strings.HasPrefix(cleanCh, "WEB-") && strings.TrimSpace(threadRoot) == "" {
-			WebChatHubFor(e.Tools.Host.TenantID()).AppendMessage(cleanCh, WebChatMessage{
-				ID:      msgID,
-				Role:    "ai",
-				Speaker: "AI",
-				Body:    cleanBody,
-				Refs:    slices.Clone(refs),
-				At:      now,
-			})
+		if strings.TrimSpace(threadRoot) == "" {
+			if strings.HasPrefix(cleanCh, "WEB-") {
+				WebChatHubFor(e.Tools.Host.TenantID()).AppendMessage(cleanCh, WebChatMessage{
+					ID:      msgID,
+					Role:    "ai",
+					Speaker: "AI",
+					Body:    cleanBody,
+					Refs:    slices.Clone(refs),
+					At:      now,
+				})
+			} else if strings.HasPrefix(cleanCh, "EXT-") {
+				ExternalBridgeHubFor(e.Tools.Host.TenantID()).DeliverOutbound(ctx, cleanCh, "ai", "AI", cleanBody, slices.Clone(refs), now)
+			}
 		}
 		return msgID
 	}
@@ -254,7 +258,7 @@ func (e Engine) ObserveMessageSubmission(tenantID string, m platform.Member, sub
 		speaker := e.memberName(m.ID)
 		threadRoot := strings.TrimSpace(p.ThreadRoot)
 
-		if strings.HasPrefix(chID, "WEB-") {
+		if isExternalCustomerChannel(chID) {
 			if threadRoot != "" {
 				return
 			}
@@ -263,17 +267,22 @@ func (e Engine) ObserveMessageSubmission(tenantID string, m platform.Member, sub
 				return
 			}
 			s.AutoTakeoverFromHandoff(m.ID, speaker, now)
-			WebChatHubFor(tenantID).SyncControl(chID, s.Controller(), speaker, now)
-			WebChatHubFor(tenantID).AppendMessage(chID, WebChatMessage{
-				ID:      msgID,
-				Role:    "human",
-				Speaker: speaker,
-				Body:    body,
-				Refs:    slices.Clone(p.Refs),
-				At:      now,
-			})
+			kind, _ := inferChannelBinding(chID)
+			if strings.HasPrefix(chID, "WEB-") {
+				WebChatHubFor(tenantID).SyncControl(chID, s.Controller(), speaker, now)
+				WebChatHubFor(tenantID).AppendMessage(chID, WebChatMessage{
+					ID:      msgID,
+					Role:    "human",
+					Speaker: speaker,
+					Body:    body,
+					Refs:    slices.Clone(p.Refs),
+					At:      now,
+				})
+			} else {
+				ExternalBridgeHubFor(tenantID).DeliverOutbound(context.Background(), chID, "human", speaker, body, slices.Clone(p.Refs), now)
+			}
 			u := s.AppendUtterance(ConversationInput{
-				ChannelKind: "webchat",
+				ChannelKind: kind,
 				ChannelID:   chID,
 				HumanMember: m.ID,
 				Role:        "human",
@@ -353,9 +362,9 @@ func (e Engine) ObserveMessageSubmission(tenantID string, m platform.Member, sub
 		if !s.RememberIngested(dedup) {
 			return
 		}
-		kind := "messages"
-		if strings.HasPrefix(chID, "WEB-") {
-			kind = "webchat"
+		kind, _ := inferChannelBinding(chID)
+		if kind == "voice" {
+			kind = "messages"
 		}
 		speaker := cmp.Or(strings.TrimSpace(p.SenderName), s.Snapshot().Counterparty, "Visitor")
 		if kind == "webchat" {
@@ -590,7 +599,7 @@ func (e Engine) emitAIDirectReplyOpts(m platform.Member, s *Session, trigger Utt
 		fmt.Fprintf(&ctxBuf, "[%s] %s\n", trigger.Speaker, trigger.Text)
 	}
 	sysPrompt := l1DirectVoicePrompt
-	if snap.ChannelKind == "messages" || snap.ChannelKind == "webchat" {
+	if snap.ChannelKind != "voice" {
 		sysPrompt = l1DirectChatPrompt
 	}
 	caller := protocol.WithAICaller(m, &protocol.AICaller{
@@ -830,6 +839,7 @@ func (e Engine) runL2TaskWithSeeds(ctx context.Context, m platform.Member, s *Se
 				seedRefs = append(seedRefs, mr)
 			}
 		}
+		s.attachTaskRefs(task.ID, task.Epoch, seedRefs, e.now())
 	}
 	if e.appModel() == "" {
 		if task.Kind == "hydrate" {
@@ -977,7 +987,7 @@ func (e Engine) runL2TaskWithSeeds(ctx context.Context, m platform.Member, s *Se
 				if s.holdTaskWrite(task.ID, task.Epoch, summary, collectedRefs, write, tc, caller, e.now()) {
 					if snap.ChannelID != "" && (opts.forceChannelReply || s.Controller() == "ai") {
 						notice := summary
-						if snap.ChannelKind == "webchat" {
+						if isExternalCustomerChannel(snap.ChannelID) {
 							notice = "已为您登记该业务请求，正在提交客服专员审核确认。"
 						}
 						s.AppendUtterance(ConversationInput{Role: "ai", Speaker: "AI", Text: notice}, true, e.now())
@@ -999,6 +1009,7 @@ func (e Engine) runL2TaskWithSeeds(ctx context.Context, m platform.Member, s *Se
 				for _, ref := range extractRefsFromStructured(structured) {
 					collectedRefs = appendUniqueRef(collectedRefs, ref)
 				}
+				s.attachTaskRefs(task.ID, task.Epoch, collectedRefs, e.now())
 				if cnt, ok := structured["total"]; ok && objType != "" {
 					collectedFacts[objType+".total"] = cnt
 				}
@@ -1049,7 +1060,6 @@ func (e Engine) confirmTaskWrite(ctx context.Context, actor platform.Member, s *
 		s.mu.Unlock()
 		return
 	}
-	chKind := s.view.ChannelKind
 	chID := s.view.ChannelID
 	threadRoot := s.view.ThreadRoot
 	s.mu.Unlock()
@@ -1096,7 +1106,7 @@ func (e Engine) confirmTaskWrite(ctx context.Context, actor platform.Member, s *
 
 	if conf.Error == "" && chID != "" {
 		receipt := fmt.Sprintf("已确认并完成变更：%s", cmp.Or(prop.title, prop.call.Name))
-		if chKind == "webchat" {
+		if isExternalCustomerChannel(chID) {
 			receipt = fmt.Sprintf("您的业务请求（%s）已确认并办理完成。", cmp.Or(prop.title, prop.call.Name))
 		}
 		e.postToWorkChannel(ctx, actor, chID, threadRoot, receipt, targetRefs)

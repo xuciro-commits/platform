@@ -262,8 +262,10 @@ RuntimeAutomaticFailover|主模型服务商5xx故障或熔断时自动无感切�
 SessionHydrateIdempotentAndAIGreeting|来电零秒备料单会话幂等防重与切换AI自动应答时主动播报欢迎语
 WebChatTokenIsolationAndHumanAutoTakeover|网页在线客服访客令牌隔离多渠道默认控制权绑定与人工发言自动接管
 SessionAndWebChatPersistenceAcrossHubReload|实时会话与网页客服房间跨重启经文件存储懒加载恢复并清理中断任务与保持消息幂等水位
+ExternalIMBridgeProtocolsAndReopenLifecycle|企业微信XML与飞书钉钉回调报文归一化解析、桥接凭据跨重启持久化及结案外部会话续聊自动重开
 K73UnifiedConversationRuntimeMessagesAndWebChatHandoff|网页在线客服与企业IM统一会话运行时桥接、访客凭证隔离及人工发言无感接管
 K74DurableWebChatRecoveryKnowledgeSearchAndCRMTimelineArchive|知识库按权限混合检索溯源、网页客服跨重启不断连恢复及会话结案L3纪要自动回写客户时间线
+K75ExternalIMBridgesWeComFeishuDingTalkUnifiedRuntimeAndArchive|企业微信飞书钉钉外部IM回调验签幂等入站、零秒客户备料、坐席回复双向出站推送、重启恢复及结案纪要回写客户时间线
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };

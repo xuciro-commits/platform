@@ -72,5 +72,14 @@
   "Invalid conversation event payload": "会话事件请求格式无效",
   "Invalid webchat payload": "在线客服请求格式无效",
   "Session not found": "未找到该客服会话",
-  "This conversation has already ended": "当前会话已结束归档"
+  "This conversation has already ended": "当前会话已结束归档",
+  "Unsupported external IM provider": "不支持该外部 IM 渠道类型",
+  "Outbound webhook URL must be a valid HTTP or HTTPS URL": "出站推送地址必须为合法的 HTTP 或 HTTPS 地址",
+  "External IM bridge is disabled": "该外部 IM 渠道当前已停用",
+  "Inbound message body is required": "入站消息内容不能为空",
+  "Provider not found": "未找到对应的外部 IM 渠道",
+  "Invalid bridge token": "外部 IM 回调令牌校验失败",
+  "Invalid webhook payload": "外部 IM 回调负载无法读取",
+  "Malformed webhook payload": "外部 IM 回调报文格式无效",
+  "Invalid bridge configuration payload": "外部 IM 接入配置格式无效"
 }

@@ -285,3 +285,71 @@ func TestSessionAndWebChatPersistenceAcrossHubReload(t *testing.T) {
 		t.Fatalf("expected pre-crash running task sanitized to cancelled while done task refs preserved: %+v", ssnap.Tasks)
 	}
 }
+
+func TestExternalIMBridgeProtocolsAndReopenLifecycle(t *testing.T) {
+	now := time.Date(2026, 12, 10, 4, 0, 0, 0, time.UTC)
+	tenant := "test-tenant-ext-bridges"
+	store := newMemFileStore()
+	BindTenantFiles(tenant, store)
+
+	wxXML := []byte(`<xml><ToUserName><![CDATA[corp_1]]></ToUserName><FromUserName><![CDATA[wx_lin]]></FromUserName><SenderName><![CDATA[林志远]]></SenderName><MsgType><![CDATA[text]]></MsgType><Content><![CDATA[帮我查一下多轴伺服质保期]]></Content><MsgId>wx-9001</MsgId><ChatId>wx_room_01</ChatId><Token>tok_wx</Token></xml>`)
+	parsedWX, err := parseInboundBridgePayload(BridgeWeCom, wxXML)
+	if err != nil || parsedWX.BodyToken != "tok_wx" || parsedWX.Input.EventID != "wx-9001" || parsedWX.Input.SenderName != "林志远" || parsedWX.Input.ExternalRoomID != "wx_room_01" {
+		t.Fatalf("unexpected wecom XML parse result: err=%v parsed=%+v", err, parsedWX)
+	}
+
+	fsChallenge := []byte(`{"type":"url_verification","token":"fs_tok","challenge":"chal_12345"}`)
+	parsedChal, err := parseInboundBridgePayload(BridgeFeishu, fsChallenge)
+	if err != nil || parsedChal.Challenge != "chal_12345" || parsedChal.BodyToken != "fs_tok" {
+		t.Fatalf("unexpected feishu challenge parse: err=%v parsed=%+v", err, parsedChal)
+	}
+
+	fsEvent := []byte(`{"schema":"2.0","header":{"event_id":"ev_fs_1","token":"fs_tok"},"event":{"sender":{"sender_id":{"open_id":"ou_888"},"sender_name":"林志远"},"message":{"message_id":"om_1","chat_id":"oc_suzhou","content":"{\"text\":\"@_user_1 请问报价单状态\"}"}}}`)
+	parsedFS, err := parseInboundBridgePayload(BridgeFeishu, fsEvent)
+	if err != nil || parsedFS.Input.EventID != "ev_fs_1" || parsedFS.Input.ExternalRoomID != "oc_suzhou" || parsedFS.Input.Body != "请问报价单状态" {
+		t.Fatalf("unexpected feishu v2 event parse: err=%v parsed=%+v", err, parsedFS)
+	}
+
+	dtEvent := []byte(`{"msgId":"dt_msg_1","conversationId":"cid_01","conversationTitle":"汇川采购协同群","senderId":"dt_u1","senderNick":"林志远","sessionWebhook":"https://oapi.dingtalk.com/robot/sendBySession?session=abc","text":{"content":"  #结束会话  "}}`)
+	parsedDT, err := parseInboundBridgePayload(BridgeDingTalk, dtEvent)
+	if err != nil || !parsedDT.Input.CloseSession || parsedDT.Input.SessionWebhook == "" || parsedDT.Input.RoomTitle != "汇川采购协同群" {
+		t.Fatalf("unexpected dingtalk event parse: err=%v parsed=%+v", err, parsedDT)
+	}
+
+	hub := ExternalBridgeHubFor(tenant)
+	origCfg, ok := hub.Config(BridgeWeCom)
+	if !ok || !origCfg.Enabled || !strings.HasPrefix(origCfg.VerifyToken, "eb_") {
+		t.Fatalf("unexpected default wecom config: %+v", origCfg)
+	}
+	ctrlHuman := "human"
+	updatedCfg, uerr := hub.UpdateConfig(BridgeWeCom, ExternalBridgeUpdateRequest{
+		DefaultController: &ctrlHuman,
+		RotateToken:       true,
+	})
+	if uerr != nil || updatedCfg.VerifyToken == origCfg.VerifyToken || updatedCfg.DefaultController != "human" {
+		t.Fatalf("unexpected updated wecom config: err=%v cfg=%+v", uerr, updatedCfg)
+	}
+	rm := hub.upsertRoom(BridgeWeCom, parsedWX.Input, now)
+	hub.DeliverOutbound(t.Context(), rm.ChannelID, "ai", "AI", "整机质保期 36 个月", []string{"knowledge.document/DOC-1"}, now.Add(time.Second))
+
+	sess := HubFor(tenant).GetOrCreate(rm.ChannelID, now)
+	if kind, _, _ := sess.ChannelBinding(); kind != BridgeWeCom || sess.Controller() != "human" {
+		t.Fatalf("expected EXT-WECOM-* channel to inherit bridge defaultController=human, got kind=%s ctrl=%s", kind, sess.Controller())
+	}
+	sess.MarkClosed("已完结归档", []string{"knowledge.document/DOC-1"}, now.Add(2*time.Second))
+	if !sess.Snapshot().Closed {
+		t.Fatal("expected session to be marked closed")
+	}
+	if !sess.Reopen("ai", now.Add(3*time.Second)) || sess.Snapshot().Closed || sess.Controller() != "ai" {
+		t.Fatalf("expected external IM session to reopen cleanly on new customer message, got %+v", sess.Snapshot())
+	}
+
+	EvictInMemoryCache(tenant)
+	BindTenantFiles(tenant, store)
+
+	reloadedCfg, _ := ExternalBridgeHubFor(tenant).Config(BridgeWeCom)
+	ov := ExternalBridgeHubFor(tenant).Overview()
+	if reloadedCfg.VerifyToken != updatedCfg.VerifyToken || reloadedCfg.ActiveRooms != 1 || len(ov.Deliveries) != 1 {
+		t.Fatalf("expected external bridge token, rooms and deliveries persisted across reload: cfg=%+v ov=%+v", reloadedCfg, ov)
+	}
+}

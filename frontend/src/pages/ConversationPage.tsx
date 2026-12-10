@@ -14,6 +14,7 @@ import { t } from "../i18n";
 import { navigate, usePath, useSearch } from "../router";
 import { ConversationStreamHeader, renderConversationEndPane, type RightPaneState, ScheduledQueueBar } from "./ConversationHeader";
 import { ConversationActionModals, ConversationModalHost, type ScheduleDraftSeed } from "./ConversationModals";
+import { ExternalIMBridgeDialog, externalChannelProvider } from "./ExternalIMBridgeDialog";
 import { useGutter } from "./frame";
 import { MessageComposer } from "./MessageComposer";
 import { MessageRow } from "./MessageRow";
@@ -49,14 +50,17 @@ function ConversationStreamView({
   const gutter = useGutter();
   const toast = useToast();
   const isWebChatChannel = channelId.startsWith("WEB-");
+  const extProvider = externalChannelProvider(channelId);
+  const isExternalCustomer = isWebChatChannel || Boolean(extProvider);
   const [beforeSeq, setBeforeSeq] = useState<number | undefined>(undefined);
   const [replyTarget, setReplyTarget] = useState<MessageItemView | null>(null);
   const [highlightedId, setHighlightedId] = useState<string>(initialFocusId ?? "");
   const [, setTopicBump] = useState(0);
-  const [runtimeArmed, setRuntimeArmed] = useState(() => isWebChatChannel || isAssistantOneOnOneChannel(channelId));
+  const [runtimeArmed, setRuntimeArmed] = useState(() => isExternalCustomer || isAssistantOneOnOneChannel(channelId));
   const [rightPane, setRightPane] = useState<RightPaneState>(() =>
-    initialThreadId ? { kind: "thread", rootId: initialThreadId } : isWebChatChannel ? { kind: "copilot" } : { kind: "closed" },
+    initialThreadId ? { kind: "thread", rootId: initialThreadId } : isExternalCustomer ? { kind: "copilot" } : { kind: "closed" },
   );
+  const [bridgeOpen, setBridgeOpen] = useState(false);
   const [pollOpen, setPollOpen] = useState(false);
   const [scheduleSeed, setScheduleSeed] = useState<ScheduleDraftSeed | null>(null);
   const [scheduledListOpen, setScheduledListOpen] = useState(false);
@@ -73,7 +77,7 @@ function ConversationStreamView({
   const rowNodesRef = useRef(new Map<string, HTMLElement>());
 
   useEffect(() => {
-    const web = channelId.startsWith("WEB-");
+    const ext = channelId.startsWith("WEB-") || Boolean(externalChannelProvider(channelId));
     setBeforeSeq(undefined);
     setReplyTarget(null);
     setComposerSeed(null);
@@ -81,8 +85,8 @@ function ConversationStreamView({
     setHighlightedId(initialFocusId ?? "");
     lastMarkedSeq.current = 0;
     manualUnreadHoldRef.current = false;
-    setRuntimeArmed(web || isAssistantOneOnOneChannel(channelId));
-    setRightPane(initialThreadId ? { kind: "thread", rootId: initialThreadId } : web ? { kind: "copilot" } : { kind: "closed" });
+    setRuntimeArmed(ext || isAssistantOneOnOneChannel(channelId));
+    setRightPane(initialThreadId ? { kind: "thread", rootId: initialThreadId } : ext ? { kind: "copilot" } : { kind: "closed" });
   }, [channelId, initialThreadId, initialFocusId]);
 
   const jumpToMessage = useCallback((messageId: string) => {
@@ -150,13 +154,13 @@ function ConversationStreamView({
   }, [sidebar, view?.channel.kind, isGroupDirect, channelId]);
 
   const counterpartyName = useMemo(() => {
-    if (isWebChatChannel) {
+    if (isExternalCustomer) {
       const visitorMsg = mainMessages.find((m) => m.by.startsWith("visitor:"));
       if (visitorMsg) return view?.people?.[visitorMsg.by] ?? visitorMsg.by.slice("visitor:".length);
       return view?.channel.name?.split("·").pop()?.trim() ?? "";
     }
     return directPeer && !directPeer.agent ? directPeer.name : "";
-  }, [directPeer, isWebChatChannel, mainMessages, view?.channel.name, view?.people]);
+  }, [directPeer, isExternalCustomer, mainMessages, view?.channel.name, view?.people]);
 
   const quietNotice = directPeer?.quietActive
     ? t("{name} has notifications paused during quiet hours.").replace("{name}", directPeer.name)
@@ -236,7 +240,7 @@ function ConversationStreamView({
     guardAction(() =>
       liveRuntime.dispatch({
         type: "control.transfer",
-        channelKind: isWebChatChannel ? "webchat" : "messages",
+        channelKind: extProvider ?? (isWebChatChannel ? "webchat" : "messages"),
         channelId,
         targetController: "human",
       }),
@@ -293,6 +297,7 @@ function ConversationStreamView({
             runtimeController={runtimeController}
             pendingConfirmCount={pendingConfirmCount}
             onOpenNewChannel={onOpenNewChannel}
+            onOpenExternalBridge={extProvider ? () => setBridgeOpen(true) : undefined}
             onToggleContext={() => setRightPane((prev) => (prev.kind === "context" ? { kind: "closed" } : { kind: "context" }))}
             onToggleCopilot={!isSelfChannel ? toggleCopilotPane : undefined}
             onTakeOver={!isSelfChannel ? takeOverConversation : undefined}
@@ -423,6 +428,8 @@ function ConversationStreamView({
         end={endSlot}
       />
 
+      {bridgeOpen && <ExternalIMBridgeDialog initialProvider={extProvider} onClose={() => setBridgeOpen(false)} />}
+
       <ConversationActionModals
         channelId={channelId}
         channelName={view?.channel.name}
@@ -507,10 +514,17 @@ export function MessagesChannelsEntry() {
   const me = useRead<Api.MeView>("/v1/me");
   const { run } = useMessageCatalogActions();
   const [modal, setModal] = useState<"channel" | "direct" | null>(null);
+  const [bridgeOpen, setBridgeOpen] = useState(false);
 
   useEffect(() => {
     if (createMode === "channel" || createMode === "direct") {
       setModal(createMode);
+      const next = new URLSearchParams(search);
+      next.delete("create");
+      const query = next.toString();
+      void navigate(`${path}${query ? `?${query}` : ""}`, null, true);
+    } else if (createMode === "bridge") {
+      setBridgeOpen(true);
       const next = new URLSearchParams(search);
       next.delete("create");
       const query = next.toString();
@@ -534,9 +548,11 @@ export function MessagesChannelsEntry() {
           errorReason={sidebar.status === "error" || sidebar.status === "refused" ? sidebar.reason : undefined}
           onNewChannel={() => setModal("channel")}
           onNewDirect={() => setModal("direct")}
+          onOpenExternalBridge={() => setBridgeOpen(true)}
           onJoinChannel={async (id) => { await run("work.channel.join", id, {}); }}
         />
       )}
+      {bridgeOpen && <ExternalIMBridgeDialog onClose={() => setBridgeOpen(false)} />}
       <ConversationModalHost modal={modal} directs={directs} principalId={principalId} onClose={() => setModal(null)} />
     </>
   );

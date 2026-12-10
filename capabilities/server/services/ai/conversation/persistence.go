@@ -41,6 +41,7 @@ func BindTenantFiles(tenant string, files platform.FileStore) {
 	}
 	HubFor(clean).setFiles(files)
 	WebChatHubFor(clean).setFiles(files)
+	ExternalBridgeHubFor(clean).setFiles(files)
 }
 
 func EvictInMemoryCache(tenant string) {
@@ -55,6 +56,10 @@ func EvictInMemoryCache(tenant string) {
 	webChatHubs.mu.Lock()
 	delete(webChatHubs.byID, clean)
 	webChatHubs.mu.Unlock()
+
+	externalBridgeHubs.mu.Lock()
+	delete(externalBridgeHubs.byID, clean)
+	externalBridgeHubs.mu.Unlock()
 }
 
 func (h *Hub) setFiles(files platform.FileStore) {

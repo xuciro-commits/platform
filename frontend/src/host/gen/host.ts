@@ -2464,6 +2464,88 @@ export type ExpressionOption = {
   detail?: string;
 };
 
+export type ExternalBridgeConfig = {
+  provider: string;
+  enabled: boolean;
+  defaultController: string;
+  verifyToken: string;
+  outboundUrl?: string;
+  webhookPath: string;
+  activeRooms: number;
+  inboundCount: number;
+  outboundCount: number;
+  lastInboundAt?: string;
+  lastOutboundAt?: string;
+};
+
+export type ExternalBridgeDelivery = {
+  id: string;
+  provider: string;
+  channelId: string;
+  externalRoomId?: string;
+  role: string;
+  speaker: string;
+  body: string;
+  refs?: string[];
+  status: string;
+  statusCode?: number;
+  error?: string;
+  at: string;
+};
+
+export type ExternalBridgeInboundInput = {
+  eventId?: string;
+  externalRoomId?: string;
+  roomTitle?: string;
+  senderId?: string;
+  senderName?: string;
+  organization?: string;
+  contact?: string;
+  body?: string;
+  refs?: string[];
+  sessionWebhook?: string;
+  closeSession?: boolean;
+};
+
+export type ExternalBridgeOverview = {
+  tenant: string;
+  bridges: ExternalBridgeConfig[];
+  rooms?: ExternalBridgeRoom[];
+  deliveries?: ExternalBridgeDelivery[];
+};
+
+export type ExternalBridgeRoom = {
+  channelId: string;
+  provider: string;
+  externalRoomId: string;
+  roomTitle?: string;
+  senderId?: string;
+  senderName: string;
+  organization?: string;
+  contact?: string;
+  sessionWebhook?: string;
+  channelInit?: boolean;
+  updatedAt: string;
+};
+
+export type ExternalBridgeUpdateRequest = {
+  enabled?: boolean;
+  defaultController?: string;
+  outboundUrl?: string;
+  rotateToken?: boolean;
+};
+
+export type ExternalBridgeWebhookAnswer = {
+  ok: boolean;
+  provider: string;
+  channelId: string;
+  sessionId: string;
+  controller: string;
+  deduplicated?: boolean;
+  closed?: boolean;
+  summary?: string;
+};
+
 export type Field = {
   name: string;
   type: string;

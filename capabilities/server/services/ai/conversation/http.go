@@ -92,6 +92,47 @@ func RegisterRuntimeRoutes(
 	authed("GET /v1/ai/vendors", "The vendors a provider may be", nil, []protocol.AIVendor{}, nil, func(w http.ResponseWriter, _ *http.Request, _ platform.Member, _ TenantRuntime) {
 		deps.WriteJSON(w, http.StatusOK, protocol.AIVendors)
 	})
+	authed("GET /v1/ai/im-bridges", "List external enterprise IM bridge configurations, bound customer rooms and recent outbound delivery receipts", nil, ExternalBridgeOverview{}, nil, func(w http.ResponseWriter, _ *http.Request, m platform.Member, tr TenantRuntime) {
+		if !canManageIMBridges(m) {
+			deps.ReplyErr(w, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, tr.Say("AI administration access is required")))
+			return
+		}
+		deps.WriteJSON(w, http.StatusOK, ExternalBridgeHubFor(tr.TenantID).Overview())
+	})
+	authed("POST /v1/ai/im-bridges/{provider}", "Update external enterprise IM bridge mode, outbound webhook URL or rotate verification token", ExternalBridgeUpdateRequest{}, ExternalBridgeConfig{}, nil, func(w http.ResponseWriter, r *http.Request, m platform.Member, tr TenantRuntime) {
+		if !canManageIMBridges(m) {
+			deps.ReplyErr(w, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, tr.Say("AI administration access is required")))
+			return
+		}
+		var req ExternalBridgeUpdateRequest
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req) != nil {
+			deps.ReplyErr(w, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, tr.Say("Invalid bridge configuration payload")))
+			return
+		}
+		cfg, err := ExternalBridgeHubFor(tr.TenantID).UpdateConfig(r.PathValue("provider"), req)
+		if err != nil {
+			deps.ReplyErr(w, tr.Said(err))
+			return
+		}
+		deps.WriteJSON(w, http.StatusOK, cfg)
+	})
+	authed("POST /v1/ai/im-bridges/{provider}/simulate", "Simulate an inbound external enterprise IM customer message through the unified Conversation Runtime", ExternalBridgeInboundInput{}, ExternalBridgeWebhookAnswer{}, nil, func(w http.ResponseWriter, r *http.Request, m platform.Member, tr TenantRuntime) {
+		if !canManageIMBridges(m) {
+			deps.ReplyErr(w, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, tr.Say("AI administration access is required")))
+			return
+		}
+		var in ExternalBridgeInboundInput
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in) != nil {
+			deps.ReplyErr(w, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, tr.Say("Invalid webhook payload")))
+			return
+		}
+		ans, err := tr.Engine.IngestExternalBridgeMessage(r.Context(), tr.TenantID, m, r.PathValue("provider"), in)
+		if err != nil {
+			deps.ReplyErr(w, tr.Said(err))
+			return
+		}
+		deps.WriteJSON(w, http.StatusOK, ans)
+	})
 	public("POST /v1/webchat/sessions", "Start or resume a public customer webchat session bridged into workspace messages", WebChatStartRequest{}, WebChatSessionView{}, func(w http.ResponseWriter, r *http.Request) {
 		if req, ok := DecodeWebChatStart(w, r, deps.ReplyErr); ok {
 			if tid, op, eng, ok := deps.WebChat(w, r, req.Tenant); ok {
@@ -119,6 +160,23 @@ func RegisterRuntimeRoutes(
 			ServeWebChatClose(w, r, tid, r.PathValue("id"), op, eng, deps.ReplyErr, deps.WriteJSON)
 		}
 	})
+	public("GET /v1/im/webhooks/{provider}", "Verify external enterprise IM webhook callback URL challenge or echostr", nil, nil, func(w http.ResponseWriter, r *http.Request) {
+		if tid, _, _, ok := deps.WebChat(w, r, ""); ok {
+			ServeExternalBridgeVerify(w, r, tid, r.PathValue("provider"), deps.ReplyErr, deps.WriteJSON)
+		}
+	})
+	public("POST /v1/im/webhooks/{provider}", "Receive inbound enterprise IM events from WeCom, Feishu, DingTalk or generic webhooks", nil, ExternalBridgeWebhookAnswer{}, func(w http.ResponseWriter, r *http.Request) {
+		if tid, op, eng, ok := deps.WebChat(w, r, ""); ok {
+			ServeExternalBridgeWebhook(w, r, tid, r.PathValue("provider"), op, eng, deps.ReplyErr, deps.WriteJSON)
+		}
+	})
+}
+
+func canManageIMBridges(m platform.Member) bool {
+	if m.Agent || protocol.ReadAICaller(m) != nil {
+		return false
+	}
+	return m.Roles["platform"] == "admin" || m.Roles[protocol.AIApp] != "" || m.Roles["build"] != ""
 }
 
 func ServeRead(

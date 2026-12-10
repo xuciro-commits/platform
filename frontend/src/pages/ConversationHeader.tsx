@@ -12,6 +12,7 @@ import {
   ClockIcon,
   HashtagIcon,
   InformationCircleIcon,
+  LinkIcon,
   LockClosedIcon,
   PlusIcon,
   SparklesIcon,
@@ -23,6 +24,7 @@ import { t } from "../i18n";
 import { navigate } from "../router";
 import { formatMentionsText } from "../semantic";
 import { ChannelContextPane } from "./ChannelContextPane";
+import { externalChannelProvider, externalProviderLabel } from "./ExternalIMBridgeDialog";
 import { LiveConversationCopilot } from "./LiveConversationCopilot";
 import { MessageThreadPane } from "./MessageThreadPane";
 import type {
@@ -54,6 +56,7 @@ export function ConversationStreamHeader({
   runtimeController,
   pendingConfirmCount = 0,
   onOpenNewChannel,
+  onOpenExternalBridge,
   onToggleContext,
   onToggleCopilot,
   onTakeOver,
@@ -71,6 +74,7 @@ export function ConversationStreamHeader({
   runtimeController?: string;
   pendingConfirmCount?: number;
   onOpenNewChannel: () => void;
+  onOpenExternalBridge?: () => void;
   onToggleContext: () => void;
   onToggleCopilot?: () => void;
   onTakeOver?: () => void;
@@ -86,7 +90,9 @@ export function ConversationStreamHeader({
           ? LockClosedIcon
           : HashtagIcon;
   const memberCount = view?.channel.participants?.length ?? 0;
-  const isWebChat = Boolean(view?.channel.id.startsWith("WEB-"));
+  const currentChannelId = view?.channel.id ?? "";
+  const isWebChat = currentChannelId.startsWith("WEB-");
+  const extProvider = externalChannelProvider(currentChannelId);
 
   return (
     <LayoutHeader>
@@ -97,6 +103,7 @@ export function ConversationStreamHeader({
             {isSelfChannel ? t("Saved messages") : view?.channel.name ?? t("Conversation")}
           </Text>
           {isWebChat && <Token size="sm" color="blue" label={t("Webchat")} />}
+          {extProvider && <Token size="sm" color="blue" label={externalProviderLabel(extProvider)} />}
           {isGroupDirect && memberCount > 0 && (
             <Token size="sm" label={t("{count} members").replace("{count}", String(memberCount))} />
           )}
@@ -123,6 +130,16 @@ export function ConversationStreamHeader({
               tooltip={t("Webchat portal")}
               icon={<Icon icon={ArrowTopRightOnSquareIcon} size="sm" />}
               onClick={() => void navigate("/webchat")}
+            />
+          )}
+          {extProvider && onOpenExternalBridge && (
+            <IconButton
+              size="sm"
+              variant="ghost"
+              label={t("External IM bridges")}
+              tooltip={t("External IM bridges")}
+              icon={<Icon icon={LinkIcon} size="sm" />}
+              onClick={onOpenExternalBridge}
             />
           )}
           {!isSelfChannel && onToggleCopilot && (
@@ -278,7 +295,8 @@ export function renderConversationEndPane({
     );
   }
   if (rightPane.kind === "copilot") {
-    const channelKind = channelId.startsWith("WEB-") ? "webchat" : "messages";
+    const extProvider = externalChannelProvider(channelId);
+    const channelKind = extProvider ?? (channelId.startsWith("WEB-") ? "webchat" : "messages");
     return (
       <LayoutPanel width={420} hasDivider padding={0} isScrollable={false} role="complementary" label={t("Live copilot")}>
         <Layout

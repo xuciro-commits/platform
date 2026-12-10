@@ -60,7 +60,7 @@ export function LiveConversationCopilot({
   onPeekRecord,
 }: {
   sessionId: string;
-  channelKind?: "voice" | "messages" | "webchat";
+  channelKind?: "voice" | "messages" | "webchat" | "wecom" | "feishu" | "dingtalk" | "webhook";
   counterparty?: string;
   entities: Api.EntityInfo[];
   actions: Api.Action[];
@@ -68,7 +68,7 @@ export function LiveConversationCopilot({
   stacked?: boolean;
   onPeekRecord?: (type: string, id: string, name?: string) => void;
 }) {
-  const isTextChannel = channelKind === "messages" || channelKind === "webchat";
+  const isTextChannel = channelKind !== "voice";
   const captions = useVoiceCaptions(allowDialogueInput || isTextChannel ? "" : sessionId);
   const runtime = useConversationRuntime(sessionId);
   const [prompt, setPrompt] = useState("");
@@ -77,7 +77,8 @@ export function LiveConversationCopilot({
   const [failure, setFailure] = useState("");
 
   const isClosed = Boolean(runtime.conversation?.closed);
-  const controller = runtime.conversation?.controller ?? (channelKind === "webchat" ? "ai" : "human");
+  const defaultController = channelKind !== "voice" && channelKind !== "messages" ? "ai" : "human";
+  const controller = runtime.conversation?.controller ?? defaultController;
   const tasks = useMemo(
     () => (runtime.conversation?.tasks ?? []).filter((entry) => entry.status !== "cancelled").slice(-4).reverse(),
     [runtime.conversation?.tasks],

@@ -91,6 +91,12 @@ func (e Engine) CloseSession(ctx context.Context, m platform.Member, s *Session)
 			}
 		}
 	}
+	if len(crmTargets) == 0 && strings.TrimSpace(snap.Counterparty) != "" {
+		matchedRefs, _ := e.matchCounterpartyRecords(m, snap.Counterparty)
+		for _, r := range matchedRefs {
+			addRef(r)
+		}
+	}
 
 	parsed := e.synthesizeSessionSummary(m, snap)
 	timelineDoc := formatTimelineSummaryComment(snap, parsed)
@@ -103,8 +109,9 @@ func (e Engine) CloseSession(ctx context.Context, m platform.Member, s *Session)
 	if snap.ChannelID != "" && channelDoc != "" {
 		e.postToWorkChannel(ctx, m, snap.ChannelID, snap.ThreadRoot, channelDoc, allRefs)
 	}
+	archiveTurnKey := fmt.Sprintf("%d:%d", snap.Epoch, len(snap.Utterances))
 	for _, targetRef := range crmTargets {
-		e.postSummaryCommentToRecord(ctx, m, snap.ID, targetRef, timelineDoc, now)
+		e.postSummaryCommentToRecord(ctx, m, snap.ID, archiveTurnKey, targetRef, timelineDoc, now)
 	}
 	return s.Snapshot()
 }
@@ -287,7 +294,7 @@ func formatChannelSummaryPost(parsed structuredSessionSummary) string {
 	return strings.TrimSpace(b.String())
 }
 
-func (e Engine) postSummaryCommentToRecord(ctx context.Context, m platform.Member, sessionID, targetRef, text string, now time.Time) {
+func (e Engine) postSummaryCommentToRecord(ctx context.Context, m platform.Member, sessionID, archiveTurnKey, targetRef, text string, now time.Time) {
 	if e.Tools.Host == nil || strings.TrimSpace(targetRef) == "" || strings.TrimSpace(text) == "" {
 		return
 	}
@@ -306,7 +313,7 @@ func (e Engine) postSummaryCommentToRecord(ctx context.Context, m platform.Membe
 	sub := &pb.Submission{
 		TenantId:       e.Tools.Host.TenantID(),
 		PrincipalId:    m.ID,
-		IdempotencyKey: "conv-archive:" + sessionID + ":" + targetRef,
+		IdempotencyKey: "conv-archive:" + sessionID + ":" + archiveTurnKey + ":" + targetRef,
 		Target:         &pb.EntityRef{Type: "platform.comment", Id: commentID},
 		Schema:         &pb.SchemaRef{Name: "platform.comment.add", Version: 1},
 		Payload: platform.Raw(map[string]any{
