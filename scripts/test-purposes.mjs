@@ -266,6 +266,8 @@ ExternalIMBridgeProtocolsAndReopenLifecycle|企业微信XML与飞书钉钉回调
 K73UnifiedConversationRuntimeMessagesAndWebChatHandoff|网页在线客服与企业IM统一会话运行时桥接、访客凭证隔离及人工发言无感接管
 K74DurableWebChatRecoveryKnowledgeSearchAndCRMTimelineArchive|知识库按权限混合检索溯源、网页客服跨重启不断连恢复及会话结案L3纪要自动回写客户时间线
 K75ExternalIMBridgesWeComFeishuDingTalkUnifiedRuntimeAndArchive|企业微信飞书钉钉外部IM回调验签幂等入站、零秒客户备料、坐席回复双向出站推送、重启恢复及结案纪要回写客户时间线
+OmnichannelOperationsMetricsAndColdRestartInventory|全渠道接起耗时过滤预置欢迎语、AI独立解决率与人工接管率聚合、冷重启文件盘点及按成员权限裁剪引用
+K76OmnichannelConversationOperationsMetricsAndRBACScope|全渠道客服与语音运营看板跨重启指标聚合、待接管优先队列、结案纪要溯源与成员频道及对象权限隔离
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };

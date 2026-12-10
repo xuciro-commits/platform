@@ -116,6 +116,7 @@ export const apps: App[] = [
           { id: "threads", label: "Threads", icon: ChatBubbleLeftEllipsisIcon },
           { id: "saved", label: "Saved messages", icon: BookmarkIcon },
           { id: "channels", label: "Channels", icon: HashtagIcon },
+          { id: "operations", label: "Service operations", icon: PresentationChartLineIcon },
         ],
       },
     ],

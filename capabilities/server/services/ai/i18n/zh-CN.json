@@ -81,5 +81,6 @@
   "Invalid bridge token": "外部 IM 回调令牌校验失败",
   "Invalid webhook payload": "外部 IM 回调负载无法读取",
   "Malformed webhook payload": "外部 IM 回调报文格式无效",
-  "Invalid bridge configuration payload": "外部 IM 接入配置格式无效"
+  "Invalid bridge configuration payload": "外部 IM 接入配置格式无效",
+  "Workspace member access is required": "需要工作区成员访问权限"
 }

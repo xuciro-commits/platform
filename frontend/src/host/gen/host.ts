@@ -287,6 +287,20 @@ export type ActionConditionCheck = {
   message: string;
 };
 
+export type ActiveConversationItem = {
+  sessionId: string;
+  channelKind: string;
+  channelId?: string;
+  counterparty?: string;
+  controller: string;
+  pendingConfirmCount?: number;
+  handoffBrief?: string;
+  lastUtterance?: string;
+  refs?: string[];
+  startedAt: string;
+  updatedAt: string;
+};
+
 export type AgentReleaseDescriptor = {
   name: string;
   title: string;
@@ -779,6 +793,22 @@ export type ApprovalStep = {
   due?: string;
   delegates?: Record<string, string>;
   decidedBy?: Record<string, string>;
+};
+
+export type ArchivedConversationItem = {
+  sessionId: string;
+  channelKind: string;
+  channelId?: string;
+  counterparty?: string;
+  resolutionMode: string;
+  pickupMs: number;
+  hasPickup?: boolean;
+  durationMs: number;
+  turnCount: number;
+  summary: string;
+  summaryRefs?: string[];
+  startedAt: string;
+  closedAt: string;
 };
 
 export type AskAction = {
@@ -1411,6 +1441,24 @@ export type ChannelNavItem = {
   pinnedMessages?: string[];
 };
 
+export type ChannelOperationsMetric = {
+  channelKind: string;
+  bridgeEnabled: boolean;
+  totalSessions: number;
+  activeSessions: number;
+  closedSessions: number;
+  pendingHandoffCount: number;
+  respondedSessions: number;
+  avgPickupMs: number;
+  p95PickupMs: number;
+  aiResolvedCount: number;
+  aiResolutionRate: number;
+  humanTakeoverCount: number;
+  humanTakeoverRate: number;
+  outboundCount?: number;
+  outboundFailedCount?: number;
+};
+
 export type ChatAnswer = {
   content: string;
   toolCalls?: ToolCall[];
@@ -1758,6 +1806,30 @@ export type ConversationInput = {
   seedRefs?: string[];
 };
 
+export type ConversationOperationsView = {
+  tenant: string;
+  window: string;
+  channelFilter?: string;
+  generatedAt: string;
+  totalSessions: number;
+  activeSessions: number;
+  closedSessions: number;
+  pendingHandoffCount: number;
+  pendingConfirmCount: number;
+  respondedSessions: number;
+  avgPickupMs: number;
+  p95PickupMs: number;
+  aiResolvedCount: number;
+  aiResolutionRate: number;
+  humanTakeoverCount: number;
+  humanTakeoverRate: number;
+  hydratedCount: number;
+  knowledgeAssistedCount: number;
+  channels: ChannelOperationsMetric[];
+  attentionQueue?: ActiveConversationItem[];
+  recentSummaries?: ArchivedConversationItem[];
+};
+
 export type ConversationTask = {
   id: string;
   epoch: number;
@@ -1785,6 +1857,10 @@ export type ConversationView = {
   humanMember?: string;
   counterparty?: string;
   hydrated?: boolean;
+  humanTakeover?: boolean;
+  startedAt?: string;
+  firstInboundAt?: string;
+  firstReplyAt?: string;
   closed?: boolean;
   closedAt?: string;
   summary?: string;

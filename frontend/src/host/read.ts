@@ -173,6 +173,9 @@ function watchScope(path: string | null, body?: unknown): WatchScope {
   }
   if (clean === "/v1/flows") return { kind: "keys", keys: ["scope:owner:flow"] };
   if (clean === "/v1/agents" || clean === "/v1/runs" || clean === "/v1/memories") return { kind: "keys", keys: ["scope:owner:agent"] };
+  if (clean === "/v1/ai/conversation-operations") {
+    return { kind: "keys", keys: ["scope:messages", "scope:owner:work", "scope:owner:ai", "type:work.message", "type:work.channel"] };
+  }
   if (clean.startsWith("/v1/ai-") || clean.startsWith("/v1/ai/")) return { kind: "keys", keys: ["scope:owner:ai"] };
   if (clean.startsWith("/v1/enterprise") || clean === "/v1/organization") return { kind: "keys", keys: ["scope:owner:enterprise"] };
   if (clean.startsWith("/v1/releases/")) return { kind: "keys", keys: ["scope:owner:build"] };

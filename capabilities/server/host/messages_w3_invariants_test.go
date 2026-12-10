@@ -739,3 +739,214 @@ func TestInvariantK75ExternalIMBridgesWeComFeishuDingTalkUnifiedRuntimeAndArchiv
 		t.Fatalf("expected subsequent customer message on same WeCom room to reopen session seamlessly, got %+v", reopenAns)
 	}
 }
+
+func TestInvariantK76OmnichannelConversationOperationsMetricsAndRBACScope(t *testing.T) {
+	id := "invariant-k76-omnichannel-operations"
+	seats := []protocol.Seat{
+		{Subjects: []string{"admin"}, Member: platform.Member{ID: "admin", Tenant: id, Roles: map[string]string{
+			"platform":         "admin",
+			build.ID:           build.Builder,
+			sources.ID:         sources.Editor,
+			"invariantproject": "manager",
+		}}},
+		{Subjects: []string{"member1"}, Member: platform.Member{ID: "member1", Tenant: id, Roles: map[string]string{}}},
+		{Subjects: []string{"bot1"}, Member: platform.Member{ID: "bot1", Tenant: id, Agent: true, Roles: map[string]string{}}},
+	}
+	live := newInvariantTenantWithApps(t, id, []platform.Service{
+		work.New(id, actions.NewAuthority),
+		activity.New(id, actions.NewAuthority),
+		sources.New(id, actions.NewAuthority),
+	}, seats...)
+	h := NewHost(Tokens(map[string]string{"admin": "admin", "member1": "member1", "bot1": "bot1"}), live.Tenant)
+	handler := h.Handler()
+
+	live.accept(t, "build.object.create", build.ObjectType, "CUST-K76", map[string]any{
+		"name": "customer", "title": "Customer", "plural": "Customers", "display": "name",
+		"fields": []map[string]any{
+			{"name": "name", "title": "Name", "type": "text", "required": true, "search": true},
+			{"name": "company", "title": "Company", "type": "text", "search": true},
+			{"name": "phone", "title": "Phone", "type": "text", "search": true},
+		},
+	})
+	live.accept(t, "build.object.publish", build.ObjectType, "CUST-K76", map[string]any{})
+	live.accept(t, "invariantproject.customer.create", "invariantproject.customer", "CUST-OPS-01", map[string]any{
+		"name":    "林志远",
+		"company": "苏州汇川智能装备有限公司",
+		"phone":   "13800138001",
+	})
+
+	if deniedBot := msgHTTP(t, handler, id, "bot1", http.MethodGet, "/v1/ai/conversation-operations?window=7d", nil); deniedBot.Code != http.StatusForbidden {
+		t.Fatalf("expected programmatic agent caller rejected from /v1/ai/conversation-operations with 403, got %d", deniedBot.Code)
+	}
+
+	publicReq := func(method, path string, body any, token string) *httptest.ResponseRecorder {
+		var raw []byte
+		if body != nil {
+			raw, _ = json.Marshal(body)
+		}
+		req := httptest.NewRequest(method, path, bytes.NewReader(raw))
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if token != "" {
+			req.Header.Set("X-Webchat-Token", token)
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	wcStart := publicReq(http.MethodPost, "/v1/webchat/sessions", map[string]any{
+		"tenant":         id,
+		"visitorName":    "林志远",
+		"organization":   "苏州汇川智能装备有限公司",
+		"contact":        "13800138001",
+		"initialMessage": "你好，查询多轴伺服标准质保周期",
+	}, "")
+	if wcStart.Code != http.StatusOK {
+		t.Fatalf("expected 200 starting webchat, got %d: %s", wcStart.Code, wcStart.Body.String())
+	}
+	var wcView conversation.WebChatSessionView
+	_ = json.Unmarshal(wcStart.Body.Bytes(), &wcView)
+
+	for range 30 {
+		cres := msgHTTP(t, handler, id, "admin", http.MethodGet, "/v1/ai/conversations/"+wcView.SessionID, nil)
+		var snap conversation.ConversationView
+		_ = json.Unmarshal(cres.Body.Bytes(), &snap)
+		hasCust := slices.Contains(snap.SummaryRefs, "invariantproject.customer/CUST-OPS-01")
+		for _, tk := range snap.Tasks {
+			if slices.Contains(tk.Refs, "invariantproject.customer/CUST-OPS-01") {
+				hasCust = true
+			}
+		}
+		if hasCust {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	wcClose := publicReq(http.MethodPost, "/v1/webchat/sessions/"+wcView.SessionID+"/close", map[string]any{}, wcView.VisitorToken)
+	if wcClose.Code != http.StatusOK {
+		t.Fatalf("expected 200 closing webchat, got %d: %s", wcClose.Code, wcClose.Body.String())
+	}
+
+	wxSim := msgHTTP(t, handler, id, "admin", http.MethodPost, "/v1/ai/im-bridges/wecom/simulate", map[string]any{
+		"externalRoomId": "wx_ops_room_01",
+		"senderName":     "林志远",
+		"body":           "请转人工专员复核年度框架协议",
+	})
+	if wxSim.Code != http.StatusOK {
+		t.Fatalf("expected 200 simulating wecom inbound, got %d: %s", wxSim.Code, wxSim.Body.String())
+	}
+	var wxAns conversation.ExternalBridgeWebhookAnswer
+	_ = json.Unmarshal(wxSim.Body.Bytes(), &wxAns)
+	_ = msgHTTP(t, handler, id, "admin", http.MethodPost, "/v1/ai/conversations/"+wxAns.ChannelID+"/events", map[string]any{
+		"type":             "control.transfer",
+		"targetController": "handoff",
+		"handoffBrief":     "企业微信大客户年度框架协议人工复核",
+	})
+
+	_ = msgHTTP(t, handler, id, "admin", http.MethodPost, "/v1/ai/conversations/call-k76-voice-1/events", map[string]any{
+		"type":         "session.hydrate",
+		"channelKind":  "voice",
+		"counterparty": "13800138001",
+		"humanMember":  "admin",
+	})
+	_ = msgHTTP(t, handler, id, "admin", http.MethodPost, "/v1/ai/conversations/call-k76-voice-1/events", map[string]any{
+		"type":             "control.transfer",
+		"targetController": "ai",
+	})
+	for range 30 {
+		cres := msgHTTP(t, handler, id, "admin", http.MethodGet, "/v1/ai/conversations/call-k76-voice-1", nil)
+		var snap conversation.ConversationView
+		_ = json.Unmarshal(cres.Body.Bytes(), &snap)
+		doneHydrate := false
+		for _, tk := range snap.Tasks {
+			if tk.Kind == "hydrate" && tk.Status == "done" {
+				doneHydrate = true
+			}
+		}
+		if doneHydrate {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	_ = msgHTTP(t, handler, id, "admin", http.MethodPost, "/v1/ai/conversations/call-k76-voice-1/events", map[string]any{
+		"type": "session.close",
+	})
+
+	if err := submitWorkAs(t, live, "admin", protocol.SchemaChannelCreate, protocol.WorkChannelType, "CH-PRIVATE-EXEC", map[string]any{
+		"name":         "exec-board",
+		"kind":         "private",
+		"participants": []string{"admin"},
+	}, invariantClock.Add(2*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	_ = msgHTTP(t, handler, id, "admin", http.MethodPost, "/v1/ai/conversations/CH-PRIVATE-EXEC/events", map[string]any{
+		"type":        "utterance.final",
+		"channelKind": "messages",
+		"channelId":   "CH-PRIVATE-EXEC",
+		"role":        "human",
+		"speaker":     "admin",
+		"text":        "内部高管闭门纪要核对",
+	})
+
+	conversation.EvictInMemoryCache(id)
+
+	opsRes := msgHTTP(t, handler, id, "admin", http.MethodGet, "/v1/ai/conversation-operations?window=7d", nil)
+	if opsRes.Code != http.StatusOK {
+		t.Fatalf("expected 200 reading conversation-operations after cold restart, got %d: %s", opsRes.Code, opsRes.Body.String())
+	}
+	var adminView conversation.ConversationOperationsView
+	_ = json.Unmarshal(opsRes.Body.Bytes(), &adminView)
+	if adminView.TotalSessions != 4 || adminView.ClosedSessions != 2 || adminView.ActiveSessions != 2 || adminView.PendingHandoffCount != 1 {
+		t.Fatalf("unexpected omnichannel aggregate counts after cold restart: %+v", adminView)
+	}
+	if adminView.AIResolvedCount != 2 || adminView.AIResolutionRate != 100.0 {
+		t.Fatalf("expected both closed sessions AI-resolved (100%%), got count=%d rate=%v", adminView.AIResolvedCount, adminView.AIResolutionRate)
+	}
+	if adminView.HumanTakeoverCount != 1 || adminView.HumanTakeoverRate != 25.0 {
+		t.Fatalf("expected 1/4 sessions in handoff/takeover (25%%), got count=%d rate=%v", adminView.HumanTakeoverCount, adminView.HumanTakeoverRate)
+	}
+	if len(adminView.Channels) != 7 {
+		t.Fatalf("expected 7 canonical channels in matrix, got %d", len(adminView.Channels))
+	}
+	if len(adminView.AttentionQueue) == 0 || adminView.AttentionQueue[0].SessionID != wxAns.ChannelID || adminView.AttentionQueue[0].Controller != "handoff" {
+		t.Fatalf("expected pending handoff WeCom session prioritized first in attentionQueue, got %+v", adminView.AttentionQueue)
+	}
+	adminSawCustomerRef := false
+	for _, sum := range adminView.RecentSummaries {
+		if slices.Contains(sum.SummaryRefs, "invariantproject.customer/CUST-OPS-01") {
+			adminSawCustomerRef = true
+		}
+	}
+	if !adminSawCustomerRef {
+		t.Fatalf("expected admin recentSummaries to preserve CRM ref invariantproject.customer/CUST-OPS-01, got %+v", adminView.RecentSummaries)
+	}
+
+	voiceFilterRes := msgHTTP(t, handler, id, "admin", http.MethodGet, "/v1/ai/conversation-operations?window=7d&channel=voice", nil)
+	var voiceOnly conversation.ConversationOperationsView
+	_ = json.Unmarshal(voiceFilterRes.Body.Bytes(), &voiceOnly)
+	if voiceOnly.ChannelFilter != "voice" || voiceOnly.TotalSessions != 1 || voiceOnly.ClosedSessions != 1 || len(voiceOnly.Channels) != 7 {
+		t.Fatalf("unexpected voice-filtered operations view: %+v", voiceOnly)
+	}
+
+	memberRes := msgHTTP(t, handler, id, "member1", http.MethodGet, "/v1/ai/conversation-operations?window=7d", nil)
+	if memberRes.Code != http.StatusOK {
+		t.Fatalf("expected 200 for regular workspace member reading scoped operations, got %d: %s", memberRes.Code, memberRes.Body.String())
+	}
+	var memberView conversation.ConversationOperationsView
+	_ = json.Unmarshal(memberRes.Body.Bytes(), &memberView)
+	for _, act := range memberView.AttentionQueue {
+		if act.SessionID == "CH-PRIVATE-EXEC" || act.SessionID == "call-k76-voice-1" {
+			t.Fatalf("expected private channel and admin-owned voice call excluded from member1 attentionQueue, got %+v", memberView.AttentionQueue)
+		}
+	}
+	for _, sum := range memberView.RecentSummaries {
+		if sum.SessionID == "call-k76-voice-1" {
+			t.Fatalf("expected admin-owned voice call excluded from member1 recentSummaries, got %+v", memberView.RecentSummaries)
+		}
+		if slices.Contains(sum.SummaryRefs, "invariantproject.customer/CUST-OPS-01") {
+			t.Fatalf("expected unauthorized invariantproject.customer ref redacted for member1, got %+v", sum.SummaryRefs)
+		}
+	}
+}

@@ -57,24 +57,28 @@ type ConversationTask struct {
 }
 
 type ConversationView struct {
-	ID           string             `json:"id"`
-	ChannelKind  string             `json:"channelKind"`
-	ChannelID    string             `json:"channelId,omitempty"`
-	ThreadRoot   string             `json:"threadRoot,omitempty"`
-	SubjectRef   string             `json:"subjectRef,omitempty"`
-	Controller   string             `json:"controller"`
-	HumanMember  string             `json:"humanMember,omitempty"`
-	Counterparty string             `json:"counterparty,omitempty"`
-	Hydrated     bool               `json:"hydrated,omitempty"`
-	Closed       bool               `json:"closed,omitempty"`
-	ClosedAt     *time.Time         `json:"closedAt,omitempty"`
-	Summary      string             `json:"summary,omitempty"`
-	SummaryRefs  []string           `json:"summaryRefs,omitempty"`
-	Epoch        int64              `json:"epoch"`
-	HandoffBrief string             `json:"handoffBrief,omitempty"`
-	Utterances   []Utterance        `json:"utterances"`
-	Tasks        []ConversationTask `json:"tasks"`
-	UpdatedAt    time.Time          `json:"updatedAt"`
+	ID             string             `json:"id"`
+	ChannelKind    string             `json:"channelKind"`
+	ChannelID      string             `json:"channelId,omitempty"`
+	ThreadRoot     string             `json:"threadRoot,omitempty"`
+	SubjectRef     string             `json:"subjectRef,omitempty"`
+	Controller     string             `json:"controller"`
+	HumanMember    string             `json:"humanMember,omitempty"`
+	Counterparty   string             `json:"counterparty,omitempty"`
+	Hydrated       bool               `json:"hydrated,omitempty"`
+	HumanTakeover  bool               `json:"humanTakeover,omitempty"`
+	StartedAt      time.Time          `json:"startedAt,omitempty"`
+	FirstInboundAt *time.Time         `json:"firstInboundAt,omitempty"`
+	FirstReplyAt   *time.Time         `json:"firstReplyAt,omitempty"`
+	Closed         bool               `json:"closed,omitempty"`
+	ClosedAt       *time.Time         `json:"closedAt,omitempty"`
+	Summary        string             `json:"summary,omitempty"`
+	SummaryRefs    []string           `json:"summaryRefs,omitempty"`
+	Epoch          int64              `json:"epoch"`
+	HandoffBrief   string             `json:"handoffBrief,omitempty"`
+	Utterances     []Utterance        `json:"utterances"`
+	Tasks          []ConversationTask `json:"tasks"`
+	UpdatedAt      time.Time          `json:"updatedAt"`
 }
 
 type ConversationEvent struct {
@@ -136,11 +140,12 @@ type Session struct {
 }
 
 type Hub struct {
-	mu       sync.Mutex
-	tenant   string
-	files    platform.FileStore
-	sessions map[string]*Session
-	order    []string
+	mu              sync.Mutex
+	tenant          string
+	files           platform.FileStore
+	inventoryLoaded bool
+	sessions        map[string]*Session
+	order           []string
 }
 
 var tenantHubs struct {
@@ -258,6 +263,7 @@ func (h *Hub) GetOrCreate(id string, now time.Time) *Session {
 			ChannelKind: kind,
 			ChannelID:   chID,
 			Controller:  controller,
+			StartedAt:   now,
 			Utterances:  []Utterance{},
 			Tasks:       []ConversationTask{},
 			UpdatedAt:   now,
@@ -369,6 +375,7 @@ func (s *Session) AutoTakeoverFromHandoff(humanMember, humanSpeaker string, now 
 	}
 	prev := s.view.Controller
 	s.view.Controller = "human"
+	s.view.HumanTakeover = true
 	tenant := s.tenant
 	channelID := s.view.ChannelID
 	s.emitLocked(ConversationEvent{
@@ -388,6 +395,13 @@ func (s *Session) AutoTakeoverFromHandoff(humanMember, humanSpeaker string, now 
 func (s *Session) MarkHydrated(in ConversationInput, now time.Time) (string, bool) {
 	s.mu.Lock()
 	s.applyMetadataLocked(in)
+	if s.view.StartedAt.IsZero() && !now.IsZero() {
+		s.view.StartedAt = now
+	}
+	if s.view.ChannelKind == "voice" && s.view.FirstInboundAt == nil && !now.IsZero() {
+		ts := now
+		s.view.FirstInboundAt = &ts
+	}
 	if tc := strings.ToLower(strings.TrimSpace(in.TargetController)); tc == "ai" || tc == "human" {
 		s.view.Controller = tc
 	}
@@ -469,6 +483,14 @@ func (s *Session) cancelActiveTasks(now time.Time) {
 
 func (s *Session) cloneViewLocked() ConversationView {
 	cp := s.view
+	if s.view.FirstInboundAt != nil {
+		t := *s.view.FirstInboundAt
+		cp.FirstInboundAt = &t
+	}
+	if s.view.FirstReplyAt != nil {
+		t := *s.view.FirstReplyAt
+		cp.FirstReplyAt = &t
+	}
 	if s.view.ClosedAt != nil {
 		t := *s.view.ClosedAt
 		cp.ClosedAt = &t
@@ -554,11 +576,64 @@ func normalizeRole(role, speaker string) string {
 	}
 }
 
+func clampNotBefore(ts, floor time.Time) time.Time {
+	if !floor.IsZero() && ts.Before(floor) {
+		return floor
+	}
+	return ts
+}
+
+func recordUtteranceMetricsLocked(v *ConversationView, role string, now time.Time) {
+	if now.IsZero() {
+		return
+	}
+	if v.StartedAt.IsZero() {
+		v.StartedAt = now
+	}
+	if v.ChannelKind == "messages" {
+		if role == "human" {
+			if v.FirstInboundAt == nil {
+				ts := now
+				v.FirstInboundAt = &ts
+			}
+		} else if role == "ai" && v.FirstInboundAt != nil && v.FirstReplyAt == nil {
+			ts := clampNotBefore(now, *v.FirstInboundAt)
+			v.FirstReplyAt = &ts
+		}
+		return
+	}
+	switch role {
+	case "customer":
+		if v.FirstInboundAt == nil {
+			ts := now
+			v.FirstInboundAt = &ts
+		}
+	case "human":
+		v.HumanTakeover = true
+		if v.FirstInboundAt == nil {
+			ts := now
+			v.FirstInboundAt = &ts
+		}
+		if v.FirstReplyAt == nil {
+			ts := clampNotBefore(now, *v.FirstInboundAt)
+			v.FirstReplyAt = &ts
+		}
+	case "ai":
+		if v.FirstInboundAt != nil && v.FirstReplyAt == nil {
+			ts := clampNotBefore(now, *v.FirstInboundAt)
+			v.FirstReplyAt = &ts
+		}
+	}
+}
+
 func (s *Session) AppendUtterance(in ConversationInput, final bool, now time.Time) Utterance {
 	s.mu.Lock()
 	s.applyMetadataLocked(in)
 	text := strings.TrimSpace(in.Text)
 	role := normalizeRole(in.Role, in.Speaker)
+	if text != "" {
+		recordUtteranceMetricsLocked(&s.view, role, now)
+	}
 	speaker := strings.TrimSpace(in.Speaker)
 	if speaker == "" {
 		switch role {
@@ -663,6 +738,13 @@ func (s *Session) TransferControl(target, brief string, now time.Time) (string, 
 	s.mu.Lock()
 	prev := s.view.Controller
 	s.view.Controller = target
+	if target == "human" || target == "handoff" {
+		s.view.HumanTakeover = true
+	}
+	if s.view.ChannelKind == "voice" && target == "human" && s.view.FirstInboundAt != nil && s.view.FirstReplyAt == nil && !now.IsZero() {
+		ts := clampNotBefore(now, *s.view.FirstInboundAt)
+		s.view.FirstReplyAt = &ts
+	}
 	if strings.TrimSpace(brief) != "" {
 		s.view.HandoffBrief = strings.TrimSpace(brief)
 	}

@@ -116,6 +116,19 @@ func (e Engine) now() time.Time {
 	return time.Now().UTC()
 }
 
+func (e Engine) withLiveElapsed(anchor time.Time) Engine {
+	if anchor.IsZero() {
+		anchor = e.now()
+	}
+	startedWall := time.Now()
+	cp := e
+	cp.Now = func() time.Time {
+		return anchor.Add(time.Since(startedWall))
+	}
+	cp.Tools.Now = cp.Now
+	return cp
+}
+
 func (e Engine) say(msg string) string {
 	if e.Say != nil {
 		return e.Say(msg)
@@ -291,7 +304,8 @@ func (e Engine) ObserveMessageSubmission(tenantID string, m platform.Member, sub
 				SeedRefs:    p.Refs,
 			}, true, now)
 			if !isTrivialBackchannel(u.Text) {
-				go e.evaluateL1AndDispatchOpts(m, s, u, replyOptions{allowSpeak: false})
+				live := e.withLiveElapsed(now)
+				go live.evaluateL1AndDispatchOpts(m, s, u, replyOptions{allowSpeak: false})
 			}
 			return
 		}
@@ -332,12 +346,13 @@ func (e Engine) ObserveMessageSubmission(tenantID string, m platform.Member, sub
 			forceChannelReply: force,
 			threadRoot:        threadRoot,
 		}
+		live := e.withLiveElapsed(now)
 		if isTrivialBackchannel(u.Text) {
 			if opts.forceChannelReply {
-				go e.emitAIDirectReplyOpts(m, s, u, opts)
+				go live.emitAIDirectReplyOpts(m, s, u, opts)
 			}
 		} else {
-			go e.evaluateL1AndDispatchOpts(m, s, u, opts)
+			go live.evaluateL1AndDispatchOpts(m, s, u, opts)
 		}
 
 	case protocol.SchemaMessageIngestExternal:
@@ -387,12 +402,13 @@ func (e Engine) ObserveMessageSubmission(tenantID string, m platform.Member, sub
 			SeedRefs:     p.Refs,
 		}, true, now)
 		opts := replyOptions{allowSpeak: true}
+		live := e.withLiveElapsed(now)
 		if isTrivialBackchannel(u.Text) {
 			if s.Controller() == "ai" && strings.TrimSpace(u.Text) != "" {
-				go e.emitAIDirectReplyOpts(m, s, u, opts)
+				go live.emitAIDirectReplyOpts(m, s, u, opts)
 			}
 		} else {
-			go e.evaluateL1AndDispatchOpts(m, s, u, opts)
+			go live.evaluateL1AndDispatchOpts(m, s, u, opts)
 		}
 	}
 }
@@ -406,7 +422,8 @@ func (e Engine) HandleInput(ctx context.Context, m platform.Member, s *Session, 
 			goal := cmp.Or(strings.TrimSpace(in.Goal), fmt.Sprintf("会话自动备料：检索对方 %s 关联的联系人、所属组织及近期活跃业务单据", cp))
 			task, taskCtx := s.startTask(goal, "", "hydrate", now)
 			seedRefs := slices.Clone(in.SeedRefs)
-			go e.runL2TaskWithSeeds(taskCtx, m, s, task, seedRefs, replyOptions{})
+			live := e.withLiveElapsed(now)
+			go live.runL2TaskWithSeeds(taskCtx, m, s, task, seedRefs, replyOptions{})
 		}
 	case "utterance.delta":
 		s.AppendUtterance(in, false, now)
@@ -445,7 +462,8 @@ func (e Engine) HandleInput(ctx context.Context, m platform.Member, s *Session, 
 					}
 				}
 			} else if last := snap.Utterances[len(snap.Utterances)-1]; last.Role != "ai" && (last.Role == "customer" || !hasAI) {
-				go e.evaluateL1AndDispatchOpts(m, s, last, replyOptions{allowSpeak: true})
+				live := e.withLiveElapsed(now)
+				go live.evaluateL1AndDispatchOpts(m, s, last, replyOptions{allowSpeak: true})
 			}
 		}
 	case "task.cancelled":
@@ -457,7 +475,8 @@ func (e Engine) HandleInput(ctx context.Context, m platform.Member, s *Session, 
 			s.applyMetadataLocked(in)
 			s.mu.Unlock()
 			task, taskCtx := s.startTask(goal, "", "query", now)
-			go e.runL2TaskWithSeeds(taskCtx, m, s, task, slices.Clone(in.SeedRefs), replyOptions{
+			live := e.withLiveElapsed(now)
+			go live.runL2TaskWithSeeds(taskCtx, m, s, task, slices.Clone(in.SeedRefs), replyOptions{
 				allowSpeak:        s.Controller() == "ai",
 				forceChannelReply: in.ForceReply,
 				threadRoot:        in.ThreadRoot,
@@ -477,12 +496,13 @@ func (e Engine) HandleInput(ctx context.Context, m platform.Member, s *Session, 
 				forceChannelReply: in.ForceReply,
 				threadRoot:        in.ThreadRoot,
 			}
+			live := e.withLiveElapsed(now)
 			if isTrivialBackchannel(u.Text) {
 				if (opts.forceChannelReply || (u.Role == "customer" && s.Controller() == "ai")) && strings.TrimSpace(u.Text) != "" {
-					go e.emitAIDirectReplyOpts(m, s, u, opts)
+					go live.emitAIDirectReplyOpts(m, s, u, opts)
 				}
 			} else {
-				go e.evaluateL1AndDispatchOpts(m, s, u, opts)
+				go live.evaluateL1AndDispatchOpts(m, s, u, opts)
 			}
 		}
 	}

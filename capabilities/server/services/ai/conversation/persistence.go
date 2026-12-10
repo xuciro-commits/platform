@@ -166,6 +166,7 @@ func loadPersistedSession(files platform.FileStore, tenant, id string) *Session 
 			state.View.Tasks[i].PendingWrite = nil
 		}
 	}
+	normalizeSessionViewMetrics(&state.View)
 	return &Session{
 		tenant:       tenant,
 		files:        files,
@@ -241,4 +242,87 @@ func loadPersistedWebChatRoom(files platform.FileStore, tenant, sessionID string
 		view:        state.View,
 		subs:        map[chan WebChatEvent]struct{}{},
 	}
+}
+
+func (h *Hub) ensureInventoryLoaded() {
+	h.mu.Lock()
+	if h.inventoryLoaded || h.files == nil || h.tenant == "" {
+		h.mu.Unlock()
+		return
+	}
+	files := h.files
+	tenant := h.tenant
+	h.mu.Unlock()
+
+	prefix := fmt.Sprintf("conversations/%s/sessions/", url.PathEscape(strings.TrimSpace(tenant)))
+	cursor := ""
+	var loaded []*Session
+	for len(loaded) < maxSessionsPerTenant {
+		page, err := files.Inventory(context.Background(), prefix, cursor, 128)
+		if err != nil {
+			break
+		}
+		for _, item := range page.Files {
+			if !strings.HasSuffix(item.Key, ".json") {
+				continue
+			}
+			rawID := strings.TrimSuffix(strings.TrimPrefix(item.Key, prefix), ".json")
+			sid, unescErr := url.PathUnescape(rawID)
+			if unescErr != nil || strings.TrimSpace(sid) == "" {
+				continue
+			}
+			h.mu.Lock()
+			_, exists := h.sessions[sid]
+			h.mu.Unlock()
+			if exists {
+				continue
+			}
+			if restored := loadPersistedSession(files, tenant, sid); restored != nil {
+				loaded = append(loaded, restored)
+				if len(loaded) >= maxSessionsPerTenant {
+					break
+				}
+			}
+		}
+		if page.Next == "" || len(page.Files) == 0 {
+			break
+		}
+		cursor = page.Next
+	}
+
+	h.mu.Lock()
+	for _, s := range loaded {
+		id := s.view.ID
+		if _, exists := h.sessions[id]; !exists {
+			h.sessions[id] = s
+			h.order = append(h.order, id)
+		}
+	}
+	h.inventoryLoaded = true
+	h.mu.Unlock()
+}
+
+func (h *Hub) AllSnapshots() []ConversationView {
+	h.ensureInventoryLoaded()
+	h.mu.Lock()
+	list := make([]*Session, 0, len(h.sessions))
+	for _, id := range h.order {
+		if s := h.sessions[id]; s != nil {
+			list = append(list, s)
+		}
+	}
+	for id, s := range h.sessions {
+		if s != nil && !slices.Contains(h.order, id) {
+			list = append(list, s)
+		}
+	}
+	h.mu.Unlock()
+
+	out := make([]ConversationView, 0, len(list))
+	for _, s := range list {
+		snap := s.Snapshot()
+		normalizeSessionViewMetrics(&snap)
+		out = append(out, snap)
+	}
+	return out
 }

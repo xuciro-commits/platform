@@ -92,6 +92,9 @@ func RegisterRuntimeRoutes(
 	authed("GET /v1/ai/vendors", "The vendors a provider may be", nil, []protocol.AIVendor{}, nil, func(w http.ResponseWriter, _ *http.Request, _ platform.Member, _ TenantRuntime) {
 		deps.WriteJSON(w, http.StatusOK, protocol.AIVendors)
 	})
+	authed("GET /v1/ai/conversation-operations", "Omnichannel customer service and voice operations metrics, pickup latency, AI resolution rate, human takeover rate and recent closed summaries", nil, ConversationOperationsView{}, [][2]string{{"window", "24h, 7d, 30d or all"}, {"channel", "Optional channel filter: voice, webchat, wecom, feishu, dingtalk, webhook or messages"}}, func(w http.ResponseWriter, r *http.Request, m platform.Member, tr TenantRuntime) {
+		ServeOperationsOverview(w, r, tr.TenantID, m, tr.Tools, deps.Now(), tr.Say, deps.ReplyErr, deps.WriteJSON)
+	})
 	authed("GET /v1/ai/im-bridges", "List external enterprise IM bridge configurations, bound customer rooms and recent outbound delivery receipts", nil, ExternalBridgeOverview{}, nil, func(w http.ResponseWriter, _ *http.Request, m platform.Member, tr TenantRuntime) {
 		if !canManageIMBridges(m) {
 			deps.ReplyErr(w, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, tr.Say("AI administration access is required")))

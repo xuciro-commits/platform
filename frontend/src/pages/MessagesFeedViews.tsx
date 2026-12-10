@@ -18,6 +18,7 @@ import {
   LinkIcon,
   LockClosedIcon,
   PlusIcon,
+  PresentationChartLineIcon,
   TagIcon,
   UserPlusIcon,
   UsersIcon,
@@ -244,6 +245,13 @@ export function MessagesDirectoryView({
             title={t("Channels")}
             actions={
               <HStack gap={2} wrap="wrap">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={<Icon icon={PresentationChartLineIcon} size="sm" />}
+                  label={t("Service operations")}
+                  onClick={() => void navigate("/messages/operations")}
+                />
                 {onOpenExternalBridge && (
                   <Button
                     size="sm"

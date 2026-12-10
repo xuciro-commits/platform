@@ -353,3 +353,136 @@ func TestExternalIMBridgeProtocolsAndReopenLifecycle(t *testing.T) {
 		t.Fatalf("expected external bridge token, rooms and deliveries persisted across reload: cfg=%+v ov=%+v", reloadedCfg, ov)
 	}
 }
+
+func TestOmnichannelOperationsMetricsAndColdRestartInventory(t *testing.T) {
+	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	tenant := "test-tenant-ops-metrics"
+	store := newMemFileStore()
+	BindTenantFiles(tenant, store)
+
+	voiceSess := HubFor(tenant).GetOrCreate("call-ops-voice-1", now)
+	voiceSess.MarkHydrated(ConversationInput{
+		ChannelKind:  "voice",
+		Counterparty: "13800138001",
+		HumanMember:  "admin-1",
+	}, now)
+	voiceSess.AppendUtterance(ConversationInput{
+		Role:    "customer",
+		Speaker: "林志远",
+		Text:    "你好，查一下多轴伺服系统质保期",
+	}, true, now.Add(400*time.Millisecond))
+	voiceTask, _ := voiceSess.startTask("检索多轴伺服质保手册", "", "query", now.Add(450*time.Millisecond))
+	voiceSess.completeTask(voiceTask.ID, voiceTask.Epoch, "整机质保期 36 个月", nil, []string{"knowledge.document/DOC-01", "party.contact/CON-01"}, now.Add(750*time.Millisecond))
+	voiceSess.AppendUtterance(ConversationInput{
+		Role:    "ai",
+		Speaker: "AI",
+		Text:    "多轴伺服系统标准整机质保期为 36 个月。",
+	}, true, now.Add(800*time.Millisecond))
+	voiceSess.MarkClosed("AI 独立解答多轴伺服 36 个月质保政策。", []string{"knowledge.document/DOC-01", "party.contact/CON-01"}, now.Add(20*time.Second))
+
+	webSess := HubFor(tenant).GetOrCreate("WEB-OPS-1", now)
+	webSess.AppendUtterance(ConversationInput{
+		ChannelKind:  "webchat",
+		ChannelID:    "WEB-OPS-1",
+		Counterparty: "林志远 苏州汇川",
+		Role:         "ai",
+		Speaker:      "AI",
+		Text:         greetingForChannel("webchat"),
+	}, true, now)
+	webSess.AppendUtterance(ConversationInput{
+		Role:    "customer",
+		Speaker: "林志远",
+		Text:    "请问大宗采购折扣怎么算？",
+	}, true, now.Add(2*time.Second))
+	webSess.AppendUtterance(ConversationInput{
+		Role:    "ai",
+		Speaker: "AI",
+		Text:    "正在为您核对阶梯折扣政策。",
+	}, true, now.Add(3200*time.Millisecond))
+	webSess.TransferControl("handoff", "客户申请大客户专员核价", now.Add(4*time.Second))
+	webSess.AutoTakeoverFromHandoff("admin-1", "许强", now.Add(5*time.Second))
+	webSess.AppendUtterance(ConversationInput{
+		Role:    "human",
+		Speaker: "许强",
+		Text:    "林总您好，年度框架协议可享 88 折。",
+	}, true, now.Add(6*time.Second))
+	webSess.MarkClosed("人工专员完成年度框架 88 折核价。", []string{"party.contact/CON-01"}, now.Add(30*time.Second))
+
+	wxSess := HubFor(tenant).GetOrCreate("EXT-WECOM-OPS1", now.Add(10*time.Second))
+	wxSess.AppendUtterance(ConversationInput{
+		ChannelKind:  BridgeWeCom,
+		ChannelID:    "EXT-WECOM-OPS1",
+		Counterparty: "王采购",
+		Role:         "customer",
+		Speaker:      "王采购",
+		Text:         "请转人工确认合同盖章件",
+	}, true, now.Add(10*time.Second))
+	wxSess.TransferControl("handoff", "企业微信客户请求人工复核合同", now.Add(11*time.Second))
+
+	oldTime := now.Add(-15 * 24 * time.Hour)
+	oldSess := HubFor(tenant).GetOrCreate("EXT-FEISHU-OLD1", oldTime)
+	oldSess.AppendUtterance(ConversationInput{
+		ChannelKind:  BridgeFeishu,
+		ChannelID:    "EXT-FEISHU-OLD1",
+		Counterparty: "历史访客",
+		Role:         "customer",
+		Speaker:      "历史访客",
+		Text:         "两周前的历史咨询",
+	}, true, oldTime)
+	oldSess.MarkClosed("历史归档会话", nil, oldTime.Add(time.Minute))
+
+	EvictInMemoryCache(tenant)
+	BindTenantFiles(tenant, store)
+
+	snaps := HubFor(tenant).AllSnapshots()
+	if len(snaps) != 4 {
+		t.Fatalf("expected cold-restart AllSnapshots to discover all 4 persisted sessions from FileStore, got %d", len(snaps))
+	}
+
+	bridgeOv := ExternalBridgeHubFor(tenant).Overview()
+	ov7d := BuildOperationsOverview(tenant, "7d", "", snaps, bridgeOv, nil, nil, now.Add(time.Minute))
+	if ov7d.TotalSessions != 3 || ov7d.ClosedSessions != 2 || ov7d.ActiveSessions != 1 || ov7d.PendingHandoffCount != 1 {
+		t.Fatalf("unexpected 7d session counts: %+v", ov7d)
+	}
+	if ov7d.RespondedSessions != 2 || ov7d.AvgPickupMs != 1000 || ov7d.P95PickupMs != 1200 {
+		t.Fatalf("expected true pickup latencies 800ms and 1200ms (avg=1000, p95=1200) ignoring pre-customer greeting, got responded=%d avg=%d p95=%d", ov7d.RespondedSessions, ov7d.AvgPickupMs, ov7d.P95PickupMs)
+	}
+	if ov7d.AIResolvedCount != 1 || ov7d.AIResolutionRate != 50.0 {
+		t.Fatalf("expected AI resolved 1/2 (50.0%%), got count=%d rate=%v", ov7d.AIResolvedCount, ov7d.AIResolutionRate)
+	}
+	if ov7d.HumanTakeoverCount != 2 || ov7d.HumanTakeoverRate != 66.7 {
+		t.Fatalf("expected human takeover 2/3 (66.7%%), got count=%d rate=%v", ov7d.HumanTakeoverCount, ov7d.HumanTakeoverRate)
+	}
+	if ov7d.HydratedCount != 1 || ov7d.KnowledgeAssistedCount != 1 {
+		t.Fatalf("expected hydrated=1 and knowledgeAssisted=1, got hydrated=%d knowledge=%d", ov7d.HydratedCount, ov7d.KnowledgeAssistedCount)
+	}
+	if len(ov7d.AttentionQueue) != 1 || ov7d.AttentionQueue[0].SessionID != "EXT-WECOM-OPS1" || ov7d.AttentionQueue[0].Controller != "handoff" {
+		t.Fatalf("expected pending handoff WeCom session at top of attentionQueue, got %+v", ov7d.AttentionQueue)
+	}
+	if len(ov7d.RecentSummaries) != 2 || ov7d.RecentSummaries[0].SessionID != "WEB-OPS-1" || ov7d.RecentSummaries[1].SessionID != "call-ops-voice-1" {
+		t.Fatalf("expected recentSummaries ordered newest closedAt first, got %+v", ov7d.RecentSummaries)
+	}
+
+	ov30d := BuildOperationsOverview(tenant, "30d", "", snaps, bridgeOv, nil, nil, now.Add(time.Minute))
+	if ov30d.TotalSessions != 4 {
+		t.Fatalf("expected 30d window to include 15-day-old Feishu session (total 4), got %d", ov30d.TotalSessions)
+	}
+
+	scoped := BuildOperationsOverview(
+		tenant,
+		"7d",
+		"",
+		snaps,
+		bridgeOv,
+		map[string]bool{"WEB-OPS-1": true},
+		map[string]bool{"knowledge.document": true},
+		now.Add(time.Minute),
+	)
+	for _, s := range scoped.RecentSummaries {
+		for _, ref := range s.SummaryRefs {
+			if strings.HasPrefix(ref, "party.contact/") {
+				t.Fatalf("expected unauthorized party.contact ref to be redacted from member-scoped summaryRefs, got %+v", s.SummaryRefs)
+			}
+		}
+	}
+}
