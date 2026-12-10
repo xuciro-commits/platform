@@ -255,6 +255,10 @@ K23ReferenceFieldConversionAndSelectionFilter|字段设计器支持引用改型�
 DiscoveryPreservesReferenceSemanticsWithoutMutatingAcceptedPayload|动作目录与MCP输入描述暴露获授权引用与动态溯源元数据且不改动已接受动作负载版本
 WorkDecisionAllowsIdempotentForkedLog|工作结算放行幂等重放产生的未推进分叉日志并继续拦截无事件发布的未提交日志变更
 OpenAIProviderTranscribeAudio|OpenAI兼容音频转写多部分表单请求与返回文本解析满足契约
+SessionEpochCancellationAndStaleGuard|实时会话任务代际取消过期晚到拦截控制权交接与播报打断水位截断
+TrivialBackchannelFilter|实时会话L0寒暄与语气词本地零延迟过滤及业务意图放行
+L1RouterZeroThinkingAndInheritance|L1意图门卫槽位自动继承默认模型并强制关闭思考链与限制输出令牌
+RuntimeAutomaticFailover|主模型服务商5xx故障或熔断时自动无感切换至灾备回退模型
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };

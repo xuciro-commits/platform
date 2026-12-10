@@ -22,6 +22,11 @@ const styles = stylex.create({
     gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
     gap: spacingVars["--spacing-3"],
   },
+  stacked: {
+    display: "flex",
+    flexDirection: "column",
+    gap: spacingVars["--spacing-3"],
+  },
   feedBox: {
     backgroundColor: colorVars["--color-background-body"],
     borderRadius: radiusVars["--radius-element"],
@@ -48,15 +53,20 @@ export function LiveConversationCopilot({
   counterparty,
   entities,
   actions,
+  allowDialogueInput = false,
+  stacked = false,
 }: {
   sessionId: string;
   counterparty?: string;
   entities: Api.EntityInfo[];
   actions: Api.Action[];
+  allowDialogueInput?: boolean;
+  stacked?: boolean;
 }) {
-  const captions = useVoiceCaptions(sessionId);
+  const captions = useVoiceCaptions(allowDialogueInput ? "" : sessionId);
   const runtime = useConversationRuntime(sessionId);
   const [prompt, setPrompt] = useState("");
+  const [inputMode, setInputMode] = useState<"utterance" | "copilot">(allowDialogueInput ? "utterance" : "copilot");
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState("");
 
@@ -94,10 +104,19 @@ export function LiveConversationCopilot({
     }
   };
 
-  const askCopilot = async () => {
+  const submitEntry = async () => {
     const clean = prompt.trim();
     if (!clean || sending) return;
     setPrompt("");
+    if (allowDialogueInput && inputMode === "utterance") {
+      await act({
+        type: "utterance.final",
+        role: "customer",
+        speaker: counterparty || t("Speaker"),
+        text: clean,
+      });
+      return;
+    }
     await act({ type: "task.requested", goal: clean });
   };
 
@@ -138,9 +157,22 @@ export function LiveConversationCopilot({
         )}
         {failure && <Banner status="error" title={t("Not done")} description={failure} isDismissable onDismiss={() => setFailure("")} />}
 
-        <VStack xstyle={styles.columns}>
+        <VStack xstyle={stacked ? styles.stacked : styles.columns}>
           <VStack gap={2}>
-            <Text type="label" color="secondary">{t("Live dialogue stream")}</Text>
+            <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap">
+              <Text type="label" color="secondary">{t("Live dialogue stream")}</Text>
+              {allowDialogueInput && (
+                <SegmentedControl
+                  size="sm"
+                  label={t("Live dialogue stream")}
+                  value={inputMode}
+                  onChange={(mode) => setInputMode(mode as "utterance" | "copilot")}
+                >
+                  <SegmentedControlItem value="utterance" label={t("Dialogue utterance")} />
+                  <SegmentedControlItem value="copilot" label={t("Silent copilot command")} />
+                </SegmentedControl>
+              )}
+            </HStack>
             <VStack gap={1.5} xstyle={styles.feedBox}>
               {recentCaptions.length === 0 && utterances.length === 0 ? (
                 <Text type="supporting" color="secondary">
@@ -155,10 +187,26 @@ export function LiveConversationCopilot({
                   </HStack>
                 ))
               ) : (
-                utterances.slice(-8).map((u) => (
-                  <HStack key={u.seq} gap={1.5} vAlign="start">
-                    <Token size="sm" color={u.role === "ai" ? "blue" : undefined} label={u.speaker} />
-                    <Text type="body">{u.text}</Text>
+                utterances.slice(-10).map((u) => (
+                  <HStack key={u.seq} gap={1.5} vAlign="center" hAlign="between">
+                    <HStack gap={1.5} vAlign="start">
+                      <Token size="sm" color={u.role === "ai" ? "blue" : undefined} label={u.speaker} />
+                      <Text type="body">{u.text}</Text>
+                    </HStack>
+                    {u.role === "ai" && !u.interrupted && u.text.length > 6 && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        label={t("Interrupt")}
+                        onClick={() =>
+                          void act({
+                            type: "utterance.interrupted",
+                            utteranceSeq: u.seq,
+                            spokenChars: Math.max(4, Math.floor(u.text.length / 2)),
+                          })
+                        }
+                      />
+                    )}
                   </HStack>
                 ))
               )}
@@ -166,15 +214,19 @@ export function LiveConversationCopilot({
             <HStack gap={2} vAlign="end">
               <StackItem size="fill">
                 <TextInput
-                  label={t("Silent copilot command")}
+                  label={allowDialogueInput && inputMode === "utterance" ? t("Dialogue utterance") : t("Silent copilot command")}
                   isLabelHidden
-                  placeholder={t("Ask background agent to look up records or prepare an action…")}
+                  placeholder={
+                    allowDialogueInput && inputMode === "utterance"
+                      ? t("Simulate customer or voice utterance to trigger real-time perception…")
+                      : t("Ask background agent to look up records or prepare an action…")
+                  }
                   value={prompt}
                   onChange={setPrompt}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
-                      void askCopilot();
+                      void submitEntry();
                     }
                   }}
                 />
@@ -182,10 +234,10 @@ export function LiveConversationCopilot({
               <Button
                 size="sm"
                 variant="secondary"
-                label={t("Dispatch")}
+                label={allowDialogueInput && inputMode === "utterance" ? t("Send utterance") : t("Dispatch")}
                 isLoading={sending}
                 isDisabled={!prompt.trim()}
-                onClick={() => void askCopilot()}
+                onClick={() => void submitEntry()}
               />
             </HStack>
           </VStack>

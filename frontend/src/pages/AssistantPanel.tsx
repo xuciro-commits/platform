@@ -8,6 +8,7 @@ import { HStack, Layout, LayoutContent, VStack } from "@astryxdesign/core/Layout
 import { Link } from "@astryxdesign/core/Link";
 import { Markdown } from "@astryxdesign/core/Markdown";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
 import { useState } from "react";
@@ -15,6 +16,7 @@ import { type Api, reasonOf, request, reread, send, useRead } from "../host";
 import { t } from "../i18n";
 import { navigate, usePath } from "../router";
 import { formatMoneyValue } from "../semantic";
+import { LiveConversationCopilot } from "./LiveConversationCopilot";
 
 function shown(value: unknown): string {
   if (value == null) return "";
@@ -57,6 +59,7 @@ function ConfirmationResult({ confirmation }: { confirmation: Api.AssistantConfi
 }
 
 export function AssistantPanel({ isOpen, onOpenChange }: { isOpen: boolean; onOpenChange: (open: boolean) => void }) {
+  const [mode, setMode] = useState<"ask" | "live">("ask");
   const [messages, setMessages] = useState<Api.Message[]>([]);
   const [confirmations, setConfirmations] = useState<Map<string, Api.AssistantConfirmation>>(() => new Map());
   const [pending, setPending] = useState<Api.AssistantWrite>();
@@ -67,6 +70,7 @@ export function AssistantPanel({ isOpen, onOpenChange }: { isOpen: boolean; onOp
   const page = usePath();
   const routing = useRead<Api.AIRoutingMatrix>(isOpen ? "/v1/ai/routing" : null);
   const actions = useRead<Api.Action[]>(isOpen ? "/v1/actions" : null);
+  const entities = useRead<Api.EntityInfo[]>(isOpen && mode === "live" ? "/v1/entities" : null);
 
   const l2Slot = routing.status === "ready" ? routing.data.slots.find((s) => s.slot === "generation") : undefined;
   const setAction = actions.status === "ready" ? actions.data.find((a) => a.schema === "platform.setting.set") : undefined;
@@ -144,54 +148,83 @@ export function AssistantPanel({ isOpen, onOpenChange }: { isOpen: boolean; onOp
   );
 
   return (
-    <Drawer isOpen={isOpen} onOpenChange={onOpenChange} label={t("Assistant")} width={440} hasScrim={false}>
+    <Drawer isOpen={isOpen} onOpenChange={onOpenChange} label={t("Assistant")} width={mode === "live" ? 520 : 440} hasScrim={false}>
       <Layout
         height="fill"
-        header={<DrawerHeader title={t("Assistant")} onOpenChange={onOpenChange} />}
+        header={
+          <VStack gap={1}>
+            <DrawerHeader title={t("Assistant")} onOpenChange={onOpenChange} />
+            <HStack padding={2} hAlign="center">
+              <SegmentedControl
+                size="sm"
+                label={t("Assistant")}
+                value={mode}
+                onChange={(next) => setMode(next as "ask" | "live")}
+              >
+                <SegmentedControlItem value="ask" label={t("Ask")} />
+                <SegmentedControlItem value="live" label={t("Live session")} />
+              </SegmentedControl>
+            </HStack>
+          </VStack>
+        }
         content={
-          <LayoutContent padding={0}>
-            <VStack height="100%">
-            <ChatLayout
-              density="compact"
-              emptyState={setupState}
-              composer={
-                <ChatComposer
-                  placeholder={t("Ask about your records")}
-                  isDisabled={busy || needsSetup}
-                  density="compact"
-                  value={draft}
-                  onChange={setDraft}
-                  status={status}
-                  onSubmit={(value) => void turn([...messages, { role: "user", content: value }])}
+          <LayoutContent padding={mode === "live" ? 3 : 0}>
+            {mode === "live" ? (
+              needsSetup ? (
+                setupState
+              ) : (
+                <LiveConversationCopilot
+                  sessionId="LIVE-ASSISTANT"
+                  entities={entities.status === "ready" ? entities.data : []}
+                  actions={actions.status === "ready" ? actions.data : []}
+                  allowDialogueInput
+                  stacked
                 />
-              }
-            >
-              {(said.length > 0 || pending || busy) && (
-              <ChatMessageList density="compact">
-                {said.map((message, index) => (
-                  <ChatMessage key={index} sender={message.role === "user" ? "user" : "assistant"}>
-                    {message.role === "user" && <ChatMessageBubble>{message.content}</ChatMessageBubble>}
-                    {message.role === "assistant" && <Markdown density="compact">{message.content}</Markdown>}
-                    {message.role === "tool" && <ConfirmationResult confirmation={confirmations.get(message.toolCallId ?? "")!} />}
-                  </ChatMessage>
-                ))}
-                {pending && (
-                  <ChatMessage sender="assistant">
-                    <Confirmation write={pending} busy={busy} onConfirm={() => void turn(messages, pending.call)} onSkip={() => setPending(undefined)} />
-                  </ChatMessage>
-                )}
-                {busy && (
-                  <ChatMessage sender="assistant">
-                    <HStack gap={2} vAlign="center">
-                      <Spinner size="sm" />
-                      <Text type="supporting" color="secondary">{t("Working on it")}</Text>
-                    </HStack>
-                  </ChatMessage>
-                )}
-              </ChatMessageList>
-              )}
-            </ChatLayout>
-            </VStack>
+              )
+            ) : (
+              <VStack height="100%">
+                <ChatLayout
+                  density="compact"
+                  emptyState={setupState}
+                  composer={
+                    <ChatComposer
+                      placeholder={t("Ask about your records")}
+                      isDisabled={busy || needsSetup}
+                      density="compact"
+                      value={draft}
+                      onChange={setDraft}
+                      status={status}
+                      onSubmit={(value) => void turn([...messages, { role: "user", content: value }])}
+                    />
+                  }
+                >
+                  {(said.length > 0 || pending || busy) && (
+                  <ChatMessageList density="compact">
+                    {said.map((message, index) => (
+                      <ChatMessage key={index} sender={message.role === "user" ? "user" : "assistant"}>
+                        {message.role === "user" && <ChatMessageBubble>{message.content}</ChatMessageBubble>}
+                        {message.role === "assistant" && <Markdown density="compact">{message.content}</Markdown>}
+                        {message.role === "tool" && <ConfirmationResult confirmation={confirmations.get(message.toolCallId ?? "")!} />}
+                      </ChatMessage>
+                    ))}
+                    {pending && (
+                      <ChatMessage sender="assistant">
+                        <Confirmation write={pending} busy={busy} onConfirm={() => void turn(messages, pending.call)} onSkip={() => setPending(undefined)} />
+                      </ChatMessage>
+                    )}
+                    {busy && (
+                      <ChatMessage sender="assistant">
+                        <HStack gap={2} vAlign="center">
+                          <Spinner size="sm" />
+                          <Text type="supporting" color="secondary">{t("Working on it")}</Text>
+                        </HStack>
+                      </ChatMessage>
+                    )}
+                  </ChatMessageList>
+                  )}
+                </ChatLayout>
+              </VStack>
+            )}
           </LayoutContent>
         }
       />
