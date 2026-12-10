@@ -36,18 +36,31 @@ type SpeakRequest struct {
 	SampleRate     int     `json:"sampleRate,omitempty"`
 }
 
-func (r Runtime) VoiceConfig() VoiceConfig {
-	live := strings.TrimSpace(r.Settings(protocol.AIApp, protocol.AISettingVoiceLiveASRModel))
-	post := strings.TrimSpace(r.Settings(protocol.AIApp, protocol.AISettingVoicePostASRModel))
+func (r Runtime) withRead(fn func(Runtime) *platform.Error) *platform.Error {
+	if r.Read != nil {
+		return r.Read(fn)
+	}
+	return fn(r)
+}
+
+func voiceConfigFrom(current Runtime) VoiceConfig {
+	get := func(app, key string) string {
+		if current.Settings == nil {
+			return ""
+		}
+		return strings.TrimSpace(current.Settings(app, key))
+	}
+	live := get(protocol.AIApp, protocol.AISettingVoiceLiveASRModel)
+	post := get(protocol.AIApp, protocol.AISettingVoicePostASRModel)
 	if post == "" {
 		post = live
 	}
-	tts := strings.TrimSpace(r.Settings(protocol.AIApp, protocol.AISettingVoiceTTSModel))
-	summary := strings.TrimSpace(r.Settings(protocol.AIApp, protocol.AISettingVoiceSummaryModel))
+	tts := get(protocol.AIApp, protocol.AISettingVoiceTTSModel)
+	summary := get(protocol.AIApp, protocol.AISettingVoiceSummaryModel)
 	if summary == "" {
-		summary = strings.TrimSpace(r.Settings(protocol.AIApp, protocol.AISettingAppModel))
+		summary = get(protocol.AIApp, protocol.AISettingAppModel)
 	}
-	prompt := strings.TrimSpace(r.Settings(protocol.AIApp, protocol.AISettingVoiceSummaryPrompt))
+	prompt := get(protocol.AIApp, protocol.AISettingVoiceSummaryPrompt)
 	if prompt == "" {
 		prompt = protocol.DefaultVoiceSummaryPrompt
 	}
@@ -60,41 +73,57 @@ func (r Runtime) VoiceConfig() VoiceConfig {
 	}
 }
 
+func (r Runtime) VoiceConfig() VoiceConfig {
+	var cfg VoiceConfig
+	_ = r.withRead(func(current Runtime) *platform.Error {
+		cfg = voiceConfigFrom(current)
+		return nil
+	})
+	return cfg
+}
+
 func (r Runtime) TranscribeAudio(m platform.Member, purpose, modelOverride, filename string, audio []byte, language string, now time.Time) ([]byte, *platform.Error, *platform.AIError) {
-	if r.Suspended != nil && r.Suspended(protocol.AIApp) {
-		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "The AI service is suspended"), nil
-	}
-	if r.Models == nil {
-		return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}, nil
-	}
-	name := strings.TrimSpace(modelOverride)
-	if name == "" {
-		cfg := r.VoiceConfig()
-		if strings.EqualFold(strings.TrimSpace(purpose), "live") {
-			name = cfg.LiveASRModel
-		} else {
-			name = cfg.PostASRModel
+	var (
+		model platform.AIModel
+		pv    platform.AIProvider
+	)
+	if refusal := r.withRead(func(current Runtime) *platform.Error {
+		if current.Suspended != nil && current.Suspended(protocol.AIApp) {
+			return platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "The AI service is suspended")
 		}
-	}
-	if name == "" {
-		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "No voice transcription model is configured in AI settings"), nil
-	}
-	model, pv, err := r.Models.Callable(m, name)
-	if err != nil {
-		return nil, err, nil
-	}
-	if r.ModelAllowed != nil {
-		if err := r.ModelAllowed(m, model.Name()); err != nil {
-			return nil, err, nil
+		if current.Models == nil {
+			return &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}
 		}
+		name := strings.TrimSpace(modelOverride)
+		if name == "" {
+			cfg := voiceConfigFrom(current)
+			if strings.EqualFold(strings.TrimSpace(purpose), "live") {
+				name = cfg.LiveASRModel
+			} else {
+				name = cfg.PostASRModel
+			}
+		}
+		if name == "" {
+			return platform.Refuse(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "No voice transcription model is configured in AI settings")
+		}
+		var err *platform.Error
+		model, pv, err = current.Models.Callable(m, name)
+		if err != nil {
+			return err
+		}
+		if current.ModelAllowed != nil {
+			if err := current.ModelAllowed(m, model.Name()); err != nil {
+				return err
+			}
+		}
+		if pv.Wire == "anthropic" {
+			return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "This provider does not support audio transcription")
+		}
+		return nil
+	}); refusal != nil {
+		return nil, refusal, nil
 	}
-	if pv.Wire == "anthropic" {
-		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "This provider does not support audio transcription"), nil
-	}
-	if !r.Available(pv.ID, now, false) {
-		return nil, nil, &platform.AIError{Status: http.StatusServiceUnavailable, Detail: fmt.Sprintf("the provider %s failed repeatedly; transcription waits", pv.ID)}
-	}
-	if !r.Available(pv.ID, now, true) {
+	if !r.Available(pv.ID, now, false) || !r.Available(pv.ID, now, true) {
 		return nil, nil, &platform.AIError{Status: http.StatusServiceUnavailable, Detail: fmt.Sprintf("the provider %s failed repeatedly; transcription waits", pv.ID)}
 	}
 	started := time.Now()
@@ -133,34 +162,44 @@ func (r Runtime) TranscribeAudio(m platform.Member, purpose, modelOverride, file
 }
 
 func (r Runtime) SynthesizeSpeech(m platform.Member, req SpeakRequest, now time.Time) ([]byte, string, *platform.Error, *platform.AIError) {
-	if r.Suspended != nil && r.Suspended(protocol.AIApp) {
-		return nil, "", platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "The AI service is suspended"), nil
-	}
-	if r.Models == nil {
-		return nil, "", &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}, nil
-	}
 	text := strings.TrimSpace(req.Input)
 	if text == "" {
 		return nil, "", platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Speech input text is required"), nil
 	}
-	name := strings.TrimSpace(req.Model)
-	if name == "" {
-		name = r.VoiceConfig().TTSModel
-	}
-	if name == "" {
-		return nil, "", platform.Refuse(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "No speech synthesis model is configured in AI settings"), nil
-	}
-	model, pv, err := r.Models.Callable(m, name)
-	if err != nil {
-		return nil, "", err, nil
-	}
-	if r.ModelAllowed != nil {
-		if err := r.ModelAllowed(m, model.Name()); err != nil {
-			return nil, "", err, nil
+	var (
+		model platform.AIModel
+		pv    platform.AIProvider
+	)
+	if refusal := r.withRead(func(current Runtime) *platform.Error {
+		if current.Suspended != nil && current.Suspended(protocol.AIApp) {
+			return platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "The AI service is suspended")
 		}
-	}
-	if pv.Wire == "anthropic" {
-		return nil, "", platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "This provider does not support speech synthesis"), nil
+		if current.Models == nil {
+			return &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}
+		}
+		name := strings.TrimSpace(req.Model)
+		if name == "" {
+			name = voiceConfigFrom(current).TTSModel
+		}
+		if name == "" {
+			return platform.Refuse(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "No speech synthesis model is configured in AI settings")
+		}
+		var err *platform.Error
+		model, pv, err = current.Models.Callable(m, name)
+		if err != nil {
+			return err
+		}
+		if current.ModelAllowed != nil {
+			if err := current.ModelAllowed(m, model.Name()); err != nil {
+				return err
+			}
+		}
+		if pv.Wire == "anthropic" {
+			return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "This provider does not support speech synthesis")
+		}
+		return nil
+	}); refusal != nil {
+		return nil, "", refusal, nil
 	}
 	if !r.Available(pv.ID, now, false) || !r.Available(pv.ID, now, true) {
 		return nil, "", nil, &platform.AIError{Status: http.StatusServiceUnavailable, Detail: fmt.Sprintf("the provider %s failed repeatedly; speech synthesis waits", pv.ID)}
