@@ -3,43 +3,27 @@ import { Button } from "@astryxdesign/core/Button";
 import { ChatSystemMessage } from "@astryxdesign/core/Chat";
 import { Divider } from "@astryxdesign/core/Divider";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutFooter,
-  Stack,
-  VStack,
-} from "@astryxdesign/core/Layout";
+import { HStack, Layout, LayoutContent, LayoutFooter, Stack, VStack } from "@astryxdesign/core/Layout";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Text } from "@astryxdesign/core/Text";
 import { useToast } from "@astryxdesign/core/Toast";
 import { Token } from "@astryxdesign/core/Token";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type Api, reasonOf, reread, useRead } from "../host";
+import { type Api, reasonOf, reread, useConversationRuntime, useRead } from "../host";
 import { t } from "../i18n";
 import { navigate, usePath, useSearch } from "../router";
-import {
-  ConversationStreamHeader,
-  renderConversationEndPane,
-  type RightPaneState,
-  ScheduledQueueBar,
-} from "./ConversationHeader";
-import {
-  ConversationActionModals,
-  ConversationModalHost,
-  type ScheduleDraftSeed,
-} from "./ConversationModals";
+import { ConversationStreamHeader, renderConversationEndPane, type RightPaneState, ScheduledQueueBar } from "./ConversationHeader";
+import { ConversationActionModals, ConversationModalHost, type ScheduleDraftSeed } from "./ConversationModals";
 import { useGutter } from "./frame";
 import { MessageComposer } from "./MessageComposer";
 import { MessageRow } from "./MessageRow";
 import { MessagesDirectoryView, MessagesFeedView } from "./MessagesFeedViews";
 import {
   type ComposerDraftSeed,
+  isAssistantOneOnOneChannel,
   isGroupDirectChannel,
   type MessageAttachment,
   type MessageItemView,
-  requestAssistantChannelTurn,
   type ScheduledMessageView,
   shouldTriggerBuiltinAssistant,
   useMessageCatalogActions,
@@ -64,12 +48,14 @@ function ConversationStreamView({
 }) {
   const gutter = useGutter();
   const toast = useToast();
+  const isWebChatChannel = channelId.startsWith("WEB-");
   const [beforeSeq, setBeforeSeq] = useState<number | undefined>(undefined);
   const [replyTarget, setReplyTarget] = useState<MessageItemView | null>(null);
   const [highlightedId, setHighlightedId] = useState<string>(initialFocusId ?? "");
   const [, setTopicBump] = useState(0);
+  const [runtimeArmed, setRuntimeArmed] = useState(() => isWebChatChannel || isAssistantOneOnOneChannel(channelId));
   const [rightPane, setRightPane] = useState<RightPaneState>(() =>
-    initialThreadId ? { kind: "thread", rootId: initialThreadId } : { kind: "closed" },
+    initialThreadId ? { kind: "thread", rootId: initialThreadId } : isWebChatChannel ? { kind: "copilot" } : { kind: "closed" },
   );
   const [pollOpen, setPollOpen] = useState(false);
   const [scheduleSeed, setScheduleSeed] = useState<ScheduleDraftSeed | null>(null);
@@ -87,6 +73,7 @@ function ConversationStreamView({
   const rowNodesRef = useRef(new Map<string, HTMLElement>());
 
   useEffect(() => {
+    const web = channelId.startsWith("WEB-");
     setBeforeSeq(undefined);
     setReplyTarget(null);
     setComposerSeed(null);
@@ -94,16 +81,15 @@ function ConversationStreamView({
     setHighlightedId(initialFocusId ?? "");
     lastMarkedSeq.current = 0;
     manualUnreadHoldRef.current = false;
-    setRightPane(initialThreadId ? { kind: "thread", rootId: initialThreadId } : { kind: "closed" });
+    setRuntimeArmed(web || isAssistantOneOnOneChannel(channelId));
+    setRightPane(initialThreadId ? { kind: "thread", rootId: initialThreadId } : web ? { kind: "copilot" } : { kind: "closed" });
   }, [channelId, initialThreadId, initialFocusId]);
 
   const jumpToMessage = useCallback((messageId: string) => {
     const node = rowNodesRef.current.get(messageId);
     setHighlightedId(messageId);
     if (node) node.scrollIntoView({ behavior: "smooth", block: "center" });
-    window.setTimeout(() => {
-      setHighlightedId((current) => (current === messageId ? "" : current));
-    }, 2200);
+    window.setTimeout(() => setHighlightedId((cur) => (cur === messageId ? "" : cur)), 2200);
   }, []);
 
   const me = useRead<Api.MeView>("/v1/me");
@@ -120,15 +106,25 @@ function ConversationStreamView({
   const entities = entitiesRead.status === "ready" ? entitiesRead.data : [];
   const actions = catalog.status === "ready" ? catalog.data : [];
   const view = stream.status === "ready" ? stream.data : undefined;
+  const isSelfChannel = view?.channel.kind === "self";
+  const runtimeSessionId = !isSelfChannel && (runtimeArmed || rightPane.kind === "copilot") ? channelId : null;
+  const liveRuntime = useConversationRuntime(runtimeSessionId);
+  const runtimeController = liveRuntime.conversation?.controller;
+  const pendingConfirmCount = useMemo(
+    () => (liveRuntime.conversation?.tasks ?? []).filter((entry) => entry.status === "confirmation_required").length,
+    [liveRuntime.conversation?.tasks],
+  );
+
+  useEffect(() => {
+    if ((runtimeController === "handoff" || pendingConfirmCount > 0) && rightPane.kind === "closed") {
+      setRightPane({ kind: "copilot" });
+    }
+  }, [pendingConfirmCount, rightPane.kind, runtimeController]);
+
   const mainMessages = useMemo(() => (view ? view.messages.filter((m) => !m.threadRoot) : []), [view]);
   const scheduledItems = view?.scheduled ?? [];
   const allRefs = useMemo(
-    () => [
-      ...new Set([
-        ...mainMessages.flatMap((m) => m.refs ?? []),
-        ...scheduledItems.flatMap((s) => s.refs ?? []),
-      ]),
-    ],
+    () => [...new Set([...mainMessages.flatMap((m) => m.refs ?? []), ...scheduledItems.flatMap((s) => s.refs ?? [])])],
     [mainMessages, scheduledItems],
   );
   const cardsRead = useObjectCards(allRefs);
@@ -153,6 +149,15 @@ function ConversationStreamView({
     return sidebar.data.directs.find((dm) => dm.channelId === channelId);
   }, [sidebar, view?.channel.kind, isGroupDirect, channelId]);
 
+  const counterpartyName = useMemo(() => {
+    if (isWebChatChannel) {
+      const visitorMsg = mainMessages.find((m) => m.by.startsWith("visitor:"));
+      if (visitorMsg) return view?.people?.[visitorMsg.by] ?? visitorMsg.by.slice("visitor:".length);
+      return view?.channel.name?.split("·").pop()?.trim() ?? "";
+    }
+    return directPeer && !directPeer.agent ? directPeer.name : "";
+  }, [directPeer, isWebChatChannel, mainMessages, view?.channel.name, view?.people]);
+
   const quietNotice = directPeer?.quietActive
     ? t("{name} has notifications paused during quiet hours.").replace("{name}", directPeer.name)
     : undefined;
@@ -168,27 +173,8 @@ function ConversationStreamView({
   }) => {
     setActionFailure("");
     manualUnreadHoldRef.current = false;
-    await run("work.message.post", `MSG-${crypto.randomUUID()}`, {
-      channel: channelId,
-      body: payload.body,
-      replyTo: payload.replyTo,
-      threadRoot: payload.threadRoot,
-      refs: payload.refs,
-      mentions: payload.mentions,
-      attachments: payload.attachments,
-      clientBatchId: payload.clientBatchId,
-    }, 0);
-    if (shouldTriggerBuiltinAssistant(payload.body, channelId)) {
-      const history = payload.threadRoot
-        ? (view?.messages ?? []).filter((m) => m.id === payload.threadRoot || m.threadRoot === payload.threadRoot)
-        : mainMessages;
-      void requestAssistantChannelTurn({
-        channelId,
-        threadRoot: payload.threadRoot,
-        history,
-        latestBody: payload.body,
-      }).catch((err) => setActionFailure(reasonOf(err)));
-    }
+    if (shouldTriggerBuiltinAssistant(payload.body, channelId)) setRuntimeArmed(true);
+    await run("work.message.post", `MSG-${crypto.randomUUID()}`, { channel: channelId, ...payload }, 0);
   };
 
   const guardAction = (fn: () => AsyncTask) => {
@@ -220,12 +206,7 @@ function ConversationStreamView({
 
   const restoreScheduledToDraft = useCallback(async (item: ScheduledMessageView) => {
     await run("work.scheduledmessage.cancel", item.id, {});
-    setComposerSeed({
-      nonce: crypto.randomUUID(),
-      body: item.body ?? "",
-      refs: item.refs ?? [],
-      attachments: item.attachments ?? [],
-    });
+    setComposerSeed({ nonce: crypto.randomUUID(), body: item.body ?? "", refs: item.refs ?? [], attachments: item.attachments ?? [] });
     toast({ body: t("Restored to draft") });
   }, [run, toast]);
 
@@ -242,13 +223,31 @@ function ConversationStreamView({
 
   const pinnedItems = useMemo(() => mainMessages.filter((m) => m.pinned && !m.retractedAt), [mainMessages]);
   const latestPinned = pinnedItems[pinnedItems.length - 1];
-  const isSelfChannel = view?.channel.kind === "self";
   const typingNames = (view?.typing ?? []).filter((id) => id !== principalId).map((id) => view?.people?.[id] ?? id);
+
+  const toggleCopilotPane = () => {
+    setRuntimeArmed(true);
+    setRightPane((prev) => (prev.kind === "copilot" ? { kind: "closed" } : { kind: "copilot" }));
+  };
+
+  const takeOverConversation = () => {
+    setRuntimeArmed(true);
+    setRightPane({ kind: "copilot" });
+    guardAction(() =>
+      liveRuntime.dispatch({
+        type: "control.transfer",
+        channelKind: isWebChatChannel ? "webchat" : "messages",
+        channelId,
+        targetController: "human",
+      }),
+    );
+  };
 
   const endSlot = renderConversationEndPane({
     rightPane,
     mainMessages,
     channelId,
+    counterpartyName,
     tenantId,
     principalId,
     entities,
@@ -271,14 +270,8 @@ function ConversationStreamView({
     onEditChannelClick: () => setEditChannelOpen(true),
     onInviteClick: () => setInviteOpen(true),
     onRemoveMember: async (memberId) => { await run("work.channel.removeMember", channelId, { member: memberId }); },
-    onLeaveChannel: () => guardAction(async () => {
-      await run("work.channel.leave", channelId, {});
-      void navigate("/messages/channels");
-    }),
-    onArchiveChannel: () => guardAction(async () => {
-      await run("work.channel.archive", channelId, {});
-      void navigate("/messages/channels");
-    }),
+    onLeaveChannel: () => guardAction(async () => { await run("work.channel.leave", channelId, {}); void navigate("/messages/channels"); }),
+    onArchiveChannel: () => guardAction(async () => { await run("work.channel.archive", channelId, {}); void navigate("/messages/channels"); }),
   });
 
   return (
@@ -296,8 +289,13 @@ function ConversationStreamView({
             pinnedCount={pinnedItems.length}
             latestPinned={latestPinned}
             contextOpen={rightPane.kind === "context"}
+            copilotOpen={rightPane.kind === "copilot"}
+            runtimeController={runtimeController}
+            pendingConfirmCount={pendingConfirmCount}
             onOpenNewChannel={onOpenNewChannel}
             onToggleContext={() => setRightPane((prev) => (prev.kind === "context" ? { kind: "closed" } : { kind: "context" }))}
+            onToggleCopilot={!isSelfChannel ? toggleCopilotPane : undefined}
+            onTakeOver={!isSelfChannel ? takeOverConversation : undefined}
             onJumpToPinned={jumpToMessage}
           />
         }
@@ -340,11 +338,7 @@ function ConversationStreamView({
                 const prev = index > 0 ? mainMessages[index - 1] : undefined;
                 const readCursor = view?.lastReadSeq ?? 0;
                 const hasManualUnread = (view?.member?.unreadOverrideSeq ?? 0) > 0;
-                const showUnreadLine =
-                  Boolean(view) &&
-                  (readCursor > 0 || hasManualUnread) &&
-                  msg.seq > readCursor &&
-                  (!prev || prev.seq <= readCursor);
+                const showUnreadLine = Boolean(view) && (readCursor > 0 || hasManualUnread) && msg.seq > readCursor && (!prev || prev.seq <= readCursor);
                 const grouped = !showUnreadLine && Boolean(prev) && prev?.kind !== "system" && prev?.by === msg.by && Date.parse(msg.at) - Date.parse(prev.at) < 300_000;
                 return (
                   <Fragment key={msg.id}>
@@ -353,12 +347,7 @@ function ConversationStreamView({
                         <Token size="sm" color="blue" label={t("New messages")} />
                       </ChatSystemMessage>
                     )}
-                    <Stack
-                      ref={(el: HTMLElement | null) => {
-                        if (el) rowNodesRef.current.set(msg.id, el);
-                        else rowNodesRef.current.delete(msg.id);
-                      }}
-                    >
+                    <Stack ref={(el: HTMLElement | null) => { if (el) rowNodesRef.current.set(msg.id, el); else rowNodesRef.current.delete(msg.id); }}>
                       <MessageRow
                         message={msg}
                         groupedWithPrevious={grouped}
@@ -403,11 +392,7 @@ function ConversationStreamView({
         footer={
           view ? (
             <LayoutFooter>
-              <ScheduledQueueBar
-                gutter={gutter}
-                count={scheduledItems.length}
-                onManage={() => setScheduledListOpen(true)}
-              />
+              <ScheduledQueueBar gutter={gutter} count={scheduledItems.length} onManage={() => setScheduledListOpen(true)} />
               <Divider />
               <VStack padding={3}>
                 <MessageComposer
@@ -429,9 +414,7 @@ function ConversationStreamView({
                   onClearReply={() => setReplyTarget(null)}
                   onSend={postMessage}
                   onOpenPoll={() => setPollOpen(true)}
-                  onOpenSchedule={(draftBody, draftRefs, draftAttachments) =>
-                    setScheduleSeed({ body: draftBody, refs: draftRefs, attachments: draftAttachments })
-                  }
+                  onOpenSchedule={(draftBody, draftRefs, draftAttachments) => setScheduleSeed({ body: draftBody, refs: draftRefs, attachments: draftAttachments })}
                 />
               </VStack>
             </LayoutFooter>
@@ -470,9 +453,7 @@ function ConversationStreamView({
         attachSeed={attachSeed}
         onClosePoll={() => setPollOpen(false)}
         onCloseSchedule={() => setScheduleSeed(null)}
-        onScheduledCreated={() =>
-          setComposerSeed({ nonce: crypto.randomUUID(), body: "", refs: [], attachments: [] })
-        }
+        onScheduledCreated={() => setComposerSeed({ nonce: crypto.randomUUID(), body: "", refs: [], attachments: [] })}
         onCloseScheduledList={() => setScheduledListOpen(false)}
         onRestoreScheduledDraft={restoreScheduledToDraft}
         onCloseEditChannel={() => setEditChannelOpen(false)}
@@ -489,13 +470,8 @@ function ConversationStreamView({
   );
 }
 
-export function MessagesUnreadsEntry() {
-  return <MessagesFeedView mode="unreads" />;
-}
-
-export function MessagesThreadsEntry() {
-  return <MessagesFeedView mode="threads" />;
-}
+export function MessagesUnreadsEntry() { return <MessagesFeedView mode="unreads" />; }
+export function MessagesThreadsEntry() { return <MessagesFeedView mode="threads" />; }
 
 export function MessagesSavedEntry() {
   const gutter = useGutter();
@@ -503,23 +479,11 @@ export function MessagesSavedEntry() {
   const me = useRead<Api.MeView>("/v1/me");
   const [modal, setModal] = useState<"channel" | "direct" | null>(null);
   const principalId = me.status === "ready" ? me.data.principalId : "";
-
-  if (sidebar.status === "loading") {
-    return (
-      <VStack padding={gutter} gap={2}>
-        <Skeleton height={44} index={0} />
-        <Skeleton height={44} index={1} />
-      </VStack>
-    );
-  }
+  if (sidebar.status === "loading") return <VStack padding={gutter} gap={2}><Skeleton height={44} index={0} /><Skeleton height={44} index={1} /></VStack>;
   if (sidebar.status !== "ready" || !sidebar.data.selfChannelId) {
     return (
       <VStack padding={gutter}>
-        <EmptyState
-          headingLevel={2}
-          title={t("Saved messages")}
-          description={sidebar.status === "error" || sidebar.status === "refused" ? sidebar.reason : t("Your personal memo channel will appear automatically.")}
-        />
+        <EmptyState headingLevel={2} title={t("Saved messages")} description={sidebar.status === "error" || sidebar.status === "refused" ? sidebar.reason : t("Your personal memo channel will appear automatically.")} />
       </VStack>
     );
   }
@@ -539,7 +503,6 @@ export function MessagesChannelsEntry() {
   const threadParam = params.get("thread") ?? undefined;
   const focusParam = params.get("focus") ?? undefined;
   const createMode = params.get("create");
-
   const sidebar = useMessagesSidebar();
   const me = useRead<Api.MeView>("/v1/me");
   const { run } = useMessageCatalogActions();
@@ -562,12 +525,7 @@ export function MessagesChannelsEntry() {
   return (
     <>
       {channelParam ? (
-        <ConversationStreamView
-          channelId={channelParam}
-          initialThreadId={threadParam}
-          initialFocusId={focusParam}
-          onOpenNewChannel={() => setModal("channel")}
-        />
+        <ConversationStreamView channelId={channelParam} initialThreadId={threadParam} initialFocusId={focusParam} onOpenNewChannel={() => setModal("channel")} />
       ) : (
         <MessagesDirectoryView
           channels={channels}

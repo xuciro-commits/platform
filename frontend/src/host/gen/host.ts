@@ -1740,6 +1740,10 @@ export type Contribution = {
 export type ConversationInput = {
   type: string;
   channelKind?: string;
+  channelId?: string;
+  threadRoot?: string;
+  messageId?: string;
+  forceReply?: boolean;
   subjectRef?: string;
   counterparty?: string;
   humanMember?: string;
@@ -1774,6 +1778,8 @@ export type ConversationTask = {
 export type ConversationView = {
   id: string;
   channelKind: string;
+  channelId?: string;
+  threadRoot?: string;
   subjectRef?: string;
   controller: string;
   humanMember?: string;
@@ -6991,6 +6997,44 @@ export type VoiceConfig = {
   ttsModel: string;
   summaryModel: string;
   summaryPrompt: string;
+};
+
+export type WebChatMessage = {
+  id: string;
+  role: string;
+  speaker: string;
+  body: string;
+  refs?: string[];
+  at: string;
+};
+
+export type WebChatMessageInput = {
+  visitorToken?: string;
+  body?: string;
+  requestHuman?: boolean;
+};
+
+export type WebChatSessionView = {
+  tenant: string;
+  sessionId: string;
+  visitorToken?: string;
+  visitorName: string;
+  organization?: string;
+  contact?: string;
+  controller: string;
+  agentName?: string;
+  messages: WebChatMessage[];
+  updatedAt: string;
+};
+
+export type WebChatStartRequest = {
+  tenant?: string;
+  sessionId?: string;
+  visitorToken?: string;
+  visitorName: string;
+  organization?: string;
+  contact?: string;
+  initialMessage?: string;
 };
 
 export type WindowReference = {

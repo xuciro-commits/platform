@@ -67,5 +67,9 @@
   "maxTokens ≤ 8192 · dual-output": "输出上限 ≤ 8192 · 校对全文与纪要双输出",
   "Speech input text is required": "语音合成文本不能为空",
   "No speech synthesis model is configured in AI settings": "尚未在 AI 设置中配置实时语音合成模型",
-  "This provider does not support speech synthesis": "当前模型服务商不支持语音合成"
+  "This provider does not support speech synthesis": "当前模型服务商不支持语音合成",
+  "Conversation ID is required": "必须提供会话标识",
+  "Invalid conversation event payload": "会话事件请求格式无效",
+  "Invalid webchat payload": "在线客服请求格式无效",
+  "Session not found": "未找到该客服会话"
 }

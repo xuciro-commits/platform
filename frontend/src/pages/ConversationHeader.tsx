@@ -1,24 +1,29 @@
 import { Button } from "@astryxdesign/core/Button";
 import { Divider } from "@astryxdesign/core/Divider";
+import { DrawerHeader } from "@astryxdesign/core/Drawer";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
-import { HStack, LayoutHeader, LayoutPanel } from "@astryxdesign/core/Layout";
+import { HStack, Layout, LayoutContent, LayoutHeader, LayoutPanel, VStack } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
 import { Token } from "@astryxdesign/core/Token";
 import {
+  ArrowTopRightOnSquareIcon,
   BookmarkIcon,
   ClockIcon,
   HashtagIcon,
   InformationCircleIcon,
   LockClosedIcon,
   PlusIcon,
+  SparklesIcon,
   UserIcon,
   UsersIcon,
 } from "@heroicons/react/24/outline";
 import type { Api } from "../host";
 import { t } from "../i18n";
+import { navigate } from "../router";
 import { formatMentionsText } from "../semantic";
 import { ChannelContextPane } from "./ChannelContextPane";
+import { LiveConversationCopilot } from "./LiveConversationCopilot";
 import { MessageThreadPane } from "./MessageThreadPane";
 import type {
   AsyncDone,
@@ -33,7 +38,8 @@ export type RightPaneState =
   | { kind: "closed" }
   | { kind: "thread"; rootId: string; editTopic?: boolean }
   | { kind: "record"; type: string; id: string; name?: string }
-  | { kind: "context" };
+  | { kind: "context" }
+  | { kind: "copilot" };
 
 export function ConversationStreamHeader({
   gutter,
@@ -44,8 +50,13 @@ export function ConversationStreamHeader({
   pinnedCount,
   latestPinned,
   contextOpen,
+  copilotOpen,
+  runtimeController,
+  pendingConfirmCount = 0,
   onOpenNewChannel,
   onToggleContext,
+  onToggleCopilot,
+  onTakeOver,
   onJumpToPinned,
 }: {
   gutter: 3 | 4 | 6;
@@ -56,8 +67,13 @@ export function ConversationStreamHeader({
   pinnedCount: number;
   latestPinned?: MessageItemView;
   contextOpen: boolean;
+  copilotOpen?: boolean;
+  runtimeController?: string;
+  pendingConfirmCount?: number;
   onOpenNewChannel: () => void;
   onToggleContext: () => void;
+  onToggleCopilot?: () => void;
+  onTakeOver?: () => void;
   onJumpToPinned: (messageId: string) => void;
 }) {
   const channelIcon = isSelfChannel
@@ -70,6 +86,7 @@ export function ConversationStreamHeader({
           ? LockClosedIcon
           : HashtagIcon;
   const memberCount = view?.channel.participants?.length ?? 0;
+  const isWebChat = Boolean(view?.channel.id.startsWith("WEB-"));
 
   return (
     <LayoutHeader>
@@ -79,16 +96,45 @@ export function ConversationStreamHeader({
           <Text as="h1" weight="semibold" size="lg">
             {isSelfChannel ? t("Saved messages") : view?.channel.name ?? t("Conversation")}
           </Text>
+          {isWebChat && <Token size="sm" color="blue" label={t("Webchat")} />}
           {isGroupDirect && memberCount > 0 && (
             <Token size="sm" label={t("{count} members").replace("{count}", String(memberCount))} />
           )}
           {view?.channel.archived && <Token size="sm" label={t("Archived")} />}
           {directPeer?.statusText && <Token size="sm" label={directPeer.statusText} />}
+          {runtimeController === "handoff" && <Token size="sm" color="red" label={t("Handoff requested")} />}
+          {runtimeController === "ai" && <Token size="sm" color="purple" label={t("AI auto-reply")} />}
           {view?.channel.description && (
             <Text type="supporting" color="secondary" maxLines={1}>{view.channel.description}</Text>
           )}
         </HStack>
         <HStack gap={1} vAlign="center">
+          {runtimeController === "handoff" && onTakeOver && (
+            <Button size="sm" variant="primary" label={t("Take over conversation")} onClick={onTakeOver} />
+          )}
+          {pendingConfirmCount > 0 && onToggleCopilot && (
+            <Button size="sm" variant="secondary" label={t("Confirmation required")} onClick={onToggleCopilot} />
+          )}
+          {isWebChat && (
+            <IconButton
+              size="sm"
+              variant="ghost"
+              label={t("Webchat portal")}
+              tooltip={t("Webchat portal")}
+              icon={<Icon icon={ArrowTopRightOnSquareIcon} size="sm" />}
+              onClick={() => void navigate("/webchat")}
+            />
+          )}
+          {!isSelfChannel && onToggleCopilot && (
+            <IconButton
+              size="sm"
+              variant={copilotOpen ? "secondary" : "ghost"}
+              label={t("Live copilot")}
+              tooltip={t("Live copilot")}
+              icon={<Icon icon={SparklesIcon} size="sm" />}
+              onClick={onToggleCopilot}
+            />
+          )}
           <IconButton
             size="sm"
             variant="ghost"
@@ -155,6 +201,7 @@ export function renderConversationEndPane({
   rightPane,
   mainMessages,
   channelId,
+  counterpartyName,
   tenantId,
   principalId,
   entities,
@@ -183,6 +230,7 @@ export function renderConversationEndPane({
   rightPane: RightPaneState;
   mainMessages: MessageItemView[];
   channelId: string;
+  counterpartyName?: string;
   tenantId: string;
   principalId: string;
   entities: Api.EntityInfo[];
@@ -227,6 +275,33 @@ export function renderConversationEndPane({
         hasScrim={false}
         onOpenChange={(open) => !open && onClosePane()}
       />
+    );
+  }
+  if (rightPane.kind === "copilot") {
+    const channelKind = channelId.startsWith("WEB-") ? "webchat" : "messages";
+    return (
+      <LayoutPanel width={420} hasDivider padding={0} isScrollable={false} role="complementary" label={t("Live copilot")}>
+        <Layout
+          height="fill"
+          padding={3}
+          header={<DrawerHeader title={t("Live copilot")} onOpenChange={(open) => !open && onClosePane()} />}
+          content={
+            <LayoutContent isScrollable>
+              <VStack gap={3}>
+                <LiveConversationCopilot
+                  sessionId={channelId}
+                  channelKind={channelKind}
+                  counterparty={counterpartyName}
+                  entities={entities}
+                  actions={actions}
+                  stacked
+                  onPeekRecord={onPeekRecord}
+                />
+              </VStack>
+            </LayoutContent>
+          }
+        />
+      </LayoutPanel>
     );
   }
   if (rightPane.kind === "thread") {

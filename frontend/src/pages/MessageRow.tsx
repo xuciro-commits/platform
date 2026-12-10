@@ -381,6 +381,7 @@ export function MessageRow({
               <HStack gap={1.5} vAlign="center" wrap="wrap">
                 <Text weight="medium">{authorName}</Text>
                 {isAuthorAgent && <Token size="sm" color="purple" label={t("AI")} />}
+                {message.by.startsWith("visitor:") && <Token size="sm" color="blue" label={t("Visitor")} />}
                 {message.pinned && <Token size="sm" label={t("Pinned")} />}
                 <TemporalValue value={message.at} kind="datetime" mode="relative" size="xs" surface="inline" />
                 {message.editedAt && !retracted && (

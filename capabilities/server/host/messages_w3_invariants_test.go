@@ -1,8 +1,10 @@
 package host
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -133,5 +135,166 @@ func TestInvariantK71ChannelAgentDataEnvelopeD5RedactionHopsAndSingleQuestionLoc
 	}
 	if err := submitWorkAs(t, live, "admin", protocol.WorkQuestionType+".answer", protocol.WorkQuestionType, qID, map[string]any{"choice": "approve"}, invariantClock.Add(3*time.Second)); err == nil || err.Code != pb.ErrorCode_ERROR_CODE_CONFLICT {
 		t.Fatalf("second question approval must fail with CONFLICT, got %+v", err)
+	}
+}
+
+func TestInvariantK73UnifiedConversationRuntimeMessagesAndWebChatHandoff(t *testing.T) {
+	id := "invariant-k73-webchat-im"
+	seats := []protocol.Seat{
+		{Subjects: []string{"admin"}, Member: platform.Member{ID: "admin", Tenant: id, Roles: map[string]string{"platform": "admin", build.ID: build.Builder}}},
+	}
+	live := newInvariantTenantWithApps(t, id, []platform.Service{work.New(id, actions.NewAuthority)}, seats...)
+	h := NewHost(Tokens(map[string]string{"admin": "admin"}), live.Tenant)
+	handler := h.Handler()
+
+	publicReq := func(method, path string, body any, token string) *httptest.ResponseRecorder {
+		var raw []byte
+		if body != nil {
+			raw, _ = json.Marshal(body)
+		}
+		req := httptest.NewRequest(method, path, bytes.NewReader(raw))
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if token != "" {
+			req.Header.Set("X-Webchat-Token", token)
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	startRes := publicReq(http.MethodPost, "/v1/webchat/sessions", map[string]any{
+		"tenant":         id,
+		"visitorName":    "林志远",
+		"organization":   "苏州汇川",
+		"contact":        "13800138001",
+		"initialMessage": "你好，我想了解报价进度",
+	}, "")
+	if startRes.Code != http.StatusOK {
+		t.Fatalf("expected 200 starting webchat session, got %d: %s", startRes.Code, startRes.Body.String())
+	}
+	var started struct {
+		SessionID    string `json:"sessionId"`
+		VisitorToken string `json:"visitorToken"`
+		Controller   string `json:"controller"`
+		Messages     []struct {
+			Role    string `json:"role"`
+			Speaker string `json:"speaker"`
+			Body    string `json:"body"`
+		} `json:"messages"`
+	}
+	_ = json.Unmarshal(startRes.Body.Bytes(), &started)
+	if !strings.HasPrefix(started.SessionID, "WEB-") || started.VisitorToken == "" || len(started.Messages) < 2 {
+		t.Fatalf("unexpected started webchat session: %+v", started)
+	}
+
+	if unauth := publicReq(http.MethodGet, "/v1/webchat/sessions/"+started.SessionID, nil, "wc_forged"); unauth.Code != http.StatusNotFound {
+		t.Fatalf("expected forged token to return 404, got %d", unauth.Code)
+	}
+
+	sbRes := msgHTTP(t, handler, id, "admin", http.MethodGet, "/v1/messages/sidebar", nil)
+	var sidebar protocol.MessagesSidebarView
+	_ = json.Unmarshal(sbRes.Body.Bytes(), &sidebar)
+	foundWebChannel := false
+	for _, ch := range sidebar.Channels {
+		if ch.ID == started.SessionID && ch.Group == "在线客服" {
+			foundWebChannel = true
+		}
+	}
+	if !foundWebChannel {
+		t.Fatalf("expected webchat channel %s grouped under 在线客服 in sidebar: %+v", started.SessionID, sidebar.Channels)
+	}
+
+	stRes := msgHTTP(t, handler, id, "admin", http.MethodGet, "/v1/messages/stream?channel="+started.SessionID, nil)
+	var stream protocol.MessageStreamView
+	_ = json.Unmarshal(stRes.Body.Bytes(), &stream)
+	if stream.People["visitor:林志远"] != "林志远" {
+		t.Fatalf("expected visitor display name resolved in stream people map: %+v", stream.People)
+	}
+
+	handoffRes := publicReq(http.MethodPost, "/v1/webchat/sessions/"+started.SessionID+"/messages", map[string]any{
+		"requestHuman": true,
+	}, started.VisitorToken)
+	if handoffRes.Code != http.StatusOK {
+		t.Fatalf("expected 200 requesting human specialist, got %d: %s", handoffRes.Code, handoffRes.Body.String())
+	}
+	_ = json.Unmarshal(handoffRes.Body.Bytes(), &started)
+	if started.Controller != "handoff" {
+		t.Fatalf("expected webchat view controller=handoff, got %+v", started)
+	}
+	convRes := msgHTTP(t, handler, id, "admin", http.MethodGet, "/v1/ai/conversations/"+started.SessionID, nil)
+	var convSnap struct {
+		Controller string `json:"controller"`
+	}
+	_ = json.Unmarshal(convRes.Body.Bytes(), &convSnap)
+	if convSnap.Controller != "handoff" {
+		t.Fatalf("expected conversation controller=handoff, got %+v", convSnap)
+	}
+
+	adminMember, _ := live.Member("admin")
+	replySub := &pb.Submission{
+		TenantId:       id,
+		PrincipalId:    "admin",
+		Authority:      protocol.WorkApp,
+		IdempotencyKey: "k73-human-reply",
+		Target:         &pb.EntityRef{Type: protocol.WorkMessageType, Id: "MSG-HUMAN-TAKEOVER"},
+		Schema:         &pb.SchemaRef{Name: protocol.SchemaMessagePost, Version: 1},
+		Payload: platform.Raw(map[string]any{
+			"channel": started.SessionID,
+			"body":    "林总您好，我是人工客服专员，马上为您核实报价明细。",
+		}),
+	}
+	if _, err := live.Submit(adminMember, replySub, invariantClock.Add(5*time.Second)); err != nil {
+		t.Fatalf("human reply submit failed: %v", err)
+	}
+	time.Sleep(50 * time.Millisecond)
+
+	afterRead := publicReq(http.MethodGet, "/v1/webchat/sessions/"+started.SessionID, nil, started.VisitorToken)
+	_ = json.Unmarshal(afterRead.Body.Bytes(), &started)
+	hasHumanReply := false
+	for _, m := range started.Messages {
+		if m.Role == "human" && strings.Contains(m.Body, "人工客服专员") {
+			hasHumanReply = true
+		}
+	}
+	afterConvRes := msgHTTP(t, handler, id, "admin", http.MethodGet, "/v1/ai/conversations/"+started.SessionID, nil)
+	_ = json.Unmarshal(afterConvRes.Body.Bytes(), &convSnap)
+	if started.Controller != "human" || convSnap.Controller != "human" || !hasHumanReply {
+		t.Fatalf("expected human post in Messages to auto-takeover control and remain human, got webchat=%+v conv=%+v", started, convSnap)
+	}
+
+	if err := submitWorkAs(t, live, "admin", protocol.SchemaChannelCreate, protocol.WorkChannelType, "CH-INTERNAL-IM", map[string]any{
+		"name": "sales-desk", "kind": "open",
+	}, invariantClock.Add(6*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	askSub := &pb.Submission{
+		TenantId:       id,
+		PrincipalId:    "admin",
+		Authority:      protocol.WorkApp,
+		IdempotencyKey: "k73-im-mention-assistant",
+		Target:         &pb.EntityRef{Type: protocol.WorkMessageType, Id: "MSG-IM-ASK-1"},
+		Schema:         &pb.SchemaRef{Name: protocol.SchemaMessagePost, Version: 1},
+		Payload: platform.Raw(map[string]any{
+			"channel":  "CH-INTERNAL-IM",
+			"body":     "@assistant 帮我查一下报价单状态",
+			"mentions": []string{"assistant"},
+		}),
+	}
+	if _, err := live.Submit(adminMember, askSub, invariantClock.Add(7*time.Second)); err != nil {
+		t.Fatalf("internal @assistant post failed: %v", err)
+	}
+	var imStream protocol.MessageStreamView
+	for range 25 {
+		imRes := msgHTTP(t, handler, id, "admin", http.MethodGet, "/v1/messages/stream?channel=CH-INTERNAL-IM", nil)
+		_ = json.Unmarshal(imRes.Body.Bytes(), &imStream)
+		if len(imStream.Messages) >= 2 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if len(imStream.Messages) < 2 {
+		t.Fatalf("expected Conversation Runtime to post assistant reply into CH-INTERNAL-IM, got %+v", imStream.Messages)
 	}
 }

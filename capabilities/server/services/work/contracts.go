@@ -38,6 +38,8 @@ func messageIngestExternalAction() platform.Action {
 			{Name: "externalSystem", Type: "string", Required: true, Description: "External bridge identifier"},
 			{Name: "externalEventId", Type: "string", Required: true, Description: "Idempotent external event ID"},
 			{Name: "channel", Type: "string", Required: true, Description: "Target workspace channel ID"},
+			{Name: "senderId", Type: "string", Description: "Optional external visitor or sender handle"},
+			{Name: "senderName", Type: "string", Description: "Optional external visitor display name"},
 			{Name: "body", Type: "longtext", Description: "Message body"},
 			{Name: "refs", Type: "string[]", Description: "Referenced <type>/<id> business objects"},
 			{Name: "attachments", Type: "json", Description: "Attached file descriptors"},
@@ -126,6 +128,8 @@ func (w *Work) submitIngestExternalMessage(c platform.Caller, s *pb.Submission, 
 		ExternalSystem  string                              `json:"externalSystem"`
 		ExternalEventID string                              `json:"externalEventId"`
 		Channel         string                              `json:"channel"`
+		SenderID        string                              `json:"senderId"`
+		SenderName      string                              `json:"senderName"`
 		Body            string                              `json:"body"`
 		Refs            []string                            `json:"refs"`
 		Attachments     []runtimeprotocol.MessageAttachment `json:"attachments"`
@@ -162,6 +166,12 @@ func (w *Work) submitIngestExternalMessage(c platform.Caller, s *pb.Submission, 
 	if body == "" && len(refs) == 0 && len(p.Attachments) == 0 {
 		return nil, invalid
 	}
+	author := c.ID
+	if sid := strings.TrimSpace(p.SenderID); strings.HasPrefix(sid, "visitor:") && len(sid) > len("visitor:") {
+		author = sid
+	} else if sname := strings.TrimSpace(p.SenderName); sname != "" {
+		author = "visitor:" + sname
+	}
 	seq := ch.LastMainSeq + 1
 	ch.LastMainSeq = seq
 	ch.LastMessageAt = now.UTC()
@@ -171,7 +181,7 @@ func (w *Work) submitIngestExternalMessage(c platform.Caller, s *pb.Submission, 
 		Record:        platform.Record{ID: targetID},
 		Channel:       channelID,
 		Seq:           seq,
-		By:            c.ID,
+		By:            author,
 		At:            now.UTC(),
 		Kind:          "text",
 		Body:          body,

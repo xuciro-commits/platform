@@ -30,6 +30,7 @@ import { motionStyles } from "../pages/motion";
 const AppDashboard = lazy(() => import("../pages/AppDashboard").then((module) => ({ default: module.AppDashboard })));
 const SettingsTables = lazy(() => import("../pages/SettingsTables").then((module) => ({ default: module.SettingsTables })));
 const NotePage = lazy(() => import("../pages/NotePage").then((module) => ({ default: module.NotePage })));
+const WebChatPortalPage = lazy(() => import("../pages/WebChatPortalPage").then((module) => ({ default: module.WebChatPortalPage })));
 const emptyEntities: Api.EntityInfo[] = [];
 
 
@@ -122,6 +123,13 @@ export function Shell() {
   const object = item.object ?? (app.id === "ontology" && item.id === "objects" ? decodeURIComponent(segments[3] ?? "") : "");
   const listPath = app.id === "ontology" && item.id === "objects" ? `/ontology/objects/${encodeURIComponent(object)}` : item.object ? `/${app.id}/${item.id}` : undefined;
   if (path === "/welcome") return <LandingPage />;
+  if (path === "/webchat") {
+    return (
+      <ErrorBoundary resetKey="webchat">
+        <Suspense fallback={null}><WebChatPortalPage /></Suspense>
+      </ErrorBoundary>
+    );
+  }
   if (!session) {
     if (path === "/signup") return <SignUpPage />;
     if (path === "/sign-in") return <SignIn />;

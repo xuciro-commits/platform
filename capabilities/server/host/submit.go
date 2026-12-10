@@ -70,8 +70,11 @@ func (t *Tenant) submit(ctx context.Context, m platform.Member, s *pb.Submission
 		value.record, refusal = t.finishPreparedSubmission(m, decision, value.record, refusal)
 		return value, refusal
 	})
-	if refusal == nil && result.record != nil && !monitoring.QuotaExemptSubmission(s) {
-		t.notifySoftQuota(now)
+	if refusal == nil && result.record != nil {
+		if !monitoring.QuotaExemptSubmission(s) {
+			t.notifySoftQuota(now)
+		}
+		t.conversationEngine(func() time.Time { return now }, m, nil).ObserveMessageSubmission(t.ID, m, s)
 	}
 	return result.record, refusal, result.issues
 }

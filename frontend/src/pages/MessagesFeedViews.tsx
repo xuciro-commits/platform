@@ -12,6 +12,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { Token } from "@astryxdesign/core/Token";
 import {
   ChatBubbleLeftEllipsisIcon,
+  ChatBubbleLeftRightIcon,
   CheckIcon,
   HashtagIcon,
   LockClosedIcon,
@@ -240,6 +241,13 @@ export function MessagesDirectoryView({
             title={t("Channels")}
             actions={
               <HStack gap={2}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={<Icon icon={ChatBubbleLeftRightIcon} size="sm" />}
+                  label={t("Webchat portal")}
+                  onClick={() => void navigate("/webchat")}
+                />
                 <Button
                   size="sm"
                   variant="secondary"

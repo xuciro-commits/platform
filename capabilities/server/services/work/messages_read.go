@@ -222,6 +222,8 @@ func (s MessagesSources) resolvePeople(ids []string) map[string]string {
 		if out[id] == "" {
 			if label, ok := agentNames[id]; ok {
 				out[id] = label
+			} else if visitor, ok := strings.CutPrefix(id, "visitor:"); ok && strings.TrimSpace(visitor) != "" {
+				out[id] = strings.TrimSpace(visitor)
 			}
 		}
 	}

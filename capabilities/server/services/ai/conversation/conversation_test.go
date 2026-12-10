@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -104,5 +105,51 @@ func TestSessionHydrateIdempotentAndAIGreeting(t *testing.T) {
 	})
 	if view.Controller != "ai" || len(view.Utterances) != 1 || view.Utterances[0].Role != "ai" {
 		t.Fatalf("expected switching fresh session to AI controller to emit spoken greeting, got %+v", view)
+	}
+}
+
+func TestWebChatTokenIsolationAndHumanAutoTakeover(t *testing.T) {
+	now := time.Date(2026, 12, 10, 2, 0, 0, 0, time.UTC)
+	tenant := "test-tenant-webchat"
+	wcHub := WebChatHubFor(tenant)
+	room, created := wcHub.startOrResume(WebChatStartRequest{
+		VisitorName:  "林志远",
+		Organization: "苏州汇川智能装备有限公司",
+		Contact:      "13800138001",
+	}, now)
+	if !created {
+		t.Fatal("expected fresh webchat room to be created")
+	}
+	snapWithTok := room.snapshot(true)
+	if !strings.HasPrefix(snapWithTok.SessionID, "WEB-") || snapWithTok.VisitorToken == "" {
+		t.Fatalf("unexpected webchat room snapshot: %+v", snapWithTok)
+	}
+	if wcHub.getAuthorized(snapWithTok.SessionID, "wc_wrong_token") != nil || wcHub.getAuthorized(snapWithTok.SessionID, "") != nil {
+		t.Fatal("expected invalid or empty visitor token to be rejected")
+	}
+	if wcHub.getAuthorized(snapWithTok.SessionID, snapWithTok.VisitorToken) == nil {
+		t.Fatal("expected valid visitor token to authorize session access")
+	}
+
+	sess := HubFor(tenant).GetOrCreate(snapWithTok.SessionID, now)
+	if kind, chID, _ := sess.ChannelBinding(); kind != "webchat" || chID != snapWithTok.SessionID || sess.Controller() != "ai" {
+		t.Fatalf("expected WEB-* session to bind webchat channel with AI default controller, got kind=%s ch=%s ctrl=%s", kind, chID, sess.Controller())
+	}
+	imSess := HubFor(tenant).GetOrCreate("GDM-TEAM-1", now)
+	if kind, chID, _ := imSess.ChannelBinding(); kind != "messages" || chID != "GDM-TEAM-1" || imSess.Controller() != "human" {
+		t.Fatalf("expected GDM-* session to bind messages channel with human default controller, got kind=%s ch=%s ctrl=%s", kind, chID, imSess.Controller())
+	}
+
+	sess.TransferControl("handoff", "客户咨询多轴伺服报价单并请求转人工", now.Add(time.Second))
+	if room.snapshot(false).Controller != "handoff" {
+		t.Fatalf("expected webchat room controller to sync to handoff, got %+v", room.snapshot(false))
+	}
+
+	if !sess.AutoTakeoverFromHandoff("admin", "许强", now.Add(2*time.Second)) {
+		t.Fatal("expected human reply during handoff to auto-takeover control")
+	}
+	after := room.snapshot(false)
+	if sess.Controller() != "human" || after.Controller != "human" || after.AgentName != "许强" {
+		t.Fatalf("expected seamless human takeover synced to webchat room, got sess=%s room=%+v", sess.Controller(), after)
 	}
 }

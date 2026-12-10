@@ -225,3 +225,27 @@ func (a AuthedMessages) ObjectCardsReq(r *http.Request) (protocol.ObjectCardsAns
 func (a AuthedMessages) EphemeralReq(r *http.Request) (map[string]bool, *platform.Error) {
 	return a.EphemeralHTTP(nil, r)
 }
+
+func RegisterMessageRoutes(reg func(pattern, summary string, body, answer any, query [][2]string, fn func(*http.Request, AuthedMessages) (any, *platform.Error))) {
+	reg("GET /v1/messages/summary", "Unread channel, direct and mention counts", nil, protocol.MessagesSummaryView{}, nil, func(_ *http.Request, a AuthedMessages) (any, *platform.Error) {
+		return a.SummaryRead()
+	})
+	reg("GET /v1/messages/sidebar", "Authorized channels, direct conversations and self notes", nil, protocol.MessagesSidebarView{}, nil, func(_ *http.Request, a AuthedMessages) (any, *platform.Error) {
+		return a.SidebarRead()
+	})
+	reg("GET /v1/messages/stream", "Paginated messages, polls and typing indicators", nil, protocol.MessageStreamView{}, [][2]string{{"channel", "Channel ID"}, {"thread", "Thread root ID"}, {"before", "Cursor seq"}, {"after", "Cursor seq"}, {"limit", "1-200"}}, func(r *http.Request, a AuthedMessages) (any, *platform.Error) {
+		return a.StreamRead(r.URL.Query())
+	})
+	reg("GET /v1/messages/feed", "Aggregated unreads or active threads", nil, protocol.MessageFeedPage{}, [][2]string{{"tab", "unreads or threads"}, {"cursor", "Opaque cursor"}, {"limit", "1-100"}}, func(r *http.Request, a AuthedMessages) (any, *platform.Error) {
+		return a.FeedRead(r.URL.Query())
+	})
+	reg("POST /v1/messages/object-cards", "Resolve live business object cards per viewer authorization", ObjectCardsRequest{}, protocol.ObjectCardsAnswer{}, nil, func(r *http.Request, a AuthedMessages) (any, *platform.Error) {
+		return a.ObjectCardsReq(r)
+	})
+	reg("GET /v1/messages/search", "Search messages across readable channels", nil, []protocol.MessageSearchHit{}, [][2]string{{"q", "Query"}, {"channel", "Channel ID"}, {"files", "1 for files"}}, func(r *http.Request, a AuthedMessages) (any, *platform.Error) {
+		return a.SearchRead(r.URL.Query())
+	})
+	reg("POST /v1/messages/ephemeral", "Publish non-journaled typing or viewing signal", EphemeralRequest{}, map[string]bool{}, nil, func(r *http.Request, a AuthedMessages) (any, *platform.Error) {
+		return a.EphemeralReq(r)
+	})
+}

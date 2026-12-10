@@ -3,21 +3,32 @@ package conversation
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	pb "platformkernel/gen/platform/kernel/v1alpha1"
 	"platformserver/kernel/protocol"
 	"platformserver/platform"
 	"platformserver/services/ai/gateway"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 )
 
 type Engine struct {
-	Runtime gateway.Runtime
-	Tools   gateway.Tools
-	Now     func() time.Time
-	Say     func(string) string
+	Runtime     gateway.Runtime
+	Tools       gateway.Tools
+	Now         func() time.Time
+	Say         func(string) string
+	DisplayName func(string) string
+}
+
+type replyOptions struct {
+	allowSpeak        bool
+	forceChannelReply bool
+	threadRoot        string
 }
 
 var fillerPhrases = map[string]bool{
@@ -26,6 +37,8 @@ var fillerPhrases = map[string]bool{
 	"\u8c22\u8c22": true, "\u611f\u8c22": true, "\u518d\u89c1": true, "\u62dc\u62dc": true, "\u6ca1\u4e8b": true,
 	"hi": true, "hello": true, "ok": true, "okay": true, "thanks": true, "thank you": true, "bye": true,
 }
+
+var assistantMentionRe = regexp.MustCompile(`(?:^|[^A-Za-z0-9_.:/-])@assistant(?:\b|$)`)
 
 func isTrivialBackchannel(text string) bool {
 	cleaned := strings.Trim(strings.ToLower(strings.TrimSpace(text)), ".,!?\u3002\uff0c\uff01\uff1f\u3001 ")
@@ -36,6 +49,26 @@ func isTrivialBackchannel(text string) bool {
 		return true
 	}
 	return len([]rune(cleaned)) <= 2 && !strings.ContainsAny(cleaned, "0123456789")
+}
+
+func isDirectAssistantChannel(channelID string) bool {
+	if !strings.HasPrefix(channelID, "DM-") {
+		return false
+	}
+	parts := strings.Split(strings.TrimPrefix(channelID, "DM-"), "--")
+	return len(parts) == 2 && slices.Contains(parts, "assistant")
+}
+
+func mentionsAssistant(body string, mentions []string) bool {
+	if slices.Contains(mentions, "assistant") {
+		return true
+	}
+	return assistantMentionRe.MatchString(body)
+}
+
+func stripAssistantMention(body string) string {
+	cleaned := strings.ReplaceAll(body, "@assistant", " ")
+	return strings.TrimSpace(strings.Join(strings.Fields(cleaned), " "))
 }
 
 type routerDecision struct {
@@ -51,26 +84,30 @@ Given the recent dialogue utterances and active background tasks, output ONLY va
 
 Rules:
 1. "none": small talk, greetings, acknowledgements, or answers already present in completed tasks.
-2. "new_task": a speaker asks to check/look up/verify business records (orders, contacts, leads, tickets, inventory, warranties, invoices) or requests a business action. Write a concise self-contained "goal" in the dialogue's language.
+2. "new_task": a speaker asks to check/look up/verify business records (orders, contacts, leads, tickets, quotes, warranties, invoices, tasks) or requests a business action. Write a concise self-contained "goal" in the dialogue's language.
 3. "update_task": the speaker refines, narrows, or corrects an in-progress or just-run task (e.g. adding a warehouse, date, number, or saying "no, the other one"). Set "taskId" to that task's ID and "goal" to the merged updated query.
 4. "cancel_task": the speaker explicitly abandons a pending request ("never mind, don't check/cancel that"). Set "taskId".
 5. "transfer_human": the customer asks for a human representative ("转人工", "找客服专员", "human agent").`
 
-const l2AgentPrompt = `You are the unified L2 enterprise execution agent backing a live conversation.
+const l2AgentPrompt = `You are the unified L2 enterprise execution agent backing a live conversation (%s channel).
 Use the workspace query tools first to look up accurate facts. Never guess IDs, numbers, or statuses.
 Controller mode: %s. Counterparty: %s.
 Rules:
 - Filter queries tightly with domain or search, cap limit <= 10.
 - Reply concisely (1-3 sentences) in the conversation's language stating exact record IDs, statuses, amounts, and dates found.
 - If a data change is requested, query the target record first, then invoke at most one action tool so it can be held for confirmation.
-- If controller mode is "ai" (speaking directly to an external customer), NEVER disclose records unrelated to the counterparty and NEVER promise unauthorized exceptions.
+- If controller mode is "ai" on an external customer channel, NEVER disclose records unrelated to the counterparty and NEVER promise unauthorized exceptions.
 Today is %s.`
 
 const l1SpokenPrompt = `Convert the verified business result below into 1-2 natural, polite spoken sentences for live voice playback to the customer. State only confirmed facts; never invent promises or read raw URLs/JSON.`
 
-const l1DirectReplyPrompt = `You are the spoken AI voice assistant on a live telephone/voice session.
+const l1DirectVoicePrompt = `You are the spoken AI voice assistant on a live telephone/voice session.
 Reply to the customer's latest remark in 1-2 short, warm, natural spoken sentences (no markdown, no bullet lists, no URLs).
 Use ONLY facts already confirmed in the session's completed tasks below; if they ask a business detail not yet checked, ask one clarifying question politely.`
+
+const l1DirectChatPrompt = `You are the enterprise AI assistant in a live chat conversation.
+Reply to the latest message in 1-3 concise, warm, helpful sentences in the speaker's language.
+Use ONLY facts already confirmed in the session's completed tasks below; never invent record IDs, statuses, or amounts.`
 
 func (e Engine) now() time.Time {
 	if e.Now != nil {
@@ -79,35 +116,327 @@ func (e Engine) now() time.Time {
 	return time.Now().UTC()
 }
 
+func (e Engine) say(msg string) string {
+	if e.Say != nil {
+		return e.Say(msg)
+	}
+	return msg
+}
+
+func (e Engine) memberName(id string) string {
+	clean := strings.TrimSpace(id)
+	if clean == "" {
+		return ""
+	}
+	if e.DisplayName != nil {
+		if name := strings.TrimSpace(e.DisplayName(clean)); name != "" {
+			return name
+		}
+	}
+	return clean
+}
+
+func greetingForChannel(kind string) string {
+	switch kind {
+	case "webchat":
+		return "您好，欢迎联系在线客服！我是智能客服助手，请问有什么可以帮您？"
+	case "messages":
+		return ""
+	default:
+		return "您好，这里是智能语音助手，请问有什么可以帮您？"
+	}
+}
+
+func (e Engine) appModel() string {
+	var val string
+	if e.Runtime.Read != nil {
+		_ = e.Runtime.Read(func(current gateway.Runtime) *platform.Error {
+			if current.Settings != nil {
+				val = current.Settings(protocol.AIApp, protocol.AISettingAppModel)
+			}
+			return nil
+		})
+		return strings.TrimSpace(val)
+	}
+	if e.Runtime.Settings != nil {
+		val = e.Runtime.Settings(protocol.AIApp, protocol.AISettingAppModel)
+	}
+	return strings.TrimSpace(val)
+}
+
+func (e Engine) postToWorkChannel(ctx context.Context, m platform.Member, channelID, threadRoot, body string, refs []string) string {
+	cleanCh := strings.TrimSpace(channelID)
+	cleanBody := strings.TrimSpace(body)
+	if cleanCh == "" || cleanBody == "" || e.Tools.Host == nil {
+		return ""
+	}
+	b := make([]byte, 12)
+	_, _ = rand.Read(b)
+	token := base64.RawURLEncoding.EncodeToString(b)
+	msgID := "MSG-CONV-" + token
+	model := e.appModel()
+	postCaller := protocol.WithAICaller(m, &protocol.AICaller{
+		Kind:       "assistant",
+		Name:       "assistant",
+		Model:      model,
+		Tool:       protocol.SchemaMessagePost,
+		Channel:    cleanCh,
+		ThreadRoot: strings.TrimSpace(threadRoot),
+	})
+	payload := map[string]any{
+		"channel":       cleanCh,
+		"threadRoot":    strings.TrimSpace(threadRoot),
+		"body":          cleanBody,
+		"clientBatchId": "conv:" + token,
+	}
+	if len(refs) > 0 {
+		payload["refs"] = refs
+	}
+	sub := &pb.Submission{
+		TenantId:       e.Tools.Host.TenantID(),
+		PrincipalId:    m.ID,
+		Authority:      protocol.WorkApp,
+		IdempotencyKey: "conv-reply:" + token,
+		Target:         &pb.EntityRef{Type: protocol.WorkMessageType, Id: msgID},
+		Schema:         &pb.SchemaRef{Name: protocol.SchemaMessagePost, Version: 1},
+		Payload:        platform.Raw(payload),
+	}
+	now := e.now()
+	if _, refusal, _ := e.Tools.Host.SubmitModelAction(ctx, postCaller, sub, now); refusal == nil {
+		if strings.HasPrefix(cleanCh, "WEB-") && strings.TrimSpace(threadRoot) == "" {
+			WebChatHubFor(e.Tools.Host.TenantID()).AppendMessage(cleanCh, WebChatMessage{
+				ID:      msgID,
+				Role:    "ai",
+				Speaker: "AI",
+				Body:    cleanBody,
+				Refs:    slices.Clone(refs),
+				At:      now,
+			})
+		}
+		return msgID
+	}
+	return ""
+}
+
+func (e Engine) ObserveMessageSubmission(tenantID string, m platform.Member, sub *pb.Submission) {
+	if sub == nil || tenantID == "" {
+		return
+	}
+	schema := sub.GetSchema().GetName()
+	msgID := strings.TrimSpace(sub.GetTarget().GetId())
+	now := e.now()
+
+	switch schema {
+	case protocol.SchemaMessagePost:
+		if protocol.ReadAICaller(m) != nil || m.ID == "assistant" || strings.HasPrefix(m.ID, "app:") || strings.HasPrefix(m.ID, "agent:") {
+			return
+		}
+		var p struct {
+			Channel       string   `json:"channel"`
+			Body          string   `json:"body"`
+			Kind          string   `json:"kind"`
+			ThreadRoot    string   `json:"threadRoot"`
+			Refs          []string `json:"refs"`
+			Mentions      []string `json:"mentions"`
+			ClientBatchID string   `json:"clientBatchId"`
+		}
+		if json.Unmarshal(sub.GetPayload(), &p) != nil {
+			return
+		}
+		chID := strings.TrimSpace(p.Channel)
+		body := strings.TrimSpace(p.Body)
+		if chID == "" || strings.HasPrefix(chID, "SELF-") || body == "" || (p.Kind != "" && p.Kind != "text") {
+			return
+		}
+		if strings.HasPrefix(p.ClientBatchID, "conv:") || strings.HasPrefix(p.ClientBatchID, "assistant:") || strings.HasPrefix(p.ClientBatchID, "ext:") {
+			return
+		}
+		speaker := e.memberName(m.ID)
+		threadRoot := strings.TrimSpace(p.ThreadRoot)
+
+		if strings.HasPrefix(chID, "WEB-") {
+			if threadRoot != "" {
+				return
+			}
+			s := HubFor(tenantID).GetOrCreate(chID, now)
+			if !s.RememberIngested(msgID) {
+				return
+			}
+			s.AutoTakeoverFromHandoff(m.ID, speaker, now)
+			WebChatHubFor(tenantID).SyncControl(chID, s.Controller(), speaker, now)
+			WebChatHubFor(tenantID).AppendMessage(chID, WebChatMessage{
+				ID:      msgID,
+				Role:    "human",
+				Speaker: speaker,
+				Body:    body,
+				Refs:    slices.Clone(p.Refs),
+				At:      now,
+			})
+			u := s.AppendUtterance(ConversationInput{
+				ChannelKind: "webchat",
+				ChannelID:   chID,
+				HumanMember: m.ID,
+				Role:        "human",
+				Speaker:     speaker,
+				Text:        body,
+				SeedRefs:    p.Refs,
+			}, true, now)
+			if !isTrivialBackchannel(u.Text) {
+				go e.evaluateL1AndDispatchOpts(m, s, u, replyOptions{allowSpeak: false})
+			}
+			return
+		}
+
+		force := isDirectAssistantChannel(chID) || mentionsAssistant(body, p.Mentions)
+		existing := HubFor(tenantID).Get(chID)
+		if !force && existing == nil {
+			return
+		}
+		s := existing
+		if s == nil {
+			s = HubFor(tenantID).GetOrCreate(chID, now)
+		}
+		if !s.RememberIngested(msgID) {
+			return
+		}
+		if !force && threadRoot == "" {
+			s.AutoTakeoverFromHandoff(m.ID, speaker, now)
+		}
+		cleanText := body
+		if force {
+			if stripped := stripAssistantMention(body); stripped != "" {
+				cleanText = stripped
+			}
+		}
+		u := s.AppendUtterance(ConversationInput{
+			ChannelKind: "messages",
+			ChannelID:   chID,
+			ThreadRoot:  threadRoot,
+			HumanMember: m.ID,
+			Role:        "human",
+			Speaker:     speaker,
+			Text:        cleanText,
+			SeedRefs:    p.Refs,
+		}, true, now)
+		opts := replyOptions{
+			allowSpeak:        force || s.Controller() == "ai",
+			forceChannelReply: force,
+			threadRoot:        threadRoot,
+		}
+		if isTrivialBackchannel(u.Text) {
+			if opts.forceChannelReply {
+				go e.emitAIDirectReplyOpts(m, s, u, opts)
+			}
+		} else {
+			go e.evaluateL1AndDispatchOpts(m, s, u, opts)
+		}
+
+	case protocol.SchemaMessageIngestExternal:
+		var p struct {
+			ExternalSystem  string   `json:"externalSystem"`
+			ExternalEventID string   `json:"externalEventId"`
+			Channel         string   `json:"channel"`
+			SenderName      string   `json:"senderName"`
+			Body            string   `json:"body"`
+			Refs            []string `json:"refs"`
+		}
+		if json.Unmarshal(sub.GetPayload(), &p) != nil {
+			return
+		}
+		chID := strings.TrimSpace(p.Channel)
+		body := strings.TrimSpace(p.Body)
+		if chID == "" || body == "" {
+			return
+		}
+		s := HubFor(tenantID).GetOrCreate(chID, now)
+		dedup := cmp.Or(msgID, "ext:"+p.ExternalSystem+":"+p.ExternalEventID)
+		if !s.RememberIngested(dedup) {
+			return
+		}
+		kind := "messages"
+		if strings.HasPrefix(chID, "WEB-") {
+			kind = "webchat"
+		}
+		speaker := cmp.Or(strings.TrimSpace(p.SenderName), s.Snapshot().Counterparty, "Visitor")
+		if kind == "webchat" {
+			WebChatHubFor(tenantID).AppendMessage(chID, WebChatMessage{
+				ID:      msgID,
+				Role:    "customer",
+				Speaker: speaker,
+				Body:    body,
+				Refs:    slices.Clone(p.Refs),
+				At:      now,
+			})
+		}
+		u := s.AppendUtterance(ConversationInput{
+			ChannelKind:  kind,
+			ChannelID:    chID,
+			Counterparty: speaker,
+			Role:         "customer",
+			Speaker:      speaker,
+			Text:         body,
+			SeedRefs:     p.Refs,
+		}, true, now)
+		opts := replyOptions{allowSpeak: true}
+		if isTrivialBackchannel(u.Text) {
+			if s.Controller() == "ai" && strings.TrimSpace(u.Text) != "" {
+				go e.emitAIDirectReplyOpts(m, s, u, opts)
+			}
+		} else {
+			go e.evaluateL1AndDispatchOpts(m, s, u, opts)
+		}
+	}
+}
+
 func (e Engine) HandleInput(ctx context.Context, m platform.Member, s *Session, in ConversationInput) ConversationView {
 	now := e.now()
 	switch strings.TrimSpace(in.Type) {
 	case "session.hydrate":
 		cp, shouldHydrate := s.MarkHydrated(in, now)
 		if shouldHydrate {
-			goal := cmp.Or(strings.TrimSpace(in.Goal), fmt.Sprintf("来电自动备料：检索号码或对方 %s 关联的联系人、所属组织及近期活跃业务单据", cp))
+			goal := cmp.Or(strings.TrimSpace(in.Goal), fmt.Sprintf("会话自动备料：检索对方 %s 关联的联系人、所属组织及近期活跃业务单据", cp))
 			task, taskCtx := s.startTask(goal, "", "hydrate", now)
 			seedRefs := slices.Clone(in.SeedRefs)
-			go e.runL2TaskWithSeeds(taskCtx, m, s, task, seedRefs, false)
+			go e.runL2TaskWithSeeds(taskCtx, m, s, task, seedRefs, replyOptions{})
 		}
 	case "utterance.delta":
 		s.AppendUtterance(in, false, now)
 	case "utterance.interrupted":
 		s.InterruptUtterance(in.UtteranceSeq, in.SpokenChars, now)
 	case "control.transfer":
+		if in.HumanMember != "" || !m.Agent {
+			s.mu.Lock()
+			s.applyMetadataLocked(in)
+			s.mu.Unlock()
+		}
 		brief := e.buildHandoffBrief(s)
 		prev, next := s.TransferControl(in.TargetController, brief, now)
+		if e.Tools.Host != nil {
+			_, chID, _ := s.ChannelBinding()
+			if strings.HasPrefix(chID, "WEB-") {
+				agentName := ""
+				if next == "human" {
+					agentName = e.memberName(m.ID)
+				}
+				WebChatHubFor(e.Tools.Host.TenantID()).SyncControl(chID, next, agentName, now)
+			}
+		}
 		if next == "ai" && prev != "ai" {
 			snap := s.Snapshot()
 			hasAI := slices.ContainsFunc(snap.Utterances, func(u Utterance) bool { return u.Role == "ai" })
 			if len(snap.Utterances) == 0 {
-				s.AppendUtterance(ConversationInput{
-					Role:    "ai",
-					Speaker: "AI",
-					Text:    "您好，这里是智能语音助手，请问有什么可以帮您？",
-				}, true, now)
-			} else if last := snap.Utterances[len(snap.Utterances)-1]; last.Role == "customer" && !hasAI {
-				go e.evaluateL1AndDispatch(m, s, last)
+				if greet := greetingForChannel(snap.ChannelKind); greet != "" {
+					s.AppendUtterance(ConversationInput{
+						Role:    "ai",
+						Speaker: "AI",
+						Text:    greet,
+					}, true, now)
+					if snap.ChannelID != "" {
+						e.postToWorkChannel(ctx, m, snap.ChannelID, "", greet, nil)
+					}
+				}
+			} else if last := snap.Utterances[len(snap.Utterances)-1]; last.Role != "ai" && (last.Role == "customer" || !hasAI) {
+				go e.evaluateL1AndDispatchOpts(m, s, last, replyOptions{allowSpeak: true})
 			}
 		}
 	case "task.cancelled":
@@ -115,22 +444,34 @@ func (e Engine) HandleInput(ctx context.Context, m platform.Member, s *Session, 
 	case "task.requested":
 		goal := cmp.Or(strings.TrimSpace(in.Goal), strings.TrimSpace(in.Text))
 		if goal != "" {
+			s.mu.Lock()
+			s.applyMetadataLocked(in)
+			s.mu.Unlock()
 			task, taskCtx := s.startTask(goal, "", "query", now)
-			go e.runL2TaskWithSeeds(taskCtx, m, s, task, nil, true)
+			go e.runL2TaskWithSeeds(taskCtx, m, s, task, slices.Clone(in.SeedRefs), replyOptions{
+				allowSpeak:        s.Controller() == "ai",
+				forceChannelReply: in.ForceReply,
+				threadRoot:        in.ThreadRoot,
+			})
 		}
 	case "task.confirm":
-		e.confirmTaskWrite(ctx, s, strings.TrimSpace(in.TaskID), true, now)
+		e.confirmTaskWrite(ctx, m, s, strings.TrimSpace(in.TaskID), true, now)
 	case "task.reject":
-		e.confirmTaskWrite(ctx, s, strings.TrimSpace(in.TaskID), false, now)
+		e.confirmTaskWrite(ctx, m, s, strings.TrimSpace(in.TaskID), false, now)
 	default:
 		u := s.AppendUtterance(in, true, now)
 		if u.Role != "ai" {
+			opts := replyOptions{
+				allowSpeak:        true,
+				forceChannelReply: in.ForceReply,
+				threadRoot:        in.ThreadRoot,
+			}
 			if isTrivialBackchannel(u.Text) {
-				if u.Role == "customer" && s.Controller() == "ai" && strings.TrimSpace(u.Text) != "" {
-					go e.emitAIDirectReply(m, s, u)
+				if (opts.forceChannelReply || (u.Role == "customer" && s.Controller() == "ai")) && strings.TrimSpace(u.Text) != "" {
+					go e.emitAIDirectReplyOpts(m, s, u, opts)
 				}
 			} else {
-				go e.evaluateL1AndDispatch(m, s, u)
+				go e.evaluateL1AndDispatchOpts(m, s, u, opts)
 			}
 		}
 	}
@@ -158,29 +499,40 @@ func (e Engine) buildHandoffBrief(s *Session) string {
 	return strings.Join(parts, " · ")
 }
 
-func (e Engine) evaluateL1AndDispatch(m platform.Member, s *Session, trigger Utterance) {
+func (e Engine) evaluateL1AndDispatchOpts(m platform.Member, s *Session, trigger Utterance, opts replyOptions) {
 	snap := s.Snapshot()
 	dec := e.classifyIntent(m, snap, trigger)
 	now := e.now()
 	switch dec.Decision {
 	case "transfer_human":
 		brief := e.buildHandoffBrief(s)
-		if snap.Controller == "ai" {
+		if trigger.Role == "customer" && snap.Controller == "ai" {
 			s.TransferControl("handoff", brief, now)
+			if e.Tools.Host != nil && strings.HasPrefix(snap.ChannelID, "WEB-") {
+				WebChatHubFor(e.Tools.Host.TenantID()).SyncControl(snap.ChannelID, "handoff", "", now)
+			}
+			reply := "好的，正在为您转接人工客服专员，请稍候。"
 			s.AppendUtterance(ConversationInput{
 				Role:    "ai",
 				Speaker: "AI",
-				Text:    "好的，正在为您转接人工客服专员，请稍候。",
+				Text:    reply,
 			}, true, now)
+			if snap.ChannelID != "" {
+				e.postToWorkChannel(context.Background(), m, snap.ChannelID, opts.threadRoot, reply, nil)
+			}
 		}
 	case "cancel_task":
 		s.CancelTask(dec.TaskID, now)
-		if trigger.Role == "customer" && s.Controller() == "ai" {
+		if opts.forceChannelReply || (trigger.Role == "customer" && s.Controller() == "ai") {
+			reply := "好的，已为您取消刚才的查询，请问还有其他需要帮您的吗？"
 			s.AppendUtterance(ConversationInput{
 				Role:    "ai",
 				Speaker: "AI",
-				Text:    "好的，已为您取消刚才的查询，请问还有其他需要帮您的吗？",
+				Text:    reply,
 			}, true, now)
+			if snap.ChannelID != "" {
+				e.postToWorkChannel(context.Background(), m, snap.ChannelID, opts.threadRoot, reply, nil)
+			}
 		}
 	case "update_task":
 		goal := cmp.Or(strings.TrimSpace(dec.Goal), trigger.Text)
@@ -193,7 +545,7 @@ func (e Engine) evaluateL1AndDispatch(m platform.Member, s *Session, trigger Utt
 			kind = "action"
 		}
 		task, taskCtx := s.startTask(goal, target, kind, now)
-		go e.runL2TaskWithSeeds(taskCtx, m, s, task, nil, true)
+		go e.runL2TaskWithSeeds(taskCtx, m, s, task, nil, opts)
 	case "new_task":
 		goal := cmp.Or(strings.TrimSpace(dec.Goal), trigger.Text)
 		kind := "query"
@@ -201,17 +553,25 @@ func (e Engine) evaluateL1AndDispatch(m platform.Member, s *Session, trigger Utt
 			kind = "action"
 		}
 		task, taskCtx := s.startTask(goal, "", kind, now)
-		go e.runL2TaskWithSeeds(taskCtx, m, s, task, nil, true)
+		go e.runL2TaskWithSeeds(taskCtx, m, s, task, nil, opts)
 	default:
-		if trigger.Role == "customer" && s.Controller() == "ai" {
-			e.emitAIDirectReply(m, s, trigger)
+		if opts.forceChannelReply || (trigger.Role == "customer" && s.Controller() == "ai") {
+			e.emitAIDirectReplyOpts(m, s, trigger, opts)
 		}
 	}
 }
 
-func (e Engine) emitAIDirectReply(m platform.Member, s *Session, trigger Utterance) {
+func (e Engine) emitAIDirectReplyOpts(m platform.Member, s *Session, trigger Utterance, opts replyOptions) {
 	snap := s.Snapshot()
-	if snap.Controller != "ai" {
+	if !opts.forceChannelReply && snap.Controller != "ai" {
+		return
+	}
+	if e.appModel() == "" {
+		msg := e.say("Choose a default model in AI configuration")
+		s.AppendUtterance(ConversationInput{Role: "ai", Speaker: "AI", Text: msg}, true, e.now())
+		if snap.ChannelID != "" && (opts.forceChannelReply || snap.Controller == "ai") {
+			e.postToWorkChannel(context.Background(), m, snap.ChannelID, opts.threadRoot, msg, nil)
+		}
 		return
 	}
 	var ctxBuf strings.Builder
@@ -224,23 +584,40 @@ func (e Engine) emitAIDirectReply(m platform.Member, s *Session, trigger Utteran
 	for _, u := range snap.Utterances[start:] {
 		fmt.Fprintf(&ctxBuf, "[%s] %s\n", u.Speaker, u.Text)
 	}
-	caller := protocol.WithAICaller(m, &protocol.AICaller{Kind: "assistant", Name: "conversation-router"})
+	if ctxBuf.Len() == 0 {
+		fmt.Fprintf(&ctxBuf, "[%s] %s\n", trigger.Speaker, trigger.Text)
+	}
+	sysPrompt := l1DirectVoicePrompt
+	if snap.ChannelKind == "messages" || snap.ChannelKind == "webchat" {
+		sysPrompt = l1DirectChatPrompt
+	}
+	caller := protocol.WithAICaller(m, &protocol.AICaller{
+		Kind:       "assistant",
+		Name:       "conversation-router",
+		Channel:    snap.ChannelID,
+		ThreadRoot: opts.threadRoot,
+	})
 	temp := 0.3
 	ans, refusal, failure := e.Runtime.Chat(caller, platform.ChatRequest{
 		Model:       "@conversation-router",
 		Temperature: &temp,
-		MaxTokens:   160,
+		MaxTokens:   200,
 		Messages: []platform.Message{
-			{Role: "system", Content: l1DirectReplyPrompt},
+			{Role: "system", Content: sysPrompt},
 			{Role: "user", Content: ctxBuf.String()},
 		},
 	}, protocol.AIStageRuntime, e.now())
-	spoken := "您好，我在听，请讲。"
+	reply := "您好，请问有什么可以帮您？"
 	if refusal == nil && failure == nil && strings.TrimSpace(ans.Content) != "" {
-		spoken = strings.TrimSpace(ans.Content)
+		reply = strings.TrimSpace(ans.Content)
+	} else if refusal != nil && opts.forceChannelReply {
+		reply = e.say(refusal.Message)
 	}
-	if s.Controller() == "ai" {
-		s.AppendUtterance(ConversationInput{Role: "ai", Speaker: "AI", Text: spoken}, true, e.now())
+	if opts.forceChannelReply || s.Controller() == "ai" {
+		s.AppendUtterance(ConversationInput{Role: "ai", Speaker: "AI", Text: reply}, true, e.now())
+		if snap.ChannelID != "" {
+			e.postToWorkChannel(context.Background(), m, snap.ChannelID, opts.threadRoot, reply, nil)
+		}
 	}
 }
 
@@ -259,7 +636,7 @@ func latestMutableTaskID(tasks []ConversationTask) string {
 func (e Engine) classifyIntent(m platform.Member, snap ConversationView, trigger Utterance) routerDecision {
 	text := strings.TrimSpace(trigger.Text)
 	lower := strings.ToLower(text)
-	if strings.Contains(lower, "\u8f6c\u4eba\u5de5") || strings.Contains(lower, "\u627e\u4eba\u5de5") || strings.Contains(lower, "human agent") {
+	if trigger.Role == "customer" && (strings.Contains(lower, "\u8f6c\u4eba\u5de5") || strings.Contains(lower, "\u627e\u4eba\u5de5") || strings.Contains(lower, "\u4eba\u5de5\u5ba2\u670d") || strings.Contains(lower, "human agent")) {
 		return routerDecision{Decision: "transfer_human", ReadOnly: true}
 	}
 
@@ -276,8 +653,8 @@ func (e Engine) classifyIntent(m platform.Member, snap ConversationView, trigger
 		}
 		fmt.Fprintf(&tasksBuf, "- id=%s status=%s goal=%s\n", t.ID, t.Status, t.Goal)
 	}
-	userMsg := fmt.Sprintf("Dialogue:\n%s\nActive/Recent Tasks:\n%s\nLatest Utterance: [%s] %s",
-		dialogueBuf.String(), tasksBuf.String(), trigger.Speaker, text)
+	userMsg := fmt.Sprintf("Dialogue:\n%s\nActive/Recent Tasks:\n%s\nLatest Utterance: (%s) [%s] %s",
+		dialogueBuf.String(), tasksBuf.String(), trigger.Role, trigger.Speaker, text)
 
 	caller := protocol.WithAICaller(m, &protocol.AICaller{Kind: "assistant", Name: "conversation-router"})
 	temp := 0.0
@@ -295,6 +672,9 @@ func (e Engine) classifyIntent(m platform.Member, snap ConversationView, trigger
 		raw := extractJSONObject(ans.Content)
 		var dec routerDecision
 		if json.Unmarshal([]byte(raw), &dec) == nil && dec.Decision != "" {
+			if dec.Decision == "transfer_human" && trigger.Role != "customer" {
+				dec.Decision = "none"
+			}
 			return dec
 		}
 	}
@@ -308,7 +688,7 @@ func heuristicFallbackDecision(snap ConversationView, trigger Utterance) routerD
 			return routerDecision{Decision: "cancel_task", TaskID: latestMutableTaskID(snap.Tasks), ReadOnly: true}
 		}
 	}
-	for _, updateCue := range []string{"\u4e0d\u5bf9", "\u4e0d\u662f\u8fd9", "\u6362\u4e00", "\u8865\u5145\u4e00\u4e0b", "\u53e6\u5916\u4e00"} {
+	for _, updateCue := range []string{"\u4e0d\u5bf9", "\u4e0d\u662f\u8fd9", "\u6362\u4e00", "\u8865\u5145\u4e0b", "\u8865\u5145\u4e00\u4e0b", "\u53e6\u5916\u4e00"} {
 		if strings.Contains(text, updateCue) {
 			if prevID := latestMutableTaskID(snap.Tasks); prevID != "" {
 				prevGoal := ""
@@ -321,7 +701,7 @@ func heuristicFallbackDecision(snap ConversationView, trigger Utterance) routerD
 			}
 		}
 	}
-	for _, bizCue := range []string{"\u67e5", "\u5355", "\u8ba2", "\u5ba2\u6237", "\u5e93\u5b58", "\u62a5\u4ef7", "\u4fdd\u4fee", "\u53d1\u8d27", "\u591a\u5c11", "\u72b6\u6001", "order", "status", "check", "find"} {
+	for _, bizCue := range []string{"\u67e5", "\u5355", "\u8ba2", "\u5ba2\u6237", "\u5e93\u5b58", "\u62a5\u4ef7", "\u4fdd\u4fee", "\u53d1\u8d27", "\u591a\u5c11", "\u72b6\u6001", "\u6539", "\u66f4\u65b0", "\u521b\u5efa", "order", "status", "check", "find", "update", "create"} {
 		if strings.Contains(strings.ToLower(text), bizCue) {
 			return routerDecision{Decision: "new_task", Goal: text, ReadOnly: true}
 		}
@@ -329,15 +709,30 @@ func heuristicFallbackDecision(snap ConversationView, trigger Utterance) routerD
 	return routerDecision{Decision: "none", ReadOnly: true}
 }
 
-func (e Engine) runL2TaskWithSeeds(ctx context.Context, m platform.Member, s *Session, task ConversationTask, seedRefs []string, allowSpeak bool) {
+func (e Engine) runL2TaskWithSeeds(ctx context.Context, m platform.Member, s *Session, task ConversationTask, seedRefs []string, opts replyOptions) {
 	if ctx.Err() != nil || e.Tools.Host == nil {
 		return
 	}
 	snap := s.Snapshot()
+	if e.appModel() == "" {
+		msg := e.say("Choose a default model in AI configuration")
+		s.failTask(task.ID, task.Epoch, msg, e.now())
+		if snap.ChannelID != "" && task.Kind != "hydrate" && (opts.forceChannelReply || snap.Controller == "ai") {
+			s.AppendUtterance(ConversationInput{Role: "ai", Speaker: "AI", Text: msg}, true, e.now())
+			e.postToWorkChannel(context.Background(), m, snap.ChannelID, opts.threadRoot, msg, nil)
+		}
+		return
+	}
 	if !s.reportProgress(task.ID, task.Epoch, "Preparing workspace tools…", e.now()) {
 		return
 	}
-	caller := protocol.WithAICaller(m, &protocol.AICaller{Kind: "assistant", Name: "conversation-agent", Run: snap.ID})
+	caller := protocol.WithAICaller(m, &protocol.AICaller{
+		Kind:       "assistant",
+		Name:       "conversation-agent",
+		Run:        snap.ID,
+		Channel:    snap.ChannelID,
+		ThreadRoot: opts.threadRoot,
+	})
 	toolList := e.Tools.List(caller)
 	byName := map[string]map[string]any{}
 	queryTools := []platform.Tool{}
@@ -363,8 +758,9 @@ func (e Engine) runL2TaskWithSeeds(ctx context.Context, m platform.Member, s *Se
 	for _, u := range snap.Utterances[uStart:] {
 		fmt.Fprintf(&contextBuf, "[%s] %s\n", u.Speaker, u.Text)
 	}
-	cpLabel := cmp.Or(snap.Counterparty, "unverified")
-	sysPrompt := fmt.Sprintf(l2AgentPrompt, snap.Controller, cpLabel, e.now().Format(time.DateOnly))
+	cpLabel := cmp.Or(snap.Counterparty, "workspace")
+	chKind := cmp.Or(snap.ChannelKind, "voice")
+	sysPrompt := fmt.Sprintf(l2AgentPrompt, chKind, snap.Controller, cpLabel, e.now().Format(time.DateOnly))
 	userContent := fmt.Sprintf("Recent dialogue:\n%s\nTask goal: %s", contextBuf.String(), task.Goal)
 	if len(seedRefs) > 0 {
 		userContent += "\nKnown matched references: " + strings.Join(seedRefs, ", ")
@@ -406,7 +802,11 @@ func (e Engine) runL2TaskWithSeeds(ctx context.Context, m platform.Member, s *Se
 			return
 		}
 		if refusal != nil {
-			s.failTask(task.ID, task.Epoch, refusal.Message, e.now())
+			msg := e.say(refusal.Message)
+			s.failTask(task.ID, task.Epoch, msg, e.now())
+			if snap.ChannelID != "" && task.Kind != "hydrate" && opts.forceChannelReply {
+				e.postToWorkChannel(context.Background(), m, snap.ChannelID, opts.threadRoot, msg, nil)
+			}
 			return
 		}
 		if failure != nil {
@@ -416,8 +816,16 @@ func (e Engine) runL2TaskWithSeeds(ctx context.Context, m platform.Member, s *Se
 		messages = append(messages, platform.Message{Role: "assistant", Content: ans.Content, ToolCalls: ans.ToolCalls})
 		if len(ans.ToolCalls) == 0 {
 			doneTask, controller, ok := s.completeTask(task.ID, task.Epoch, ans.Content, collectedFacts, collectedRefs, e.now())
-			if ok && allowSpeak && controller == "ai" && strings.TrimSpace(doneTask.Summary) != "" {
-				e.emitAISpokenReply(caller, s, doneTask)
+			if ok && strings.TrimSpace(doneTask.Summary) != "" {
+				if snap.ChannelID != "" {
+					if opts.forceChannelReply || (opts.allowSpeak && controller == "ai") {
+						replyText := strings.TrimSpace(doneTask.Summary)
+						s.AppendUtterance(ConversationInput{Role: "ai", Speaker: "AI", Text: replyText}, true, e.now())
+						e.postToWorkChannel(context.Background(), m, snap.ChannelID, opts.threadRoot, replyText, doneTask.Refs)
+					}
+				} else if opts.allowSpeak && controller == "ai" {
+					e.emitAISpokenReply(caller, s, doneTask)
+				}
 			}
 			return
 		}
@@ -441,7 +849,16 @@ func (e Engine) runL2TaskWithSeeds(ctx context.Context, m platform.Member, s *Se
 			if !readOnly {
 				write := buildWritePreview(tc, spec, args)
 				summary := cmp.Or(strings.TrimSpace(ans.Content), write.Title)
-				s.holdTaskWrite(task.ID, task.Epoch, summary, collectedRefs, write, tc, caller, e.now())
+				if s.holdTaskWrite(task.ID, task.Epoch, summary, collectedRefs, write, tc, caller, e.now()) {
+					if snap.ChannelID != "" && (opts.forceChannelReply || s.Controller() == "ai") {
+						notice := summary
+						if snap.ChannelKind == "webchat" {
+							notice = "已为您登记该业务请求，正在提交客服专员审核确认。"
+						}
+						s.AppendUtterance(ConversationInput{Role: "ai", Speaker: "AI", Text: notice}, true, e.now())
+						e.postToWorkChannel(context.Background(), m, snap.ChannelID, opts.threadRoot, notice, collectedRefs)
+					}
+				}
 				return
 			}
 			title, _ := spec["title"].(string)
@@ -489,7 +906,7 @@ func (e Engine) emitAISpokenReply(caller platform.Member, s *Session, done Conve
 	}
 }
 
-func (e Engine) confirmTaskWrite(ctx context.Context, s *Session, taskID string, approve bool, now time.Time) {
+func (e Engine) confirmTaskWrite(ctx context.Context, actor platform.Member, s *Session, taskID string, approve bool, now time.Time) {
 	s.mu.Lock()
 	idx := slices.IndexFunc(s.view.Tasks, func(t ConversationTask) bool { return t.ID == taskID })
 	if idx < 0 {
@@ -507,16 +924,23 @@ func (e Engine) confirmTaskWrite(ctx context.Context, s *Session, taskID string,
 		s.mu.Unlock()
 		return
 	}
+	chKind := s.view.ChannelKind
+	chID := s.view.ChannelID
+	threadRoot := s.view.ThreadRoot
 	s.mu.Unlock()
 
 	var args map[string]any
 	_ = json.Unmarshal(prop.call.Arguments, &args)
 	res := e.Tools.Call(ctx, "", prop.member, prop.call.Name, args)
 	conf := &TaskConfirmation{}
+	var targetRefs []string
 	if structured, ok := res["structuredContent"].(map[string]any); ok {
 		conf.Status, _ = structured["status"].(string)
 		conf.ChangeID, _ = structured["changeId"].(string)
 		conf.Link, _ = structured["link"].(string)
+		for _, ref := range extractRefsFromStructured(structured) {
+			targetRefs = appendUniqueRef(targetRefs, ref)
+		}
 	} else {
 		conf.Status = "failed"
 		if content, ok := res["content"].([]map[string]any); ok && len(content) > 0 {
@@ -525,23 +949,33 @@ func (e Engine) confirmTaskWrite(ctx context.Context, s *Session, taskID string,
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	idx = slices.IndexFunc(s.view.Tasks, func(t ConversationTask) bool { return t.ID == taskID })
-	if idx < 0 {
-		return
+	if idx >= 0 {
+		t := &s.view.Tasks[idx]
+		t.PendingWrite = nil
+		t.Confirmation = conf
+		for _, ref := range targetRefs {
+			t.Refs = appendUniqueRef(t.Refs, ref)
+		}
+		if conf.Error != "" {
+			t.Status = "failed"
+			t.Summary = conf.Error
+		} else {
+			t.Status = "done"
+		}
+		t.UpdatedAt = now
+		cp := *t
+		s.emitLocked(ConversationEvent{Type: "task.result", Task: &cp}, now)
 	}
-	t := &s.view.Tasks[idx]
-	t.PendingWrite = nil
-	t.Confirmation = conf
-	if conf.Error != "" {
-		t.Status = "failed"
-		t.Summary = conf.Error
-	} else {
-		t.Status = "done"
+	s.mu.Unlock()
+
+	if conf.Error == "" && chID != "" {
+		receipt := fmt.Sprintf("已确认并完成变更：%s", cmp.Or(prop.title, prop.call.Name))
+		if chKind == "webchat" {
+			receipt = fmt.Sprintf("您的业务请求（%s）已确认并办理完成。", cmp.Or(prop.title, prop.call.Name))
+		}
+		e.postToWorkChannel(ctx, actor, chID, threadRoot, receipt, targetRefs)
 	}
-	t.UpdatedAt = now
-	cp := *t
-	s.emitLocked(ConversationEvent{Type: "task.result", Task: &cp}, now)
 }
 
 func specToChatTool(spec map[string]any) platform.Tool {

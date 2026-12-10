@@ -1,13 +1,29 @@
 package host
 
 import (
+	"cmp"
+	"context"
 	"net/http"
 	"platformserver/kernel/protocol"
 	transport "platformserver/kernel/transport"
 	"platformserver/platform"
 	"platformserver/services/ai/conversation"
 	"platformserver/services/ai/gateway"
+	"strings"
+	"time"
 )
+
+func (t *Tenant) conversationEngine(now func() time.Time, m platform.Member, r *http.Request) conversation.Engine {
+	return conversation.Engine{Runtime: t.gatewayRuntime(), Tools: gateway.Tools{Host: t, Now: now}, Now: now,
+		Say: func(k string) string {
+			l, _ := recordRead(t, context.Background(), func(t *Tenant) (string, *platform.Error) { return t.Language(m, r), nil })
+			return t.i18n.Say(l, k)
+		},
+		DisplayName: func(id string) string {
+			n, _ := recordRead(t, context.Background(), func(t *Tenant) (string, *platform.Error) { return t.IdentityProfile.MemberDisplayName(id), nil })
+			return n
+		}}
+}
 
 func (h *Host) routesAI(rt *routes) {
 	say := func(t *Tenant, m platform.Member, r *http.Request) func(string) string {
@@ -16,7 +32,6 @@ func (h *Host) routesAI(rt *routes) {
 	said := func(t *Tenant, m platform.Member, r *http.Request) func(*platform.Error) *platform.Error {
 		return func(e *platform.Error) *platform.Error { return t.i18n.Said(e, t.Language(m, r)) }
 	}
-	replyErr := func(w http.ResponseWriter, err *platform.Error) { Reply(w, nil, err) }
 	rt.handle(transport.Route{Pattern: "GET /v1/ai/training/export", Summary: "Export a fixed currently qualified SFT or DPO dataset without external calls", Answer: protocol.AITrainingExport{}, Query: []transport.Param{{Name: "format", Description: "sft or dpo"}}}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
 		gateway.ServeTrainingExport(w, r, func() (protocol.AITrainingExport, *platform.Error) {
 			return recordRead(t, r.Context(), func(t *Tenant) (protocol.AITrainingExport, *platform.Error) {
@@ -24,7 +39,7 @@ func (h *Host) routesAI(rt *routes) {
 			})
 		}, func(id string, b []byte) error {
 			return t.files().Put(r.Context(), "training/"+t.ID+"/"+id+".json", b, "application/json")
-		}, say(t, m, r), replyErr, WriteJSON)
+		}, say(t, m, r), func(w http.ResponseWriter, e *platform.Error) { Reply(w, nil, e) }, WriteJSON)
 	})
 	rt.handle(transport.Route{Pattern: "GET /v1/ai/knowledge-index", Summary: "Original knowledge vector index preparation and current retrieval mode", Answer: protocol.KnowledgeIndexStatus{}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) (protocol.KnowledgeIndexStatus, *platform.Error) {
 		status, err := t.KnowledgeIndexStatus(r.Context(), m)
@@ -36,47 +51,43 @@ func (h *Host) routesAI(rt *routes) {
 		selection.Localize(say(t, m, r))
 		return selection, err
 	}))
-	rt.handle(transport.Route{Pattern: "POST /v1/ai/chat", Summary: "Call an authorized model in the endpoint execution stage; the call is metered", Body: platform.ChatRequest{}, Answer: platform.ChatAnswer{}}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
-		gateway.ServeChatCall(w, r, chatMaxBytes, say(t, m, r), said(t, m, r), replyErr, WriteJSON, func(req platform.ChatRequest, d ...func(string)) (platform.ChatAnswer, *platform.Error, *platform.AIError) {
-			return t.Chat(m, req, h.Now(), d...)
-		})
-	})
-	rt.handle(transport.Route{Pattern: "POST /v1/build/ai/chat", Summary: "Call an authorized model in the design execution stage; the call is metered", Body: platform.ChatRequest{}, Answer: platform.ChatAnswer{}}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
-		gateway.ServeChatCall(w, r, chatMaxBytes, say(t, m, r), said(t, m, r), replyErr, WriteJSON, func(req platform.ChatRequest, d ...func(string)) (platform.ChatAnswer, *platform.Error, *platform.AIError) {
-			return t.DesignChat(m, req, h.Now(), d...)
-		})
-	})
 	rt.handle(transport.Route{Pattern: "POST /v1/ai/assistant", Summary: "One assistant turn: the model answers with the caller's tools; reads run, a write comes back to confirm", Body: gateway.AssistantTurn{}, Answer: gateway.AssistantReply{}}, transport.Bounded(chatMaxBytes, "The conversation could not be read", func(r *http.Request, m platform.Member, t *Tenant, turn gateway.AssistantTurn) (gateway.AssistantReply, *platform.Error) {
 		return (gateway.Assistant{Runtime: t.gatewayRuntime(), Tools: gateway.Tools{Host: t, Now: h.Now}, Say: say(t, m, r), Said: func(e *platform.Error) string { return said(t, m, r)(e).Message }}).Turn(r.Context(), m, turn)
 	}))
-	rt.handle(transport.Route{Pattern: "GET /v1/ai/providers/{id}/models", Summary: "A provider's catalog of models", Answer: []protocol.CatalogModel{}, Query: []transport.Param{{Name: "refresh", Description: "true reads the catalog from the provider again"}}}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
-		models, err, failure := t.ProviderModels(m, r.PathValue("id"), r.URL.Query().Get("refresh") == "true")
-		gateway.ServeProviderModels(w, models, err, failure, say(t, m, r), replyErr, WriteJSON)
-	})
-	rt.handle(transport.Route{Pattern: "GET /v1/ai/routing", Summary: "Resolved L0-L3 tiered model routing matrix, enforced policies and provider health", Answer: protocol.AIRoutingMatrix{}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) (protocol.AIRoutingMatrix, *platform.Error) {
-		return t.gatewayRuntime().RoutingMatrix(h.Now(), say(t, m, r)), nil
-	}))
-	rt.handle(transport.Route{Pattern: "GET /v1/ai/voice-config", Summary: "Resolved voice transcription, speech synthesis and call summary model settings", Answer: gateway.VoiceConfig{}}, transport.Answering(func(_ *http.Request, _ platform.Member, t *Tenant) (gateway.VoiceConfig, *platform.Error) {
-		return t.gatewayRuntime().VoiceConfig(), nil
-	}))
-	rt.handle(transport.Route{Pattern: "POST /v1/ai/transcribe", Summary: "Transcribe audio through an enabled voice model; the call is metered"}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
-		t.gatewayRuntime().ServeTranscribe(w, r, m, h.Now(), say(t, m, r), said(t, m, r), replyErr, WriteJSON)
-	})
-	rt.handle(transport.Route{Pattern: "POST /v1/ai/speak", Summary: "Synthesize spoken audio through an enabled L0 TTS model; the call is metered", Body: gateway.SpeakRequest{}}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
-		t.gatewayRuntime().ServeSpeak(w, r, m, h.Now(), say(t, m, r), said(t, m, r), replyErr, WriteJSON)
-	})
-	rt.handle(transport.Route{Pattern: "GET /v1/ai/conversations/{id}", Summary: "Read live conversation runtime snapshot", Answer: conversation.ConversationView{}}, func(w http.ResponseWriter, r *http.Request, _ platform.Member, t *Tenant) {
-		conversation.ServeRead(w, t.ID, r.PathValue("id"), h.Now(), WriteJSON)
-	})
-	rt.handle(transport.Route{Pattern: "GET /v1/ai/conversations/{id}/events", Summary: "Subscribe to bidirectional real-time conversation events"}, func(w http.ResponseWriter, r *http.Request, _ platform.Member, t *Tenant) {
-		conversation.ServeStream(w, r, t.ID, r.PathValue("id"), h.Now())
-	})
-	rt.handle(transport.Route{Pattern: "POST /v1/ai/conversations/{id}/events", Summary: "Dispatch utterance, task command or controller handoff into a live conversation", Body: conversation.ConversationInput{}, Answer: conversation.ConversationView{}}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
-		conversation.ServeInput(w, r, t.ID, r.PathValue("id"), m, conversation.Engine{Runtime: t.gatewayRuntime(), Tools: gateway.Tools{Host: t, Now: h.Now}, Now: h.Now, Say: say(t, m, r)}, replyErr, WriteJSON)
-	})
-	rt.handle(transport.Route{Pattern: "GET /v1/ai/vendors", Summary: "The vendors a provider may be", Answer: []protocol.AIVendor{}}, func(w http.ResponseWriter, _ *http.Request, _ platform.Member, _ *Tenant) {
-		WriteJSON(w, http.StatusOK, protocol.AIVendors)
-	})
+	conversation.RegisterRuntimeRoutes(func(p, s string, b, a any, q [][2]string, fn func(http.ResponseWriter, *http.Request, platform.Member, conversation.TenantRuntime)) {
+		rt.handle(transport.Route{Pattern: p, Summary: s, Body: b, Answer: a, Query: transport.Params(q)}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
+			fn(w, r, m, conversation.TenantRuntime{
+				TenantID: t.ID, Gateway: t.gatewayRuntime(), Tools: gateway.Tools{Host: t, Now: h.Now}, Engine: t.conversationEngine(h.Now, m, r), Say: say(t, m, r), Said: said(t, m, r),
+				Chat: func(req platform.ChatRequest, d ...func(string)) (platform.ChatAnswer, *platform.Error, *platform.AIError) {
+					return t.Chat(m, req, h.Now(), d...)
+				},
+				DesignChat: func(req platform.ChatRequest, d ...func(string)) (platform.ChatAnswer, *platform.Error, *platform.AIError) {
+					return t.DesignChat(m, req, h.Now(), d...)
+				},
+				ProviderModels: func(id string, ref bool) ([]protocol.CatalogModel, *platform.Error, *platform.AIError) {
+					return t.ProviderModels(m, id, ref)
+				},
+			})
+		})
+	}, func(p, s string, b, a any, fn http.HandlerFunc) {
+		rt.public(transport.Route{Pattern: p, Summary: s, Body: b, Answer: a}, fn)
+	}, conversation.RuntimeRouteDeps{MaxBytes: chatMaxBytes, Now: h.Now, ReplyErr: func(w http.ResponseWriter, e *platform.Error) { Reply(w, nil, e) }, WriteJSON: WriteJSON, WebChat: func(w http.ResponseWriter, r *http.Request, hint string) (string, platform.Member, conversation.Engine, bool) {
+		tid := cmp.Or(strings.TrimSpace(hint), strings.TrimSpace(r.Header.Get(TenantHeader)), strings.TrimSpace(r.URL.Query().Get("tenant")))
+		t := h.tenantByID(tid)
+		if t == nil && tid == "" && len(h.currentTenants()) > 0 {
+			t = h.currentTenants()[0]
+		}
+		if t == nil || transport.Unavailable(w, r, t.quarantined(), t.console.State()) {
+			if t == nil {
+				http.NotFound(w, r)
+			}
+			return "", platform.Member{}, conversation.Engine{}, false
+		}
+		op, _ := recordRead(t, r.Context(), func(t *Tenant) (platform.Member, *platform.Error) {
+			return conversation.ResolveOperator(t.IdentityProfile.MessageDirectory(h.Now()), t.Member, t.ID), nil
+		})
+		return t.ID, op, t.conversationEngine(h.Now, op, r), true
+	}})
 	rt.handle(transport.Route{Pattern: "GET /v1/capabilities/calls/ai/{id}", Summary: "Read the original typed AI call result after member and source checks", Answer: platform.OperationResult{}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) (platform.OperationResult, *platform.Error) {
 		return t.ReadCapabilityAI(r.Context(), m, r.PathValue("id"), h.Now())
 	}))

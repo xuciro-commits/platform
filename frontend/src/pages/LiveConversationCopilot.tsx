@@ -2,6 +2,7 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
+import { Link } from "@astryxdesign/core/Link";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Spinner } from "@astryxdesign/core/Spinner";
@@ -50,27 +51,32 @@ function formatChangeValue(value: unknown): string {
 
 export function LiveConversationCopilot({
   sessionId,
+  channelKind = "voice",
   counterparty,
   entities,
   actions,
   allowDialogueInput = false,
   stacked = false,
+  onPeekRecord,
 }: {
   sessionId: string;
+  channelKind?: "voice" | "messages" | "webchat";
   counterparty?: string;
   entities: Api.EntityInfo[];
   actions: Api.Action[];
   allowDialogueInput?: boolean;
   stacked?: boolean;
+  onPeekRecord?: (type: string, id: string, name?: string) => void;
 }) {
-  const captions = useVoiceCaptions(allowDialogueInput ? "" : sessionId);
+  const isTextChannel = channelKind === "messages" || channelKind === "webchat";
+  const captions = useVoiceCaptions(allowDialogueInput || isTextChannel ? "" : sessionId);
   const runtime = useConversationRuntime(sessionId);
   const [prompt, setPrompt] = useState("");
   const [inputMode, setInputMode] = useState<"utterance" | "copilot">(allowDialogueInput ? "utterance" : "copilot");
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState("");
 
-  const controller = runtime.conversation?.controller ?? "human";
+  const controller = runtime.conversation?.controller ?? (channelKind === "webchat" ? "ai" : "human");
   const tasks = useMemo(
     () => (runtime.conversation?.tasks ?? []).filter((entry) => entry.status !== "cancelled").slice(-4).reverse(),
     [runtime.conversation?.tasks],
@@ -99,14 +105,24 @@ export function LiveConversationCopilot({
       return;
     }
     hydratedRef.current = `${sessionId}:${clean}`;
-    void runtime.dispatch({ type: "session.hydrate", counterparty: clean }).catch(() => undefined);
-  }, [counterparty, runtime, sessionId]);
+    void runtime.dispatch({
+      type: "session.hydrate",
+      channelKind,
+      channelId: isTextChannel ? sessionId : undefined,
+      counterparty: clean,
+    }).catch(() => undefined);
+  }, [channelKind, counterparty, isTextChannel, runtime, sessionId]);
 
   const act = async (input: Api.ConversationInput) => {
     setSending(true);
     setFailure("");
     try {
-      await runtime.dispatch({ ...input, counterparty });
+      await runtime.dispatch({
+        ...input,
+        channelKind,
+        channelId: isTextChannel ? sessionId : input.channelId,
+        counterparty,
+      });
     } catch (problem) {
       setFailure(reasonOf(problem));
     } finally {
@@ -150,13 +166,31 @@ export function LiveConversationCopilot({
           <SegmentedControl
             size="sm"
             label={t("Dialogue control")}
-            value={controller}
+            value={controller === "handoff" ? "human" : controller}
             onChange={(target) => void act({ type: "control.transfer", targetController: target })}
           >
             <SegmentedControlItem value="human" label={t("Human · AI copilot")} />
-            <SegmentedControlItem value="ai" label={t("AI speaker")} />
+            <SegmentedControlItem value="ai" label={isTextChannel ? t("AI auto-reply") : t("AI speaker")} />
           </SegmentedControl>
         </HStack>
+
+        {controller === "handoff" && (
+          <VStack gap={2}>
+            <Banner
+              status="warning"
+              title={t("Handoff requested")}
+              description={t("Reply directly in the conversation or switch control to take over seamlessly.")}
+            />
+            <HStack hAlign="end">
+              <Button
+                size="sm"
+                variant="primary"
+                label={t("Take over conversation")}
+                onClick={() => void act({ type: "control.transfer", targetController: "human" })}
+              />
+            </HStack>
+          </VStack>
+        )}
 
         {runtime.conversation?.handoffBrief && (
           <Banner
@@ -186,7 +220,9 @@ export function LiveConversationCopilot({
             <VStack gap={1.5} xstyle={styles.feedBox}>
               {recentCaptions.length === 0 && utterances.length === 0 ? (
                 <Text type="supporting" color="secondary">
-                  {t("Listening on both audio channels; relevant records will appear automatically.")}
+                  {isTextChannel
+                    ? t("Listening to conversation messages; relevant records and actions appear automatically.")
+                    : t("Listening on both audio channels; relevant records will appear automatically.")}
                 </Text>
               ) : recentCaptions.length > 0 ? (
                 recentCaptions.map((entry) => (
@@ -200,10 +236,14 @@ export function LiveConversationCopilot({
                 utterances.slice(-10).map((u) => (
                   <HStack key={u.seq} gap={1.5} vAlign="center" hAlign="between">
                     <HStack gap={1.5} vAlign="start">
-                      <Token size="sm" color={u.role === "ai" ? "blue" : undefined} label={u.speaker} />
+                      <Token
+                        size="sm"
+                        color={u.role === "ai" ? "purple" : u.role === "customer" ? "blue" : undefined}
+                        label={u.speaker}
+                      />
                       <Text type="body">{u.text}</Text>
                     </HStack>
-                    {u.role === "ai" && !u.interrupted && u.text.length > 6 && (
+                    {!isTextChannel && u.role === "ai" && !u.interrupted && u.text.length > 6 && (
                       <Button
                         size="sm"
                         variant="ghost"
@@ -281,6 +321,19 @@ export function LiveConversationCopilot({
                       </HStack>
                       {task.progress && <Text type="supporting" color="secondary">{task.progress}</Text>}
                       {task.summary && <Text type="body">{task.summary}</Text>}
+                      {task.confirmation && !task.confirmation.error && task.confirmation.changeId && (
+                        <Banner
+                          status="success"
+                          title={t("Change applied")}
+                          description={
+                            task.confirmation.link ? (
+                              <Link href={task.confirmation.link}>{task.confirmation.changeId}</Link>
+                            ) : (
+                              task.confirmation.changeId
+                            )
+                          }
+                        />
+                      )}
                       {task.pendingWrite && (
                         <Card padding={2}>
                           <VStack gap={2}>
@@ -320,7 +373,7 @@ export function LiveConversationCopilot({
                   </Card>
                 ))}
                 {allRefs.map((ref) => (
-                  <ObjectCard key={ref} reference={ref} entities={entities} actions={actions} />
+                  <ObjectCard key={ref} reference={ref} entities={entities} actions={actions} onPeek={onPeekRecord} />
                 ))}
               </VStack>
             )}

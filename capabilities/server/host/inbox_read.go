@@ -69,27 +69,11 @@ func (h *Host) routesInbox(rt *routes) {
 			return work.InboxRecords{Records: page.Records, Total: page.Total}, err
 		}}).Page(r.URL.Query())
 	}))
-	rt.recordRead(transport.Route{Pattern: "GET /v1/messages/summary", Summary: "Unread channel, direct and mention counts", Answer: protocol.MessagesSummaryView{}}, transport.Answering(func(_ *http.Request, m platform.Member, t *Tenant) (protocol.MessagesSummaryView, *platform.Error) {
-		return t.authedMessages(m, h.Now()).SummaryRead()
-	}))
-	rt.recordRead(transport.Route{Pattern: "GET /v1/messages/sidebar", Summary: "Authorized channels, direct conversations and self notes", Answer: protocol.MessagesSidebarView{}}, transport.Answering(func(_ *http.Request, m platform.Member, t *Tenant) (protocol.MessagesSidebarView, *platform.Error) {
-		return t.authedMessages(m, h.Now()).SidebarRead()
-	}))
-	rt.recordRead(transport.Route{Pattern: "GET /v1/messages/stream", Summary: "Paginated messages, polls and typing indicators", Answer: protocol.MessageStreamView{}, Query: []transport.Param{{Name: "channel", Description: "Channel ID"}, {Name: "thread", Description: "Thread root ID"}, {Name: "before", Description: "Cursor seq"}, {Name: "after", Description: "Cursor seq"}, {Name: "limit", Description: "1-200"}}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) (protocol.MessageStreamView, *platform.Error) {
-		return t.authedMessages(m, h.Now()).StreamRead(r.URL.Query())
-	}))
-	rt.recordRead(transport.Route{Pattern: "GET /v1/messages/feed", Summary: "Aggregated unreads or active threads", Answer: protocol.MessageFeedPage{}, Query: []transport.Param{{Name: "tab", Description: "unreads or threads"}, {Name: "cursor", Description: "Opaque cursor"}, {Name: "limit", Description: "1-100"}}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) (protocol.MessageFeedPage, *platform.Error) {
-		return t.authedMessages(m, h.Now()).FeedRead(r.URL.Query())
-	}))
-	rt.recordRead(transport.Route{Pattern: "POST /v1/messages/object-cards", Summary: "Resolve live business object cards per viewer authorization", Body: work.ObjectCardsRequest{}, Answer: protocol.ObjectCardsAnswer{}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) (protocol.ObjectCardsAnswer, *platform.Error) {
-		return t.authedMessages(m, h.Now()).ObjectCardsReq(r)
-	}))
-	rt.recordRead(transport.Route{Pattern: "GET /v1/messages/search", Summary: "Search messages across readable channels", Answer: []protocol.MessageSearchHit{}, Query: []transport.Param{{Name: "q", Description: "Query"}, {Name: "channel", Description: "Channel ID"}, {Name: "files", Description: "1 for files"}}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) ([]protocol.MessageSearchHit, *platform.Error) {
-		return t.authedMessages(m, h.Now()).SearchRead(r.URL.Query())
-	}))
-	rt.recordRead(transport.Route{Pattern: "POST /v1/messages/ephemeral", Summary: "Publish non-journaled typing or viewing signal", Body: work.EphemeralRequest{}, Answer: map[string]bool{}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) (map[string]bool, *platform.Error) {
-		return t.authedMessages(m, h.Now()).EphemeralReq(r)
-	}))
+	work.RegisterMessageRoutes(func(p, s string, b, a any, q [][2]string, fn func(*http.Request, work.AuthedMessages) (any, *platform.Error)) {
+		rt.recordRead(transport.Route{Pattern: p, Summary: s, Body: b, Answer: a, Query: transport.Params(q)}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) (any, *platform.Error) {
+			return fn(r, t.authedMessages(m, h.Now()))
+		}))
+	})
 	rt.handle(transport.Route{Pattern: "/v1/voice/", Summary: "My phone lines, pairing and device credentials"}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
 		work.VoiceHTTP(w, r, t.ID, m.ID, m.Roles["platform"] == "admin")
 	})

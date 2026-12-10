@@ -21,6 +21,14 @@ type Route struct {
 
 type Param struct{ Name, Description string }
 
+func Params(q [][2]string) []Param {
+	var out []Param
+	for _, pair := range q {
+		out = append(out, Param{Name: pair[0], Description: pair[1]})
+	}
+	return out
+}
+
 func OpenAPI(routes []Route, retained []reflect.Type, refusal reflect.Type, entities []platform.RecordTypeInfo, actions []platform.Action) map[string]any {
 	s := newSchemas()
 	for _, typ := range retained {

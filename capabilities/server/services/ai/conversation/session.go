@@ -17,6 +17,7 @@ const (
 	maxSessionsPerTenant = 256
 	maxUtterancesKept    = 200
 	maxTasksKept         = 40
+	maxIngestedIDsKept   = 256
 	sessionRetention     = 24 * time.Hour
 )
 
@@ -58,6 +59,8 @@ type ConversationTask struct {
 type ConversationView struct {
 	ID           string             `json:"id"`
 	ChannelKind  string             `json:"channelKind"`
+	ChannelID    string             `json:"channelId,omitempty"`
+	ThreadRoot   string             `json:"threadRoot,omitempty"`
 	SubjectRef   string             `json:"subjectRef,omitempty"`
 	Controller   string             `json:"controller"`
 	HumanMember  string             `json:"humanMember,omitempty"`
@@ -86,6 +89,10 @@ type ConversationEvent struct {
 type ConversationInput struct {
 	Type             string   `json:"type"`
 	ChannelKind      string   `json:"channelKind,omitempty"`
+	ChannelID        string   `json:"channelId,omitempty"`
+	ThreadRoot       string   `json:"threadRoot,omitempty"`
+	MessageID        string   `json:"messageId,omitempty"`
+	ForceReply       bool     `json:"forceReply,omitempty"`
 	SubjectRef       string   `json:"subjectRef,omitempty"`
 	Counterparty     string   `json:"counterparty,omitempty"`
 	HumanMember      string   `json:"humanMember,omitempty"`
@@ -103,21 +110,25 @@ type ConversationInput struct {
 type heldProposal struct {
 	call   platform.ToolCall
 	member platform.Member
+	title  string
 }
 
 type Session struct {
 	mu           sync.Mutex
+	tenant       string
 	view         ConversationView
 	eventSeq     int64
 	utteranceSeq int
 	cancels      map[string]context.CancelFunc
 	superseded   map[string]bool
 	proposals    map[string]heldProposal
+	ingested     []string
 	subs         map[chan ConversationEvent]struct{}
 }
 
 type Hub struct {
 	mu       sync.Mutex
+	tenant   string
 	sessions map[string]*Session
 	order    []string
 }
@@ -135,7 +146,7 @@ func HubFor(tenant string) *Hub {
 	}
 	h := tenantHubs.byID[tenant]
 	if h == nil {
-		h = &Hub{sessions: map[string]*Session{}}
+		h = &Hub{tenant: tenant, sessions: map[string]*Session{}}
 		tenantHubs.byID[tenant] = h
 	}
 	return h
@@ -147,18 +158,42 @@ func randomID(prefix string) string {
 	return prefix + "-" + base64.RawURLEncoding.EncodeToString(b)
 }
 
+func inferChannelBinding(id string) (string, string) {
+	if strings.HasPrefix(id, "WEB-") {
+		return "webchat", id
+	}
+	if strings.HasPrefix(id, "CH-") || strings.HasPrefix(id, "DM-") || strings.HasPrefix(id, "GDM-") {
+		return "messages", id
+	}
+	return "voice", ""
+}
+
+func (h *Hub) Get(id string) *Session {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.sessions[strings.TrimSpace(id)]
+}
+
 func (h *Hub) GetOrCreate(id string, now time.Time) *Session {
+	id = strings.TrimSpace(id)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if s, ok := h.sessions[id]; ok {
 		return s
 	}
 	h.pruneLocked(now)
+	kind, chID := inferChannelBinding(id)
+	controller := "human"
+	if kind == "webchat" {
+		controller = "ai"
+	}
 	s := &Session{
+		tenant: h.tenant,
 		view: ConversationView{
 			ID:          id,
-			ChannelKind: "voice",
-			Controller:  "human",
+			ChannelKind: kind,
+			ChannelID:   chID,
+			Controller:  controller,
 			Utterances:  []Utterance{},
 			Tasks:       []ConversationTask{},
 			UpdatedAt:   now,
@@ -222,6 +257,52 @@ func (s *Session) Controller() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.view.Controller
+}
+
+func (s *Session) ChannelBinding() (string, string, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.view.ChannelKind, s.view.ChannelID, s.view.ThreadRoot
+}
+
+func (s *Session) RememberIngested(msgID string) bool {
+	clean := strings.TrimSpace(msgID)
+	if clean == "" {
+		return true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if slices.Contains(s.ingested, clean) {
+		return false
+	}
+	s.ingested = append(s.ingested, clean)
+	if len(s.ingested) > maxIngestedIDsKept {
+		s.ingested = s.ingested[len(s.ingested)-maxIngestedIDsKept:]
+	}
+	return true
+}
+
+func (s *Session) AutoTakeoverFromHandoff(humanMember, humanSpeaker string, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if hm := strings.TrimSpace(humanMember); hm != "" {
+		s.view.HumanMember = hm
+	}
+	if s.view.Controller != "handoff" {
+		return false
+	}
+	prev := s.view.Controller
+	s.view.Controller = "human"
+	s.emitLocked(ConversationEvent{
+		Type:         "control.transferred",
+		Previous:     prev,
+		Controller:   "human",
+		HandoffBrief: s.view.HandoffBrief,
+	}, now)
+	if s.tenant != "" && s.view.ChannelID != "" {
+		WebChatHubFor(s.tenant).SyncControl(s.view.ChannelID, "human", humanSpeaker, now)
+	}
+	return true
 }
 
 func (s *Session) MarkHydrated(in ConversationInput, now time.Time) (string, bool) {
@@ -288,6 +369,12 @@ func (s *Session) emitLocked(evt ConversationEvent, now time.Time) {
 func (s *Session) applyMetadataLocked(in ConversationInput) {
 	if kind := strings.TrimSpace(in.ChannelKind); kind != "" {
 		s.view.ChannelKind = kind
+	}
+	if chID := strings.TrimSpace(in.ChannelID); chID != "" {
+		s.view.ChannelID = chID
+	}
+	if tr := strings.TrimSpace(in.ThreadRoot); tr != "" {
+		s.view.ThreadRoot = tr
 	}
 	if ref := strings.TrimSpace(in.SubjectRef); ref != "" {
 		s.view.SubjectRef = ref
@@ -415,18 +502,24 @@ func (s *Session) TransferControl(target, brief string, now time.Time) (string, 
 		target = "human"
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	prev := s.view.Controller
 	s.view.Controller = target
 	if strings.TrimSpace(brief) != "" {
 		s.view.HandoffBrief = strings.TrimSpace(brief)
 	}
+	tenant := s.tenant
+	channelID := s.view.ChannelID
+	humanMember := s.view.HumanMember
 	s.emitLocked(ConversationEvent{
 		Type:         "control.transferred",
 		Previous:     prev,
 		Controller:   target,
 		HandoffBrief: s.view.HandoffBrief,
 	}, now)
+	s.mu.Unlock()
+	if tenant != "" && channelID != "" {
+		WebChatHubFor(tenant).SyncControl(channelID, target, humanMember, now)
+	}
 	return prev, target
 }
 
@@ -568,7 +661,11 @@ func (s *Session) holdTaskWrite(taskID string, epoch int64, summary string, refs
 	if idx < 0 {
 		return false
 	}
-	s.proposals[taskID] = heldProposal{call: call, member: member}
+	title := ""
+	if write != nil {
+		title = write.Title
+	}
+	s.proposals[taskID] = heldProposal{call: call, member: member, title: title}
 	t := &s.view.Tasks[idx]
 	t.Kind = "action"
 	t.Status = "confirmation_required"
