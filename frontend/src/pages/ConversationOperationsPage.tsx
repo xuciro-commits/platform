@@ -166,14 +166,14 @@ export function ConversationOperationsPage() {
                 value={channelScope}
                 onChange={(next) => setChannelScope(next as ChannelScope)}
               >
-                <SegmentedControlItem value="all" label={t("All channels")} />
-                <SegmentedControlItem value="voice" label={t("Voice desk")} />
-                <SegmentedControlItem value="webchat" label={t("Webchat")} />
-                <SegmentedControlItem value="wecom" label={t("WeCom")} />
-                <SegmentedControlItem value="feishu" label={t("Feishu")} />
-                <SegmentedControlItem value="dingtalk" label={t("DingTalk")} />
-                <SegmentedControlItem value="webhook" label={t("Generic webhook")} />
-                <SegmentedControlItem value="messages" label={t("Internal IM")} />
+                <SegmentedControlItem value="all" icon={<Icon icon={channelIconOf("all")} size="sm" />} label={t("All channels")} />
+                <SegmentedControlItem value="voice" icon={<Icon icon={channelIconOf("voice")} size="sm" />} label={t("Voice desk")} />
+                <SegmentedControlItem value="webchat" icon={<Icon icon={channelIconOf("webchat")} size="sm" />} label={t("Webchat")} />
+                <SegmentedControlItem value="wecom" icon={<Icon icon={channelIconOf("wecom")} size="sm" />} label={t("WeCom")} />
+                <SegmentedControlItem value="feishu" icon={<Icon icon={channelIconOf("feishu")} size="sm" />} label={t("Feishu")} />
+                <SegmentedControlItem value="dingtalk" icon={<Icon icon={channelIconOf("dingtalk")} size="sm" />} label={t("DingTalk")} />
+                <SegmentedControlItem value="webhook" icon={<Icon icon={channelIconOf("webhook")} size="sm" />} label={t("Generic webhook")} />
+                <SegmentedControlItem value="messages" icon={<Icon icon={channelIconOf("messages")} size="sm" />} label={t("Internal IM")} />
               </SegmentedControl>
             </VStack>
           </LayoutHeader>

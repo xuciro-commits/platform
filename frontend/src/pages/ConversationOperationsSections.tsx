@@ -12,16 +12,13 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { Token } from "@astryxdesign/core/Token";
 import {
   ChatBubbleLeftEllipsisIcon,
-  ChatBubbleLeftRightIcon,
-  GlobeAltIcon,
-  HashtagIcon,
-  MicrophoneIcon,
   SparklesIcon,
 } from "@heroicons/react/24/outline";
 import type { Api } from "../host";
 import { t } from "../i18n";
 import { navigate } from "../router";
 import { formatTenantNumber, TemporalValue } from "../semantic";
+import { channelKindIcon } from "./channelIcons";
 
 export type TimeWindow = "24h" | "7d" | "30d" | "all";
 export type ChannelScope = "all" | "voice" | "webchat" | "wecom" | "feishu" | "dingtalk" | "webhook" | "messages";
@@ -48,16 +45,7 @@ export function channelTitle(kind: string): string {
 }
 
 export function channelIconOf(kind: string): IconType {
-  switch (kind) {
-    case "voice":
-      return MicrophoneIcon;
-    case "webchat":
-      return GlobeAltIcon;
-    case "messages":
-      return HashtagIcon;
-    default:
-      return ChatBubbleLeftRightIcon;
-  }
+  return channelKindIcon(kind);
 }
 
 export function channelHue(kind: string): "blue" | "green" | "purple" | "orange" | undefined {
@@ -216,7 +204,12 @@ export function OperationsAttentionQueueCard({
                 <StackItem size="fill">
                   <VStack gap={1}>
                     <HStack gap={1.5} vAlign="center" wrap="wrap">
-                      <Token size="sm" color={channelHue(item.channelKind)} label={channelTitle(item.channelKind)} />
+                      <Token
+                        size="sm"
+                        color={channelHue(item.channelKind)}
+                        icon={<Icon icon={channelIconOf(item.channelKind)} size="xsm" />}
+                        label={channelTitle(item.channelKind)}
+                      />
                       <Text weight="semibold">{item.counterparty || item.sessionId}</Text>
                       {item.controller === "handoff" ? (
                         <Badge variant="warning" label={t("Waiting for specialist")} />
@@ -302,7 +295,12 @@ export function OperationsRecentSummariesSection({
               <VStack gap={2}>
                 <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap">
                   <HStack gap={1.5} vAlign="center" wrap="wrap">
-                    <Token size="sm" color={channelHue(item.channelKind)} label={channelTitle(item.channelKind)} />
+                    <Token
+                      size="sm"
+                      color={channelHue(item.channelKind)}
+                      icon={<Icon icon={channelIconOf(item.channelKind)} size="xsm" />}
+                      label={channelTitle(item.channelKind)}
+                    />
                     <Text weight="semibold">{item.counterparty || item.sessionId}</Text>
                     <Token
                       size="sm"

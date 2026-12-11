@@ -14,9 +14,7 @@ import {
   ChatBubbleLeftEllipsisIcon,
   ChatBubbleLeftRightIcon,
   CheckIcon,
-  HashtagIcon,
   LinkIcon,
-  LockClosedIcon,
   PlusIcon,
   PresentationChartLineIcon,
   TagIcon,
@@ -27,6 +25,7 @@ import { useMemo, useState } from "react";
 import { t } from "../i18n";
 import { navigate } from "../router";
 import { formatMentionsText, PersonAvatar, TemporalValue } from "../semantic";
+import { channelItemIcon } from "./channelIcons";
 import { PageTitle, useGutter } from "./frame";
 import {
   type AsyncDone,
@@ -121,12 +120,7 @@ export function MessagesFeedView({ mode }: { mode: "unreads" | "threads" }) {
               const params = new URLSearchParams({ channel: entry.channel });
               if (targetThread) params.set("thread", targetThread);
               else params.set("focus", entry.message.id);
-              const ChannelIcon =
-                entry.channelKind === "direct"
-                  ? UsersIcon
-                  : entry.channelKind === "private"
-                    ? LockClosedIcon
-                    : HashtagIcon;
+              const ChannelIcon = channelItemIcon(entry.channel, entry.channelKind);
               return (
                 <Card key={entry.id} padding={3}>
                   <VStack gap={2}>
@@ -320,7 +314,7 @@ export function MessagesDirectoryView({
                     label={ch.name}
                     description={ch.description || ch.lastPreview}
                     startContent={
-                      <Icon icon={ch.kind === "private" ? LockClosedIcon : HashtagIcon} size="sm" color="secondary" />
+                      <Icon icon={channelItemIcon(ch.id, ch.kind)} size="sm" color="secondary" />
                     }
                     endContent={
                       <HStack gap={2} vAlign="center">

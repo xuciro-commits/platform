@@ -357,5 +357,6 @@
   "Bridge paused": "桥接已停用",
   "Clear channel filter": "查看全渠道",
   "{failed} delivery failures": "{failed} 次推送失败",
-  "Omnichannel operations could not be loaded": "无法加载全渠道服务运营看板"
+  "Omnichannel operations could not be loaded": "无法加载全渠道服务运营看板",
+  "External messages": "外部消息"
 }

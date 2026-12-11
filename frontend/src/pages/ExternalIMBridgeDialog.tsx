@@ -26,6 +26,7 @@ import {
 import { t } from "../i18n";
 import { navigate } from "../router";
 import { TemporalValue } from "../semantic";
+import { channelKindIcon } from "./channelIcons";
 
 export type ExternalIMProvider = "wecom" | "feishu" | "dingtalk" | "webhook";
 
@@ -172,10 +173,10 @@ export function ExternalIMBridgeDialog({
                   setFailure("");
                 }}
               >
-                <SegmentedControlItem value="wecom" label={t("WeCom")} />
-                <SegmentedControlItem value="feishu" label={t("Feishu")} />
-                <SegmentedControlItem value="dingtalk" label={t("DingTalk")} />
-                <SegmentedControlItem value="webhook" label={t("Generic webhook")} />
+                <SegmentedControlItem value="wecom" icon={<Icon icon={channelKindIcon("wecom")} size="sm" />} label={t("WeCom")} />
+                <SegmentedControlItem value="feishu" icon={<Icon icon={channelKindIcon("feishu")} size="sm" />} label={t("Feishu")} />
+                <SegmentedControlItem value="dingtalk" icon={<Icon icon={channelKindIcon("dingtalk")} size="sm" />} label={t("DingTalk")} />
+                <SegmentedControlItem value="webhook" icon={<Icon icon={channelKindIcon("webhook")} size="sm" />} label={t("Generic webhook")} />
               </SegmentedControl>
 
               {failure && <Banner status="error" title={t("Not done")} description={failure} />}

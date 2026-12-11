@@ -7,10 +7,7 @@ import { HStack, Stack, VStack } from "@astryxdesign/core/Stack";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import {
   BookmarkIcon,
-  FolderIcon,
-  FolderOpenIcon,
   HashtagIcon,
-  LockClosedIcon,
   PlusIcon,
   SparklesIcon,
   UserIcon,
@@ -18,6 +15,7 @@ import {
 } from "@heroicons/react/24/outline";
 import { useMemo } from "react";
 import { t } from "../i18n";
+import { channelItemIcon, sidebarGroupIcon } from "../pages/channelIcons";
 import type { MessagesSidebarView } from "../pages/messagesModel";
 import { navigate } from "../router";
 import { orderSidebarItems, sidebarOrderStyles, type useSidebarOrder } from "./useSidebarOrder";
@@ -100,7 +98,8 @@ export function MessagesSidebarSection({ sidebar, activeChannel, order, resolveO
                       <SideNavItem
                         size="sm"
                         label={ch.name}
-                        icon={ch.kind === "private" ? LockClosedIcon : HashtagIcon}
+                        icon={channelItemIcon(ch.id, ch.kind)}
+                        selectedIcon={channelItemIcon(ch.id, ch.kind, { selected: true })}
                         href={`/messages/channels?channel=${encodeURIComponent(ch.id)}`}
                         isSelected={activeChannel === ch.id}
                         endContent={ch.unreadCount > 0 ? <Badge variant="neutral" label={String(ch.unreadCount)} /> : undefined}
@@ -117,12 +116,13 @@ export function MessagesSidebarSection({ sidebar, activeChannel, order, resolveO
             const groupItems = orderSidebarItems(rawGroupItems, (ch) => ch.id, orderMap[scope]);
             const ids = groupItems.map((ch) => ch.id);
             const customCollapsed = openMsgGroupKey !== scope;
+            const GroupIcon = sidebarGroupIcon(groupName, groupItems, customCollapsed);
             return (
               <SideNavItem
                 key={scope}
                 size="sm"
                 label={groupName}
-                icon={customCollapsed ? FolderIcon : FolderOpenIcon}
+                icon={GroupIcon}
                 collapsible={{
                   isCollapsed: customCollapsed,
                   onCollapsedChange: (next) => setAccordionItem("messages", scope, next),
@@ -142,7 +142,8 @@ export function MessagesSidebarSection({ sidebar, activeChannel, order, resolveO
                         <SideNavItem
                           size="sm"
                           label={ch.name}
-                          icon={ch.kind === "private" ? LockClosedIcon : HashtagIcon}
+                          icon={channelItemIcon(ch.id, ch.kind, { insideGroup: true })}
+                          selectedIcon={channelItemIcon(ch.id, ch.kind, { insideGroup: true, selected: true })}
                           href={`/messages/channels?channel=${encodeURIComponent(ch.id)}`}
                           isSelected={activeChannel === ch.id}
                           endContent={ch.unreadCount > 0 ? <Badge variant="neutral" label={String(ch.unreadCount)} /> : undefined}
@@ -191,7 +192,8 @@ export function MessagesSidebarSection({ sidebar, activeChannel, order, resolveO
                     <SideNavItem
                       size="sm"
                       label={ch.name}
-                      icon={ch.kind === "private" ? LockClosedIcon : HashtagIcon}
+                      icon={channelItemIcon(ch.id, ch.kind)}
+                      selectedIcon={channelItemIcon(ch.id, ch.kind, { selected: true })}
                       href={`/messages/channels?channel=${encodeURIComponent(ch.id)}`}
                       isSelected={activeChannel === ch.id}
                       endContent={ch.unreadCount > 0 ? <Badge variant="neutral" label={String(ch.unreadCount)} /> : undefined}

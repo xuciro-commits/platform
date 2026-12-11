@@ -10,13 +10,10 @@ import {
   ArrowTopRightOnSquareIcon,
   BookmarkIcon,
   ClockIcon,
-  HashtagIcon,
   InformationCircleIcon,
   LinkIcon,
-  LockClosedIcon,
   PlusIcon,
   SparklesIcon,
-  UserIcon,
   UsersIcon,
 } from "@heroicons/react/24/outline";
 import type { Api } from "../host";
@@ -24,6 +21,7 @@ import { t } from "../i18n";
 import { navigate } from "../router";
 import { formatMentionsText } from "../semantic";
 import { ChannelContextPane } from "./ChannelContextPane";
+import { channelItemIcon, channelKindIcon } from "./channelIcons";
 import { externalChannelProvider, externalProviderLabel } from "./ExternalIMBridgeDialog";
 import { LiveConversationCopilot } from "./LiveConversationCopilot";
 import { MessageThreadPane } from "./MessageThreadPane";
@@ -80,17 +78,13 @@ export function ConversationStreamHeader({
   onTakeOver?: () => void;
   onJumpToPinned: (messageId: string) => void;
 }) {
+  const currentChannelId = view?.channel.id ?? "";
   const channelIcon = isSelfChannel
     ? BookmarkIcon
     : isGroupDirect
       ? UsersIcon
-      : view?.channel.kind === "direct"
-        ? UserIcon
-        : view?.channel.kind === "private"
-          ? LockClosedIcon
-          : HashtagIcon;
+      : channelItemIcon(currentChannelId, view?.channel.kind);
   const memberCount = view?.channel.participants?.length ?? 0;
-  const currentChannelId = view?.channel.id ?? "";
   const isWebChat = currentChannelId.startsWith("WEB-");
   const extProvider = externalChannelProvider(currentChannelId);
 
@@ -102,8 +96,22 @@ export function ConversationStreamHeader({
           <Text as="h1" weight="semibold" size="lg">
             {isSelfChannel ? t("Saved messages") : view?.channel.name ?? t("Conversation")}
           </Text>
-          {isWebChat && <Token size="sm" color="blue" label={t("Webchat")} />}
-          {extProvider && <Token size="sm" color="blue" label={externalProviderLabel(extProvider)} />}
+          {isWebChat && (
+            <Token
+              size="sm"
+              color="blue"
+              icon={<Icon icon={channelKindIcon("webchat")} size="xsm" />}
+              label={t("Webchat")}
+            />
+          )}
+          {extProvider && (
+            <Token
+              size="sm"
+              color="blue"
+              icon={<Icon icon={channelKindIcon(extProvider)} size="xsm" />}
+              label={externalProviderLabel(extProvider)}
+            />
+          )}
           {isGroupDirect && memberCount > 0 && (
             <Token size="sm" label={t("{count} members").replace("{count}", String(memberCount))} />
           )}
