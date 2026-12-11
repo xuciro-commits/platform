@@ -473,4 +473,74 @@ test.describe("messages · stage 10 & P10.1 enterprise communication gate", () =
       return streamData.messages.some((m) => m.by === "assistant" && Boolean(m.body?.trim()));
     }, { timeout: 15_000 }).toBe(true);
   });
+
+  test("Stage 11 omnichannel conversation runtime: external IM bridge, public webchat handoff, specialist takeover, L3 timeline archive, and operations dashboard", async ({ browser, page }) => {
+    await signIn(page, "admin-1 · acceptance");
+    await open(page, "Messages", "Service operations");
+    await expect(page.getByRole("heading", { name: "Service operations", exact: true })).toBeVisible();
+    await expect(page.getByText("Omnichannel sessions")).toBeVisible();
+
+    await page.getByRole("button", { name: "External IM bridges", exact: true }).click();
+    const bridgeDialog = page.getByRole("dialog", { name: "External IM bridges" });
+    await expect(bridgeDialog).toBeVisible();
+    await bridgeDialog.getByRole("textbox", { name: "Your name" }).fill("白依宁");
+    await bridgeDialog.getByRole("textbox", { name: "Company or organization" }).fill("北风工具");
+    await bridgeDialog.getByRole("textbox", { name: "External room ID" }).fill(`wecom-bf-${crypto.randomUUID().slice(0, 5)}`);
+    await bridgeDialog.getByRole("textbox", { name: "How can we help?" }).fill("Please confirm delivery window for 冲压线改造.");
+    await bridgeDialog.getByRole("button", { name: "Send test message", exact: true }).click();
+    await expect(bridgeDialog.getByText("Inbound message routed to Conversation Runtime")).toBeVisible();
+    await bridgeDialog.getByRole("button", { name: "Done", exact: true }).click();
+    await expect(bridgeDialog).toBeHidden();
+
+    const visitorContext = await browser.newContext();
+    const visitorPage = await visitorContext.newPage();
+    try {
+      await visitorPage.goto("/webchat?tenant=acceptance");
+      await expect(visitorPage.getByText("Start a live support conversation")).toBeVisible();
+      await visitorPage.getByRole("textbox", { name: "Your name" }).fill("白依宁");
+      await visitorPage.getByRole("textbox", { name: "Company or organization" }).fill("北风工具");
+      await visitorPage.getByRole("textbox", { name: "How can we help?" }).fill("Need revised terms for 冲压线改造");
+      await visitorPage.getByRole("button", { name: "Start live chat", exact: true }).click();
+      await expect(visitorPage.getByText("Need revised terms for 冲压线改造")).toBeVisible();
+
+      await visitorPage.getByRole("button", { name: "Talk to human", exact: true }).click();
+      await expect(visitorPage.getByText("Connecting human specialist…").first()).toBeVisible();
+
+      await page.getByRole("button", { name: "Refresh", exact: true }).click();
+      await expect(page.getByText("1 Waiting for specialist").first()).toBeVisible();
+      await expect(page.getByText("Live attention queue")).toBeVisible();
+      await expect(page.getByRole("link", { name: "Customer · 北风工具" }).first()).toBeVisible();
+      await expect(page.getByText("sales.customer/CUS-001")).toHaveCount(0);
+
+      await page.getByRole("button", { name: "Open conversation" }).first().click();
+      await expect(page.getByText("Need revised terms for 冲压线改造").first()).toBeVisible();
+
+      const agentComposer = page.getByRole("textbox", { name: "Message" });
+      await agentComposer.fill("Revised terms for 冲压线改造 have been dispatched today.");
+      await agentComposer.press("Enter");
+      await expect(page.getByText("Revised terms for 冲压线改造 have been dispatched today.").first()).toBeVisible();
+
+      await expect(visitorPage.getByText("Revised terms for 冲压线改造 have been dispatched today.").first()).toBeVisible();
+      await expect(visitorPage.getByText("Specialist", { exact: true }).first()).toBeVisible();
+
+      const copilotPane = page.getByRole("complementary", { name: "Live copilot" });
+      await expect(copilotPane).toBeVisible();
+      await copilotPane.getByRole("button", { name: "Close & archive", exact: true }).click();
+      await expect(copilotPane.getByText("Session archived to CRM timeline")).toBeVisible();
+      await expect(visitorPage.getByText("AI service summary")).toBeVisible();
+    } finally {
+      await visitorContext.close();
+    }
+
+    await open(page, "Messages", "Service operations");
+    await expect(page.getByRole("heading", { name: "Recent closed summaries", exact: true })).toBeVisible();
+    const filterBox = page.getByPlaceholder("Filter summaries, customers, or record IDs…");
+    await filterBox.fill("北风工具");
+    await expect(page.getByText("Human assisted").first()).toBeVisible();
+    await expect(page.getByRole("link", { name: "Customer · 北风工具" }).first()).toBeVisible();
+
+    await page.goto("/ontology/objects/sales.customer/CUS-001/activity");
+    await expect(page.getByText("AI conversation summary").first()).toBeVisible();
+    await expect(page.getByText(/Revised terms for 冲压线改造 have been dispatched today\./).first()).toBeVisible();
+  });
 });
