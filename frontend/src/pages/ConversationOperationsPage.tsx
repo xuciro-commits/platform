@@ -28,10 +28,12 @@ import {
   OperationsAttentionQueueCard,
   OperationsHeadlineCards,
   OperationsRecentSummariesSection,
+  resolveOperationRefLabel,
   type TimeWindow,
 } from "./ConversationOperationsSections";
 import { ExternalIMBridgeDialog } from "./ExternalIMBridgeDialog";
 import { PageTitle, useGutter } from "./frame";
+import { useObjectCards } from "./messagesModel";
 
 const chartTick = { fontSize: "var(--font-size-xs)", fill: "var(--color-text-secondary)" };
 const chartGrid = "var(--color-border-subtle)";
@@ -65,6 +67,11 @@ export function ConversationOperationsPage() {
   const [bridgeOpen, setBridgeOpen] = useState(false);
 
   const me = useRead<Api.MeView>("/v1/me");
+  const entitiesRead = useRead<Api.EntityInfo[]>("/v1/entities");
+  const entities = useMemo(
+    () => (entitiesRead.status === "ready" ? entitiesRead.data : []),
+    [entitiesRead],
+  );
   const canManageBridges = useMemo(() => {
     if (me.status !== "ready") return false;
     return me.data.apps.some((entry) => entry.id === "platform" || entry.id === "ai" || entry.id === "build");
@@ -78,6 +85,20 @@ export function ConversationOperationsPage() {
 
   const read = useRead<Api.ConversationOperationsView>(opsPath);
   const data = read.status === "ready" ? read.data : undefined;
+
+  const allRefs = useMemo(() => {
+    const out: string[] = [];
+    for (const item of data?.attentionQueue ?? []) {
+      for (const ref of item.refs ?? []) out.push(ref);
+    }
+    for (const item of data?.recentSummaries ?? []) {
+      for (const ref of item.summaryRefs ?? []) out.push(ref);
+    }
+    return out;
+  }, [data?.attentionQueue, data?.recentSummaries]);
+
+  const objectCardsRead = useObjectCards(allRefs);
+  const objectCards = objectCardsRead.status === "ready" ? objectCardsRead.data.cards : undefined;
 
   const chartData = useMemo<ChartRow[]>(() => {
     if (!data) return [];
@@ -102,12 +123,15 @@ export function ConversationOperationsPage() {
     const list = data?.recentSummaries ?? [];
     if (!needle) return list;
     return list.filter((item) => {
-      const hay = [item.counterparty ?? "", item.summary, item.sessionId, ...(item.summaryRefs ?? [])]
+      const refLabels = (item.summaryRefs ?? []).map(
+        (ref) => resolveOperationRefLabel(ref, entities, objectCards)?.label ?? ref,
+      );
+      const hay = [item.counterparty ?? "", item.summary, item.sessionId, ...(item.summaryRefs ?? []), ...refLabels]
         .join(" ")
         .toLocaleLowerCase();
       return hay.includes(needle);
     });
-  }, [data?.recentSummaries, needle]);
+  }, [data?.recentSummaries, entities, needle, objectCards]);
 
   return (
     <>
@@ -353,6 +377,8 @@ export function ConversationOperationsPage() {
                   <OperationsAttentionQueueCard
                     items={data.attentionQueue ?? []}
                     pendingHandoffCount={data.pendingHandoffCount}
+                    entities={entities}
+                    cards={objectCards}
                     recordHref={recordHref}
                   />
 
@@ -360,6 +386,8 @@ export function ConversationOperationsPage() {
                     items={filteredSummaries}
                     query={query}
                     onQueryChange={setQuery}
+                    entities={entities}
+                    cards={objectCards}
                     recordHref={recordHref}
                   />
                 </>

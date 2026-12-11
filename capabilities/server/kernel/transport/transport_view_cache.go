@@ -219,18 +219,19 @@ func (c *ViewCache) store(gen uint64, key string, value func(*viewEntry)) {
 	}
 }
 
-func (c *ViewCache) readEntry(gen uint64, key string) *viewEntry {
+func (c *ViewCache) withEntry(gen uint64, key string, fn func(*viewEntry)) {
 	c.mu.RLock()
 	if c.gen == gen {
-		e := c.entry[key]
+		if e := c.entry[key]; e != nil {
+			fn(e)
+		}
 		c.mu.RUnlock()
-		return e
+		return
 	}
 	c.mu.RUnlock()
 	c.mu.Lock()
 	c.settle(gen)
 	c.mu.Unlock()
-	return nil
 }
 
 func (c *ViewCache) Surface(gen uint64, build func() *ProtocolSurface) *ProtocolSurface {
@@ -261,11 +262,13 @@ func (c *ViewCache) Surface(gen uint64, build func() *ProtocolSurface) *Protocol
 	return built
 }
 
-func (c *ViewCache) ModelTools(gen uint64, key string) (protocol.ModelToolCatalog, bool) {
-	if e := c.readEntry(gen, key); e != nil && e.modelTools != nil {
-		return *e.modelTools, true
-	}
-	return protocol.ModelToolCatalog{}, false
+func (c *ViewCache) ModelTools(gen uint64, key string) (out protocol.ModelToolCatalog, ok bool) {
+	c.withEntry(gen, key, func(e *viewEntry) {
+		if e.modelTools != nil {
+			out, ok = *e.modelTools, true
+		}
+	})
+	return out, ok
 }
 
 func (c *ViewCache) StoreModelTools(gen uint64, key string, value protocol.ModelToolCatalog) {
@@ -273,45 +276,52 @@ func (c *ViewCache) StoreModelTools(gen uint64, key string, value protocol.Model
 	c.store(gen, key, func(e *viewEntry) { e.modelTools = &cp })
 }
 
-func (c *ViewCache) Catalog(gen uint64, key string) ([]platform.Action, bool) {
-	if e := c.readEntry(gen, key); e != nil && e.catalog != nil {
-		return e.catalog, true
-	}
-	return nil, false
+func (c *ViewCache) Catalog(gen uint64, key string) (out []platform.Action, ok bool) {
+	c.withEntry(gen, key, func(e *viewEntry) {
+		if e.catalog != nil {
+			out, ok = e.catalog, true
+		}
+	})
+	return out, ok
 }
 
 func (c *ViewCache) StoreCatalog(gen uint64, key string, value []platform.Action) {
 	c.store(gen, key, func(e *viewEntry) { e.catalog = value })
 }
 
-func (c *ViewCache) Entities(gen uint64, key string) ([]platform.RecordTypeInfo, bool) {
-	if e := c.readEntry(gen, key); e != nil && e.entities != nil {
-		return e.entities, true
-	}
-	return nil, false
+func (c *ViewCache) Entities(gen uint64, key string) (out []platform.RecordTypeInfo, ok bool) {
+	c.withEntry(gen, key, func(e *viewEntry) {
+		if e.entities != nil {
+			out, ok = e.entities, true
+		}
+	})
+	return out, ok
 }
 
 func (c *ViewCache) StoreEntities(gen uint64, key string, value []platform.RecordTypeInfo) {
 	c.store(gen, key, func(e *viewEntry) { e.entities = value })
 }
 
-func (c *ViewCache) Definitions(gen uint64, key string) ([]platform.Definition, bool) {
-	if e := c.readEntry(gen, key); e != nil && e.definitions != nil {
-		return e.definitions, true
-	}
-	return nil, false
+func (c *ViewCache) Definitions(gen uint64, key string) (out []platform.Definition, ok bool) {
+	c.withEntry(gen, key, func(e *viewEntry) {
+		if e.definitions != nil {
+			out, ok = e.definitions, true
+		}
+	})
+	return out, ok
 }
 
 func (c *ViewCache) StoreDefinitions(gen uint64, key string, value []platform.Definition) {
 	c.store(gen, key, func(e *viewEntry) { e.definitions = value })
 }
 
-func (c *ViewCache) body(gen uint64, key, bodyKey string) (*viewBody, bool) {
-	if e := c.readEntry(gen, key); e != nil && e.bodies != nil {
-		body, ok := e.bodies[bodyKey]
-		return body, ok
-	}
-	return nil, false
+func (c *ViewCache) body(gen uint64, key, bodyKey string) (out *viewBody, ok bool) {
+	c.withEntry(gen, key, func(e *viewEntry) {
+		if e.bodies != nil {
+			out, ok = e.bodies[bodyKey]
+		}
+	})
+	return out, ok
 }
 
 func (c *ViewCache) putBody(gen uint64, key, bodyKey string, body *viewBody) {

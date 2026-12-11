@@ -512,20 +512,31 @@ func (e Engine) HandleInput(ctx context.Context, m platform.Member, s *Session, 
 func (e Engine) buildHandoffBrief(s *Session) string {
 	snap := s.Snapshot()
 	var parts []string
-	if snap.Counterparty != "" {
-		parts = append(parts, snap.Counterparty)
+	for i := len(snap.Utterances) - 1; i >= 0; i-- {
+		u := snap.Utterances[i]
+		if u.Role == "customer" && strings.TrimSpace(u.Text) != "" {
+			parts = append(parts, strings.TrimSpace(u.Text))
+			break
+		}
 	}
-	for i := len(snap.Tasks) - 1; i >= 0 && len(parts) < 3; i-- {
+	for i := len(snap.Tasks) - 1; i >= 0 && len(parts) < 2; i-- {
 		t := snap.Tasks[i]
-		if t.Status == "done" && t.Summary != "" {
-			parts = append(parts, t.Summary)
-		} else if t.Status == "running" {
-			parts = append(parts, t.Goal)
+		if t.Kind == "hydrate" {
+			continue
+		}
+		if t.Status == "done" && strings.TrimSpace(t.Summary) != "" {
+			parts = append(parts, strings.TrimSpace(t.Summary))
+		} else if t.Status == "running" && strings.TrimSpace(t.Goal) != "" {
+			parts = append(parts, strings.TrimSpace(t.Goal))
 		}
 	}
 	if len(parts) == 0 && len(snap.Utterances) > 0 {
-		last := snap.Utterances[len(snap.Utterances)-1]
-		parts = append(parts, last.Text)
+		for i := len(snap.Utterances) - 1; i >= 0; i-- {
+			if snap.Utterances[i].Role != "ai" && strings.TrimSpace(snap.Utterances[i].Text) != "" {
+				parts = append(parts, strings.TrimSpace(snap.Utterances[i].Text))
+				break
+			}
+		}
 	}
 	return strings.Join(parts, " · ")
 }

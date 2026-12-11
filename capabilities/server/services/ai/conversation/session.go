@@ -610,11 +610,7 @@ func recordUtteranceMetricsLocked(v *ConversationView, role string, now time.Tim
 		}
 	case "human":
 		v.HumanTakeover = true
-		if v.FirstInboundAt == nil {
-			ts := now
-			v.FirstInboundAt = &ts
-		}
-		if v.FirstReplyAt == nil {
+		if v.FirstInboundAt != nil && v.FirstReplyAt == nil {
 			ts := clampNotBefore(now, *v.FirstInboundAt)
 			v.FirstReplyAt = &ts
 		}

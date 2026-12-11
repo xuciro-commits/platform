@@ -182,11 +182,7 @@ func normalizeSessionViewMetrics(v *ConversationView) {
 				v.FirstInboundAt = &ts
 			}
 		case "human":
-			if v.FirstInboundAt == nil {
-				ts := u.At
-				v.FirstInboundAt = &ts
-			}
-			if v.FirstReplyAt == nil {
+			if v.FirstInboundAt != nil && v.FirstReplyAt == nil {
 				ts := clampNotBefore(u.At, *v.FirstInboundAt)
 				v.FirstReplyAt = &ts
 			}
@@ -194,6 +190,15 @@ func normalizeSessionViewMetrics(v *ConversationView) {
 			if v.FirstInboundAt != nil && v.FirstReplyAt == nil {
 				ts := clampNotBefore(u.At, *v.FirstInboundAt)
 				v.FirstReplyAt = &ts
+			}
+		}
+	}
+	if v.FirstInboundAt != nil && v.FirstReplyAt != nil && !v.FirstReplyAt.After(*v.FirstInboundAt) {
+		for _, t := range v.Tasks {
+			if t.Status == "done" && t.UpdatedAt.After(*v.FirstInboundAt) {
+				ts := t.UpdatedAt
+				v.FirstReplyAt = &ts
+				break
 			}
 		}
 	}
@@ -238,11 +243,20 @@ func sessionPickupMs(v ConversationView) (int64, bool) {
 	if v.FirstInboundAt == nil || v.FirstReplyAt == nil {
 		return 0, false
 	}
-	d := v.FirstReplyAt.Sub(*v.FirstInboundAt)
-	if d < 0 {
-		d = 0
+	ms := v.FirstReplyAt.Sub(*v.FirstInboundAt).Milliseconds()
+	if ms <= 0 {
+		return 0, false
 	}
-	return d.Milliseconds(), true
+	return ms, true
+}
+
+func isIdleGreetingShell(v ConversationView) bool {
+	if v.Closed || len(v.Tasks) > 0 || strings.TrimSpace(v.Counterparty) != "" {
+		return false
+	}
+	return !slices.ContainsFunc(v.Utterances, func(u Utterance) bool {
+		return u.Role != "ai" && strings.TrimSpace(u.Text) != ""
+	})
 }
 
 func isSessionHumanTakeover(v ConversationView) bool {
@@ -384,7 +398,7 @@ func BuildOperationsOverview(
 
 	for _, snap := range sessions {
 		normalizeSessionViewMetrics(&snap)
-		if len(snap.Utterances) == 0 && len(snap.Tasks) == 0 && !snap.Closed && strings.TrimSpace(snap.Counterparty) == "" {
+		if isIdleGreetingShell(snap) {
 			continue
 		}
 		if !cutoff.IsZero() && sessionActivityAt(snap).Before(cutoff) {
@@ -491,10 +505,22 @@ func BuildOperationsOverview(
 			}
 			lastText := ""
 			for i := len(snap.Utterances) - 1; i >= 0; i-- {
-				if clean := strings.TrimSpace(snap.Utterances[i].Text); clean != "" {
-					lastText = clean
+				if snap.Utterances[i].Role == "customer" && strings.TrimSpace(snap.Utterances[i].Text) != "" {
+					lastText = strings.TrimSpace(snap.Utterances[i].Text)
 					break
 				}
+			}
+			if lastText == "" {
+				for i := len(snap.Utterances) - 1; i >= 0; i-- {
+					if clean := strings.TrimSpace(snap.Utterances[i].Text); clean != "" {
+						lastText = clean
+						break
+					}
+				}
+			}
+			brief := strings.TrimSpace(snap.HandoffBrief)
+			if strings.Contains(brief, "会话自动备料") {
+				brief = lastText
 			}
 			attention = append(attention, ActiveConversationItem{
 				SessionID:           snap.ID,
@@ -503,7 +529,7 @@ func BuildOperationsOverview(
 				Counterparty:        snap.Counterparty,
 				Controller:          snap.Controller,
 				PendingConfirmCount: pendingConfirms,
-				HandoffBrief:        snap.HandoffBrief,
+				HandoffBrief:        brief,
 				LastUtterance:       lastText,
 				Refs:                refs,
 				StartedAt:           cmp.Or(snap.StartedAt, snap.UpdatedAt),
