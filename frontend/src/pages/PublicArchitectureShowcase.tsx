@@ -1,13 +1,13 @@
-import { Badge } from "@astryxdesign/core/Badge";
-import { Card } from "@astryxdesign/core/Card";
+import { Code } from "@astryxdesign/core/Code";
 import { CodeBlock } from "@astryxdesign/core/CodeBlock";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Heading } from "@astryxdesign/core/Heading";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { StatusDot, type StatusDotVariant } from "@astryxdesign/core/StatusDot";
-import { Tab, TabList } from "@astryxdesign/core/TabList";
 import { Table } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
+import { Token } from "@astryxdesign/core/Token";
 import { borderVars, colorVars, radiusVars } from "@astryxdesign/core/theme/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
@@ -16,17 +16,83 @@ import { t } from "../i18n";
 import { PublicMedia } from "./PublicMedia";
 
 const styles = stylex.create({
-  frame: {
-    borderRadius: radiusVars["--radius-page"],
+  narrativeSplit: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 5fr) minmax(0, 7fr)",
+    gap: 32,
+    width: "100%",
+    alignItems: "start",
   },
-  pulseRow: {
+  chapterList: {
+    width: "100%",
+    borderBlockStartWidth: borderVars["--border-width"],
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: colorVars["--color-border"],
+  },
+  chapterItem: {
+    width: "100%",
+    cursor: "pointer",
     borderBlockEndWidth: borderVars["--border-width"],
     borderBlockEndStyle: "solid",
     borderBlockEndColor: colorVars["--color-border"],
   },
-  scrollTable: {
-    overflowX: "auto",
+  chapterItemActive: {
     width: "100%",
+    cursor: "pointer",
+    backgroundColor: colorVars["--color-background-muted"],
+    borderInlineStartWidth: 2,
+    borderInlineStartStyle: "solid",
+    borderInlineStartColor: colorVars["--color-text-primary"],
+    borderBlockEndWidth: borderVars["--border-width"],
+    borderBlockEndStyle: "solid",
+    borderBlockEndColor: colorVars["--color-border"],
+  },
+  stageShell: {
+    width: "100%",
+    borderRadius: radiusVars["--radius-container"],
+    borderWidth: borderVars["--border-width"],
+    borderStyle: "solid",
+    borderColor: colorVars["--color-border-emphasized"],
+    backgroundColor: colorVars["--color-background-surface"],
+    overflow: "hidden",
+  },
+  stageToolbar: {
+    width: "100%",
+    backgroundColor: colorVars["--color-background-muted"],
+    borderBlockEndWidth: borderVars["--border-width"],
+    borderBlockEndStyle: "solid",
+    borderBlockEndColor: colorVars["--color-border"],
+  },
+  matrixShell: {
+    width: "100%",
+    overflowX: "auto",
+    borderBlockStartWidth: borderVars["--border-width"],
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: colorVars["--color-border"],
+    borderBlockEndWidth: borderVars["--border-width"],
+    borderBlockEndStyle: "solid",
+    borderBlockEndColor: colorVars["--color-border"],
+  },
+  journalList: {
+    width: "100%",
+    borderBlockStartWidth: borderVars["--border-width"],
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: colorVars["--color-border"],
+  },
+  journalRow: {
+    display: "grid",
+    gridTemplateColumns: "220px minmax(0, 1fr)",
+    gap: 24,
+    width: "100%",
+    borderBlockEndWidth: borderVars["--border-width"],
+    borderBlockEndStyle: "solid",
+    borderBlockEndColor: colorVars["--color-border"],
+  },
+  fallbackCell: {
+    borderWidth: borderVars["--border-width"],
+    borderStyle: "solid",
+    borderColor: colorVars["--color-border"],
+    borderRadius: radiusVars["--radius-container"],
   },
 });
 
@@ -38,10 +104,15 @@ function toneToVariant(tone?: string): StatusDotVariant {
   return "neutral";
 }
 
+function twoDigit(n: number): string {
+  return n < 10 ? `0${n}` : String(n);
+}
+
 export function PublicArchitectureTabs({ section }: { section: PublicPortalSectionView }) {
   const items = section.items ?? [];
-  const [activeIndex, setActiveIndex] = useState("0");
-  const idx = Math.max(0, Math.min(items.length - 1, Number(activeIndex) || 0));
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [paneMode, setPaneMode] = useState<"visual" | "code">("visual");
+  const idx = Math.max(0, Math.min(items.length - 1, activeIndex));
   const current: PublicPortalSectionItem | undefined = items[idx];
 
   if (items.length === 0) {
@@ -67,53 +138,93 @@ export function PublicArchitectureTabs({ section }: { section: PublicPortalSecti
   const activeMedia = current?.media ?? section.media;
   const activeCode = current?.code ?? section.code;
   const activeLang = current?.language ?? section.codeLanguage ?? "yaml";
+  const hasBoth = Boolean(activeMedia && activeCode);
+  const showCode = hasBoth ? paneMode === "code" : Boolean(activeCode);
 
   return (
-    <Card variant="default" padding={5} xstyle={styles.frame}>
-      <VStack gap={5} width="100%">
-        <TabList value={String(idx)} onChange={setActiveIndex} hasDivider>
-          {items.map((item, i) => (
-            <Tab key={item.id ?? String(i)} value={String(i)} label={item.badge || item.title} />
-          ))}
-        </TabList>
-
-        {current ? (
-          <Grid columns={activeCode ? 2 : 1} gap={5} width="100%">
-            <VStack gap={4}>
-              <VStack gap={2}>
-                <Heading level={3}>{current.title}</Heading>
-                {current.description ? (
-                  <Text type="body" color="secondary">{current.description}</Text>
-                ) : null}
-              </VStack>
-              <PublicMedia media={activeMedia} ratio={16 / 9} />
-              {current.verifiedBy ? (
-                <HStack gap={2} vAlign="center">
+    <VStack xstyle={styles.narrativeSplit}>
+      <VStack xstyle={styles.chapterList}>
+        {items.map((item, i) => {
+          const isCurrent = i === idx;
+          return (
+            <VStack
+              key={item.id ?? String(i)}
+              paddingBlock={4}
+              paddingInline={4}
+              gap={2}
+              onClick={() => setActiveIndex(i)}
+              xstyle={isCurrent ? styles.chapterItemActive : styles.chapterItem}
+            >
+              <HStack gap={3} vAlign="center">
+                <Text type="supporting" color="secondary" hasTabularNumbers>
+                  {twoDigit(i + 1)}
+                </Text>
+                {item.badge ? <Token label={item.badge} color={isCurrent ? "blue" : "gray"} size="sm" /> : null}
+                <StackItem size="fill" />
+                {item.value ? <Code>{item.value}</Code> : null}
+              </HStack>
+              <Text type="body" weight={isCurrent ? "bold" : "semibold"} color={isCurrent ? "primary" : "secondary"}>
+                {item.title}
+              </Text>
+              {isCurrent && item.description ? (
+                <Text type="supporting" color="secondary">
+                  {item.description}
+                </Text>
+              ) : null}
+              {isCurrent && item.verifiedBy ? (
+                <HStack gap={2} vAlign="center" paddingBlockStart={1}>
                   <StatusDot variant="success" label={t("Verified")} />
-                  <Text type="supporting" color="secondary">{current.verifiedBy}</Text>
+                  <Text type="supporting" color="secondary">{item.verifiedBy}</Text>
                 </HStack>
               ) : null}
             </VStack>
-
-            {activeCode ? (
-              <VStack gap={2} width="100%">
-                <CodeBlock
-                  code={activeCode}
-                  language={activeLang === "diff" ? "yaml" : activeLang}
-                  title={current.value || undefined}
-                  isDiff={activeLang === "diff"}
-                  isWrapped
-                  hasLanguageLabel
-                  hasCopyButton
-                  width="100%"
-                  size="sm"
-                />
-              </VStack>
-            ) : null}
-          </Grid>
-        ) : null}
+          );
+        })}
       </VStack>
-    </Card>
+
+      <VStack xstyle={styles.stageShell}>
+        <HStack paddingBlock={3} paddingInline={4} gap={2} vAlign="center" xstyle={styles.stageToolbar}>
+          <Text type="supporting" weight="semibold">
+            {current?.badge || current?.title || t("Capability preview")}
+          </Text>
+          {current?.value ? <Code>{current.value}</Code> : null}
+          <StackItem size="fill" />
+          {hasBoth ? (
+            <SegmentedControl
+              label={t("Artifact view")}
+              value={paneMode}
+              onChange={(next) => {
+                if (next === "visual" || next === "code") setPaneMode(next);
+              }}
+              size="sm"
+            >
+              <SegmentedControlItem value="visual" label={t("Visual preview")} />
+              <SegmentedControlItem value="code" label={t("Config & diff")} />
+            </SegmentedControl>
+          ) : null}
+        </HStack>
+
+        {showCode && activeCode ? (
+          <VStack padding={4} width="100%">
+            <CodeBlock
+              code={activeCode}
+              language={activeLang === "diff" ? "yaml" : activeLang}
+              title={current?.value || undefined}
+              isDiff={activeLang === "diff"}
+              isWrapped
+              hasLanguageLabel
+              hasCopyButton
+              width="100%"
+              size="sm"
+            />
+          </VStack>
+        ) : (
+          <VStack padding={3} width="100%">
+            <PublicMedia media={activeMedia} ratio={16 / 10} frameless />
+          </VStack>
+        )}
+      </VStack>
+    </VStack>
   );
 }
 
@@ -138,16 +249,14 @@ export function PublicComparisonMatrix({ section }: { section: PublicPortalSecti
     return (
       <Grid columns={Math.max(1, Math.min(2, items.length || 2))} gap={4} width="100%">
         {items.map((item, idx) => (
-          <Card key={item.id ?? idx} variant="default" padding={4} xstyle={styles.frame}>
-            <VStack gap={2}>
-              <HStack gap={2} vAlign="center">
-                <Heading level={3}>{item.title}</Heading>
-                {item.badge ? <Badge variant="neutral" label={item.badge} /> : null}
-              </HStack>
-              {item.value ? <Text type="body" weight="semibold">{item.value}</Text> : null}
-              {item.description ? <Text type="body" color="secondary">{item.description}</Text> : null}
-            </VStack>
-          </Card>
+          <VStack key={item.id ?? idx} padding={5} gap={2} xstyle={styles.fallbackCell}>
+            <HStack gap={2} vAlign="center">
+              <Heading level={3}>{item.title}</Heading>
+              {item.badge ? <Token label={item.badge} color="gray" size="sm" /> : null}
+            </HStack>
+            {item.value ? <Text type="body" weight="semibold">{item.value}</Text> : null}
+            {item.description ? <Text type="body" color="secondary">{item.description}</Text> : null}
+          </VStack>
         ))}
       </Grid>
     );
@@ -170,7 +279,7 @@ export function PublicComparisonMatrix({ section }: { section: PublicPortalSecti
       key: "criterion",
       header: t("Comparison dimension"),
       renderCell: (row: MatrixRow) => (
-        <VStack gap={0.5}>
+        <VStack gap={0.5} paddingBlock={1}>
           <Text type="body" weight="semibold">{row.criterion}</Text>
           {row.description ? (
             <Text type="supporting" color="secondary">{row.description}</Text>
@@ -209,63 +318,66 @@ export function PublicComparisonMatrix({ section }: { section: PublicPortalSecti
   ];
 
   return (
-    <Card variant="default" padding={0} xstyle={styles.frame}>
-      <VStack xstyle={styles.scrollTable}>
-        <Table
-          aria-label={section.title || t("Product comparison")}
-          data={rows}
-          columns={columns}
-          idKey="id"
-          density="balanced"
-          dividers="grid"
-          hasHover
-        />
-      </VStack>
-    </Card>
+    <VStack xstyle={styles.matrixShell}>
+      <Table
+        aria-label={section.title || t("Product comparison")}
+        data={rows}
+        columns={columns}
+        idKey="id"
+        density="balanced"
+        dividers="rows"
+        hasHover
+      />
+    </VStack>
   );
 }
 
 export function PublicAgentPulse({ section }: { section: PublicPortalSectionView }) {
   const items = section.items ?? [];
   return (
-    <Card variant="default" padding={5} xstyle={styles.frame}>
-      <VStack gap={3} width="100%">
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <StatusDot variant="success" label={t("Content update log")} isPulsing />
-          <Text type="supporting" weight="bold">{t("Automated update drafts & human review history")}</Text>
-        </HStack>
-        <VStack width="100%">
-          {items.map((item, idx) => (
-            <VStack
-              key={item.id ?? idx}
-              gap={1.5}
-              paddingBlock={3}
-              xstyle={idx < items.length - 1 ? styles.pulseRow : undefined}
-            >
-              <HStack gap={2} vAlign="center" wrap="wrap">
+    <VStack gap={3} width="100%">
+      <HStack gap={2} vAlign="center" wrap="wrap">
+        <StatusDot variant="success" label={t("Content update log")} isPulsing />
+        <Text type="supporting" weight="semibold" color="secondary">
+          {t("Automated update drafts & human review history")}
+        </Text>
+      </HStack>
+      <VStack xstyle={styles.journalList}>
+        {items.map((item, idx) => (
+          <VStack key={item.id ?? idx} paddingBlock={4} xstyle={styles.journalRow}>
+            <VStack gap={1.5}>
+              {item.value ? (
+                <Text type="supporting" weight="semibold" hasTabularNumbers>
+                  {item.value}
+                </Text>
+              ) : null}
+              <HStack gap={1.5} vAlign="center">
                 <StatusDot variant={toneToVariant(item.tone || "success")} label={item.badge || t("Verified")} />
-                {item.badge ? <Badge variant="neutral" label={item.badge} /> : null}
-                <Text type="body" weight="semibold">{item.title}</Text>
-                <StackItem size="fill" />
-                {item.value ? <Text type="supporting" color="secondary">{item.value}</Text> : null}
+                <Text type="supporting" color="secondary">
+                  {item.badge || t("Verified")}
+                </Text>
               </HStack>
+            </VStack>
+
+            <VStack gap={1.5}>
+              <Heading level={3}>{item.title}</Heading>
               {item.description ? (
                 <Text type="body" color="secondary">{item.description}</Text>
               ) : null}
               {item.verifiedBy || item.author ? (
-                <HStack gap={4} vAlign="center" wrap="wrap">
+                <HStack gap={4} vAlign="center" wrap="wrap" paddingBlockStart={1}>
                   {item.author ? (
                     <Text type="supporting" color="secondary">{`${t("Proposed by")}: ${item.author}`}</Text>
                   ) : null}
                   {item.verifiedBy ? (
-                    <Text type="supporting" color="secondary">{`${t("Review status")}: ${item.verifiedBy}`}</Text>
+                    <Text type="supporting" weight="medium">{`${t("Review status")}: ${item.verifiedBy}`}</Text>
                   ) : null}
                 </HStack>
               ) : null}
             </VStack>
-          ))}
-        </VStack>
+          </VStack>
+        ))}
       </VStack>
-    </Card>
+    </VStack>
   );
 }
