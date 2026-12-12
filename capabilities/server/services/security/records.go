@@ -324,6 +324,9 @@ func (a Authorizer) sourceWithheld(store *records.Store, c platform.Caller, et *
 			if ref == et.Info().Type+"/"+records.Header(value).ID {
 				continue
 			}
+			if mapped, ok := resolveProposalRef(ref); ok {
+				ref = mapped
+			}
 			if name, named := strings.CutPrefix(ref, "read:"); named {
 				denied = denied || !a.sources.NamedReadAllowed(c.Member, name)
 				continue

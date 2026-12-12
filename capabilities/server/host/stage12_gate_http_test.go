@@ -546,8 +546,8 @@ func TestStage12EmptyHostEndToEndHTTPFlow(t *testing.T) {
 	}
 
 	code, inbox1 := callHTTP(http.MethodGet, "/v1/inbox/items?tab=todo&limit=20", workspace, nil, nil)
-	if code != http.StatusOK || !bytes.Contains(inbox1, []byte("read:proposal:compute:"+inv1.Call)) {
-		t.Fatalf("inbox missing solver 1 proposal task (%d): %s", code, inbox1)
+	if code != http.StatusOK || !bytes.Contains(inbox1, []byte("read:proposal:compute:"+inv1.Call)) || !bytes.Contains(inbox1, []byte("Review batch proposal: Capacitated MRP Solver")) || bytes.Contains(inbox1, []byte("Restricted item")) {
+		t.Fatalf("inbox missing visible solver 1 proposal task title (%d): %s", code, inbox1)
 	}
 
 	mustSubmit(woType+".edit", woType, "WO-1", map[string]any{"note": "Manual planner slot override"}, nil)

@@ -548,7 +548,7 @@ func (w *Work) completer(c platform.Caller, record any, payload json.RawMessage,
 		return &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
 	}
 	t.Answer = p.Answer
-	if strings.HasPrefix(t.Ref, ApprovalType+"/") || strings.HasPrefix(t.Ref, QuestionType+"/") {
+	if strings.HasPrefix(t.Ref, ApprovalType+"/") || strings.HasPrefix(t.Ref, QuestionType+"/") || strings.HasPrefix(t.Ref, "read:proposal:") {
 		return &platform.Error{Code: pb.ErrorCode_ERROR_CODE_CONFLICT}
 	}
 	if !slices.Contains(t.Candidates, c.ID) || t.Assignee != "" && t.Assignee != c.ID {
@@ -560,7 +560,7 @@ func (w *Work) completer(c platform.Caller, record any, payload json.RawMessage,
 
 func (w *Work) reopenTask(c platform.Caller, record any, _ json.RawMessage, _ time.Time) *platform.Error {
 	t := record.(*WorkTask)
-	if strings.HasPrefix(t.Ref, ApprovalType+"/") || strings.HasPrefix(t.Ref, QuestionType+"/") || t.Ref == "read:access-requests" {
+	if strings.HasPrefix(t.Ref, ApprovalType+"/") || strings.HasPrefix(t.Ref, QuestionType+"/") || t.Ref == "read:access-requests" || strings.HasPrefix(t.Ref, "read:proposal:") {
 		return platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "Approval work items close with their approval request")
 	}
 	if t.Assignee != c.ID && t.Created.By != c.ID && !slices.Contains(t.Candidates, c.ID) {

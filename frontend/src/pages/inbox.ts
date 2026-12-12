@@ -30,6 +30,7 @@ export type InboxIdentityValue = {
 const intentLabels: Record<string, string> = {
   question: "Question",
   approval: "Approval",
+  proposal: "Batch proposal",
   access: "Access request",
   alert: "Alert",
   mention: "Mention",
@@ -50,6 +51,7 @@ export const kindOf = (item: InboxItem) =>
 export const requiresDecision = (item: InboxItem) =>
   item.intent === "question" ||
   item.intent === "approval" ||
+  item.intent === "proposal" ||
   item.intent === "access" ||
   Boolean(
     item.task?.ref?.startsWith("work.question/") ||

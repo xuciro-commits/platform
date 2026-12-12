@@ -308,6 +308,8 @@ func (s InboxSources) items(fullClosed bool) ([]InboxListItem, *platform.Error) 
 			item.Intent = "question"
 		case strings.HasPrefix(task.Ref, ApprovalType+"/"):
 			item.Intent = "approval"
+		case strings.HasPrefix(task.Ref, "read:proposal:"):
+			item.Intent = "proposal"
 		case task.Ref == "read:access-requests":
 			item.Intent = "access"
 		default:

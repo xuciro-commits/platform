@@ -3203,5 +3203,9 @@
   "Properties": "属性",
   "Archived": "已归档",
   "Yes": "是",
-  "No": "否"
+  "No": "否",
+  "Stage batch proposal": "暂存批量提案",
+  "Retain an isolated solver batch proposal summary and externalized file reference for human review.": "保留隔离求解器的批量提案摘要与外置文件引用以供人工审阅。",
+  "Adopt batch proposal": "采纳批量提案",
+  "Mark a pending batch proposal as adopted inside an atomic composite submission.": "在原子组合提交中将待处理批量提案标记为已采纳。"
 }

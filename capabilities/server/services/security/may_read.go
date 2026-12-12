@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"platformserver/kernel/protocol"
 	"platformserver/kernel/records"
 	"platformserver/platform"
 )
@@ -12,6 +13,21 @@ type DerivationReach struct {
 	CallRead  func(platform.Member, string) bool
 	Caller    func(platform.Member, string) platform.Caller
 	Authorize func(*records.Store, platform.Caller, platform.AuthzRequest, time.Time, bool, int, *Traversal) platform.AuthzDecision
+}
+
+func resolveProposalRef(ref string) (string, bool) {
+	rest, ok := strings.CutPrefix(ref, "read:proposal:")
+	if !ok {
+		return "", false
+	}
+	engine, id, ok := strings.Cut(rest, ":")
+	if !ok || engine == "" || id == "" {
+		return "", false
+	}
+	if engine == "flow" {
+		return protocol.FlowInstanceType + "/" + id, true
+	}
+	return protocol.FunctionCallType + "/" + id, true
 }
 
 func (r DerivationReach) MayRead(store *records.Store, m platform.Member, now time.Time, held bool) func(ref string) bool {
@@ -24,9 +40,13 @@ func (r DerivationReach) MayRead(store *records.Store, m platform.Member, now ti
 		if ok, known := seen[ref]; known {
 			return ok
 		}
+		orig := ref
+		if mapped, ok := resolveProposalRef(ref); ok {
+			ref = mapped
+		}
 		if name, isRead := strings.CutPrefix(ref, "read:"); isRead {
 			ok := r.CallRead(m, name)
-			seen[ref] = ok
+			seen[orig] = ok
 			return ok
 		}
 		record, field, _ := strings.Cut(ref, "#")
@@ -43,7 +63,7 @@ func (r DerivationReach) MayRead(store *records.Store, m platform.Member, now ti
 			app = et.Info().App
 		}
 		if app != "" && m.ID == "app:"+app {
-			seen[ref] = true
+			seen[orig] = true
 			return true
 		}
 		fields := []string{}
@@ -52,7 +72,7 @@ func (r DerivationReach) MayRead(store *records.Store, m platform.Member, now ti
 		}
 		decision := r.Authorize(store, r.Caller(m, app), platform.AuthzRequest{Principal: m.ID, Tenant: m.Tenant, Kind: "derive", Type: typ, Record: id, Fields: fields}, now, held, 0, walk)
 		ok := decision.Allow && len(decision.Withheld) == 0
-		seen[ref] = ok
+		seen[orig] = ok
 		return ok
 	}
 }
