@@ -275,6 +275,13 @@ K78QuantityDimensionAlgebraBoundedConversionAndReplay|物理量纲与单位有�
 K79DoubleEntryConservationDualUnitPeriodCloseAndReversal|多腿复式过账借贷与双单位基准量纲守恒校验、期间关账截止拦截、分层消耗不可变红字冲正守卫及重放逐字节一致
 K80AsyncSolverBatchProposalExternalizationRevisionGuardAndReplay|异步隔离求解车道外执行、超16KiB批量提案外置文件存储不涨常驻内存、多对象差异预览与基准修订漂移确定性409拦截及批准幂等重放一致
 Stage12EmptyHostEndToEndHTTPFlow|阶段12空宿主全链路HTTP验收：受管单据PDF客服直发、跨单位双单位守恒过账与超16KiB求解批量提案审阅落账
+K81PublicPortalProjectionIsolationAndReplay|公开门户投影隔离非激活记录与未引用媒体、即时响应激活撤回且日志重放逐字节一致
+K82SameOriginKnowledgePartition|同源知识库按内部D5权限与匿名PublicScope严格分域隔离且激活后同步暴露Markdown镜像
+K83PublicInquiryIdempotentAcceptanceAndHandoff|公开门户匿名留资经唯一接受路径幂等落盘且不重复创建单据
+BuildDocTreeBilingualAndStaticMediaGuard|门户文档树双语解析、区块结构化装配与静态媒体路径穿越防护
+SitemapLLMsAndArticleMarkdown|门户公开站点地图、大模型索引与文档原生Markdown镜像生成
+PublicMediaAllowlistAndInquiryRoutes|公开媒体内容寻址白名单放行与匿名留资接口参数及幂等校验
+InjectPublicHTML|公开门户首屏HTML元信息、JSON快照转义与noscript语义注入
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };

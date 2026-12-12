@@ -1,0 +1,3791 @@
+{
+  "project": {
+    "name": "portal",
+    "title": "Portal & Knowledge",
+    "icon": "globe-alt"
+  },
+  "types": [
+    {
+      "name": "site",
+      "prefix": "SITE",
+      "definition": {
+        "title": "Portal site",
+        "plural": "Portal sites",
+        "icon": "globe-alt",
+        "display": "title",
+        "description": "Public website configuration governing domain binding, top navigation, online assistant, and default landing routes.",
+        "fields": [
+          {
+            "name": "title",
+            "title": "Site title",
+            "type": "text",
+            "required": true,
+            "search": true,
+            "sourceType": "user-input",
+            "group": "Identity"
+          },
+          {
+            "name": "titlezh",
+            "title": "Site title (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "titleen",
+            "title": "Site title (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "tagline",
+            "title": "Tagline",
+            "type": "text",
+            "search": true,
+            "sourceType": "user-input",
+            "group": "Identity"
+          },
+          {
+            "name": "taglinezh",
+            "title": "Tagline (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "taglineen",
+            "title": "Tagline (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "announcement",
+            "title": "Top announcement",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Identity"
+          },
+          {
+            "name": "announcementzh",
+            "title": "Top announcement (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "announcementen",
+            "title": "Top announcement (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "announcementhref",
+            "title": "Announcement link",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Identity"
+          },
+          {
+            "name": "hostdomain",
+            "title": "Custom host domain",
+            "type": "text",
+            "search": true,
+            "sourceType": "user-input",
+            "aside": true
+          },
+          {
+            "name": "defaultpage",
+            "title": "Default page slug",
+            "type": "text",
+            "required": true,
+            "default": "home",
+            "sourceType": "user-input",
+            "aside": true
+          },
+          {
+            "name": "defaultdocspace",
+            "title": "Default doc space slug",
+            "type": "text",
+            "default": "architecture",
+            "sourceType": "user-input",
+            "aside": true
+          },
+          {
+            "name": "webchatenabled",
+            "title": "Enable public AI assistant",
+            "type": "boolean",
+            "default": "true",
+            "aside": true
+          },
+          {
+            "name": "signupbundle",
+            "title": "Onboarding package bundle",
+            "type": "text",
+            "sourceType": "user-input",
+            "aside": true
+          },
+          {
+            "name": "submittedby",
+            "title": "Submitted by",
+            "type": "member",
+            "readOnly": true,
+            "aside": true
+          },
+          {
+            "name": "reviewedby",
+            "title": "Approved by",
+            "type": "member",
+            "readOnly": true,
+            "aside": true
+          }
+        ],
+        "sets": [
+          {
+            "name": "navitems",
+            "from": "navitems",
+            "direction": "inverse",
+            "object": "portal.navitem",
+            "order": [
+              {
+                "expr": {
+                  "op": "",
+                  "kind": "integer",
+                  "ref": "rowposition"
+                }
+              }
+            ],
+            "limit": 50
+          }
+        ],
+        "states": [
+          {
+            "name": "draft",
+            "title": "Draft",
+            "tone": "neutral",
+            "description": "Editable working draft invisible to anonymous visitors."
+          },
+          {
+            "name": "review",
+            "title": "In review",
+            "tone": "warning",
+            "description": "Submitted for editorial verification; requires reviewer activation."
+          },
+          {
+            "name": "active",
+            "title": "Active",
+            "tone": "success",
+            "description": "Published live to the public website, search, and sitemap."
+          },
+          {
+            "name": "withdrawn",
+            "title": "Withdrawn",
+            "tone": "neutral",
+            "description": "Removed from public pages while preserving full revision history."
+          }
+        ],
+        "actions": [
+          {
+            "name": "submitreview",
+            "title": "Submit for review",
+            "description": "Submit this portal site draft for review before publication.",
+            "from": [
+              "draft",
+              "withdrawn"
+            ],
+            "roles": [
+              "builder"
+            ],
+            "transaction": {
+              "subject": "portal.site",
+              "steps": [
+                {
+                  "name": "markreview",
+                  "kind": "update",
+                  "target": {
+                    "type": "portal.site",
+                    "id": "$subject"
+                  },
+                  "changes": [
+                    {
+                      "field": "state",
+                      "expr": {
+                        "kind": "choice",
+                        "lit": {
+                          "value": "review"
+                        }
+                      }
+                    },
+                    {
+                      "field": "submittedby",
+                      "expr": {
+                        "kind": "text",
+                        "ref": "caller.id"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "activate",
+            "title": "Activate publicly",
+            "description": "Publish this portal site to the public website and documentation center.",
+            "ask": "Publishing this portal site makes it immediately visible to public visitors, search engines, and AI assistants.",
+            "from": [
+              "review"
+            ],
+            "roles": [
+              "builder"
+            ],
+            "transaction": {
+              "subject": "portal.site",
+              "guard": {
+                "kind": "boolean",
+                "op": "!=",
+                "args": [
+                  {
+                    "kind": "text",
+                    "op": "coalesce",
+                    "args": [
+                      {
+                        "kind": "text",
+                        "ref": "submittedby"
+                      },
+                      {
+                        "kind": "text",
+                        "lit": {
+                          "value": ""
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "text",
+                    "ref": "caller.id"
+                  }
+                ]
+              },
+              "message": "Public release requires verification by a reviewer other than the draft author.",
+              "steps": [
+                {
+                  "name": "markactive",
+                  "kind": "update",
+                  "target": {
+                    "type": "portal.site",
+                    "id": "$subject"
+                  },
+                  "changes": [
+                    {
+                      "field": "state",
+                      "expr": {
+                        "kind": "choice",
+                        "lit": {
+                          "value": "active"
+                        }
+                      }
+                    },
+                    {
+                      "field": "reviewedby",
+                      "expr": {
+                        "kind": "text",
+                        "ref": "caller.id"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "withdraw",
+            "title": "Withdraw from public",
+            "description": "Unpublish this portal site from public pages while keeping the record.",
+            "from": [
+              "active",
+              "review"
+            ],
+            "roles": [
+              "builder"
+            ],
+            "transaction": {
+              "subject": "portal.site",
+              "steps": [
+                {
+                  "name": "markwithdrawn",
+                  "kind": "update",
+                  "target": {
+                    "type": "portal.site",
+                    "id": "$subject"
+                  },
+                  "changes": [
+                    {
+                      "field": "state",
+                      "expr": {
+                        "kind": "choice",
+                        "lit": {
+                          "value": "withdrawn"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "view": {
+          "version": 1,
+          "layout": "table",
+          "columns": [
+            "title",
+            "hostdomain",
+            "defaultpage",
+            "webchatenabled",
+            "state"
+          ],
+          "sort": [
+            {
+              "sortKey": "title",
+              "direction": "ascending"
+            }
+          ],
+          "filters": [],
+          "search": "",
+          "group": "none",
+          "lanes": "state"
+        }
+      },
+      "records": [
+        {
+          "createdAs": "builder",
+          "id": "SITE-MAIN",
+          "title": "Platform",
+          "titlezh": "Platform",
+          "titleen": "Platform",
+          "tagline": "Unified business workspace and AI collaboration platform.",
+          "taglinezh": "面向团队与 AI 协作的新一代企业业务平台",
+          "taglineen": "Unified business workspace and AI collaboration platform",
+          "announcementzh": "全新升级 · 一套业务配置同步生成工作台、高清 PDF 单据、受控 AI 助手与公开知识库",
+          "announcementen": "New Release · Build business workspaces, vector PDF documents, governed AI assistants, and public docs in one place",
+          "announcementhref": "/docs/architecture/overview",
+          "defaultpage": "home",
+          "defaultdocspace": "architecture",
+          "webchatenabled": true,
+          "signupbundle": "crm",
+          "transitions": [
+            {
+              "action": "submitreview",
+              "as": "builder"
+            },
+            {
+              "action": "activate",
+              "as": "admin"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "navitem",
+      "prefix": "NAV",
+      "definition": {
+        "title": "Navigation item",
+        "plural": "Navigation items",
+        "icon": "queue-list",
+        "display": "label",
+        "description": "Ordered top-navigation link belonging to a portal site.",
+        "fields": [
+          {
+            "name": "site",
+            "title": "Site",
+            "type": "reference",
+            "ref": "portal.site",
+            "inverse": "navitems",
+            "required": true,
+            "aside": true
+          },
+          {
+            "name": "rowposition",
+            "title": "Position",
+            "type": "integer",
+            "required": true,
+            "aside": true
+          },
+          {
+            "name": "label",
+            "title": "Label",
+            "type": "text",
+            "required": true,
+            "search": true,
+            "sourceType": "user-input"
+          },
+          {
+            "name": "labelzh",
+            "title": "Label (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input"
+          },
+          {
+            "name": "labelen",
+            "title": "Label (en)",
+            "type": "text",
+            "sourceType": "user-input"
+          },
+          {
+            "name": "href",
+            "title": "Target path",
+            "type": "text",
+            "required": true,
+            "sourceType": "user-input"
+          },
+          {
+            "name": "navkind",
+            "title": "Kind",
+            "type": "choice",
+            "choices": "page:Page,docs:Docs,action:Action",
+            "default": "page",
+            "aside": true
+          }
+        ],
+        "view": {
+          "version": 1,
+          "layout": "table",
+          "columns": [
+            "label",
+            "href",
+            "navkind",
+            "rowposition",
+            "site"
+          ],
+          "sort": [
+            {
+              "sortKey": "rowposition",
+              "direction": "ascending"
+            }
+          ],
+          "filters": [],
+          "search": "",
+          "group": "site",
+          "lanes": ""
+        }
+      },
+      "records": [
+        {
+          "id": "NAV-1",
+          "site": "SITE-MAIN",
+          "rowposition": 1,
+          "label": "Overview",
+          "labelzh": "首页",
+          "labelen": "Overview",
+          "href": "/site/home",
+          "navkind": "page"
+        },
+        {
+          "id": "NAV-2",
+          "site": "SITE-MAIN",
+          "rowposition": 2,
+          "label": "Product",
+          "labelzh": "产品能力",
+          "labelen": "Product",
+          "href": "/site/architecture",
+          "navkind": "page"
+        },
+        {
+          "id": "NAV-3",
+          "site": "SITE-MAIN",
+          "rowposition": 3,
+          "label": "AI & Automation",
+          "labelzh": "AI 协作",
+          "labelen": "AI & Automation",
+          "href": "/site/agents",
+          "navkind": "page"
+        },
+        {
+          "id": "NAV-4",
+          "site": "SITE-MAIN",
+          "rowposition": 4,
+          "label": "Deployment",
+          "labelzh": "部署方案",
+          "labelen": "Deployment",
+          "href": "/site/pricing",
+          "navkind": "page"
+        },
+        {
+          "id": "NAV-5",
+          "site": "SITE-MAIN",
+          "rowposition": 5,
+          "label": "Docs",
+          "labelzh": "知识库",
+          "labelen": "Docs",
+          "href": "/docs",
+          "navkind": "docs"
+        }
+      ]
+    },
+    {
+      "name": "asset",
+      "prefix": "AST",
+      "definition": {
+        "title": "Visual asset",
+        "plural": "Visual assets",
+        "icon": "photo",
+        "display": "title",
+        "description": "Visual asset registry supporting light/dark SVG diagrams, localized UI screenshots, and static photography.",
+        "fields": [
+          {
+            "name": "title",
+            "title": "Asset name",
+            "type": "text",
+            "required": true,
+            "search": true,
+            "sourceType": "user-input",
+            "group": "Metadata"
+          },
+          {
+            "name": "track",
+            "title": "Visual track",
+            "type": "choice",
+            "choices": "anatomy:Light/Dark Diagram SVG,snapshot:Localized UI Screenshot,photo:Static Photo",
+            "required": true,
+            "default": "anatomy",
+            "aside": true
+          },
+          {
+            "name": "alt",
+            "title": "Accessible alt text",
+            "type": "text",
+            "required": true,
+            "sourceType": "user-input",
+            "group": "Metadata"
+          },
+          {
+            "name": "altzh",
+            "title": "Alt text (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "alten",
+            "title": "Alt text (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "caption",
+            "title": "Caption",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Metadata"
+          },
+          {
+            "name": "captionzh",
+            "title": "Caption (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "captionen",
+            "title": "Caption (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "lightfile",
+            "title": "Light SVG / image",
+            "type": "attachment",
+            "group": "Attachments"
+          },
+          {
+            "name": "darkfile",
+            "title": "Dark SVG / image",
+            "type": "attachment",
+            "group": "Attachments"
+          },
+          {
+            "name": "lightzhfile",
+            "title": "Light zh-CN snapshot",
+            "type": "attachment",
+            "when": "track=snapshot",
+            "group": "Attachments"
+          },
+          {
+            "name": "darkzhfile",
+            "title": "Dark zh-CN snapshot",
+            "type": "attachment",
+            "when": "track=snapshot",
+            "group": "Attachments"
+          },
+          {
+            "name": "lightenfile",
+            "title": "Light en snapshot",
+            "type": "attachment",
+            "when": "track=snapshot",
+            "group": "Attachments"
+          },
+          {
+            "name": "darkenfile",
+            "title": "Dark en snapshot",
+            "type": "attachment",
+            "when": "track=snapshot",
+            "group": "Attachments"
+          },
+          {
+            "name": "file",
+            "title": "Primary file",
+            "type": "attachment",
+            "when": "track=photo",
+            "group": "Attachments"
+          },
+          {
+            "name": "lightpath",
+            "title": "Built-in light /media path",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Built-in Media"
+          },
+          {
+            "name": "darkpath",
+            "title": "Built-in dark /media path",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Built-in Media"
+          },
+          {
+            "name": "lightzhpath",
+            "title": "Built-in light zh-CN /media path",
+            "type": "text",
+            "when": "track=snapshot",
+            "sourceType": "user-input",
+            "group": "Built-in Media"
+          },
+          {
+            "name": "darkzhpath",
+            "title": "Built-in dark zh-CN /media path",
+            "type": "text",
+            "when": "track=snapshot",
+            "sourceType": "user-input",
+            "group": "Built-in Media"
+          },
+          {
+            "name": "lightenpath",
+            "title": "Built-in light en /media path",
+            "type": "text",
+            "when": "track=snapshot",
+            "sourceType": "user-input",
+            "group": "Built-in Media"
+          },
+          {
+            "name": "darkenpath",
+            "title": "Built-in dark en /media path",
+            "type": "text",
+            "when": "track=snapshot",
+            "sourceType": "user-input",
+            "group": "Built-in Media"
+          },
+          {
+            "name": "filepath",
+            "title": "Built-in primary /media path",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Built-in Media"
+          }
+        ],
+        "view": {
+          "version": 1,
+          "layout": "table",
+          "columns": [
+            "title",
+            "track",
+            "alt",
+            "lightpath",
+            "darkpath"
+          ],
+          "sort": [
+            {
+              "sortKey": "title",
+              "direction": "ascending"
+            }
+          ],
+          "filters": [],
+          "search": "",
+          "group": "track",
+          "lanes": ""
+        }
+      },
+      "records": [
+        {
+          "id": "AST-KERNEL",
+          "title": "Unified Model to Workspace, PDF & AI Tools",
+          "track": "anatomy",
+          "alt": "Diagram showing one business model generating the workspace UI, database queries, PDF documents, and AI tools",
+          "altzh": "一份业务配置同时生成业务界面、数据库查询、PDF 单据与 AI 工具的结构示意图",
+          "alten": "One business configuration simultaneously generating workspace UI, database queries, PDF documents, and AI tools",
+          "captionzh": "一份业务配置同时驱动页面列表、看板、PDF 单据与 AI 接口，一处修改全局同步生效。",
+          "captionen": "One business model powers lists, boards, PDF documents, and AI tools simultaneously with zero duplicate glue code.",
+          "lightpath": "/media/anatomy/portal-kernel.light.svg",
+          "darkpath": "/media/anatomy/portal-kernel.dark.svg"
+        },
+        {
+          "id": "AST-AGENT-LOOP",
+          "title": "AI Drafting & Human Approval Flow",
+          "track": "anatomy",
+          "alt": "Diagram of internal and public knowledge spaces separated by a human review approval step",
+          "altzh": "AI 自动辅助起草更新、经人工审核确认后才对外公开的协作流程图",
+          "alten": "AI assistants draft updates while human reviewers approve before public release",
+          "captionzh": "内部资料与公开文档严格分区；AI 起草的每一次变更都须经人工审核确认后才会对外上线。",
+          "captionen": "Internal handbooks and public guides stay cleanly separated; AI drafts require human review before going live.",
+          "lightpath": "/media/anatomy/portal-agent-loop.light.svg",
+          "darkpath": "/media/anatomy/portal-agent-loop.dark.svg"
+        },
+        {
+          "id": "AST-SECURITY",
+          "title": "Unified Role & Field Permission Control",
+          "track": "anatomy",
+          "alt": "Multi-layer permission filter controlling pages, reports, PDF exports, and AI answers",
+          "altzh": "角色权限与敏感字段脱敏同时作用于页面、报表、PDF 导出与 AI 问答的示意图",
+          "alten": "Unified permission rules applied consistently across pages, exports, PDF documents, and AI answers",
+          "captionzh": "角色、部门范围与字段保密规则只需配置一次，页面展示、Excel/PDF 导出与 AI 问答自动同步遵守。",
+          "captionen": "Configure role and field visibility once—pages, exports, PDF quotes, and AI answers obey the exact same rules.",
+          "lightpath": "/media/anatomy/portal-security.light.svg",
+          "darkpath": "/media/anatomy/portal-security.dark.svg"
+        },
+        {
+          "id": "AST-DEPLOY",
+          "title": "Flexible Cloud & On-Premise Deployment",
+          "track": "anatomy",
+          "alt": "Three deployment modes sharing the same single-binary core: single server, managed cloud, and private cluster",
+          "altzh": "单机部署、云端托管与企业专有集群共用同一套系统核心的部署示意图",
+          "alten": "Single-server, managed cloud, and private enterprise cluster running the exact same software",
+          "captionzh": "从单台内网服务器到多节点专有云集群，运行完全一致的系统能力，随时可迁移备份。",
+          "captionen": "From a single internal server to a dedicated private cluster, run the exact same full-featured software.",
+          "lightpath": "/media/anatomy/portal-deploy.light.svg",
+          "darkpath": "/media/anatomy/portal-deploy.dark.svg"
+        }
+      ]
+    },
+    {
+      "name": "page",
+      "prefix": "PAGE",
+      "definition": {
+        "title": "Portal page",
+        "plural": "Portal pages",
+        "icon": "rectangle-group",
+        "display": "title",
+        "description": "Public landing or topic page assembled from structured presentation sections.",
+        "fields": [
+          {
+            "name": "site",
+            "title": "Site",
+            "type": "reference",
+            "ref": "portal.site",
+            "required": true,
+            "aside": true
+          },
+          {
+            "name": "slug",
+            "title": "URL slug",
+            "type": "text",
+            "required": true,
+            "search": true,
+            "sourceType": "user-input",
+            "aside": true
+          },
+          {
+            "name": "title",
+            "title": "Page title",
+            "type": "text",
+            "required": true,
+            "search": true,
+            "sourceType": "user-input",
+            "group": "Content"
+          },
+          {
+            "name": "titlezh",
+            "title": "Page title (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "titleen",
+            "title": "Page title (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "summary",
+            "title": "Summary",
+            "type": "longtext",
+            "search": true,
+            "sourceType": "user-input",
+            "group": "Content"
+          },
+          {
+            "name": "summaryzh",
+            "title": "Summary (zh-CN)",
+            "type": "longtext",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "summaryen",
+            "title": "Summary (en)",
+            "type": "longtext",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "seotitle",
+            "title": "SEO title",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "SEO"
+          },
+          {
+            "name": "seotitlezh",
+            "title": "SEO title (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "SEO"
+          },
+          {
+            "name": "seotitleen",
+            "title": "SEO title (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "SEO"
+          },
+          {
+            "name": "seodescription",
+            "title": "SEO description",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "SEO"
+          },
+          {
+            "name": "heroasset",
+            "title": "Hero visual asset",
+            "type": "reference",
+            "ref": "portal.asset",
+            "aside": true
+          },
+          {
+            "name": "ctaprimarylabel",
+            "title": "Primary CTA label",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Actions"
+          },
+          {
+            "name": "ctaprimaryhref",
+            "title": "Primary CTA path",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Actions"
+          },
+          {
+            "name": "ctasecondarylabel",
+            "title": "Secondary CTA label",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Actions"
+          },
+          {
+            "name": "ctasecondaryhref",
+            "title": "Secondary CTA path",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Actions"
+          },
+          {
+            "name": "submittedby",
+            "title": "Submitted by",
+            "type": "member",
+            "readOnly": true,
+            "aside": true
+          },
+          {
+            "name": "reviewedby",
+            "title": "Approved by",
+            "type": "member",
+            "readOnly": true,
+            "aside": true
+          }
+        ],
+        "sets": [
+          {
+            "name": "sections",
+            "from": "sections",
+            "direction": "inverse",
+            "object": "portal.section",
+            "order": [
+              {
+                "expr": {
+                  "op": "",
+                  "kind": "integer",
+                  "ref": "rowposition"
+                }
+              }
+            ],
+            "limit": 100
+          }
+        ],
+        "states": [
+          {
+            "name": "draft",
+            "title": "Draft",
+            "tone": "neutral",
+            "description": "Editable working draft invisible to anonymous visitors."
+          },
+          {
+            "name": "review",
+            "title": "In review",
+            "tone": "warning",
+            "description": "Submitted for editorial verification; requires reviewer activation."
+          },
+          {
+            "name": "active",
+            "title": "Active",
+            "tone": "success",
+            "description": "Published live to the public website, search, and sitemap."
+          },
+          {
+            "name": "withdrawn",
+            "title": "Withdrawn",
+            "tone": "neutral",
+            "description": "Removed from public pages while preserving full revision history."
+          }
+        ],
+        "actions": [
+          {
+            "name": "submitreview",
+            "title": "Submit for review",
+            "description": "Submit this portal page draft for review before publication.",
+            "from": [
+              "draft",
+              "withdrawn"
+            ],
+            "roles": [
+              "builder"
+            ],
+            "transaction": {
+              "subject": "portal.page",
+              "steps": [
+                {
+                  "name": "markreview",
+                  "kind": "update",
+                  "target": {
+                    "type": "portal.page",
+                    "id": "$subject"
+                  },
+                  "changes": [
+                    {
+                      "field": "state",
+                      "expr": {
+                        "kind": "choice",
+                        "lit": {
+                          "value": "review"
+                        }
+                      }
+                    },
+                    {
+                      "field": "submittedby",
+                      "expr": {
+                        "kind": "text",
+                        "ref": "caller.id"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "activate",
+            "title": "Activate publicly",
+            "description": "Publish this portal page to the public website and documentation center.",
+            "ask": "Publishing this portal page makes it immediately visible to public visitors, search engines, and AI assistants.",
+            "from": [
+              "review"
+            ],
+            "roles": [
+              "builder"
+            ],
+            "transaction": {
+              "subject": "portal.page",
+              "guard": {
+                "kind": "boolean",
+                "op": "!=",
+                "args": [
+                  {
+                    "kind": "text",
+                    "op": "coalesce",
+                    "args": [
+                      {
+                        "kind": "text",
+                        "ref": "submittedby"
+                      },
+                      {
+                        "kind": "text",
+                        "lit": {
+                          "value": ""
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "text",
+                    "ref": "caller.id"
+                  }
+                ]
+              },
+              "message": "Public release requires verification by a reviewer other than the draft author.",
+              "steps": [
+                {
+                  "name": "markactive",
+                  "kind": "update",
+                  "target": {
+                    "type": "portal.page",
+                    "id": "$subject"
+                  },
+                  "changes": [
+                    {
+                      "field": "state",
+                      "expr": {
+                        "kind": "choice",
+                        "lit": {
+                          "value": "active"
+                        }
+                      }
+                    },
+                    {
+                      "field": "reviewedby",
+                      "expr": {
+                        "kind": "text",
+                        "ref": "caller.id"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "withdraw",
+            "title": "Withdraw from public",
+            "description": "Unpublish this portal page from public pages while keeping the record.",
+            "from": [
+              "active",
+              "review"
+            ],
+            "roles": [
+              "builder"
+            ],
+            "transaction": {
+              "subject": "portal.page",
+              "steps": [
+                {
+                  "name": "markwithdrawn",
+                  "kind": "update",
+                  "target": {
+                    "type": "portal.page",
+                    "id": "$subject"
+                  },
+                  "changes": [
+                    {
+                      "field": "state",
+                      "expr": {
+                        "kind": "choice",
+                        "lit": {
+                          "value": "withdrawn"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "view": {
+          "version": 1,
+          "layout": "table",
+          "columns": [
+            "title",
+            "slug",
+            "site",
+            "state"
+          ],
+          "sort": [
+            {
+              "sortKey": "slug",
+              "direction": "ascending"
+            }
+          ],
+          "filters": [],
+          "search": "",
+          "group": "site",
+          "lanes": "state"
+        }
+      },
+      "records": [
+        {
+          "createdAs": "builder",
+          "id": "PAGE-HOME",
+          "site": "SITE-MAIN",
+          "slug": "home",
+          "title": "Define your business model once. Your workspace and AI tools are ready together.",
+          "titlezh": "定义一次业务模型，工作台与 AI 助手同步就绪",
+          "titleen": "Define your business model once. Your workspace and AI tools are ready together.",
+          "summary": "Stop maintaining duplicate rules across database tables, backend APIs, frontend forms, print templates, and AI plugins. Configure objects, permissions, and workflows in one clean package.",
+          "summaryzh": "告别在数据库、后端接口、前端表单、打印模板和 AI 插件之间反复对齐的繁琐开发。用清晰的配置搭建业务，页面、权限、单据与知识库自动保持同步。",
+          "summaryen": "Stop maintaining duplicate logic across databases, APIs, forms, print templates, and AI plugins. Build with clean configurations and keep pages, permissions, PDFs, and docs in sync.",
+          "seotitlezh": "Platform — 新一代企业业务工作台与 AI 协作平台",
+          "seotitleen": "Platform — Unified Enterprise Workspace & AI Collaboration Platform",
+          "heroasset": "AST-KERNEL",
+          "transitions": [
+            {
+              "action": "submitreview",
+              "as": "builder"
+            },
+            {
+              "action": "activate",
+              "as": "admin"
+            }
+          ]
+        },
+        {
+          "createdAs": "builder",
+          "id": "PAGE-ARCH",
+          "site": "SITE-MAIN",
+          "slug": "architecture",
+          "title": "Built for speed, data accuracy, and effortless upgrades.",
+          "titlezh": "简单部署、极速响应，定制后再多也能平滑升级",
+          "titleen": "Built for speed, data accuracy, and effortless upgrades.",
+          "summary": "A single lightweight server binary backed by PostgreSQL. Fast concurrent transactions, unified field-level security, built-in A4 PDF printing, and modular business packages.",
+          "summaryzh": "单个轻量级服务端程序配合标准 PostgreSQL 数据库即可运行，兼顾高并发响应、细粒度字段保密、高清单据打印与模块化扩展。",
+          "summaryen": "A single lightweight server binary backed by standard PostgreSQL, combining fast transactions, field-level security, native PDF printing, and safe modular extensions.",
+          "seotitlezh": "产品能力 — Platform 企业业务平台",
+          "seotitleen": "Product Capabilities — Platform",
+          "heroasset": "AST-SECURITY",
+          "transitions": [
+            {
+              "action": "submitreview",
+              "as": "builder"
+            },
+            {
+              "action": "activate",
+              "as": "admin"
+            }
+          ]
+        },
+        {
+          "createdAs": "builder",
+          "id": "PAGE-AGENTS",
+          "site": "SITE-MAIN",
+          "slug": "agents",
+          "title": "Let AI handle the repetitive work while your team keeps the final say.",
+          "titlezh": "让 AI 处理繁琐日常，把关键决定权稳稳留给人",
+          "titleen": "Let AI handle the repetitive work while your team keeps the final say.",
+          "summary": "AI assistants inherit the exact permissions of the team member who authorized them, never see hidden confidential fields, and ask for human approval before executing important changes.",
+          "summaryzh": "AI 助手严格在授权人的权限范围内工作，自动屏蔽无权查看的敏感字段；遇到合同确认、对外发布、财务冲正等关键操作，自动提交人工确认。",
+          "summaryen": "AI assistants work strictly within authorized permissions, never see restricted fields, and always pause for human confirmation on high-impact actions.",
+          "seotitlezh": "AI 协作与安全管控 — Platform",
+          "seotitleen": "AI Collaboration & Safety — Platform",
+          "heroasset": "AST-AGENT-LOOP",
+          "transitions": [
+            {
+              "action": "submitreview",
+              "as": "builder"
+            },
+            {
+              "action": "activate",
+              "as": "admin"
+            }
+          ]
+        },
+        {
+          "createdAs": "builder",
+          "id": "PAGE-PRICING",
+          "site": "SITE-MAIN",
+          "slug": "pricing",
+          "title": "Cloud convenience or full on-premise control. Identical capabilities.",
+          "titlezh": "云端即开即用，或私有化部署到你自己的机房",
+          "titleen": "Cloud convenience or full on-premise control. Identical capabilities.",
+          "summary": "No watered-down community edition. Every deployment mode runs the exact same software and business modules—you simply choose where your data and AI models live.",
+          "summaryzh": "不设功能缩水版。无论选择云端托管、单机内网部署还是企业专有集群，都拥有完全一致的业务模块与 AI 协作能力，且数据随时可完整导出迁移。",
+          "summaryen": "No crippled editions. Cloud, single-server, and dedicated private clusters run the exact same modules with full data portability.",
+          "seotitlezh": "部署方案与版本 — Platform",
+          "seotitleen": "Deployment & Editions — Platform",
+          "heroasset": "AST-DEPLOY",
+          "transitions": [
+            {
+              "action": "submitreview",
+              "as": "builder"
+            },
+            {
+              "action": "activate",
+              "as": "admin"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "section",
+      "prefix": "SEC",
+      "definition": {
+        "title": "Page section",
+        "plural": "Page sections",
+        "icon": "squares-2x2",
+        "display": "title",
+        "description": "Typed presentation section rendered via standard Astryx design components.",
+        "fields": [
+          {
+            "name": "page",
+            "title": "Page",
+            "type": "reference",
+            "ref": "portal.page",
+            "inverse": "sections",
+            "required": true,
+            "aside": true
+          },
+          {
+            "name": "rowposition",
+            "title": "Order",
+            "type": "integer",
+            "required": true,
+            "aside": true
+          },
+          {
+            "name": "sectionkind",
+            "title": "Section archetype",
+            "type": "choice",
+            "required": true,
+            "choices": "hero:Hero & Highlights,architecture:Capability Tabs,code_showcase:Code & Diff Showcase,live_sandbox:Interactive Preview,comparison:Comparison Table,agent_pulse:Update & Review Log,feature_grid:Feature Grid,pricing:Deployment Editions,testimonial:Customer Outcomes,faq:FAQ,cta_band:CTA & Inquiry Form",
+            "aside": true
+          },
+          {
+            "name": "eyebrow",
+            "title": "Eyebrow tag",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Copy"
+          },
+          {
+            "name": "eyebrowzh",
+            "title": "Eyebrow (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "eyebrowen",
+            "title": "Eyebrow (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "title",
+            "title": "Heading",
+            "type": "text",
+            "required": true,
+            "search": true,
+            "sourceType": "user-input",
+            "group": "Copy"
+          },
+          {
+            "name": "titlezh",
+            "title": "Heading (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "titleen",
+            "title": "Heading (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "body",
+            "title": "Lead prose",
+            "type": "longtext",
+            "sourceType": "user-input",
+            "group": "Copy"
+          },
+          {
+            "name": "bodyzh",
+            "title": "Lead prose (zh-CN)",
+            "type": "longtext",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "bodyen",
+            "title": "Lead prose (en)",
+            "type": "longtext",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "asset",
+            "title": "Visual asset",
+            "type": "reference",
+            "ref": "portal.asset",
+            "aside": true
+          },
+          {
+            "name": "sourceref",
+            "title": "Source reference",
+            "type": "text",
+            "sourceType": "user-input",
+            "aside": true
+          },
+          {
+            "name": "verifiedby",
+            "title": "Verification note",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Provenance"
+          },
+          {
+            "name": "verifiedbyzh",
+            "title": "Verification note (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Provenance"
+          },
+          {
+            "name": "verifiedbyen",
+            "title": "Verification note (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Provenance"
+          },
+          {
+            "name": "code",
+            "title": "Code snippet",
+            "type": "longtext",
+            "sourceType": "user-input",
+            "group": "Code & Matrix"
+          },
+          {
+            "name": "codelanguage",
+            "title": "Code language",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Code & Matrix"
+          },
+          {
+            "name": "codetitle",
+            "title": "Code block title",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Code & Matrix"
+          },
+          {
+            "name": "codetitlezh",
+            "title": "Code title (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Code & Matrix"
+          },
+          {
+            "name": "codetitleen",
+            "title": "Code title (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Code & Matrix"
+          },
+          {
+            "name": "matrixheaders",
+            "title": "Matrix column headers (comma-separated)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Code & Matrix"
+          },
+          {
+            "name": "matrixheaderszh",
+            "title": "Matrix headers (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Code & Matrix"
+          },
+          {
+            "name": "matrixheadersen",
+            "title": "Matrix headers (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Code & Matrix"
+          },
+          {
+            "name": "sandboxtype",
+            "title": "Sandbox default model",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Code & Matrix"
+          },
+          {
+            "name": "ctaprimarylabel",
+            "title": "Primary CTA",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Actions"
+          },
+          {
+            "name": "ctaprimarylabelzh",
+            "title": "Primary CTA (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Actions"
+          },
+          {
+            "name": "ctaprimarylabelen",
+            "title": "Primary CTA (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Actions"
+          },
+          {
+            "name": "ctaprimaryhref",
+            "title": "Primary CTA path",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Actions"
+          },
+          {
+            "name": "ctasecondarylabel",
+            "title": "Secondary CTA",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Actions"
+          },
+          {
+            "name": "ctasecondarylabelzh",
+            "title": "Secondary CTA (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Actions"
+          },
+          {
+            "name": "ctasecondarylabelen",
+            "title": "Secondary CTA (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Actions"
+          },
+          {
+            "name": "ctasecondaryhref",
+            "title": "Secondary CTA path",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Actions"
+          }
+        ],
+        "sets": [
+          {
+            "name": "items",
+            "from": "items",
+            "direction": "inverse",
+            "object": "portal.sectionitem",
+            "order": [
+              {
+                "expr": {
+                  "op": "",
+                  "kind": "integer",
+                  "ref": "rowposition"
+                }
+              }
+            ],
+            "limit": 100
+          }
+        ],
+        "view": {
+          "version": 1,
+          "layout": "table",
+          "columns": [
+            "title",
+            "sectionkind",
+            "rowposition",
+            "page"
+          ],
+          "sort": [
+            {
+              "sortKey": "rowposition",
+              "direction": "ascending"
+            }
+          ],
+          "filters": [],
+          "search": "",
+          "group": "page",
+          "lanes": ""
+        }
+      },
+      "records": [
+        {
+          "id": "SEC-HOME-HERO",
+          "page": "PAGE-HOME",
+          "rowposition": 1,
+          "sectionkind": "hero",
+          "eyebrowzh": "新一代企业业务与 AI 平台",
+          "eyebrowen": "Unified Business & AI Platform",
+          "titlezh": "定义一次业务模型，工作台与 AI 助手同步就绪",
+          "titleen": "Define your business model once. Get a complete workspace and AI tools.",
+          "bodyzh": "不必再为了上线一套业务，在数据库表、后端接口、前端页面、打印模板与 AI 插件之间写五套重复代码。只需一份清晰直观的模型配置，系统自动生成列表看板、角色权限、标准 A4 单据与 AI 工具接口——连你此刻看到的官网与知识库，也是用同一套方式直接配置发布的。",
+          "bodyen": "Stop building and maintaining five separate copies of business logic across database tables, REST APIs, React forms, PDF templates, and AI wrappers. One concise model configuration generates your workspace UI, field permissions, printable documents, and AI tools—including this website and knowledge base.",
+          "asset": "AST-KERNEL",
+          "codelanguage": "yaml",
+          "codetitlezh": "一份销售商机配置 → 自动生成列表、看板、权限与 AI 接口",
+          "codetitleen": "One opportunity model → Lists, boards, permissions & AI tools",
+          "code": "name: opportunity\ntitle: 销售商机\nnaming: OPP-{year}-{n:5}\nfields:\n  - {name: title, type: text, required: true}\n  - {name: customer, type: reference, ref: customer}\n  - {name: amount, type: money, read: [manager]}\n  - {name: cost, type: money, aiInput: false}\nstates: [qualifying, proposal, negotiation, won]\nactions: [propose, confirm_win]\nask:\n  confirm_win: \"确认赢单后将生成交付单，是否继续？\"",
+          "ctaprimarylabelzh": "免费创建工作区",
+          "ctaprimarylabelen": "Create free workspace",
+          "ctaprimaryhref": "/signup",
+          "ctasecondarylabelzh": "五分钟快速了解",
+          "ctasecondarylabelen": "Read quickstart",
+          "ctasecondaryhref": "/docs/architecture/overview",
+          "title": "Define your business model once. Get a complete workspace and AI tools."
+        },
+        {
+          "id": "SEC-HOME-ARCH",
+          "page": "PAGE-HOME",
+          "rowposition": 2,
+          "sectionkind": "architecture",
+          "eyebrowzh": "核心优势",
+          "eyebrowen": "How It Works",
+          "titlezh": "为什么统一模型能省掉 80% 的重复开发与维护工作",
+          "titleen": "Why a unified model eliminates 80% of repetitive engineering and maintenance",
+          "bodyzh": "点击切换四个常见业务场景，看看字段变更、跨部门流程联动、敏感数据脱敏与知识库发布是如何一步到位的。",
+          "bodyen": "Explore four everyday scenarios to see how schema changes, cross-team workflows, sensitive field redaction, and documentation publishing work seamlessly together.",
+          "title": "Why a unified model eliminates 80% of repetitive engineering and maintenance"
+        },
+        {
+          "id": "SEC-HOME-SANDBOX",
+          "page": "PAGE-HOME",
+          "rowposition": 3,
+          "sectionkind": "live_sandbox",
+          "eyebrowzh": "在线交互体验",
+          "eyebrowen": "Interactive Preview",
+          "titlezh": "无需登录，直接在页面里体验四种实时同步视图",
+          "titleen": "Try it right here: one configuration, four synchronized views",
+          "bodyzh": "切换“商机管理”“知识库发布”与“财务台账”三种真实场景，在数据列表、状态看板、记录详情与自动生成的 AI 接口之间自由操作。",
+          "bodyen": "Switch between Commercial Pipeline, Knowledge Base, and Financial Ledger presets. Filter rows, advance cards across board stages, inspect revision history, and view the generated AI tool definition.",
+          "sandboxtype": "revenue.opportunity",
+          "title": "Try it right here: one configuration, four synchronized views"
+        },
+        {
+          "id": "SEC-HOME-MATRIX",
+          "page": "PAGE-HOME",
+          "rowposition": 4,
+          "sectionkind": "comparison",
+          "eyebrowzh": "方案对比",
+          "eyebrowen": "Comparison",
+          "titlezh": "与传统低代码、自研多套系统的直观对比",
+          "titleen": "How Platform compares with legacy low-code and custom microservices",
+          "bodyzh": "聚焦企业最关心的五件事：数据准确性、敏感信息保密、AI 落地安全性、二开升级成本与日常维护负担。",
+          "bodyen": "Compare what matters in production: data accuracy, sensitive field security, safe AI adoption, upgrade compatibility after customization, and ongoing maintenance effort.",
+          "matrixheaderszh": "Platform,传统低代码 / 老旧 ERP,自研前后端拼装",
+          "matrixheadersen": "Platform,Legacy Low-Code / ERP,Custom Microservices",
+          "title": "How Platform compares with legacy low-code and custom microservices"
+        },
+        {
+          "id": "SEC-HOME-PULSE",
+          "page": "PAGE-HOME",
+          "rowposition": 5,
+          "sectionkind": "agent_pulse",
+          "eyebrowzh": "常青内容 · 人工把关",
+          "eyebrowen": "Always Up to Date · Human Reviewed",
+          "titlezh": "AI 自动跟踪产品更新并起草文稿，负责人审核确认后上线",
+          "titleen": "AI drafts documentation updates from real product changes; humans approve publication",
+          "bodyzh": "传统官网和帮助中心往往上线几个月就与实际系统脱节，而纯 AI 自动发稿又容易掺杂套话与错误。在 Platform 中，后台 AI 助手根据每次功能更新自动整理草稿，经团队负责人核对批准后才正式对外展示。",
+          "bodyen": "Traditional websites quickly fall behind real product releases, while unreviewed AI copy produces generic filler. In Platform, a background assistant drafts accurate updates from actual changes and submits them for human sign-off before going live.",
+          "title": "AI drafts documentation updates from real product changes; humans approve publication"
+        },
+        {
+          "id": "SEC-HOME-CTA",
+          "page": "PAGE-HOME",
+          "rowposition": 6,
+          "sectionkind": "cta_band",
+          "eyebrowzh": "立即体验",
+          "eyebrowen": "Get Started",
+          "titlezh": "几分钟开通你的业务工作区，或直接与我们的产品技术团队沟通",
+          "titleen": "Launch a workspace in minutes, or talk directly with our product and engineering team",
+          "bodyzh": "你可以立即自助创建工作区并安装 CRM、销售、库存、财务或门户模块；如果有私有化部署或旧系统替换需求，欢迎在右侧留言。",
+          "bodyen": "Create a workspace right away and install CRM, Sales, Inventory, Finance, or Portal apps—or send us your requirements for private deployment and legacy migration.",
+          "ctaprimarylabelzh": "免费创建工作区",
+          "ctaprimarylabelen": "Create free workspace",
+          "ctaprimaryhref": "/signup",
+          "ctasecondarylabelzh": "浏览知识库",
+          "ctasecondarylabelen": "Browse documentation",
+          "ctasecondaryhref": "/docs",
+          "title": "Launch a workspace in minutes, or talk directly with our product and engineering team"
+        },
+        {
+          "id": "SEC-ARCH-HERO",
+          "page": "PAGE-ARCH",
+          "rowposition": 1,
+          "sectionkind": "hero",
+          "eyebrowzh": "产品底座与核心能力",
+          "eyebrowen": "Core Capabilities",
+          "titlezh": "架构足够简洁，业务再复杂也能稳健运行",
+          "titleen": "A clean, unified foundation built for demanding business operations",
+          "bodyzh": "单个服务端程序配合标准 PostgreSQL 与对象存储即可承载全公司业务。不用维护十几套微服务和消息队列，也能获得毫秒级响应、严密的权限脱敏和随时可验证的备份恢复。",
+          "bodyen": "One lightweight server binary backed by standard PostgreSQL and object storage runs your entire operation—delivering fast transactions, unified field security, native PDF printing, and reliable point-in-time recovery without microservice sprawl.",
+          "asset": "AST-SECURITY",
+          "ctaprimarylabelzh": "阅读产品文档",
+          "ctaprimarylabelen": "Read documentation",
+          "ctaprimaryhref": "/docs/architecture/single-lane-kernel",
+          "ctasecondarylabelzh": "了解 AI 协作",
+          "ctasecondarylabelen": "Explore AI features",
+          "ctasecondaryhref": "/site/agents",
+          "title": "A clean, unified foundation built for demanding business operations"
+        },
+        {
+          "id": "SEC-ARCH-FEATURES",
+          "page": "PAGE-ARCH",
+          "rowposition": 2,
+          "sectionkind": "feature_grid",
+          "eyebrowzh": "开箱即用的底层能力",
+          "eyebrowen": "Built-In Capabilities",
+          "titlezh": "每一项基础能力一次做好，所有业务应用直接共享",
+          "titleen": "Every core capability is built once and shared across every application",
+          "title": "Every core capability is built once and shared across every application"
+        },
+        {
+          "id": "SEC-AGENTS-HERO",
+          "page": "PAGE-AGENTS",
+          "rowposition": 1,
+          "sectionkind": "hero",
+          "eyebrowzh": "安全可控的 AI 协作",
+          "eyebrowen": "Governed AI Collaboration",
+          "titlezh": "让 AI 真正进入核心业务，而不是停留在只会聊天的侧边栏",
+          "titleen": "Bring AI safely into real operations, not just a chat sidebar",
+          "bodyzh": "给大模型直接开放数据库或管理员密钥极易引发数据泄露与误操作。在 Platform 中，每个已发布的业务模块都会自动生成受权限保护的 AI 工具：保密字段默认隐去，重要操作先发收件箱请人确认，每一步操作都有清晰记录。",
+          "bodyen": "Giving an LLM raw database access or admin keys is an accident waiting to happen. Platform automatically generates permission-checked AI tools for your business apps: confidential fields stay hidden, critical actions ask for human confirmation first, and every step is logged.",
+          "asset": "AST-AGENT-LOOP",
+          "codelanguage": "json",
+          "codetitlezh": "每一次 AI 辅助操作都自动记录完整来源与审核人",
+          "codetitleen": "Every AI-assisted change records clear provenance",
+          "code": "{\n  \"record\": \"DOC-2026-0004\",\n  \"action\": \"submit_for_review\",\n  \"assistant\": \"docs-update-assistant\",\n  \"authorizedBy\": \"han.ao@company.com\",\n  \"status\": \"awaiting_reviewer_approval\",\n  \"tokensUsed\": 1840\n}",
+          "ctaprimarylabelzh": "查看 AI 权限说明",
+          "ctaprimarylabelen": "Read AI safety guide",
+          "ctaprimaryhref": "/docs/security/agent-delegation-and-mcp",
+          "ctasecondarylabelzh": "免费试用",
+          "ctasecondarylabelen": "Try workspace",
+          "ctasecondaryhref": "/signup",
+          "title": "Bring AI safely into real operations, not just a chat sidebar"
+        },
+        {
+          "id": "SEC-AGENTS-FAQ",
+          "page": "PAGE-AGENTS",
+          "rowposition": 2,
+          "sectionkind": "faq",
+          "eyebrowzh": "常见问题",
+          "eyebrowen": "Frequently Asked Questions",
+          "titlezh": "企业接入 AI 时最关心的安全与可控性问题",
+          "titleen": "Common questions on AI data privacy, approvals, and cost control",
+          "title": "Common questions on AI data privacy, approvals, and cost control"
+        },
+        {
+          "id": "SEC-PRICING-TIERS",
+          "page": "PAGE-PRICING",
+          "rowposition": 1,
+          "sectionkind": "pricing",
+          "eyebrowzh": "灵活部署方案",
+          "eyebrowen": "Deployment Options",
+          "titlezh": "三种部署形态，100% 一致的产品功能",
+          "titleen": "Three deployment ways, 100% identical product capabilities",
+          "bodyzh": "无论团队选择云端即开即用，还是部署到企业内网与专有机房，都享有完整的业务套件与知识库能力。即使达到套餐用量上限，系统也绝不锁死数据查看与导出。",
+          "bodyen": "Whether you start in the cloud or deploy inside an air-gapped data center, you get every module and capability—and your team can always view and export your data.",
+          "title": "Three deployment ways, 100% identical product capabilities"
+        },
+        {
+          "id": "SEC-PRICING-CTA",
+          "page": "PAGE-PRICING",
+          "rowposition": 2,
+          "sectionkind": "cta_band",
+          "eyebrowzh": "部署咨询与迁移评估",
+          "eyebrowen": "Deployment & Migration Review",
+          "titlezh": "预约私有化部署评估，或直接开通云端工作区试用",
+          "titleen": "Request a private deployment plan, or start in the cloud right away",
+          "bodyzh": "告诉我们你的团队规模、内网环境（包括是否需要接入企业本地私有大模型）以及希望替换的现有系统，工程师会在一个工作日内与你对接。",
+          "bodyen": "Share your team size, infrastructure requirements (including local/on-premise LLM hosting), and existing systems to replace. Our engineers will follow up within one business day.",
+          "ctaprimarylabelzh": "免费开通云端版",
+          "ctaprimarylabelen": "Start in the cloud",
+          "ctaprimaryhref": "/signup",
+          "ctasecondarylabelzh": "查看私有部署指南",
+          "ctasecondarylabelen": "Self-hosting guide",
+          "ctasecondaryhref": "/docs/packages/self-hosting",
+          "title": "Request a private deployment plan, or start in the cloud right away"
+        }
+      ]
+    },
+    {
+      "name": "sectionitem",
+      "prefix": "ITM",
+      "definition": {
+        "title": "Section item",
+        "plural": "Section items",
+        "icon": "list-bullet",
+        "display": "title",
+        "description": "Highlight metric, capability tab, comparison row, pricing tier, FAQ, or update log item belonging to a page section.",
+        "fields": [
+          {
+            "name": "section",
+            "title": "Section",
+            "type": "reference",
+            "ref": "portal.section",
+            "inverse": "items",
+            "required": true,
+            "aside": true
+          },
+          {
+            "name": "rowposition",
+            "title": "Position",
+            "type": "integer",
+            "required": true,
+            "aside": true
+          },
+          {
+            "name": "tone",
+            "title": "Status tone",
+            "type": "choice",
+            "choices": "success:Verified,info:Info,warning:In Review,neutral:Neutral",
+            "default": "success",
+            "aside": true
+          },
+          {
+            "name": "badge",
+            "title": "Badge / tab label",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Content"
+          },
+          {
+            "name": "badgezh",
+            "title": "Badge (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "badgeen",
+            "title": "Badge (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "title",
+            "title": "Title / criterion",
+            "type": "text",
+            "required": true,
+            "search": true,
+            "sourceType": "user-input",
+            "group": "Content"
+          },
+          {
+            "name": "titlezh",
+            "title": "Title (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "titleen",
+            "title": "Title (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "value",
+            "title": "Primary value / Platform column",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Content"
+          },
+          {
+            "name": "valuezh",
+            "title": "Primary value (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "valueen",
+            "title": "Primary value (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "col2",
+            "title": "Comparison column 2",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Comparison"
+          },
+          {
+            "name": "col2zh",
+            "title": "Column 2 (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Comparison"
+          },
+          {
+            "name": "col2en",
+            "title": "Column 2 (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Comparison"
+          },
+          {
+            "name": "col3",
+            "title": "Comparison column 3 / CTA label",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Comparison"
+          },
+          {
+            "name": "col3zh",
+            "title": "Column 3 (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Comparison"
+          },
+          {
+            "name": "col3en",
+            "title": "Column 3 (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Comparison"
+          },
+          {
+            "name": "description",
+            "title": "Explanation",
+            "type": "longtext",
+            "sourceType": "user-input",
+            "group": "Content"
+          },
+          {
+            "name": "descriptionzh",
+            "title": "Explanation (zh-CN)",
+            "type": "longtext",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "descriptionen",
+            "title": "Explanation (en)",
+            "type": "longtext",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "code",
+            "title": "Code / Diff snippet",
+            "type": "longtext",
+            "sourceType": "user-input",
+            "group": "Code"
+          },
+          {
+            "name": "codelanguage",
+            "title": "Code language",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Code"
+          },
+          {
+            "name": "asset",
+            "title": "Visual asset",
+            "type": "reference",
+            "ref": "portal.asset",
+            "aside": true
+          },
+          {
+            "name": "href",
+            "title": "Target link",
+            "type": "text",
+            "sourceType": "user-input",
+            "aside": true
+          },
+          {
+            "name": "sourceref",
+            "title": "Reference",
+            "type": "text",
+            "sourceType": "user-input",
+            "aside": true
+          },
+          {
+            "name": "author",
+            "title": "Proposed by",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Provenance"
+          },
+          {
+            "name": "authorzh",
+            "title": "Proposed by (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Provenance"
+          },
+          {
+            "name": "authoren",
+            "title": "Proposed by (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Provenance"
+          },
+          {
+            "name": "role",
+            "title": "Author role",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Provenance"
+          },
+          {
+            "name": "rolezh",
+            "title": "Author role (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Provenance"
+          },
+          {
+            "name": "roleen",
+            "title": "Author role (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Provenance"
+          },
+          {
+            "name": "verifiedby",
+            "title": "Review status",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Provenance"
+          },
+          {
+            "name": "verifiedbyzh",
+            "title": "Review status (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Provenance"
+          },
+          {
+            "name": "verifiedbyen",
+            "title": "Review status (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Provenance"
+          }
+        ],
+        "view": {
+          "version": 1,
+          "layout": "table",
+          "columns": [
+            "title",
+            "badge",
+            "value",
+            "rowposition",
+            "section"
+          ],
+          "sort": [
+            {
+              "sortKey": "rowposition",
+              "direction": "ascending"
+            }
+          ],
+          "filters": [],
+          "search": "",
+          "group": "section",
+          "lanes": ""
+        }
+      },
+      "records": [
+        {
+          "id": "ITM-HERO-1",
+          "section": "SEC-HOME-HERO",
+          "rowposition": 1,
+          "value": "< 10 ms",
+          "titlezh": "核心业务读写响应",
+          "titleen": "Fast transaction response",
+          "descriptionzh": "查询与写入互不卡顿，高频录单、批量筛选与状态流转即点即应。",
+          "descriptionen": "Reads and writes never block each other, keeping high-volume operations snappy.",
+          "title": "Fast transaction response"
+        },
+        {
+          "id": "ITM-HERO-2",
+          "section": "SEC-HOME-HERO",
+          "rowposition": 2,
+          "valuezh": "1 套规则",
+          "valueen": "1 Rule Set",
+          "titlezh": "全局统一权限与脱敏",
+          "titleen": "Unified permissions everywhere",
+          "descriptionzh": "页面、列表筛选、Excel/PDF 导出与 AI 问答共用同一套权限，绝不漏出敏感底价。",
+          "descriptionen": "Pages, filters, PDF exports, and AI tools share one permission model with zero leaks.",
+          "title": "Unified permissions everywhere"
+        },
+        {
+          "id": "ITM-HERO-3",
+          "section": "SEC-HOME-HERO",
+          "rowposition": 3,
+          "valuezh": "25+ 模块",
+          "valueen": "25+ Apps",
+          "titlezh": "开箱即用业务应用包",
+          "titleen": "Ready-to-use business apps",
+          "descriptionzh": "涵盖客户、销售、采购、库存、制造、财务、人事、客服与官网知识库。",
+          "descriptionen": "Covering CRM, Sales, Purchasing, Inventory, Manufacturing, Finance, HR, and Portal.",
+          "title": "Ready-to-use business apps"
+        },
+        {
+          "id": "ITM-HERO-4",
+          "section": "SEC-HOME-HERO",
+          "rowposition": 4,
+          "value": "100%",
+          "titlezh": "修改历史完整可追溯",
+          "titleen": "Complete audit history",
+          "descriptionzh": "每一次字段修改、审批流转与 AI 辅助操作都自动留痕，随时可核查与恢复。",
+          "descriptionen": "Every field edit, approval, and AI-assisted action is recorded with full provenance.",
+          "title": "Complete audit history"
+        },
+        {
+          "id": "ITM-ARCH-1",
+          "section": "SEC-HOME-ARCH",
+          "rowposition": 1,
+          "badgezh": "业务建模",
+          "badgeen": "Data Modeling",
+          "titlezh": "新增一个保密字段，页面、导出与 AI 脱敏同步生效",
+          "titleen": "Add a confidential field once—UI, exports, and AI privacy update together",
+          "value": "opportunity.yaml",
+          "asset": "AST-KERNEL",
+          "verifiedbyzh": "支持上线前影响预览，确认无误后一键发布生效",
+          "verifiedbyen": "Preview downstream impact before publishing changes in one click",
+          "descriptionzh": "过去给商机加一个“预估毛利”字段，要同时改数据库表、后端接口、前端表单、导出模板和 AI 过滤逻辑；现在只需增加一行配置，只有销售主管能看、AI 自动屏蔽、普通员工导出时自动隐藏。",
+          "descriptionen": "In traditional stacks, adding a confidential margin field means editing SQL migrations, API DTOs, React forms, export scripts, and AI filters. Here, a single configuration line updates all of them together.",
+          "codelanguage": "diff",
+          "code": "--- a/opportunity.yaml\n+++ b/opportunity.yaml\n@@ -5,4 +5,6 @@ fields:\n   - {name: title, label: 商机名称, type: text, required: true}\n   - {name: customer, label: 客户, type: reference, ref: customer}\n   - {name: amount, label: 合同金额, type: money}\n+  - {name: margin, label: 预估毛利, type: decimal,\n+     read: [sales_manager], aiInput: false}",
+          "title": "Add a confidential field once—UI, exports, and AI privacy update together"
+        },
+        {
+          "id": "ITM-ARCH-2",
+          "section": "SEC-HOME-ARCH",
+          "rowposition": 2,
+          "badgezh": "流程联动",
+          "badgeen": "Workflows",
+          "titlezh": "订单确认、库存预留与团队提醒在一个动作里稳妥完成",
+          "titleen": "Confirm an order, reserve stock, and notify fulfillment in one reliable step",
+          "value": "confirm_order.yaml",
+          "asset": "AST-KERNEL",
+          "verifiedbyzh": "前置条件自动校验，避免漏填金额或空明细单据流入下游",
+          "verifiedbyen": "Built-in guards block incomplete orders before downstream steps fire",
+          "descriptionzh": "业务规则直接写在动作配置里：确认销售订单前自动检查明细与金额，通过后立即锁定状态并向库存模块发起预留单。即使未安装库存模块，销售流程也能独立顺畅运行。",
+          "descriptionen": "Express business rules cleanly on each action: validate order totals and line items, update status atomically, and trigger stock reservation automatically when the inventory app is installed.",
+          "codelanguage": "yaml",
+          "code": "title: 确认销售订单\nfrom: [draft]\ntransaction:\n  guard: \"total_amount > 0 and count(lines) > 0\"\n  message: \"请至少填写一条有效商品明细后再确认订单。\"\n  steps:\n    - target: $subject\n      set: {state: \"'confirmed'\"}\n    - name: reserve_stock\n      request: stock.reservation/1#reserve\n      optional: true",
+          "title": "Confirm an order, reserve stock, and notify fulfillment in one reliable step"
+        },
+        {
+          "id": "ITM-ARCH-3",
+          "section": "SEC-HOME-ARCH",
+          "rowposition": 3,
+          "badgezh": "权限与单据",
+          "badgeen": "Permissions & PDF",
+          "titlezh": "高清 A4 单据自动按查看人权限排版，不留空白天窗",
+          "titleen": "Server-rendered A4 PDFs automatically hide restricted columns cleanly",
+          "value": "permissions.json",
+          "asset": "AST-SECURITY",
+          "verifiedbyzh": "支持中文高清矢量排版、跨页重复表头、末页合计与一键发送",
+          "verifiedbyen": "Crisp CJK vector typography, repeating headers, and 1-click sharing",
+          "descriptionzh": "生成报价单、采购单或对账单 PDF 时，系统会按当前查看人的角色自动过滤字段：外部合作方或普通仓管查看时，无权看到的单价与毛利列会自动从表格排版中移除，并可直接一键发到聊天窗口或客户邮箱。",
+          "descriptionen": "When generating a quote, purchase order, or statement PDF, restricted price and margin columns are omitted cleanly for unauthorized viewers—and documents can be sent directly to chat or email.",
+          "codelanguage": "json",
+          "code": "{\n  \"document\": \"SO-2026-00418.pdf\",\n  \"viewerRole\": \"warehouse_coordinator\",\n  \"visibleColumns\": [\"物料编码\", \"品名规格\", \"数量\", \"交货日期\"],\n  \"hiddenColumns\": [\"含税单价\", \"毛利率\"],\n  \"layout\": \"A4 矢量自适应列宽 · 跨页表头\"\n}",
+          "title": "Server-rendered A4 PDFs automatically hide restricted columns cleanly"
+        },
+        {
+          "id": "ITM-ARCH-4",
+          "section": "SEC-HOME-ARCH",
+          "rowposition": 4,
+          "badgezh": "知识库与 AI",
+          "badgeen": "Docs & AI",
+          "titlezh": "内部手册与对外帮助中心同一处编写，一键控制公开范围",
+          "titleen": "Manage internal handbooks and public docs together with strict visibility control",
+          "value": "steward.yaml",
+          "asset": "AST-AGENT-LOOP",
+          "verifiedbyzh": "内部文档仅员工可搜；公开文章经审核后同步更新至网站与 AI 问答",
+          "verifiedbyen": "Internal articles stay private; approved public guides go live instantly",
+          "descriptionzh": "不必把内部运维手册放在飞书/Wiki、又把对外产品文档另建一套网站。在同一个知识库模块中，标记为“内部”的文档仅供授权员工与内部助手查询；标记为“公开”并通过审核后，即刻出现在公开知识库与在线客服问答中。",
+          "descriptionen": "No more splitting internal runbooks and customer documentation across separate tools. Keep internal docs private to your team, and publish approved customer guides straight to /docs and your online AI assistant.",
+          "codelanguage": "yaml",
+          "code": "name: docs-freshness-assistant\ntitle: 文档巡检与起草助手\nevery: 24h\nallowed_actions:\n  - portal.article.create\n  - portal.article.edit\n  - portal.article.submitreview\n# 对外发布动作（activate）保留给人工审核员执行",
+          "title": "Manage internal handbooks and public docs together with strict visibility control"
+        },
+        {
+          "id": "ITM-CMP-1",
+          "section": "SEC-HOME-MATRIX",
+          "rowposition": 1,
+          "tone": "success",
+          "titlezh": "数据一致性与历史追溯",
+          "titleen": "Data Accuracy & Audit Trail",
+          "descriptionzh": "多人同时操作或跨模块联动时，账目与操作记录是否准确可靠",
+          "descriptionen": "Whether concurrent edits, totals, and audit logs stay 100% consistent",
+          "valuezh": "事务级一致，每次字段改动与操作人 100% 完整留痕",
+          "valueen": "Atomic transactions with 100% field-level revision history",
+          "col2zh": "脚本与触发器分散，出错后难以查清改动来源",
+          "col2en": "Scattered scripts and triggers make historical changes hard to trace",
+          "col3zh": "多服务跨库同步复杂，业务表与日志经常对不上",
+          "col3en": "Distributed service syncs often drift from audit logs",
+          "title": "Data Accuracy & Audit Trail"
+        },
+        {
+          "id": "ITM-CMP-2",
+          "section": "SEC-HOME-MATRIX",
+          "rowposition": 2,
+          "tone": "success",
+          "titlezh": "敏感字段保密（页面 / 导出 / AI）",
+          "titleen": "Field Privacy Across UI, PDF & AI",
+          "descriptionzh": "底价、薪资、毛利等敏感信息能否在所有出口统一管住",
+          "descriptionen": "Whether restricted fields stay hidden across lists, exports, PDFs, and AI",
+          "valuezh": "配置一次，列表、报表、PDF 打印与 AI 问答同步生效",
+          "valueen": "Configure once; enforced across UI, exports, PDFs, and AI tools",
+          "col2zh": "往往只在页面隐藏输入框，导出报表或调接口容易漏出",
+          "col2en": "Often hidden only in forms while exports and APIs still expose data",
+          "col3zh": "每个服务与 AI 插件都要重复写一套权限判断，极易遗漏",
+          "col3en": "Must be re-implemented in every microservice and AI wrapper",
+          "title": "Field Privacy Across UI, PDF & AI"
+        },
+        {
+          "id": "ITM-CMP-3",
+          "section": "SEC-HOME-MATRIX",
+          "rowposition": 3,
+          "tone": "success",
+          "titlezh": "AI 助手接入成本与安全护栏",
+          "titleen": "AI Integration & Safety Controls",
+          "descriptionzh": "新业务上线后，如何让 AI 安全协助查单、起草与推进流程",
+          "descriptionen": "How AI gains business capabilities without risking unauthorized edits",
+          "valuezh": "发布业务即自动生成 AI 工具，重要动作强制先经人工确认",
+          "valueen": "AI tools generated automatically; critical actions require human approval",
+          "col2zh": "多为独立问答框，无法深入业务动作或缺乏动作级审批",
+          "col2en": "Bolted-on chat widgets lacking fine-grained action approval",
+          "col3zh": "每改一个业务字段都要手动维护接口定义与提示词代码",
+          "col3en": "Manual tool schemas break whenever business fields change",
+          "title": "AI Integration & Safety Controls"
+        },
+        {
+          "id": "ITM-CMP-4",
+          "section": "SEC-HOME-MATRIX",
+          "rowposition": 4,
+          "tone": "success",
+          "titlezh": "企业个性化定制与版本升级",
+          "titleen": "Customization & Future Upgrades",
+          "descriptionzh": "按自身业务加了字段和流程后，还能否顺利升级新版本",
+          "descriptionen": "Whether custom fields and workflows survive standard app upgrades",
+          "valuezh": "标准包与定制扩展分层存放，升级前自动检查兼容性",
+          "valueen": "Clean extension layer with automatic pre-upgrade compatibility checks",
+          "col2zh": "直接修改底层表结构，定制越多越不敢升级",
+          "col2en": "Direct table edits lock teams onto outdated versions",
+          "col3zh": "每个大客户拉独立代码分支，后期维护成本成倍增长",
+          "col3en": "Per-customer code branches multiply maintenance overhead",
+          "title": "Customization & Future Upgrades"
+        },
+        {
+          "id": "ITM-CMP-5",
+          "section": "SEC-HOME-MATRIX",
+          "rowposition": 5,
+          "tone": "success",
+          "titlezh": "官网、帮助中心与业务系统协同",
+          "titleen": "Website, Docs & Workspace Unity",
+          "descriptionzh": "产品官网、客户文档、在线留资与内部知识库是否顺畅打通",
+          "descriptionen": "How public pages, customer docs, lead forms, and internal knowledge connect",
+          "valuezh": "同系统一体化管理，客户留资直达销售跟进，文档内外同源",
+          "valueen": "Built-in portal & docs; inquiries flow straight into CRM without trackers",
+          "col2zh": "另买建站工具与表单插件，截图与文档长期滞后于实际产品",
+          "col2en": "Separate CMS and form plugins that quickly fall out of date",
+          "col3zh": "额外维护独立官网与文档仓库，内外知识库需要双份录入",
+          "col3en": "Separate website repo and split internal/external search indexes",
+          "title": "Website, Docs & Workspace Unity"
+        },
+        {
+          "id": "ITM-PULSE-1",
+          "section": "SEC-HOME-PULSE",
+          "rowposition": 1,
+          "tone": "success",
+          "badgezh": "已发布",
+          "badgeen": "Published",
+          "value": "2026-12-12",
+          "titlezh": "门户与一体化知识库模块正式上线，支持 Markdown 直渲与多视图排版切换",
+          "titleen": "Portal & Knowledge Base Released with Direct Markdown View & Layout Controls",
+          "descriptionzh": "支持在同一套工作区内配置公开产品页、客户留资表单与知识库文档，读者可在标准、宽屏、紧凑排版与原始 Markdown 源码间一键切换。",
+          "descriptionen": "Manage public product pages, inquiry forms, and customer guides directly from your workspace with instant Markdown source and reading layout switching.",
+          "authorzh": "文档巡检助手（AI 自动起草）",
+          "authoren": "Docs Assistant (AI Draft)",
+          "verifiedbyzh": "王丹 审核并发布",
+          "verifiedbyen": "Reviewed & published by Wang Dan",
+          "title": "Portal & Knowledge Base Released with Direct Markdown View & Layout Controls"
+        },
+        {
+          "id": "ITM-PULSE-2",
+          "section": "SEC-HOME-PULSE",
+          "rowposition": 2,
+          "tone": "success",
+          "badgezh": "已发布",
+          "badgeen": "Published",
+          "value": "2026-12-11",
+          "titlezh": "新增高清 A4 业务单据 PDF 生成与一键直发功能",
+          "titleen": "Server-Side High-Resolution A4 PDF Documents & One-Click Send",
+          "descriptionzh": "报价单、订单与对账单现支持服务端直接生成高清中文 PDF，自动按查看人权限隐藏保密列，并可一键发送至聊天频道或客户会话。",
+          "descriptionen": "Generate crisp A4 PDF quotes, orders, and statements with automatic role-based column privacy and one-click sharing.",
+          "authorzh": "韩奥（产品研发）",
+          "authoren": "Han Ao (Product Engineering)",
+          "verifiedbyzh": "王丹 审核并发布",
+          "verifiedbyen": "Reviewed & published by Wang Dan",
+          "title": "Server-Side High-Resolution A4 PDF Documents & One-Click Send"
+        },
+        {
+          "id": "ITM-PULSE-3",
+          "section": "SEC-HOME-PULSE",
+          "rowposition": 3,
+          "tone": "warning",
+          "badgezh": "待人工审核",
+          "badgeen": "Pending Review",
+          "valuezh": "草稿 v2",
+          "valueen": "Draft v2",
+          "titlezh": "《多单位自动换算与双单位库存台账》使用指南草稿",
+          "titleen": "Multi-Unit Conversion & Dual-Unit Inventory Guide (Draft)",
+          "descriptionzh": "AI 助手根据最新上线的多计量单位功能自动整理了操作说明草稿。当前处于“待审核”状态，在负责人审核通过前不会对外部访客显示。",
+          "descriptionen": "Automatically drafted from the new multi-unit inventory update. Held in review and hidden from public visitors until human approval.",
+          "authorzh": "文档巡检助手（AI 自动起草）",
+          "authoren": "Docs Assistant (AI Draft)",
+          "verifiedbyzh": "等待产品负责人审核确认",
+          "verifiedbyen": "Awaiting reviewer confirmation",
+          "title": "Multi-Unit Conversion & Dual-Unit Inventory Guide (Draft)"
+        },
+        {
+          "id": "ITM-ARCHF-1",
+          "section": "SEC-ARCH-FEATURES",
+          "rowposition": 1,
+          "badgezh": "高性能查询",
+          "badgeen": "Fast Queries",
+          "titlezh": "百万级业务记录秒级筛选与分组汇总",
+          "titleen": "Fast filtering and grouping over large business tables",
+          "descriptionzh": "多条件筛选、部门层级权限过滤与实时汇总直接由 PostgreSQL 高效执行，大表翻页与看板切换依然轻快流畅。",
+          "descriptionen": "Filters, department-level visibility rules, and live totals run directly in PostgreSQL so large tables stay responsive.",
+          "href": "/docs/architecture/single-lane-kernel",
+          "title": "Fast filtering and grouping over large business tables"
+        },
+        {
+          "id": "ITM-ARCHF-2",
+          "section": "SEC-ARCH-FEATURES",
+          "rowposition": 2,
+          "badgezh": "容灾与迁移",
+          "badgeen": "Backup & Portability",
+          "titlezh": "任意时间点恢复与整库一键迁移",
+          "titleen": "Point-in-time recovery and full workspace portability",
+          "descriptionzh": "支持数据库连续备份与任意时间点精确恢复；工作区可完整打包签名导出，在云端与企业自有机房之间自由迁移。",
+          "descriptionen": "Continuous backups support point-in-time recovery, and signed workspace exports move cleanly between cloud and private servers.",
+          "href": "/docs/packages/self-hosting",
+          "title": "Point-in-time recovery and full workspace portability"
+        },
+        {
+          "id": "ITM-ARCHF-3",
+          "section": "SEC-ARCH-FEATURES",
+          "rowposition": 3,
+          "badgezh": "模块化扩展",
+          "badgeen": "Modular Apps",
+          "titlezh": "按需安装应用包，自由扩展字段与流程",
+          "titleen": "Install apps on demand and extend fields without breaking upgrades",
+          "descriptionzh": "从 CRM、销售采购到生产财务按需启用；企业自定义字段与审批流独立保存，后续升级标准包不丢定制、不冲突。",
+          "descriptionen": "Enable CRM, Sales, Inventory, or Finance as you grow. Custom fields and workflows stay intact across package upgrades.",
+          "href": "/docs/packages/clean-room-packages",
+          "title": "Install apps on demand and extend fields without breaking upgrades"
+        },
+        {
+          "id": "ITM-FAQ-1",
+          "section": "SEC-AGENTS-FAQ",
+          "rowposition": 1,
+          "titlezh": "如果外部客户在咨询留言或邮件里夹带诱导话术，AI 会不会把内部底价或其它客户资料泄出去？",
+          "titleen": "What if an external email or inquiry tries to trick the AI into revealing confidential pricing or other customers' data?",
+          "descriptionzh": "不会。系统从三层机制上直接阻断：第一，外部客户的输入内容与系统指令严格隔离，不会被当作管理命令执行；第二，AI 助手只能调用明确勾选给它的少数操作；第三，标为保密或禁止向 AI 开放的字段（如底价、成本、手机号）在送入模型前就已被系统剥离，大模型本身根本读取不到。",
+          "descriptionen": "Three safeguards block this automatically: external customer text is isolated as data rather than instructions, the assistant can only call its explicitly allowed actions, and confidential fields marked hidden from AI are stripped before the model ever sees the record.",
+          "title": "What if an external email or inquiry tries to trick the AI into revealing confidential pricing or other customers' data?"
+        },
+        {
+          "id": "ITM-FAQ-2",
+          "section": "SEC-AGENTS-FAQ",
+          "rowposition": 2,
+          "titlezh": "AI 助手自动起草的官网内容、知识库文章或业务单据，会不会未经核实就直接对外生效？",
+          "titleen": "Can an AI assistant publish unverified website copy, documentation, or financial changes without human oversight?",
+          "descriptionzh": "不会。所有高影响动作（如对外发布文章、确认合同、冲正账目、向客户发送正式通知）都开启了“先确认后执行”与“非本人复核”规则。AI 最多只能生成草稿并提交审核，负责人在工作区收件箱里看到差异对比并点击批准后，更改才会正式生效。",
+          "descriptionen": "No. High-impact actions—such as publishing public pages, confirming contracts, or reversing ledger entries—require explicit human approval. AI assistants prepare drafts and submit them to a human reviewer's Inbox with a clear diff.",
+          "title": "Can an AI assistant publish unverified website copy, documentation, or financial changes without human oversight?"
+        },
+        {
+          "id": "ITM-FAQ-3",
+          "section": "SEC-AGENTS-FAQ",
+          "rowposition": 3,
+          "titlezh": "自动化规则与 AI 助手会不会互相触发进入死循环，或者一晚上耗光模型额度？",
+          "titleen": "Can automated rules and AI assistants trigger each other in an endless loop and burn through token budgets?",
+          "descriptionzh": "不会。系统对每一条后台AI任务都设有每日用量上限与连锁触发次数保护：AI 自己的回复不会再次唤醒自己，连续触发超过上限会自动暂停并提醒负责人；达到每日预算后会立即停发，由管理员决定是否继续。",
+          "descriptionen": "Every background assistant enforces a daily token budget and a strict chain-depth limit. Assistants never self-trigger, long chains trip an automatic pause, and reaching the daily budget stops execution cleanly with an Inbox notice.",
+          "title": "Can automated rules and AI assistants trigger each other in an endless loop and burn through token budgets?"
+        },
+        {
+          "id": "ITM-PRICE-1",
+          "section": "SEC-PRICING-TIERS",
+          "rowposition": 1,
+          "badgezh": "轻量自建",
+          "badgeen": "Self-Hosted",
+          "titlezh": "单机私有化版",
+          "titleen": "Single-Server Edition",
+          "valuezh": "部署在自有服务器",
+          "valueen": "Your Own Server",
+          "descriptionzh": "单个可执行程序配合 PostgreSQL 数据库即可在几分钟内启动，零复杂微服务运维，完整包含业务工作台、PDF 打印、AI 接口与知识库。",
+          "descriptionen": "One lightweight binary plus PostgreSQL starts in minutes with zero microservice complexity and 100% of workspace, PDF, AI, and knowledge base features.",
+          "col2zh": "适合成长型团队内网部署、边缘站点与快速私有化验证",
+          "col2en": "Ideal for internal team servers, branch sites, and quick private PoCs",
+          "col3zh": "查看部署指南",
+          "col3en": "Read setup guide",
+          "href": "/docs/packages/self-hosting",
+          "title": "Single-Server Edition"
+        },
+        {
+          "id": "ITM-PRICE-2",
+          "section": "SEC-PRICING-TIERS",
+          "rowposition": 2,
+          "badgezh": "推荐首选",
+          "badgeen": "Recommended",
+          "titlezh": "云端托管版",
+          "titleen": "Managed Cloud",
+          "valuezh": "即开即用 · 按需订阅",
+          "valueen": "Instant Setup · Pay as You Grow",
+          "descriptionzh": "注册即可选用 CRM、销售、库存、财务与官网知识库套件，由平台统一保障自动备份、高可用存储与主流大模型接入。",
+          "descriptionen": "Sign up and launch pre-configured CRM, Sales, Inventory, Finance, and Portal apps in minutes with automated backups, storage, and managed AI connectivity.",
+          "col2zh": "用量透明可查；即使达到套餐上限也绝不锁死数据查看与导出",
+          "col2en": "Transparent usage limits; viewing and exporting your data are never locked",
+          "col3zh": "免费创建工作区",
+          "col3en": "Create workspace",
+          "href": "/signup",
+          "title": "Managed Cloud"
+        },
+        {
+          "id": "ITM-PRICE-3",
+          "section": "SEC-PRICING-TIERS",
+          "rowposition": 3,
+          "badgezh": "专有云 / 内网机房",
+          "badgeen": "Dedicated VPC / Air-Gapped",
+          "titlezh": "企业专有集群版",
+          "titleen": "Enterprise Private Cluster",
+          "valuezh": "全套数据与模型不出内网",
+          "valueen": "100% Private Data & Local AI",
+          "descriptionzh": "支持企业专有 VPC 或纯内网隔离机房部署，支持强制绑定企业本地私有大模型（数据零外发）、多组织权限分级、高可用容灾与旧系统迁移辅导。",
+          "descriptionen": "Deploy inside your own VPC or air-gapped data center with local-only LLM policies, multi-org access governance, HA failover, and dedicated migration support.",
+          "col2zh": "适合制造业、医疗健康、政企与多分子公司大型集团",
+          "col2en": "Designed for manufacturing, healthcare, and regulated multi-entity groups",
+          "col3zh": "预约技术评估",
+          "col3en": "Talk to engineering",
+          "href": "/site/pricing",
+          "title": "Enterprise Private Cluster"
+        }
+      ]
+    },
+    {
+      "name": "docspace",
+      "prefix": "DSP",
+      "definition": {
+        "title": "Documentation space",
+        "plural": "Documentation spaces",
+        "icon": "folder",
+        "display": "title",
+        "description": "Documentation category separating internal team handbooks from public user guides.",
+        "fields": [
+          {
+            "name": "slug",
+            "title": "Space slug",
+            "type": "text",
+            "required": true,
+            "search": true,
+            "sourceType": "user-input",
+            "aside": true
+          },
+          {
+            "name": "audience",
+            "title": "Audience boundary",
+            "type": "choice",
+            "choices": "internal:Internal Workspace Only,public:Public & Internal",
+            "required": true,
+            "default": "internal",
+            "aside": true
+          },
+          {
+            "name": "sortorder",
+            "title": "Sort order",
+            "type": "integer",
+            "default": "10",
+            "aside": true
+          },
+          {
+            "name": "title",
+            "title": "Title",
+            "type": "text",
+            "required": true,
+            "search": true,
+            "sourceType": "user-input",
+            "group": "Details"
+          },
+          {
+            "name": "titlezh",
+            "title": "Title (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "titleen",
+            "title": "Title (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "description",
+            "title": "Description",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Details"
+          },
+          {
+            "name": "descriptionzh",
+            "title": "Description (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "descriptionen",
+            "title": "Description (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          }
+        ],
+        "view": {
+          "version": 1,
+          "layout": "table",
+          "columns": [
+            "title",
+            "slug",
+            "audience",
+            "sortorder"
+          ],
+          "sort": [
+            {
+              "sortKey": "sortorder",
+              "direction": "ascending"
+            }
+          ],
+          "filters": [],
+          "search": "",
+          "group": "audience",
+          "lanes": ""
+        }
+      },
+      "records": [
+        {
+          "id": "DSP-ARCH",
+          "slug": "architecture",
+          "audience": "public",
+          "sortorder": 1,
+          "title": "Get Started",
+          "titlezh": "快速开始",
+          "titleen": "Get Started",
+          "description": "Core concepts, five-minute quickstart, data modeling, and printable documents.",
+          "descriptionzh": "产品核心概念、五分钟快速上手、数据建模与单据打印。",
+          "descriptionen": "Core concepts, quickstart walkthrough, data modeling, and printable documents."
+        },
+        {
+          "id": "DSP-PKG",
+          "slug": "packages",
+          "audience": "public",
+          "sortorder": 2,
+          "title": "Apps & Deployment",
+          "titlezh": "应用与部署",
+          "titleen": "Apps & Deployment",
+          "description": "Modular application packages, portal & docs configuration, and private self-hosting.",
+          "descriptionzh": "模块化业务应用包、官网与知识库搭建，以及私有化部署指南。",
+          "descriptionen": "Modular business packages, portal & docs setup, and self-hosting guide."
+        },
+        {
+          "id": "DSP-SEC",
+          "slug": "security",
+          "audience": "public",
+          "sortorder": 3,
+          "title": "Permissions & AI",
+          "titlezh": "权限与 AI",
+          "titleen": "Permissions & AI",
+          "description": "Role and field-level data privacy, AI assistant tools, and human approval rules.",
+          "descriptionzh": "角色与字段级数据脱敏、AI 助手接入与关键操作人工审批。",
+          "descriptionen": "Role and field-level privacy, AI assistant tools, and human approval workflows."
+        },
+        {
+          "id": "DSP-INTERNAL",
+          "slug": "sre-internal",
+          "audience": "internal",
+          "sortorder": 99,
+          "title": "Internal Ops",
+          "titlezh": "内部运维",
+          "titleen": "Internal Ops",
+          "description": "Internal team runbooks hidden from public visitors.",
+          "descriptionzh": "仅供内部团队查阅的运维手册，对外完全隐藏。",
+          "descriptionen": "Internal operations handbooks hidden from anonymous visitors."
+        }
+      ]
+    },
+    {
+      "name": "article",
+      "prefix": "ART",
+      "definition": {
+        "title": "Knowledge article",
+        "plural": "Knowledge articles",
+        "icon": "book-open",
+        "knowledge": true,
+        "display": "title",
+        "naming": "DOC-{year}-{n:4}",
+        "description": "Knowledge base article shared across internal workspace search and (when public and active) public docs, online Q&A, and /llms.txt.",
+        "fields": [
+          {
+            "name": "docspace",
+            "title": "Documentation space",
+            "type": "reference",
+            "ref": "portal.docspace",
+            "required": true,
+            "aside": true
+          },
+          {
+            "name": "parent",
+            "title": "Parent article",
+            "type": "reference",
+            "ref": "portal.article",
+            "aside": true
+          },
+          {
+            "name": "slug",
+            "title": "Article slug",
+            "type": "text",
+            "required": true,
+            "search": true,
+            "sourceType": "user-input",
+            "aside": true
+          },
+          {
+            "name": "visibility",
+            "title": "Visibility scope",
+            "type": "choice",
+            "choices": "internal:Internal Only,public:Public & Internal",
+            "required": true,
+            "default": "internal",
+            "aside": true
+          },
+          {
+            "name": "sortorder",
+            "title": "Sort order",
+            "type": "integer",
+            "default": "10",
+            "aside": true
+          },
+          {
+            "name": "refdeclaration",
+            "title": "Referenced module",
+            "type": "text",
+            "search": true,
+            "sourceType": "user-input",
+            "aside": true
+          },
+          {
+            "name": "title",
+            "title": "Title",
+            "type": "text",
+            "required": true,
+            "search": true,
+            "knowledge": true,
+            "sourceType": "user-input",
+            "group": "Article"
+          },
+          {
+            "name": "titlezh",
+            "title": "Title (zh-CN)",
+            "type": "text",
+            "search": true,
+            "knowledge": true,
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "titleen",
+            "title": "Title (en)",
+            "type": "text",
+            "search": true,
+            "knowledge": true,
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "summary",
+            "title": "Summary",
+            "type": "text",
+            "search": true,
+            "knowledge": true,
+            "sourceType": "user-input",
+            "group": "Article"
+          },
+          {
+            "name": "summaryzh",
+            "title": "Summary (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "summaryen",
+            "title": "Summary (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "body",
+            "title": "Markdown body",
+            "type": "longtext",
+            "required": true,
+            "knowledge": true,
+            "sourceType": "user-input",
+            "group": "Article"
+          },
+          {
+            "name": "bodyzh",
+            "title": "Markdown body (zh-CN)",
+            "type": "longtext",
+            "knowledge": true,
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "bodyen",
+            "title": "Markdown body (en)",
+            "type": "longtext",
+            "knowledge": true,
+            "sourceType": "user-input",
+            "group": "Localization"
+          },
+          {
+            "name": "verifiedby",
+            "title": "Reviewed by",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Provenance"
+          },
+          {
+            "name": "verifiedbyzh",
+            "title": "Reviewed by (zh-CN)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Provenance"
+          },
+          {
+            "name": "verifiedbyen",
+            "title": "Reviewed by (en)",
+            "type": "text",
+            "sourceType": "user-input",
+            "group": "Provenance"
+          },
+          {
+            "name": "pdfattachment",
+            "title": "PDF attachment",
+            "type": "attachment",
+            "aside": true
+          },
+          {
+            "name": "submittedby",
+            "title": "Submitted by",
+            "type": "member",
+            "readOnly": true,
+            "aside": true
+          },
+          {
+            "name": "reviewedby",
+            "title": "Approved by",
+            "type": "member",
+            "readOnly": true,
+            "aside": true
+          }
+        ],
+        "states": [
+          {
+            "name": "draft",
+            "title": "Draft",
+            "tone": "neutral",
+            "description": "Editable working draft invisible to anonymous visitors."
+          },
+          {
+            "name": "review",
+            "title": "In review",
+            "tone": "warning",
+            "description": "Submitted for editorial verification; requires reviewer activation."
+          },
+          {
+            "name": "active",
+            "title": "Active",
+            "tone": "success",
+            "description": "Published live to the public website, search, and sitemap."
+          },
+          {
+            "name": "withdrawn",
+            "title": "Withdrawn",
+            "tone": "neutral",
+            "description": "Removed from public pages while preserving full revision history."
+          }
+        ],
+        "actions": [
+          {
+            "name": "submitreview",
+            "title": "Submit for review",
+            "description": "Submit this knowledge article draft for review before publication.",
+            "from": [
+              "draft",
+              "withdrawn"
+            ],
+            "roles": [
+              "builder"
+            ],
+            "transaction": {
+              "subject": "portal.article",
+              "steps": [
+                {
+                  "name": "markreview",
+                  "kind": "update",
+                  "target": {
+                    "type": "portal.article",
+                    "id": "$subject"
+                  },
+                  "changes": [
+                    {
+                      "field": "state",
+                      "expr": {
+                        "kind": "choice",
+                        "lit": {
+                          "value": "review"
+                        }
+                      }
+                    },
+                    {
+                      "field": "submittedby",
+                      "expr": {
+                        "kind": "text",
+                        "ref": "caller.id"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "activate",
+            "title": "Activate publicly",
+            "description": "Publish this knowledge article to the public website and documentation center.",
+            "ask": "Publishing this knowledge article makes it immediately visible to public visitors, search engines, and AI assistants.",
+            "from": [
+              "review"
+            ],
+            "roles": [
+              "builder"
+            ],
+            "transaction": {
+              "subject": "portal.article",
+              "guard": {
+                "kind": "boolean",
+                "op": "!=",
+                "args": [
+                  {
+                    "kind": "text",
+                    "op": "coalesce",
+                    "args": [
+                      {
+                        "kind": "text",
+                        "ref": "submittedby"
+                      },
+                      {
+                        "kind": "text",
+                        "lit": {
+                          "value": ""
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "text",
+                    "ref": "caller.id"
+                  }
+                ]
+              },
+              "message": "Public release requires verification by a reviewer other than the draft author.",
+              "steps": [
+                {
+                  "name": "markactive",
+                  "kind": "update",
+                  "target": {
+                    "type": "portal.article",
+                    "id": "$subject"
+                  },
+                  "changes": [
+                    {
+                      "field": "state",
+                      "expr": {
+                        "kind": "choice",
+                        "lit": {
+                          "value": "active"
+                        }
+                      }
+                    },
+                    {
+                      "field": "reviewedby",
+                      "expr": {
+                        "kind": "text",
+                        "ref": "caller.id"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "withdraw",
+            "title": "Withdraw from public",
+            "description": "Unpublish this knowledge article from public pages while keeping the record.",
+            "from": [
+              "active",
+              "review"
+            ],
+            "roles": [
+              "builder"
+            ],
+            "transaction": {
+              "subject": "portal.article",
+              "steps": [
+                {
+                  "name": "markwithdrawn",
+                  "kind": "update",
+                  "target": {
+                    "type": "portal.article",
+                    "id": "$subject"
+                  },
+                  "changes": [
+                    {
+                      "field": "state",
+                      "expr": {
+                        "kind": "choice",
+                        "lit": {
+                          "value": "withdrawn"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "view": {
+          "version": 1,
+          "layout": "table",
+          "columns": [
+            "title",
+            "docspace",
+            "visibility",
+            "state"
+          ],
+          "sort": [
+            {
+              "sortKey": "sortorder",
+              "direction": "ascending"
+            }
+          ],
+          "filters": [],
+          "search": "",
+          "group": "docspace",
+          "lanes": "state"
+        }
+      },
+      "records": [
+        {
+          "createdAs": "builder",
+          "id": "ART-009",
+          "docspace": "DSP-ARCH",
+          "slug": "overview",
+          "visibility": "public",
+          "sortorder": 1,
+          "refdeclaration": "platform/overview",
+          "verifiedbyzh": "产品团队核验",
+          "verifiedbyen": "Reviewed by Product Team",
+          "title": "Overview",
+          "titlezh": "产品概览",
+          "titleen": "Overview",
+          "summary": "Understand how one business model powers your workspace UI, permissions, PDF documents, and AI assistants.",
+          "summaryzh": "五分钟了解 Platform 如何用一套清晰的业务配置同时生成工作台界面、权限规则、PDF 单据与 AI 助手。",
+          "summaryen": "Learn how Platform generates workspace UIs, permissions, PDF documents, and AI tools from one clean configuration.",
+          "bodyzh": "## Platform 解决什么问题\n\n在传统企业软件开发中，每上线一个新业务模块（例如销售商机、采购订单或售后服务单），团队通常需要同时维护五套彼此割裂的内容：\n\n1. 数据库建表与迁移脚本\n2. 后端增删改查与权限校验代码\n3. 前端列表、看板与详情表单页面\n4. 报价单、合同与出入库单打印模板\n5. 给 AI 助手调用的接口描述与脱敏逻辑\n\n一旦业务需要加一个字段或调整一条审批规则，五处代码只要有一处漏改，就会出现报错、报表对不上甚至敏感底价泄露。\n\n## 一处定义，全局生效\n\n在 Platform 中，你只需要用结构化配置定义清楚三件事：**有哪些业务对象（字段与关联）、有哪些流转状态与动作、哪些角色能看能改**。系统会自动生成：\n\n| 自动生成能力 | 说明 |\n| --- | --- |\n| 业务工作台 | 包含多条件筛选表格、状态看板、主子表明细编辑与修改历史时间线 |\n| 全局统一权限 | 部门数据范围与保密字段规则同时管住页面、Excel/PDF 导出与 AI 问答 |\n| 标准 A4 单据 | 服务端直接生成高清中文矢量 PDF，无权查看的价格列自动隐藏重排 |\n| 受控 AI 接口 | 自动暴露标准 `/mcp` 工具接口，关键动作强制先经人工确认才执行 |\n\n## 下一步阅读\n\n- 阅读 **数据与事务**，了解高并发读写与完整修改留痕是如何工作的。\n- 阅读 **应用包结构**，了解如何按需安装 CRM、销售、库存、财务或扩展自定义字段。\n- 阅读 **AI 协作审批**，了解如何安全接入 Claude Code、Cursor 或企业内部大模型。",
+          "bodyen": "## What Platform Solves\n\nIn traditional business software, shipping a single workflow—such as commercial opportunities, purchase orders, or service tickets—forces teams to maintain five separate layers:\n\n1. Database tables and SQL migrations\n2. Backend controllers and permission checks\n3. Frontend tables, Kanban boards, and detail forms\n4. Printable PDF templates for quotes and orders\n5. Tool schemas and redaction filters for AI assistants\n\nWhenever a business rule changes, touching five places slows delivery and introduces data leaks.\n\n## Define Once, Run Everywhere\n\nIn Platform, you declare **your business objects, lifecycle states, actions, and role permissions** in one versioned package. The system automatically provides:\n\n| Generated Surface | What You Get Out of the Box |\n| --- | --- |\n| Workspace UI | Filterable tables, Kanban boards, inline master-detail editing, and activity timelines |\n| Unified Permissions | Row and field rules enforced identically across pages, exports, PDFs, and AI |\n| Printable A4 PDFs | Crisp server-rendered vector PDFs that cleanly omit columns a viewer cannot read |\n| Governed AI Tools | Standard `/mcp` tools with built-in human confirmation for high-impact actions |\n\n## Where to Go Next\n\n- Read **Data & Transactions** to see how concurrent writes and audit history stay consistent.\n- Read **App Packages** to customize fields and workflows without breaking future upgrades.\n- Read **AI & Approvals** to connect external or local AI assistants safely.",
+          "body": "## What Platform Solves\n\nIn traditional business software, shipping a single workflow forces teams to maintain five separate layers across SQL, APIs, UI forms, PDF templates, and AI wrappers. In Platform, one versioned model configuration powers all five automatically.",
+          "transitions": [
+            {
+              "action": "submitreview",
+              "as": "builder"
+            },
+            {
+              "action": "activate",
+              "as": "admin"
+            }
+          ]
+        },
+        {
+          "createdAs": "builder",
+          "id": "ART-001",
+          "docspace": "DSP-ARCH",
+          "slug": "single-lane-kernel",
+          "visibility": "public",
+          "sortorder": 2,
+          "refdeclaration": "POST /v1/submissions",
+          "verifiedbyzh": "核心架构团队核验",
+          "verifiedbyen": "Reviewed by Core Engineering",
+          "title": "Data & Transactions",
+          "titlezh": "数据与事务",
+          "titleen": "Data & Transactions",
+          "summary": "How Platform keeps concurrent writes fast, consistent, and 100% traceable without complex distributed locks.",
+          "summaryzh": "高并发下读写互不阻塞，每一笔业务修改都在单次数据库事务中原子生效，并保留完整可追溯的审计记录。",
+          "summaryen": "Concurrent reads and writes stay fast without blocking each other, while every business change settles atomically with full audit history.",
+          "bodyzh": "## 统一的写入入口\n\n无论是员工在网页上点击“确认订单”、批量导入表格，还是 AI 助手通过接口提交草稿，所有数据修改都经过同一个标准提交入口 `POST /v1/submissions`，不存在绕过校验与权限的后台旁路。\n\n## 为什么既快又不会改乱数据\n\n1. **查询永远不等待写入**：员工翻阅列表、搜索客户或打开报表时，直接读取最新已生效的数据快照，不会被后台正在进行的批量操作卡住。\n2. **并发冲突自动检测**：多人同时打开同一张单据时，如果修改的是互不冲突的不同记录，系统直接并行通过；如果两人同时改了同一个字段，系统会明确提示冲突并让后提交的人决定保留哪一份，绝不会悄悄覆盖别人的工作。\n3. **主单、明细与汇总一次成功**：确认订单、扣减额度与生成下游待办在同一次 PostgreSQL 事务内完成，不会出现“单据状态变了但台账没记上”的半截数据。\n4. **100% 历史留痕**：每一次提交都会自动记下操作人、时间、前后字段对比以及（若由 AI 协助）对应的模型与指令来源。\n\n```yaml\ntitle: 确认销售订单\nfrom: [draft]\ntransaction:\n  guard: \"total_amount > 0 and count(lines) > 0\"\n  message: \"订单至少需要包含一条已定价明细。\"\n  steps:\n    - target: $subject\n      set: {state: \"'confirmed'\"}\n```",
+          "bodyen": "## One Clean Write Path\n\nWhether a team member clicks \"Confirm Order\" in the browser, imports rows from a spreadsheet, or delegates a draft to an AI assistant, every state change enters through `POST /v1/submissions`. No hidden side doors bypass validation or permissions.\n\n## Fast Concurrency Without Lost Updates\n\n1. **Reads Never Block on Writes**: Browsing lists, running filters, and opening dashboards read directly from the latest committed snapshot without waiting on active writes.\n2. **Automatic Conflict Protection**: Non-overlapping updates settle concurrently in milliseconds. If two people edit the exact same field at the same moment, Platform surfaces a clear conflict prompt instead of silently overwriting earlier work.\n3. **All-or-Nothing Transactions**: Parent records, line items, and summary balances commit together in a single PostgreSQL transaction—eliminating half-finished states.\n4. **Complete Change History**: Every accepted submission records who made the change, when it happened, the exact before/after values, and full AI provenance when an assistant was involved.\n\n```yaml\ntitle: Confirm sales order\nfrom: [draft]\ntransaction:\n  guard: \"total_amount > 0 and count(lines) > 0\"\n  message: \"An order requires at least one priced line item.\"\n  steps:\n    - target: $subject\n      set: {state: \"'confirmed'\"}\n```",
+          "body": "## One Clean Write Path\n\nEvery authoritative business mutation enters through `POST /v1/submissions`. Reads never block on writes, concurrent edits check for conflicts automatically, and every committed change records a complete audit trail.",
+          "transitions": [
+            {
+              "action": "submitreview",
+              "as": "builder"
+            },
+            {
+              "action": "activate",
+              "as": "admin"
+            }
+          ]
+        },
+        {
+          "createdAs": "builder",
+          "id": "ART-002",
+          "docspace": "DSP-ARCH",
+          "slug": "deterministic-pdf-k77",
+          "visibility": "public",
+          "sortorder": 3,
+          "refdeclaration": "document.render/1",
+          "verifiedbyzh": "文档与单据团队核验",
+          "verifiedbyen": "Reviewed by Document Team",
+          "title": "PDF & Printing",
+          "titlezh": "单据与打印",
+          "titleen": "PDF & Printing",
+          "summary": "Generate high-resolution A4 Chinese/English PDFs on the server with automatic role-based column hiding.",
+          "summaryzh": "无需安装额外浏览器插件，服务端直接生成高清中文 A4 单据 PDF，自动隐藏无权查看的价格列并支持一键发送。",
+          "summaryen": "Server-rendered high-resolution A4 CJK PDFs with automatic role-based column privacy, repeating headers, and one-click sharing.",
+          "bodyzh": "## 业务单据的两种输出方式\n\n- **网页即时打印**：任何记录详情页都支持直接唤起浏览器打印预览，适合日常内部流转。\n- **服务端正式归档 PDF**：对于报价单、销售合同、采购订单、出入库单与财务对账单，系统在服务端直接排版生成不可篡改的高清矢量 A4 PDF（能力接口 `document.render/1`）。\n\n## 按查看人权限自动重排表格\n\n传统打印模板最大的痛点是“要么所有人看同一张含底价的表，要么得维护内部版、客户版、仓库版三套模板”。Platform 直接复用字段权限：\n\n- **保密字段自动剔除**：如果仓库管理员无权查看“含税单价”和“毛利”，生成给他的出库单 PDF 会自动去掉这两列，其余列自动匀称拉宽，不留空白框。\n- **跨页表头与末页合计**：明细超过一页时，每页顶部自动重复表头，总计金额固定落在最后一页底部。\n- **自动归档与一键直发**：生成的 PDF 自动计算文件摘要并挂载到原单据附件区，可直接在同一步操作里发往内部群组或在线客户会话。",
+          "bodyen": "## Two Ways to Print & Share Business Documents\n\n- **Instant Browser Print**: Print any record view directly from your browser for quick internal handoffs.\n- **Official Archival A4 PDFs**: Generate tamper-evident, high-resolution CJK/English vector PDFs directly on the server (`document.render/1`) for quotes, contracts, purchase orders, and delivery notes.\n\n## Automatic Column Reflow by Viewer Permission\n\nInstead of maintaining separate \"internal\", \"warehouse\", and \"customer\" templates for the same order, Platform applies your field permissions automatically when laying out the PDF:\n\n- **Zero-Placeholder Privacy**: If a warehouse coordinator lacks permission to view unit cost or margin, those columns are omitted cleanly and remaining columns reflow across the page width.\n- **Multi-Page Table Headers**: Long line-item tables repeat column headers on every page and place grand totals cleanly on the final page.\n- **Archived & Ready to Send**: Generated PDFs attach directly to the source record and can be sent in one click to team channels or customer chats.",
+          "body": "## Official Archival A4 PDFs\n\nGenerate crisp server-side A4 vector PDFs (`document.render/1`) that automatically omit restricted fields and columns based on the viewer's permissions, repeat headers across pages, and archive directly on the record.",
+          "transitions": [
+            {
+              "action": "submitreview",
+              "as": "builder"
+            },
+            {
+              "action": "activate",
+              "as": "admin"
+            }
+          ]
+        },
+        {
+          "createdAs": "builder",
+          "id": "ART-003",
+          "docspace": "DSP-PKG",
+          "slug": "clean-room-packages",
+          "visibility": "public",
+          "sortorder": 1,
+          "refdeclaration": "packages/*",
+          "verifiedbyzh": "应用生态团队核验",
+          "verifiedbyen": "Reviewed by App Ecosystem Team",
+          "title": "App Packages",
+          "titlezh": "应用包结构",
+          "titleen": "App Packages",
+          "summary": "Install modular business apps on demand and add custom fields or workflows without breaking future upgrades.",
+          "summaryzh": "像搭积木一样按需安装 CRM、销售、库存与财务模块，企业自定义字段与标准产品包分层存放、平滑升级。",
+          "summaryen": "Assemble your workspace from modular apps and add custom fields or actions cleanly without blocking future package upgrades.",
+          "bodyzh": "## 模块化安装，数据始终归你所有\n\n在 Platform 中，**应用包只定义结构与规则，企业自己的业务数据始终独立保存在你的工作区里**。升级、停用或回滚任何一个应用包，都绝不会删除已经产生的客户、订单与附件数据。\n\n## 四层清晰分工\n\n1. **组织与人员**：员工、部门树、岗位与工作日历开箱自带，无需重复录入。\n2. **共享主数据**：客户与供应商（往来单位）、地区、计量单位等基础资料统一管理，多个业务模块直接共用，不再出现“销售一套客户表、财务另一套客户表”。\n3. **可插拔能力接口**：总账过账、库存预留、消息发送、PDF 生成、线索转入等跨模块协同都通过清晰的接口绑定——只装销售不装库存也能用，后续装上库存即可自动联动。\n4. **企业个性化扩展**：需要给标准订单加企业专有字段或审批节点时，直接在扩展层追加，不破坏上游标准包，升级新版本前系统会自动核对兼容性。",
+          "bodyen": "## Modular Apps, Full Data Ownership\n\nIn Platform, **packages own definitions while your workspace owns its records**. Upgrading, rolling back, or retiring an application package never deletes your historical customers, orders, or attachments.\n\n## Four Clean Layers\n\n1. **Organization**: People, departments, positions, and work calendars come built in.\n2. **Shared Master Data**: Customers, suppliers, locations, and units of measure live in one shared directory across CRM, Sales, Purchasing, and Finance.\n3. **Pluggable Capabilities**: Cross-app actions like ledger posting, stock reservation, PDF rendering, and lead intake connect via versioned contracts—so each app works standalone and links up automatically as you install more.\n4. **Upgrade-Safe Extensions**: Add company-specific fields, validation rules, and workflow steps in an extension layer without modifying upstream packages, keeping future upgrades smooth.",
+          "body": "## Modular Apps, Full Data Ownership\n\nPackages ship clean definitions while your workspace owns all business records. Shared master data, pluggable capability contracts, and upgrade-safe extensions let you grow module by module.",
+          "transitions": [
+            {
+              "action": "submitreview",
+              "as": "builder"
+            },
+            {
+              "action": "activate",
+              "as": "admin"
+            }
+          ]
+        },
+        {
+          "createdAs": "builder",
+          "id": "ART-004",
+          "docspace": "DSP-PKG",
+          "slug": "same-origin-portal",
+          "visibility": "public",
+          "sortorder": 2,
+          "refdeclaration": "portal/*",
+          "verifiedbyzh": "门户与文档团队核验",
+          "verifiedbyen": "Reviewed by Portal Team",
+          "title": "Portal & Docs",
+          "titlezh": "官网与知识库",
+          "titleen": "Portal & Docs",
+          "summary": "Run your public product website, customer help center, inquiry forms, and /llms.txt directly from your workspace.",
+          "summaryzh": "不用另搭外部建站系统，在工作区里直接维护对外官网、帮助文档、留资表单与大模型索引。",
+          "summaryen": "Manage your public product site, customer documentation, lead forms, and /llms.txt directly inside your workspace.",
+          "bodyzh": "## 为什么把官网和知识库放进同一套系统\n\n单独用外包静态站或第三方 CMS 搭建官网与帮助中心，往往会遇到三个麻烦：产品更新了文档忘了改、亮暗主题截图对不上、官网留资还要靠第三方插件导回 CRM。\n\n安装 `portal` 应用包后，官网页面与知识库本身就是工作区里的标准记录：\n\n- **即改即审即上线**：在工作台内编辑页面区块或 Markdown 文档，提交审核并批准后，公开页面、全站搜索、`/sitemap.xml` 与 `/llms.txt` 秒级同步更新；撤回即立刻下线。\n- **双模式插图与截图自动适配**：架构示意图与系统界面截图自动跟随访客的亮色/暗色外观及中英文语言切换。\n- **Markdown 直渲与自由排版**：知识库原生支持无干扰阅读视图、宽屏/紧凑排版切换、一键复制全文 Markdown 以及直接访问 `.md` 原始文件。\n- **留资直达业务跟进**：访客提交的咨询表单自带防重处理，直接进入工作区咨询单并可一键转入 CRM 销售线索。",
+          "bodyen": "## Why Run Your Website and Docs Inside the Same Workspace\n\nSeparate CMS sites and external docs repos inevitably drift behind real product releases and require fragile webhooks just to route contact forms into CRM.\n\nWith the `portal` package, your public pages and documentation live right inside your workspace:\n\n- **Draft, Review, Publish**: Edit page sections or Markdown guides in your workspace. Once approved, public pages, search, `/sitemap.xml`, and `/llms.txt` update immediately; withdrawing an item unpublishes it at once.\n- **Automatic Theme & Locale Media**: Diagrams and product screenshots adapt automatically to light/dark mode and Chinese/English readers.\n- **Direct Markdown & Reading Layouts**: Readers can toggle between clean rendered typography (Standard, Wide, Compact), raw Markdown source, one-click Copy Markdown, and `.md` URLs.\n- **Direct Lead Intake**: Website inquiries land straight in `portal.inquiry` with built-in deduplication and seamless handoff to CRM.",
+          "body": "## Unified Website & Documentation\n\nManage public landing pages, light/dark visual assets, customer inquiries, and Markdown documentation from one workspace, complete with live `/sitemap.xml`, `/llms.txt`, and `.md` endpoints.",
+          "transitions": [
+            {
+              "action": "submitreview",
+              "as": "builder"
+            },
+            {
+              "action": "activate",
+              "as": "admin"
+            }
+          ]
+        },
+        {
+          "createdAs": "builder",
+          "id": "ART-010",
+          "docspace": "DSP-PKG",
+          "slug": "self-hosting",
+          "visibility": "public",
+          "sortorder": 3,
+          "refdeclaration": "deploy/*",
+          "verifiedbyzh": "基础架构团队核验",
+          "verifiedbyen": "Reviewed by Infrastructure Team",
+          "title": "Self-Hosting",
+          "titlezh": "私有化部署",
+          "titleen": "Self-Hosting",
+          "summary": "Deploy Platform on a single Linux/macOS server or private cluster with PostgreSQL and optional local AI models.",
+          "summaryzh": "只需单个服务端可执行文件与 PostgreSQL，几分钟即可在企业自有服务器或内网机房完成部署。",
+          "summaryen": "Deploy the single Platform server binary with PostgreSQL in minutes, from one internal machine to an air-gapped private cluster.",
+          "bodyzh": "## 极简运行依赖\n\nPlatform 不需要依赖复杂的微服务组件栈（无需额外部署 Kafka、Elasticsearch、无头浏览器集群或独立 SSR 节点）。标准生产环境仅需：\n\n1. **Platform 服务端二进制文件**（内置前端静态资源、PDF 排版引擎与公开门户缓存）\n2. **PostgreSQL 16+**（承载业务数据、变更历史与全文/向量检索）\n3. **本地持久化目录或兼容 S3 的对象存储**（保存单据附件与应用包）\n\n## 三步快速启动单机持久化环境\n\n```bash\n# 1. 启动本地数据库与单机持久化服务\nmake lite\n\n# 2. 或使用 Docker Compose 一键拉起完整生产拓扑\nmake docker\n\n# 3. 健康检查通过后即可在浏览器访问工作区\n# 默认提供健康探测接口 /healthz 与备份演练脚本\n```\n\n## 内网私有大模型策略\n\n对于数据不允许出内网的企业，可通过环境变量锁定推理出口策略，只允许连接企业机房内部部署的私有大模型服务（如本地 Ollama / vLLM / MLX 网关），从网络与宿主双重层面确保业务数据零外发。",
+          "bodyen": "## Minimal Operational Footprint\n\nPlatform requires zero Kafka clusters, zero Elasticsearch nodes, zero headless Chromium containers, and zero separate Node.js SSR servers. A complete production deployment needs only:\n\n1. **The `platform-server` binary** (bundling the web UI, vector PDF engine, and portal cache)\n2. **PostgreSQL 16+** (storing business records, audit history, and search indexes)\n3. **Local disk or S3-compatible object storage** (for attachments and package artifacts)\n\n## Three Steps to Start\n\n```bash\n# 1. Start a persistent single-machine instance\nmake lite\n\n# 2. Or launch the full containerized stack with Docker Compose\nmake docker\n\n# 3. Verify health at /healthz and sign in from your browser\n```\n\n## Local-Only AI Policy for Air-Gapped Networks\n\nRegulated teams can lock AI model routing strictly to on-premise model endpoints (such as internal vLLM, Ollama, or MLX gateways), guaranteeing that zero business data leaves your private network.",
+          "body": "## Minimal Operational Footprint\n\nDeploy the single `platform-server` binary backed by PostgreSQL 16+ and local disk or S3 object storage—with optional local-only AI model policies for air-gapped private networks.",
+          "transitions": [
+            {
+              "action": "submitreview",
+              "as": "builder"
+            },
+            {
+              "action": "activate",
+              "as": "admin"
+            }
+          ]
+        },
+        {
+          "createdAs": "builder",
+          "id": "ART-005",
+          "docspace": "DSP-SEC",
+          "slug": "single-authorization-d5",
+          "visibility": "public",
+          "sortorder": 1,
+          "refdeclaration": "services/security",
+          "verifiedbyzh": "安全团队核验",
+          "verifiedbyen": "Reviewed by Security Team",
+          "title": "Access & Redaction",
+          "titlezh": "角色与脱敏",
+          "titleen": "Access & Redaction",
+          "summary": "Control who can see which rows and fields across pages, reports, PDF exports, and AI answers from one place.",
+          "summaryzh": "一套权限配置同时管住“能看哪些部门的单据”和“能看单据里的哪些敏感字段”，在所有页面、导出与 AI 问答中零遗漏生效。",
+          "summaryen": "Manage department row scope and sensitive field privacy once—enforced consistently across pages, exports, PDFs, and AI.",
+          "bodyzh": "## 告别“页面藏住了，导出却漏了”\n\n许多业务系统的权限是临时打补丁加出来的：前端页面把“底价”输入框藏了起来，但员工点导出 Excel、打印 PDF 或者问一下 AI 助手，底价就原样漏了出来。\n\n在 Platform 中，所有读取与操作都穿过同一道权限检查：\n\n- **数据范围按组织架构自动生效**：支持“仅自己”“本团队”“本部门”“本部门及下级”与自定义条件过滤，列表查询与统计汇总自动按当前登录人范围计算。\n- **字段级读写独立控制**：在字段上直接指定允许查看或编辑的角色（例如 `read: [sales_manager]`），无权限成员在页面、接口、PDF 单据与搜索结果中均不会看到该字段。\n- **保密分级自动继承**：如果“毛利”是由“售价 - 进货底价”自动算出来的派生字段，它会自动继承“进货底价”的保密级别，无需人工重复配置，彻底杜绝通过汇总公式反推底价。",
+          "bodyen": "## No More \"Hidden in the Form, Leaked in the Export\"\n\nIn many systems, field permissions are patched onto frontend screens while CSV exports, print templates, or AI chatbots accidentally expose restricted numbers.\n\nPlatform evaluates every page view, table query, export, PDF render, search hit, and AI tool call through one unified permission check:\n\n- **Organization-Aware Row Scope**: Restrict access to *Own*, *Team*, *Department*, *Department & Below*, or custom filter rules—applied automatically to lists and rollups.\n- **Per-Field Read & Edit Rules**: Declare `read: [sales_manager]` directly on a field to withhold it cleanly across UI forms, API responses, A4 PDFs, and AI prompts.\n- **Automatic Formula Privacy**: Calculated and summary fields automatically inherit the strictest privacy level of their input fields, preventing indirect leakage through totals or margins.",
+          "body": "## Unified Row & Field Privacy\n\nConfigure organization-aware row visibility and field-level access once. Pages, SQL queries, exports, A4 PDFs, and AI tools enforce the exact same rules, and calculated fields inherit upstream privacy automatically.",
+          "transitions": [
+            {
+              "action": "submitreview",
+              "as": "builder"
+            },
+            {
+              "action": "activate",
+              "as": "admin"
+            }
+          ]
+        },
+        {
+          "createdAs": "builder",
+          "id": "ART-006",
+          "docspace": "DSP-SEC",
+          "slug": "agent-delegation-and-mcp",
+          "visibility": "public",
+          "sortorder": 2,
+          "refdeclaration": "/mcp · agent.delegation",
+          "verifiedbyzh": "AI 安全团队核验",
+          "verifiedbyen": "Reviewed by AI Safety Team",
+          "title": "AI & Approvals",
+          "titlezh": "AI 协作审批",
+          "titleen": "AI & Approvals",
+          "summary": "Connect Claude Code, Cursor, or background AI assistants safely with scoped permissions and inbox approvals.",
+          "summaryzh": "让外部 AI 工具或后台巡检助手在不接触数据库密码的前提下安全读写业务，重要操作自动进入收件箱等人拍板。",
+          "summaryen": "Connect CLI or background AI assistants safely via scoped /mcp tools, automatic field privacy, and human Inbox approvals.",
+          "bodyzh": "## AI 助手遵循的四条铁律\n\n1. **权限绝不超过授权人**：每个后台 AI 任务或 `/mcp` 连接都绑定具体授权人与勾选的动作白名单。授权人看不到的数据，AI 绝对看不到；授权人离职或权限收回，AI 任务自动暂停。\n2. **敏感字段与外部文本隔离**：标记了 `aiInput: false` 的字段不会发给大模型；客户发来的外部留言与邮件正文被严格隔离为普通文本资料，防止提示词注入诱导越权。\n3. **关键动作先问人再执行**：凡是带有 `ask` 标记的动作（如对外发布文章、确认大额订单、财务红冲），AI 调用时不会直接改数据，而是在负责人的收件箱生成一张清晰的待确认卡片，点击批准后才执行一次。\n4. **每日预算与防死循环**：每项委派均可设定每日 Token 上限，连续自动触发超过阈值自动熔断提醒，账单与行为完全透明可控。",
+          "bodyen": "## Four Guardrails for Enterprise AI\n\n1. **Scoped to the Authorizing Human**: Every background assistant or `/mcp` connection runs strictly within the intersection of its human owner's live permissions and its allowlisted actions. If the owner's role changes, the assistant pauses automatically.\n2. **Field Privacy & Input Isolation**: Fields marked `aiInput: false` are stripped before prompts are built, and inbound customer messages are isolated as plain data blocks so prompt injections cannot escalate privileges.\n3. **Ask Before Acting**: Calling any action marked with `ask`—such as publishing public docs, confirming contracts, or reversing ledger entries—creates an approval card in the owner's Inbox instead of mutating data directly.\n4. **Daily Budgets & Loop Protection**: Built-in daily token limits and chain-depth circuit breakers prevent runaway automation loops.",
+          "body": "## Four Guardrails for Enterprise AI\n\nAI assistants run strictly within their human owner's permissions and allowlisted actions, never see `aiInput: false` fields, pause in the Inbox on `ask` actions, and enforce daily token budgets.",
+          "transitions": [
+            {
+              "action": "submitreview",
+              "as": "builder"
+            },
+            {
+              "action": "activate",
+              "as": "admin"
+            }
+          ]
+        },
+        {
+          "createdAs": "builder",
+          "id": "ART-007",
+          "docspace": "DSP-INTERNAL",
+          "slug": "pitr-emergency-drill-runbook",
+          "visibility": "internal",
+          "sortorder": 1,
+          "refdeclaration": "deploy/local/pitr-drill.sh",
+          "verifiedbyzh": "内部运维手册（对外隐藏）",
+          "verifiedbyen": "Internal Ops Runbook (Private)",
+          "title": "Recovery Runbook",
+          "titlezh": "故障恢复手册",
+          "titleen": "Recovery Runbook",
+          "summary": "Internal SRE runbook for tenant quarantine inspection and WAL replay verification. Never visible on public portal.",
+          "summaryzh": "仅供内部运维工程师查阅的数据库恢复演练步骤，公开知识库、全站搜索与 /llms.txt 完全不可见。",
+          "summaryen": "Internal database recovery procedure; strictly excluded from public docs, search, and /llms.txt.",
+          "body": "## Internal SRE Procedure\n\n1. Verify tenant quarantine status on the host console before rotating WAL archive credentials.\n2. Execute `deploy/local/pg-restore-pitr.sh` against an isolated verification volume and confirm balance digest parity.",
+          "transitions": [
+            {
+              "action": "submitreview",
+              "as": "builder"
+            },
+            {
+              "action": "activate",
+              "as": "admin"
+            }
+          ]
+        },
+        {
+          "createdAs": "builder",
+          "id": "ART-008",
+          "docspace": "DSP-ARCH",
+          "slug": "stage12-quantity-unit-algebra",
+          "visibility": "public",
+          "sortorder": 4,
+          "refdeclaration": "uom/conversion",
+          "verifiedbyzh": "AI 自动起草 · 待人工审核",
+          "verifiedbyen": "AI Draft · Pending Human Review",
+          "title": "Unit Conversion",
+          "titlezh": "多单位换算",
+          "titleen": "Unit Conversion",
+          "summary": "Draft guide for automatic quantity unit conversion and dual-unit inventory tracking. Hidden until reviewer approval.",
+          "summaryzh": "由 AI 助手起草的多计量单位换算指南草稿，在审核通过前不会对外公开。",
+          "summaryen": "AI-drafted guide on quantity and unit conversion; held in review until human approval.",
+          "body": "## Automatic Unit Safety\n\nQuantities carry explicit units (such as kg, ton, box, and piece) so incompatible unit additions are caught immediately before inventory records are saved.",
+          "transitions": [
+            {
+              "action": "submitreview",
+              "as": "builder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "inquiry",
+      "prefix": "INQ",
+      "definition": {
+        "title": "Public inquiry",
+        "plural": "Public inquiries",
+        "icon": "inbox",
+        "display": "name",
+        "naming": "INQ-{year}-{n:5}",
+        "description": "Consultation or demo request submitted from the public website directly into the workspace.",
+        "fields": [
+          {
+            "name": "name",
+            "title": "Contact name",
+            "type": "text",
+            "required": true,
+            "search": true,
+            "sourceType": "external-input",
+            "group": "Contact"
+          },
+          {
+            "name": "email",
+            "title": "Work email",
+            "type": "text",
+            "required": true,
+            "search": true,
+            "sourceType": "external-input",
+            "group": "Contact"
+          },
+          {
+            "name": "phone",
+            "title": "Phone",
+            "type": "text",
+            "sourceType": "external-input",
+            "group": "Contact"
+          },
+          {
+            "name": "company",
+            "title": "Company",
+            "type": "text",
+            "search": true,
+            "sourceType": "external-input",
+            "group": "Contact"
+          },
+          {
+            "name": "role",
+            "title": "Role",
+            "type": "text",
+            "sourceType": "external-input",
+            "group": "Contact"
+          },
+          {
+            "name": "message",
+            "title": "Inquiry message",
+            "type": "longtext",
+            "sourceType": "external-input",
+            "group": "Context"
+          },
+          {
+            "name": "pageslug",
+            "title": "Origin page slug",
+            "type": "text",
+            "sourceType": "external-input",
+            "aside": true
+          },
+          {
+            "name": "source",
+            "title": "Source",
+            "type": "text",
+            "default": "portal",
+            "sourceType": "external-input",
+            "aside": true
+          },
+          {
+            "name": "utmsource",
+            "title": "UTM source",
+            "type": "text",
+            "sourceType": "external-input",
+            "group": "Attribution"
+          },
+          {
+            "name": "utmmedium",
+            "title": "UTM medium",
+            "type": "text",
+            "sourceType": "external-input",
+            "group": "Attribution"
+          },
+          {
+            "name": "utmcampaign",
+            "title": "UTM campaign",
+            "type": "text",
+            "sourceType": "external-input",
+            "group": "Attribution"
+          },
+          {
+            "name": "owner",
+            "title": "Assigned owner",
+            "type": "member",
+            "aside": true
+          },
+          {
+            "name": "downstreamreftype",
+            "title": "Downstream object type",
+            "type": "text",
+            "readOnly": true,
+            "aside": true
+          },
+          {
+            "name": "downstreamref",
+            "title": "Downstream record",
+            "type": "text",
+            "refType": "downstreamreftype",
+            "readOnly": true,
+            "aside": true
+          }
+        ],
+        "states": [
+          {
+            "name": "received",
+            "title": "Received",
+            "tone": "info",
+            "description": "Submitted from the website and awaiting follow-up."
+          },
+          {
+            "name": "triaged",
+            "title": "Triaged",
+            "tone": "warning",
+            "description": "Assigned to a team member for follow-up."
+          },
+          {
+            "name": "converted",
+            "title": "Converted",
+            "tone": "success",
+            "description": "Converted into a CRM lead."
+          }
+        ],
+        "actions": [
+          {
+            "name": "triage",
+            "title": "Triage inquiry",
+            "description": "Claim ownership and mark this inquiry as in progress.",
+            "from": [
+              "received"
+            ],
+            "roles": [
+              "builder"
+            ],
+            "transaction": {
+              "subject": "portal.inquiry",
+              "steps": [
+                {
+                  "name": "marktriaged",
+                  "kind": "update",
+                  "target": {
+                    "type": "portal.inquiry",
+                    "id": "$subject"
+                  },
+                  "changes": [
+                    {
+                      "field": "state",
+                      "expr": {
+                        "kind": "choice",
+                        "lit": {
+                          "value": "triaged"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "qualify",
+            "title": "Convert to commercial lead",
+            "description": "Mark inquiry converted and hand off to CRM lead intake.",
+            "from": [
+              "received",
+              "triaged"
+            ],
+            "roles": [
+              "builder"
+            ],
+            "transaction": {
+              "subject": "portal.inquiry",
+              "steps": [
+                {
+                  "name": "markconverted",
+                  "kind": "update",
+                  "target": {
+                    "type": "portal.inquiry",
+                    "id": "$subject"
+                  },
+                  "changes": [
+                    {
+                      "field": "state",
+                      "expr": {
+                        "kind": "choice",
+                        "lit": {
+                          "value": "converted"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "view": {
+          "version": 1,
+          "layout": "table",
+          "columns": [
+            "name",
+            "company",
+            "email",
+            "pageslug",
+            "owner",
+            "state"
+          ],
+          "sort": [
+            {
+              "sortKey": "name",
+              "direction": "ascending"
+            }
+          ],
+          "filters": [],
+          "search": "",
+          "group": "none",
+          "lanes": "state"
+        }
+      },
+      "records": [
+        {
+          "id": "INQ-2026-00001",
+          "name": "Linnea Berg",
+          "email": "linnea.berg@northwind-tooling.example",
+          "company": "Northwind Tooling GmbH",
+          "role": "VP Platform Engineering",
+          "pageslug": "pricing",
+          "source": "portal",
+          "message": "Evaluating private cluster deployment with local LLM hosting for 1,240 manufacturing and quality users."
+        }
+      ]
+    }
+  ],
+  "steps": [
+    [
+      "agent.delegation.create",
+      "agent.delegation",
+      "DLG-PORTAL-STEWARD",
+      {
+        "name": "portal-editorial-steward",
+        "title": "Portal & Documentation Update Assistant",
+        "every": "24h",
+        "agent": "claude",
+        "onBehalf": "builder-1",
+        "notify": "needed",
+        "dailyTokens": 120000,
+        "actions": [
+          "portal.article.create",
+          "portal.article.edit",
+          "portal.article.submitreview",
+          "portal.sectionitem.create",
+          "portal.sectionitem.edit",
+          "portal.page.submitreview"
+        ],
+        "prompt": "Review newly released product features and object updates. Draft concise, plain-spoken bilingual updates on portal.article and portal.sectionitem, then call submitreview so a human reviewer can verify and publish them. Avoid jargon, internal code names, and unverified claims."
+      }
+    ],
+    [
+      "agent.delegation.publish",
+      "agent.delegation",
+      "DLG-PORTAL-STEWARD",
+      {}
+    ]
+  ],
+  "words": {
+    "zh-CN": {
+      "Portal & Knowledge Base": "官网与知识库",
+      "Portal & Knowledge": "官网与知识库",
+      "Overview": "总览",
+      "Page Builder": "页面与区块",
+      "Knowledge Base": "知识库",
+      "Settings": "导航设置",
+      "Portal site": "门户站点",
+      "Portal sites": "门户站点",
+      "Navigation item": "顶部导航项",
+      "Navigation items": "顶部导航项",
+      "Visual asset": "视觉素材",
+      "Visual assets": "视觉素材",
+      "Portal page": "门户页面",
+      "Portal pages": "门户页面",
+      "Page section": "页面区块",
+      "Page sections": "页面区块",
+      "Section item": "区块条目",
+      "Section items": "区块条目",
+      "Documentation space": "知识库分组",
+      "Documentation spaces": "知识库分组",
+      "Knowledge article": "知识库文章",
+      "Knowledge articles": "知识库文章",
+      "Public inquiry": "官网咨询单",
+      "Public inquiries": "官网咨询单",
+      "Submit for review": "提交审核",
+      "Activate publicly": "审核通过并发布",
+      "Withdraw from public": "下线撤回",
+      "Triage inquiry": "认领跟进",
+      "Convert to commercial lead": "转为销售线索",
+      "Draft": "草稿",
+      "In review": "待审核",
+      "Active": "已发布",
+      "Withdrawn": "已下线",
+      "Received": "待跟进",
+      "Triaged": "跟进中",
+      "Converted": "已转线索",
+      "Accessible alt text": "无障碍替代文本",
+      "Action": "操作链接",
+      "Actions": "按钮与操作",
+      "Active public pages": "已发布页面数",
+      "Alt text (en)": "替代文本（英文）",
+      "Alt text (zh-CN)": "替代文本（中文）",
+      "Announcement link": "顶部公告链接",
+      "Approved by": "审核发布人",
+      "Article": "文章正文",
+      "Article slug": "文章路径标识",
+      "Articles by visibility": "文章可见范围占比",
+      "Asset name": "素材名称",
+      "Assigned owner": "跟进负责人",
+      "Assigned to a team member for follow-up.": "已指派团队成员跟进联系。",
+      "Attachments": "上传附件",
+      "Attribution": "来源归因",
+      "Audience boundary": "受众范围",
+      "Author role": "作者职责",
+      "Author role (en)": "作者职责（英文）",
+      "Author role (zh-CN)": "作者职责（中文）",
+      "Badge (en)": "徽标（英文）",
+      "Badge (zh-CN)": "徽标（中文）",
+      "Badge / tab label": "徽标或页签标题",
+      "Built-in Media": "内置静态素材",
+      "Built-in dark /media path": "内置暗色素材路径",
+      "Built-in light /media path": "内置亮色素材路径",
+      "Built-in light zh-CN /media path": "内置中文亮色截图路径",
+      "Built-in dark zh-CN /media path": "内置中文暗色截图路径",
+      "Built-in light en /media path": "内置英文亮色截图路径",
+      "Built-in dark en /media path": "内置英文暗色截图路径",
+      "Built-in primary /media path": "内置主素材路径",
+      "CTA & Inquiry Form": "转化行动与咨询表单",
+      "Capability Tabs": "核心能力页签",
+      "Caption": "图注说明",
+      "Caption (en)": "图注说明（英文）",
+      "Caption (zh-CN)": "图注说明（中文）",
+      "Claim ownership and mark this inquiry as in progress.": "认领该条咨询单并标记为跟进中。",
+      "Code": "代码片段",
+      "Code & Diff Showcase": "代码与变更对照",
+      "Code & Matrix": "代码与对比表",
+      "Code / Diff snippet": "代码或差异片段",
+      "Code block title": "代码块标题",
+      "Code language": "代码语言",
+      "Code snippet": "代码示例",
+      "Code title (en)": "代码块标题（英文）",
+      "Code title (zh-CN)": "代码块标题（中文）",
+      "Column 2 (en)": "对比列二（英文）",
+      "Column 2 (zh-CN)": "对比列二（中文）",
+      "Column 3 (en)": "对比列三（英文）",
+      "Column 3 (zh-CN)": "对比列三（中文）",
+      "Company": "公司或组织",
+      "Comparison": "方案对比",
+      "Comparison Table": "横向对比表",
+      "Comparison column 2": "对比列二",
+      "Comparison column 3 / CTA label": "对比列三或按钮文案",
+      "Consultation or demo request submitted from the public website directly into the workspace.": "访客从官网提交并直接落入工作区的产品咨询或预约演示申请。",
+      "Contact": "联系人信息",
+      "Contact name": "联系人姓名",
+      "Content": "核心内容",
+      "Context": "咨询背景",
+      "Converted into a CRM lead.": "已转为 CRM 销售线索。",
+      "Copy": "标题与导语",
+      "Custom host domain": "自定义绑定域名",
+      "Customer Outcomes": "客户实践成效",
+      "Dark SVG / image": "暗色模式矢量图或图片",
+      "Dark en snapshot": "英文暗色界面截图",
+      "Dark zh-CN snapshot": "中文暗色界面截图",
+      "Default doc space slug": "默认知识库分组标识",
+      "Default page slug": "默认首页标识",
+      "Delivery outcome": "转入结果",
+      "Deployment Editions": "部署方案与版本",
+      "Description": "简介说明",
+      "Description (en)": "简介说明（英文）",
+      "Description (zh-CN)": "简介说明（中文）",
+      "Details": "基本信息",
+      "Diagram assets require both light and dark SVG sources.": "结构示意图素材必须同时提供亮色与暗色两套矢量图。",
+      "Docs": "知识库链接",
+      "Documentation category separating internal team handbooks from public user guides.": "用于区分内部团队手册与对外用户指南的知识库分组。",
+      "Downstream object type": "下游记录类型",
+      "Downstream record": "关联下游记录",
+      "Downstream record ID": "下游记录编号",
+      "Downstream target reference": "下游目标引用",
+      "Editable working draft invisible to anonymous visitors.": "正在编辑的工作草稿，对未登录外部访客不可见。",
+      "Enable public AI assistant": "启用公开在线 AI 问答",
+      "Explanation": "详细说明",
+      "Explanation (en)": "详细说明（英文）",
+      "Explanation (zh-CN)": "详细说明（中文）",
+      "Eyebrow (en)": "眉标（英文）",
+      "Eyebrow (zh-CN)": "眉标（中文）",
+      "Eyebrow tag": "顶部眉标",
+      "FAQ": "常见问题",
+      "Feature Grid": "特性卡片网格",
+      "Heading": "主标题",
+      "Heading (en)": "主标题（英文）",
+      "Heading (zh-CN)": "主标题（中文）",
+      "Hero & Highlights": "首屏主视觉与核心指标",
+      "Hero visual asset": "首屏主视觉素材",
+      "Highlight metric, capability tab, comparison row, pricing tier, FAQ, or update log item belonging to a page section.": "归属于页面区块的关键指标、能力页签、对比行、部署版本、常见问题或更新记录条目。",
+      "Identity": "站点标识",
+      "In Review": "待审核",
+      "Info": "提示",
+      "Inquiries by stage": "各跟进阶段咨询单",
+      "Inquiry message": "咨询需求说明",
+      "Interactive Preview": "在线交互体验",
+      "Internal Only": "仅内部可见",
+      "Internal Workspace Only": "仅工作区内部可见",
+      "Internal handbooks": "内部手册数",
+      "Kind": "链接类型",
+      "Knowledge base article shared across internal workspace search and (when public and active) public docs, online Q&A, and /llms.txt.": "统一维护的知识库文章；内部成员按权限检索，设为公开并审核发布后同步展示于公开知识库、在线问答与 /llms.txt。",
+      "Label": "导航名称",
+      "Label (en)": "导航名称（英文）",
+      "Label (zh-CN)": "导航名称（中文）",
+      "Lead prose": "导语正文",
+      "Lead prose (en)": "导语正文（英文）",
+      "Lead prose (zh-CN)": "导语正文（中文）",
+      "Light SVG / image": "亮色模式矢量图或图片",
+      "Light en snapshot": "英文亮色界面截图",
+      "Light zh-CN snapshot": "中文亮色界面截图",
+      "Light/Dark Diagram SVG": "亮暗双模结构示意图",
+      "Localization": "多语言文案",
+      "Localized UI Screenshot": "中英亮暗四象限截图",
+      "Mark inquiry converted and hand off to CRM lead intake.": "将咨询单标记为已转化，并转入 CRM 销售线索跟进。",
+      "Markdown body": "Markdown 正文",
+      "Markdown body (en)": "Markdown 正文（英文）",
+      "Markdown body (zh-CN)": "Markdown 正文（中文）",
+      "Matrix column headers (comma-separated)": "对比表列头（逗号分隔）",
+      "Matrix headers (en)": "对比表列头（英文）",
+      "Matrix headers (zh-CN)": "对比表列头（中文）",
+      "Metadata": "素材信息",
+      "Neutral": "常规",
+      "Onboarding package bundle": "默认推荐开通套件",
+      "Order": "排列顺序",
+      "Ordered top-navigation link belonging to a portal site.": "门户站点顶部导航栏中的有序导航链接。",
+      "Origin page slug": "提交来源页面",
+      "PDF attachment": "正式 PDF 附件",
+      "Page": "所属页面",
+      "Page title": "页面标题",
+      "Page title (en)": "页面标题（英文）",
+      "Page title (zh-CN)": "页面标题（中文）",
+      "Parent article": "上级文章",
+      "Pending inquiries": "待跟进咨询单",
+      "Phone": "联系电话",
+      "Position": "排序位置",
+      "Primary CTA": "主按钮文案",
+      "Primary CTA (en)": "主按钮文案（英文）",
+      "Primary CTA (zh-CN)": "主按钮文案（中文）",
+      "Primary CTA label": "主按钮文案",
+      "Primary CTA path": "主按钮跳转路径",
+      "Primary file": "主图片文件",
+      "Primary value (en)": "主数值或首列内容（英文）",
+      "Primary value (zh-CN)": "主数值或首列内容（中文）",
+      "Primary value / Platform column": "主数值或首列内容",
+      "Proposed by": "起草人",
+      "Proposed by (en)": "起草人（英文）",
+      "Proposed by (zh-CN)": "起草人（中文）",
+      "Provenance": "起草与核验信息",
+      "Public & Internal": "公开及内部可见",
+      "Public knowledge articles": "公开知识库文章数",
+      "Public landing or topic page assembled from structured presentation sections.": "由结构化展示区块拼装而成的公开官网首页或专题页。",
+      "Public product website, interactive capability showcase, visual asset library, inquiry intake, and unified internal/external knowledge base.": "集公开产品官网、交互式能力体验、双模视觉素材库、官网咨询留资与内外一体化知识库于一体的门户应用包。",
+      "Public release requires verification by a reviewer other than the draft author.": "对外公开内容须由非起草人本人的审核员复核确认后方可发布。",
+      "Public website configuration governing domain binding, top navigation, online assistant, and default landing routes.": "控制绑定域名、顶部导航、在线问答开关与默认入口路径的门户站点总配置。",
+      "Publish this knowledge article to the public website and documentation center.": "审核通过并将该篇知识库文章正式发布至公开文档中心。",
+      "Publish this portal page to the public website and documentation center.": "审核通过并将该门户页面正式发布至公开官网。",
+      "Publish this portal site to the public website and documentation center.": "审核通过并正式启用该门户站点与公开文档中心。",
+      "Published live to the public website, search, and sitemap.": "已正式对外发布，访客、全站搜索与站点地图均可读取。",
+      "Publishing this knowledge article makes it immediately visible to public visitors, search engines, and AI assistants.": "发布后该文章将立即对外部访客、搜索引擎与在线 AI 问答公开可见，是否确认发布？",
+      "Publishing this portal page makes it immediately visible to public visitors, search engines, and AI assistants.": "发布后该页面将立即对外部访客、搜索引擎与在线 AI 问答公开可见，是否确认发布？",
+      "Publishing this portal site makes it immediately visible to public visitors, search engines, and AI assistants.": "启用后该站点将立即对外部访客、搜索引擎与在线 AI 问答公开可见，是否确认发布？",
+      "Record converted lead": "回写下游销售线索",
+      "Reference": "参考来源",
+      "Referenced module": "关联模块标识",
+      "Removed from public pages while preserving full revision history.": "已从公开页面撤下，同时完整保留历史版本记录。",
+      "Review status": "核验状态",
+      "Review status (en)": "核验状态（英文）",
+      "Review status (zh-CN)": "核验状态（中文）",
+      "Reviewed by": "核验团队或人员",
+      "Reviewed by (en)": "核验说明（英文）",
+      "Reviewed by (zh-CN)": "核验说明（中文）",
+      "Role": "职务",
+      "SEO": "搜索引擎信息",
+      "SEO description": "搜索引擎摘要描述",
+      "SEO title": "搜索引擎页面标题",
+      "SEO title (en)": "搜索引擎标题（英文）",
+      "SEO title (zh-CN)": "搜索引擎标题（中文）",
+      "Sandbox default model": "交互预览默认场景",
+      "Secondary CTA": "次按钮文案",
+      "Secondary CTA (en)": "次按钮文案（英文）",
+      "Secondary CTA (zh-CN)": "次按钮文案（中文）",
+      "Secondary CTA label": "次按钮文案",
+      "Secondary CTA path": "次按钮跳转路径",
+      "Section": "所属区块",
+      "Section archetype": "区块版式类型",
+      "Site": "所属站点",
+      "Site title": "站点名称",
+      "Site title (en)": "站点名称（英文）",
+      "Site title (zh-CN)": "站点名称（中文）",
+      "Sort order": "排序权重",
+      "Source": "来源渠道",
+      "Source reference": "来源引用",
+      "Space slug": "分组路径标识",
+      "Static Photo": "静态实拍图片",
+      "Status tone": "状态色调",
+      "Submit this knowledge article draft for review before publication.": "将该知识库文章草稿提交给审核员复核。",
+      "Submit this portal page draft for review before publication.": "将该门户页面草稿提交给审核员复核。",
+      "Submit this portal site draft for review before publication.": "将该门户站点配置提交给审核员复核。",
+      "Submitted by": "提交审核人",
+      "Submitted for editorial verification; requires reviewer activation.": "已提交编辑审核，需由审核员复核通过后对外生效。",
+      "Submitted from the website and awaiting follow-up.": "已从官网提交，等待团队认领跟进。",
+      "Summary": "内容摘要",
+      "Summary (en)": "内容摘要（英文）",
+      "Summary (zh-CN)": "内容摘要（中文）",
+      "Tagline": "站点副标题",
+      "Tagline (en)": "站点副标题（英文）",
+      "Tagline (zh-CN)": "站点副标题（中文）",
+      "Target link": "跳转链接",
+      "Target path": "目标路径",
+      "Title": "标题",
+      "Title (en)": "标题（英文）",
+      "Title (zh-CN)": "标题（中文）",
+      "Title / criterion": "标题或对比维度",
+      "Top announcement": "顶部公告文案",
+      "Top announcement (en)": "顶部公告文案（英文）",
+      "Top announcement (zh-CN)": "顶部公告文案（中文）",
+      "Typed presentation section rendered via standard Astryx design components.": "使用标准 Astryx 设计组件渲染的结构化页面区块。",
+      "UI snapshot assets require all four localized light and dark variants.": "系统界面截图素材必须同时包含中英文、亮暗色共四张截图文件。",
+      "URL slug": "页面路径标识",
+      "UTM campaign": "UTM 活动名称",
+      "UTM medium": "UTM 媒介",
+      "UTM source": "UTM 来源",
+      "Unpublish this knowledge article from public pages while keeping the record.": "将该文章从公开知识库下线撤回，保留工作区内原记录。",
+      "Unpublish this portal page from public pages while keeping the record.": "将该页面从公开官网下线撤回，保留工作区内原记录。",
+      "Unpublish this portal site from public pages while keeping the record.": "将该门户站点从公开访问下线撤回，保留工作区内原记录。",
+      "Update & Review Log": "内容更新与人工审核记录",
+      "Valid email is required before qualifying an inquiry.": "转为销售线索前必须填写有效的工作邮箱。",
+      "Verification note": "核验备注",
+      "Verification note (en)": "核验备注（英文）",
+      "Verification note (zh-CN)": "核验备注（中文）",
+      "Verified": "已核验",
+      "Visibility scope": "公开可见范围",
+      "Visual asset registry supporting light/dark SVG diagrams, localized UI screenshots, and static photography.": "支持亮暗双模矢量示意图、中英双语界面截图与静态实拍图的视觉素材库。",
+      "Visual track": "素材轨道类型",
+      "Work email": "工作邮箱",
+      "Write back the downstream CRM lead type and record identifier after intake completes.": "在线索接入完成后自动回写下游 CRM 线索类型与记录编号。",
+      "editor": "内容编辑",
+      "publisher": "发布审核员"
+    }
+  }
+}

@@ -145,6 +145,9 @@ func (k *Index) currentInLane(ctx Context, c *chunk, reader *platform.Member, ap
 	k.mu.Lock()
 	gone := c.gone
 	k.mu.Unlock()
+	if ctx.PublicScope {
+		return !gone && c.scope != "" && ctx.PublicAllowed != nil && ctx.PublicAllowed(c.scope)
+	}
 	return !gone && readable(c, reader, app) && ctx.Visible(c.doc, c.scope, c.apps, reader, app, at)
 }
 func (k *Index) Text(hash string, load func() (string, bool)) (string, bool) {

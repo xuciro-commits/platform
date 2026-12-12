@@ -120,7 +120,38 @@ func (r Runtime) VectorSpace(name string) string {
 	return VectorSpace(name, r.Model)
 }
 
+func isPublicWebChatCaller(reader *platform.Member) bool {
+	if reader == nil {
+		return false
+	}
+	ai := protocol.ReadAICaller(*reader)
+	return ai != nil && len(ai.Channel) >= 4 && ai.Channel[:4] == "WEB-"
+}
+
+func (r Runtime) portalArticlePublic(id string) bool {
+	_, v, ok := r.row(protocol.PortalArticleType, id)
+	if !ok || !v.IsValid() {
+		return false
+	}
+	if v.Kind() == reflect.Pointer {
+		if v.IsNil() {
+			return false
+		}
+		v = v.Elem()
+	}
+	if rec, ok := v.FieldByName("Record").Interface().(platform.Record); !ok || rec.Archived {
+		return false
+	}
+	st := v.FieldByName("State")
+	vis := v.FieldByName("Visibility")
+	return st.IsValid() && st.String() == "active" && vis.IsValid() && vis.String() == "public"
+}
+
 func (r Runtime) ScopeReadable(reader *platform.Member, scope string, at time.Time) bool {
+	const prefix = protocol.PortalArticleType + "/"
+	if len(scope) > len(prefix) && scope[:len(prefix)] == prefix && isPublicWebChatCaller(reader) {
+		return r.portalArticlePublic(scope[len(prefix):])
+	}
 	if reader == nil {
 		return r.Readable(r.Host(), scope, at)
 	}
@@ -195,6 +226,33 @@ func (r Runtime) Knowledge(reader *platform.Member, app, q string, limit int, at
 		return []protocol.Passage{}
 	}
 	return r.Index.Search(r.Context(), reader, app, q, limit, at)
+}
+
+func (r Runtime) PublicKnowledge(q string, limit int, at time.Time, allowed func(scope string) bool) []protocol.Passage {
+	if !r.Available || allowed == nil {
+		return []protocol.Passage{}
+	}
+	pubVisible := func(_, scope string, _ []string, _ *platform.Member, _ string, _ time.Time) bool {
+		return scope != "" && allowed(scope)
+	}
+	pubScope := func(_ *platform.Member, scope string, _ time.Time) bool {
+		return scope != "" && allowed(scope)
+	}
+	apply := func(c Context) Context {
+		c.PublicScope = true
+		c.PublicAllowed = allowed
+		c.Visible = pubVisible
+		c.ScopeReadable = pubScope
+		return c
+	}
+	ctx := apply(r.Context())
+	ctx.Read = func(read func(Context)) {
+		r.Read(func(current Runtime) *platform.Error {
+			read(apply(current.Context()))
+			return nil
+		})
+	}
+	return r.Index.Search(ctx, nil, "", q, limit, at)
 }
 
 func (r Runtime) EmbedAll(at time.Time) {

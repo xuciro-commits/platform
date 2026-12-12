@@ -239,6 +239,9 @@
 - 转出来的包是原应用的衍生作品，沿用原许可，清单里记下来源与许可，放在本仓库之外；平台代码不从中复制，不用原产品的名字与商标。
 - 向客户交付含转换内容的包之前，负责人先取得法律意见。
 
+- 公开门户包 `portal` 只声明对象、动作与译文（不含 HTML/CSS/脚本），避开保留动词（`activate`/`withdraw`/`submitreview`）；公开激活须非作者审阅，`anatomy`/`snapshot` 须双模/四象限附件，被引用资产拒归档。
+- `portal.article` 经 `knowledge: true` 同源接入 `services/ai/retrieval`：内部按 D5 读，匿名与 `/webchat` 施加 `PublicScope`；留资经 `lead.intake/1` 转 `crm`，正式 PDF 复用 `document.render/1`（K77）。
+
 ## 数据
 
 - 数据集是带模式的表，每次写入以事务形成可读的新版本；管道确定性地变换数据集版本。

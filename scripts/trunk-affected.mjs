@@ -45,6 +45,10 @@ const rules = [
   [/^frontend\/src\/pages\/(Package[A-Za-z]*|FormWizard|MemberRoles)\.tsx$/, ["ecosystem-gate", "package-lifecycle", "package-extension", "marketplace", "package-upgrade", "party-upgrade", "package-library", "package-apps", "official"]],
   [/^frontend\/src\/pages\/(CalendarView|AppDashboard|DashboardPage|ImportWizard)\.tsx$/, ["crm", "crm-records", "workspace"]],
   [/^frontend\/src\/pages\/(SettingsTables|RecordFollowUps|RecordActivity|BoardView|DotMark)\.tsx$/, ["crm", "crm-records", "official", "records", "package-extension", "messages"]],
+  [/^frontend\/src\/pages\/(Public[A-Za-z]*)\.tsx$/, ["portal"]],
+  [/^frontend\/src\/host\/portal\.ts$/, ["portal"]],
+  [/^capabilities\/server\/services\/apps\/portal\//, ["portal"]],
+  [/^scripts\/portal-seed\.json$/, ["portal"]],
   [/^capabilities\/server\/cmd\/pkg\//, []],
   [/^capabilities\/voice\//, ["phone"]],
 ];

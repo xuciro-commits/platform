@@ -34,6 +34,7 @@ const SCENARIOS = {
     "party-upgrade": { tenants: ["party-upgrade"] },
     "package-library": { tenants: ["library"] },
     "package-apps": { tenants: ["publisher"] },
+    portal: { tenants: ["acceptance"] },
   },
   security: {
     rebac: { tenants: ["acceptance", "rebac", "crm"] },
@@ -102,6 +103,7 @@ export const SPEC_WEIGHT_SECONDS = {
   signup: 43,
   "package-extension": 40,
   operations: 36,
+  portal: 55,
   gantt: 25,
   "tenant-security": 20,
   "package-library": 18,

@@ -21,7 +21,6 @@ import { CallDock } from "../pages/CallDock";
 import { CommandSearch } from "./CommandSearch";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { legacyTarget } from "./legacy";
-import { LandingPage } from "./LandingPage";
 import { SignIn } from "./SignIn";
 import { SignUpPage } from "./SignUpPage";
 import { WorkspaceEntry } from "./WorkspaceEntry";
@@ -31,6 +30,8 @@ const AppDashboard = lazy(() => import("../pages/AppDashboard").then((module) =>
 const SettingsTables = lazy(() => import("../pages/SettingsTables").then((module) => ({ default: module.SettingsTables })));
 const NotePage = lazy(() => import("../pages/NotePage").then((module) => ({ default: module.NotePage })));
 const WebChatPortalPage = lazy(() => import("../pages/WebChatPortalPage").then((module) => ({ default: module.WebChatPortalPage })));
+const PublicPortalPage = lazy(() => import("../pages/PublicPortalPage").then((module) => ({ default: module.PublicPortalPage })));
+const PublicDocsPage = lazy(() => import("../pages/PublicDocsPage").then((module) => ({ default: module.PublicDocsPage })));
 const emptyEntities: Api.EntityInfo[] = [];
 
 
@@ -122,7 +123,23 @@ export function Shell() {
   const navItem = found ? navApp.sections.flatMap(sectionItems).find((entry) => pathOf(navApp, entry) === pathOf(app, item)) : undefined;
   const object = item.object ?? (app.id === "ontology" && item.id === "objects" ? decodeURIComponent(segments[3] ?? "") : "");
   const listPath = app.id === "ontology" && item.id === "objects" ? `/ontology/objects/${encodeURIComponent(object)}` : item.object ? `/${app.id}/${item.id}` : undefined;
-  if (path === "/welcome") return <LandingPage />;
+  if (path === "/welcome" || path === "/site" || segments[1] === "site") {
+    const slug = segments[1] === "site" ? decodeURIComponent(segments[2] ?? "") : "";
+    return (
+      <ErrorBoundary resetKey={path}>
+        <Suspense fallback={null}><PublicPortalPage slug={slug} fallbackToLanding={path === "/welcome" || !slug} /></Suspense>
+      </ErrorBoundary>
+    );
+  }
+  if (path === "/docs" || segments[1] === "docs") {
+    const space = decodeURIComponent(segments[2] ?? "");
+    const slug = decodeURIComponent(segments[3] ?? "");
+    return (
+      <ErrorBoundary resetKey={path}>
+        <Suspense fallback={null}><PublicDocsPage space={space} slug={slug} /></Suspense>
+      </ErrorBoundary>
+    );
+  }
   if (path === "/webchat") {
     return (
       <ErrorBoundary resetKey="webchat">
@@ -133,8 +150,13 @@ export function Shell() {
   if (!session) {
     if (path === "/signup") return <SignUpPage />;
     if (path === "/sign-in") return <SignIn />;
-    if (path === "/" && signInOptions.status === "ready" && !signInOptions.data.issuer && (signInOptions.data.identities?.length ?? 0) === 0) {
-      return <LandingPage />;
+    const forcePortal = new URLSearchParams(search).get("portal") === "1";
+    if (path === "/" && (forcePortal || (signInOptions.status === "ready" && !signInOptions.data.issuer && (signInOptions.data.identities?.length ?? 0) === 0))) {
+      return (
+        <ErrorBoundary resetKey="public-root">
+          <Suspense fallback={null}><PublicPortalPage slug="" fallbackToLanding /></Suspense>
+        </ErrorBoundary>
+      );
     }
     return <SignIn />;
   }

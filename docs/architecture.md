@@ -78,6 +78,7 @@ POST /v1/submissions
   元数据、清单与 `/mcp` 工具目录按该纪元、资源修订、翻译与授权指纹做读写锁有界缓存并在分叉间继承，版本钉住校验仅按主键点查受影响父类型。
 - 授权只有一个决定函数（D5）。集合读取与单条读取走同一条决定路径。
 - 变更流 `ChangeFeed`（`GET /v1/changes`）与退出信号采用无锁快照及 64 分片通道平滑唤醒消除海量 SSE 订阅锁群与调度队列竞争；`changed` 信号携带已改类型与作用域供页面重取，注册 `watch` 的连接复用预编译共享键与双代快照缓存共享已编码的查询结果。
+- 公开门户投影不进车道（K13），结构归 `kernel/protocol`，投影、`/sitemap.xml` 与 `/llms.txt` 归 `services/apps/portal`，首屏注入归 `WebFiles`；经 `rt.public` 暴露 `/v1/public/portal/*`。
 
 ## 发布与安装：一种交付物（D4）
 

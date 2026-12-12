@@ -1,22 +1,21 @@
 package host
 
-import transport "platformserver/kernel/transport"
-
 import (
 	"context"
 	"log"
 	"net/http"
+	pb "platformkernel/gen/platform/kernel/v1alpha1"
+	runtimeprotocol "platformserver/kernel/protocol"
+	transport "platformserver/kernel/transport"
+	"platformserver/platform"
 	agentowner "platformserver/services/ai/delegation"
+	"platformserver/services/apps/portal"
 	"platformserver/services/resources/monitoring"
 	"platformserver/services/security"
 	controlowner "platformserver/services/security/control"
 	"platformserver/services/security/idp"
 	"strings"
 	"time"
-
-	pb "platformkernel/gen/platform/kernel/v1alpha1"
-	runtimeprotocol "platformserver/kernel/protocol"
-	"platformserver/platform"
 )
 
 type (
@@ -76,10 +75,8 @@ func (h *Host) SignWith(signer *idp.Local, ttl time.Duration) {
 }
 
 func NewHost(authenticate Authenticate, tenants ...*Tenant) *Host {
-	h := &Host{tenants: tenants, authenticate: authenticate, Now: Now, RuntimeProviders: runtimeprotocol.DefaultRuntimeProviders(security.Standard{}), AuthorizationEngine: security.Standard{}}
-	return h
+	return &Host{tenants: tenants, authenticate: authenticate, Now: Now, RuntimeProviders: runtimeprotocol.DefaultRuntimeProviders(security.Standard{}), AuthorizationEngine: security.Standard{}}
 }
-
 func (h *Host) currentTenants() []*Tenant {
 	if h.tenantsFrom == nil {
 		return h.tenants
@@ -88,10 +85,7 @@ func (h *Host) currentTenants() []*Tenant {
 }
 func consoleOf(t *Tenant) runtimeprotocol.IdentitySessions { return t.IdentityOwner }
 
-const (
-	TenantHeader = "Platform-Tenant"
-	chatMaxBytes = 1 << 20
-)
+const TenantHeader, chatMaxBytes = "Platform-Tenant", 1 << 20
 
 func (h *Host) member(r *http.Request) (platform.Member, *Tenant, bool) {
 	if tok, ok := strings.CutPrefix(strings.TrimSpace(r.Header.Get("Authorization")), "Bearer "); ok && strings.HasPrefix(tok, "dmcp_") {
@@ -115,11 +109,11 @@ func (h *Host) member(r *http.Request) (platform.Member, *Tenant, bool) {
 }
 
 func (h *Host) join(t *Tenant, subject string, now time.Time) bool {
-	refusal := h.identitySubmission(t, subject, now, controlowner.JoinSubmission)
-	if refusal != nil {
+	if refusal := h.identitySubmission(t, subject, now, controlowner.JoinSubmission); refusal != nil {
 		log.Printf("join %s to %s: %s", subject, t.ID, refusal.Error())
+		return false
 	}
-	return refusal == nil
+	return true
 }
 
 func (h *Host) identitySubmission(t *Tenant, subject string, now time.Time, prepare func(runtimeprotocol.IdentitySessions, string, string, func() string) (*pb.Submission, *platform.Error)) *platform.Error {
@@ -143,8 +137,8 @@ func (h *Host) identitySubmission(t *Tenant, subject string, now time.Time, prep
 }
 
 func (h *Host) tenantsOf(r *http.Request) []transport.MeTenant {
-	subject, _ := h.authenticate(bearer(r))
-	return idp.MemberWorkspaces(h.workspaceIdentities(), subject)
+	s, _ := h.authenticate(bearer(r))
+	return idp.MemberWorkspaces(h.workspaceIdentities(), s)
 }
 
 func (h *Host) Handler() http.Handler {
@@ -165,6 +159,24 @@ func (h *Host) Handler() http.Handler {
 	h.routesAI(rt)
 	h.routesCredentials(rt)
 	h.routesIntegration(rt)
+	injectPortal, portalMD := portal.Wire(func(p, s string, b, a any, fn http.HandlerFunc) {
+		rt.public(transport.Route{Pattern: p, Summary: s, Body: b, Answer: a}, fn)
+	}, TenantHeader, func() (cands []portal.TenantAccess) {
+		for _, t := range h.currentTenants() {
+			if img := t.readImage.Load(); img != nil && !t.quarantined() {
+				tRef := t
+				cands = append(cands, portal.TenantAccess{TenantID: t.ID, RecordsGen: img.version.Records, DefsGen: img.version.Definitions, Store: img.state.Projection, Files: t.files(),
+					Search: func(q string, limit int, ok func(string) bool) []runtimeprotocol.Passage {
+						return tRef.knowledgeRuntime().PublicKnowledge(q, limit, h.Now(), ok)
+					},
+					SubmitInquiry: portal.NewInquirySubmitter(tRef.ID, tRef.host, func() time.Time { return h.Now() }, func(ctx context.Context, op platform.Member, sub *pb.Submission, at time.Time) (*pb.ChangeRecord, *platform.Error) {
+						rec, err, _ := tRef.SubmitModelAction(ctx, op, sub, at)
+						return rec, err
+					})})
+			}
+		}
+		return cands
+	}, func(w http.ResponseWriter, e *platform.Error) { Reply(w, nil, e) }, WriteJSON)
 	h.routes = append(h.routes, namedReads...)
 	rt.metadata(transport.Route{Pattern: "GET /v1/openapi.json", Summary: "This contract: the host's routes, and the entity types and action payloads the caller sees"}, func(w http.ResponseWriter, _ *http.Request, m platform.Member, t *Tenant) {
 		WriteJSON(w, http.StatusOK, h.OpenAPI(t, &m))
@@ -172,33 +184,22 @@ func (h *Host) Handler() http.Handler {
 	transport.ProfileRoutes(mux)
 	h.hostConsoleRoutes(mux)
 	h.environmentRoutes(mux)
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		tenants := h.currentTenants()
-		quarantined := 0
-		for _, t := range tenants {
-			if t.quarantined() {
-				quarantined++
+	return transport.MountEdge(mux, transport.EdgeConfig{
+		WebDir: h.Web, Web: &h.web, PublicInjector: injectPortal, PublicMarkdown: portalMD, Limiter: &h.limiter, Stats: &h.stats,
+		TenantHeader: TenantHeader, SchemaVersionHeader: SchemaVersionHeader, Release: h.Release, ReleaseDigest: h.ReleaseDigest,
+		HealthCounts: func() (n, q int) {
+			for _, t := range h.currentTenants() {
+				if n++; t.quarantined() {
+					q++
+				}
 			}
-		}
-		WriteJSON(w, http.StatusOK, map[string]any{"status": "ok", "tenants": len(tenants), "quarantined": quarantined, "release": h.Release, "releaseDigest": h.ReleaseDigest})
+			return n, q
+		},
+		Submissions: monitoring.WriteSubmissionCounters,
+		ScrapeAllowed: func(r *http.Request) bool {
+			return transport.ScrapeAllowed(r, h.authenticate, h.HostAdmins)
+		},
 	})
-	if h.Web != "" {
-		if h.web == nil {
-			h.web = transport.LoadWeb(h.Web)
-		}
-		web := h.web
-		mux.Handle("/", web)
-	}
-	if h.limiter == nil {
-		h.limiter = transport.LimiterFromEnv()
-	}
-	if h.stats == nil {
-		h.stats = transport.NewStats()
-	}
-	mux.HandleFunc("GET /metrics", transport.MetricsHandler(h.stats, monitoring.WriteSubmissionCounters, func(r *http.Request) bool {
-		return transport.ScrapeAllowed(r, h.authenticate, h.HostAdmins)
-	}))
-	return transport.Edge(mux, h.stats, h.limiter, TenantHeader, SchemaVersionHeader)
 }
 
 func Reply(w http.ResponseWriter, record *pb.ChangeRecord, err *platform.Error, issues ...platform.FieldIssue) {

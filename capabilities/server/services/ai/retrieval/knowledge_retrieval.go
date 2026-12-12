@@ -30,6 +30,8 @@ type Context struct {
 	Read          func(func(Context))
 	Visible       func(document, scope string, apps []string, reader *platform.Member, app string, at time.Time) bool
 	ScopeReadable func(*platform.Member, string, time.Time) bool
+	PublicScope   bool
+	PublicAllowed func(scope string) bool
 	Active        func() string
 	Preparing     func() string
 	NeedsRebuild  func(string) bool
@@ -259,7 +261,14 @@ func (k *Index) Search(ctx Context, reader *platform.Member, app, q string, limi
 	found := map[*chunk]bool{}
 	var candidates []*chunk
 	take := func(c *chunk) {
-		if c.gone || found[c] || !readable(c, reader, app) {
+		if c.gone || found[c] {
+			return
+		}
+		if ctx.PublicScope {
+			if c.scope == "" || ctx.PublicAllowed == nil || !ctx.PublicAllowed(c.scope) {
+				return
+			}
+		} else if !readable(c, reader, app) {
 			return
 		}
 		found[c] = true
@@ -296,7 +305,11 @@ func (k *Index) Search(ctx Context, reader *platform.Member, app, q string, limi
 		for _, c := range candidates {
 			visible, known := allowed[c.scope]
 			if !known {
-				visible = c.scope == "" || ctx.ScopeReadable(reader, c.scope, now)
+				if ctx.PublicScope {
+					visible = c.scope != "" && ctx.PublicAllowed != nil && ctx.PublicAllowed(c.scope)
+				} else {
+					visible = c.scope == "" || ctx.ScopeReadable(reader, c.scope, now)
+				}
 				allowed[c.scope] = visible
 			}
 			if visible {

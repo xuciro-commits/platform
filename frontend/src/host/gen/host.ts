@@ -4494,6 +4494,7 @@ export type OnboardingPackageReviewRequest = {
 
 export type OntologyField = {
   markings?: MarkingSet;
+  knowledge?: boolean;
   aiInput?: boolean;
   sourceType?: "record" | "user-input" | "external-input" | "generated";
   property?: AssetBinding;
@@ -5660,6 +5661,201 @@ export type Provider = {
   baseUrl: string;
   secret?: string;
   wire: string;
+};
+
+export type PublicPortalArticleView = {
+  tenantId: string;
+  id: string;
+  spaceId: string;
+  spaceSlug: string;
+  spaceTitle: string;
+  slug: string;
+  title: string;
+  summary?: string;
+  body: string;
+  refDeclaration?: string;
+  verifiedBy?: string;
+  readingMinutes?: number;
+  pdfUrl?: string;
+  updatedAt: string;
+};
+
+export type PublicPortalDocSpaceView = {
+  id: string;
+  slug: string;
+  title: string;
+  description?: string;
+  sortOrder?: number;
+  articles: PublicPortalDocTreeItem[];
+};
+
+export type PublicPortalDocTreeItem = {
+  id: string;
+  spaceSlug: string;
+  slug: string;
+  title: string;
+  summary?: string;
+  parentId?: string;
+  sortOrder?: number;
+  children?: PublicPortalDocTreeItem[];
+};
+
+export type PublicPortalDocsIndexView = {
+  tenantId: string;
+  siteId: string;
+  spaces: PublicPortalDocSpaceView[];
+  updatedAt: string;
+};
+
+export type PublicPortalInquiryAnswer = {
+  id: string;
+  state: string;
+  createdAt: string;
+  downstreamRef?: string;
+  downstreamRefType?: string;
+};
+
+export type PublicPortalInquiryInput = {
+  pageSlug?: string;
+  name: string;
+  email: string;
+  phone?: string;
+  company?: string;
+  role?: string;
+  message?: string;
+  source?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+};
+
+export type PublicPortalMediaRef = {
+  assetId?: string;
+  track?: string;
+  alt?: string;
+  caption?: string;
+  url?: string;
+  lightUrl?: string;
+  darkUrl?: string;
+  lightZhUrl?: string;
+  darkZhUrl?: string;
+  lightEnUrl?: string;
+  darkEnUrl?: string;
+};
+
+export type PublicPortalNavItem = {
+  label: string;
+  href: string;
+  kind?: string;
+};
+
+export type PublicPortalPageView = {
+  tenantId: string;
+  siteId: string;
+  pageId: string;
+  slug: string;
+  title: string;
+  summary?: string;
+  seoTitle?: string;
+  seoDescription?: string;
+  canonicalPath: string;
+  ogImageUrl?: string;
+  heroAsset?: PublicPortalMediaRef;
+  ctaPrimaryLabel?: string;
+  ctaPrimaryHref?: string;
+  ctaSecondaryLabel?: string;
+  ctaSecondaryHref?: string;
+  sections: PublicPortalSectionView[];
+  updatedAt: string;
+};
+
+export type PublicPortalSearchAnswer = {
+  query: string;
+  hits: PublicPortalSearchHit[];
+};
+
+export type PublicPortalSearchHit = {
+  kind: string;
+  document: string;
+  title: string;
+  summary?: string;
+  snippet?: string;
+  href: string;
+  spaceSlug?: string;
+  score: number;
+};
+
+export type PublicPortalSectionItem = {
+  id?: string;
+  rowPosition?: number;
+  itemKind?: string;
+  title: string;
+  description?: string;
+  badge?: string;
+  value?: string;
+  col2?: string;
+  col3?: string;
+  tone?: string;
+  code?: string;
+  language?: string;
+  href?: string;
+  author?: string;
+  role?: string;
+  verifiedBy?: string;
+  sourceRef?: string;
+  updatedAt?: string;
+  media?: PublicPortalMediaRef;
+};
+
+export type PublicPortalSectionView = {
+  id: string;
+  rowPosition: number;
+  kind: string;
+  eyebrow?: string;
+  title?: string;
+  body?: string;
+  ctaPrimaryLabel?: string;
+  ctaPrimaryHref?: string;
+  ctaSecondaryLabel?: string;
+  ctaSecondaryHref?: string;
+  code?: string;
+  codeLanguage?: string;
+  codeTitle?: string;
+  matrixHeaders?: string[];
+  verifiedBy?: string;
+  sourceRef?: string;
+  media?: PublicPortalMediaRef;
+  items?: PublicPortalSectionItem[];
+  sandboxType?: string;
+  sandboxColumns?: string[];
+  sandboxRows?: Record<string, unknown>[];
+};
+
+export type PublicPortalSiteView = {
+  tenantId: string;
+  siteId: string;
+  hostDomain?: string;
+  title: string;
+  tagline?: string;
+  announcement?: string;
+  announcementUrl?: string;
+  defaultPage?: string;
+  defaultDocSpace?: string;
+  webchatEnabled?: boolean;
+  signupBundle?: string;
+  navItems: PublicPortalNavItem[];
+  language?: string;
+  languages?: string[];
+  telemetry?: PublicPortalTelemetry;
+  updatedAt: string;
+};
+
+export type PublicPortalTelemetry = {
+  schemaEpoch: number;
+  publishedTypes: number;
+  publishedPages: number;
+  publicArticles: number;
+  updatedAt: string;
 };
 
 export type QuarantinedRow = {

@@ -12,6 +12,7 @@ import (
 
 type Object struct {
 	platform.Record
+	Knowledge            bool                         `json:"knowledge,omitempty" field:"aside" title:"Knowledge base" help:"Index text fields in the workspace knowledge retrieval index"`
 	Ledger               bool                         `json:"ledger,omitempty" title:"Ledger"`
 	ClosedBefore         string                       `json:"closedBefore,omitempty" type:"date" title:"Closed before"`
 	ClosedBeforeRecord   *platform.LedgerCloseRecord  `json:"closedBeforeRecord,omitempty" type:"json" field:"aside" title:"Close date record"`
@@ -76,6 +77,7 @@ type LedgerDepletion struct {
 
 type Field struct {
 	Markings    *platform.MarkingSet      `json:"markings,omitempty" type:"json" field:"aside" title:"Markings"`
+	Knowledge   bool                      `json:"knowledge,omitempty" title:"Knowledge index" help:"Index this field in the workspace knowledge retrieval index"`
 	AIInput     *bool                     `json:"aiInput,omitempty" title:"AI context" help:"Allow AI context"`
 	SourceType  string                    `json:"sourceType,omitempty" choices:"record,user-input,external-input,generated" title:"Text source" help:"Text source type"`
 	Property    *platform.AssetBinding    `json:"property,omitempty" type:"json" field:"aside"`

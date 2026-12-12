@@ -87,6 +87,8 @@
   校验和测试归 `services/automate/authoring`。页面只复用表达式遍历或页面拥有者的检查。
 - 页面兼容生成物由 `services/apps/pages` 持有；通用小数文本格式与长度上限归 `expr`，
   `platform` 不读取页面契约，也不复制页面限制。
+- 公开门户协议线格式归 `kernel/protocol`，读取映像公开投影、`/sitemap.xml` 与 `/llms.txt` 归 `services/apps/portal`，
+  首屏 HTML 元信息与快照注入归 `kernel/transport`；`host` 仅做薄路由登记且不增加 `Tenant` 字段，触及 `host` 时同提交下沉等量旧适配代码以守住 `shape-baseline.json`。
 - 服务运行接口按决策、读取、操作、效果、记录、授权、组织、关系与 enterprise 使用拆分；
   服务运行调用只经 `Caller` 门面，不取得聚合运行时；需要校验的能力继续由装配时的接口收回。
 - `BusinessTxn`、`TxnStep` 及其嵌套类型、严格 JSON 解码和 `RecordType`/`Action` 内嵌字段是 SDK 线格式；
@@ -227,6 +229,9 @@
 | K78 | 物理量纲与有界有理数单位换算（`Quantity + Unit`）：同量纲精确换算与约分、编译期与运行期跨量纲混算／比较指名拒绝、超界分子分母与零分母拦截，提交瞬间固化换算系数使历史调率不影响重放逐字节一致 |
 | K79 | 双单位守恒复式过账（`Double-Entry Posting`）：多腿借贷／收发零和守恒（含逐层消耗计价后重验）、交易单位与基准核算／计价单位双轨记账及余额／期间投影、关账截止拒绝、已消耗层红字冲正拦截；重放逐字节一致 |
 | K80 | 异步隔离求解与多对象批量提案（`Solver → Batch Proposal`）：车道外执行，超 16 KiB 提案载荷外置 `FileStore` 且常驻映像仅保留 `fileRef`／SHA-256／统计摘要，支持新增／修改／红字冲销差异预览、基准修订漂移（`RevisionGuard`）确定性 409 拦截与批准幂等原子落账；重放逐字节一致 |
+| K81 | 公开门户投影隔离与重放：非激活记录、带保护标记的页与文档及未引用媒体哈希在 `/v1/public/portal/*`、`/sitemap.xml`、`/llms.txt` 返回 404/零条目；`activate`/`withdraw` 即时切换且重放一致 |
+| K82 | 同源知识库内外分域：`internal` 文章仅获授权内部成员可检索命中，匿名检索与 `/webchat` 零命中；切 `public` 并经非作者 `activate` 后公开检索与 `/webchat` 即刻命中同一索引 |
+| K83 | 公开留资受控接受与延迟投递：`POST /v1/public/portal/inquiries` 遵守幂等（K2）写入 `portal.inquiry`；绑定 `lead.intake/1` 查重转线索并回写多态溯源，未绑定保留原单据，重放不重发 |
 
 ## 易错点
 

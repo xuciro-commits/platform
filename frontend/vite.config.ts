@@ -42,7 +42,11 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, ".", "PLATFORM_");
   const host = env.PLATFORM_HOST ?? "http://127.0.0.1:18495";
   const started = mode === "trunk" ? begin("Vite 前端启动") : undefined;
-  const proxy = Object.fromEntries(["/auth", "/v1", "/healthz", "/mcp", "/autoloop"].map((path) => [path, host]));
+  const proxy = Object.fromEntries(
+    ["/auth", "/v1", "/healthz", "/mcp", "/autoloop", "/api/public", "/llms.txt", "/sitemap.xml", "^/docs/[^/]+/[^/]+\\.md$"].map(
+      (path) => [path, host],
+    ),
+  );
   const portSuffix = env.PLATFORM_TRUNK_PAGE_PORT ? `-${env.PLATFORM_TRUNK_PAGE_PORT}` : "";
   const startup: Plugin = {
     name: "platform-trunk-startup",

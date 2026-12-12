@@ -181,11 +181,20 @@ export default recordList({
 | `DashboardPage` | 仪表盘：统计块与紧凑表格 | 官方 `dashboard` |
 | `AppDashboard` | 应用首页：按应用声明的块出指标带与图表带（漏斗、柱图、占比条、折线），每块与每段点进带筛选的列表 | 官方 `dashboard` 与 `dashboard-cohort-funnel`，图用 recharts |
 | `SettingsPage` | 设置页：左列各应用，右边按设置的类型出控件，失焦、回车或切换即提交；窄屏先列表后详情 | 官方 `settings-sidebar`，行取自 `SettingsRows`（个人设置对话框共用） |
+| `PublicShell` | 公开表面外壳：居中顶栏、⌘K 公开检索、语言与亮暗切换、登录态感知主按钮与可选内联 `/webchat` 副驾抽屉 | 官方 `shell-top-nav` |
+| `PublicPortalPage` | 公开营销与专题页：消费 `PublicPageProjection`，按序渲染区块并承接首屏快照水合 | 官方 `centered-hero` 与 `PublicShell` |
+| `PublicSections` | 区块分发器：将 `sectionkind` 映射至 9 种标准表现，不含样式代码 | `centered-hero`、`side-gallery`、`table-comparison`、`library`、`contact-form` |
+| `PublicLiveSandbox` | 公开实时沙盒：复用只读 `ObjectPreview`，用已发布类型描述与种子行在内存演示列表、看板与记录交互，不写宿主 | `ObjectPreview`、`describe` |
+| `PublicDocsPage` | 公开文档中心：左树筛选与短标题目录、中区无边框 `<Markdown>` 直渲（含阅读视图／源码切换、标准／宽屏／紧凑排版切换、一键复制 Markdown 与 PDF 下载）、右页内大纲（`Outline`） | 官方 `documentation`、`Markdown`、`Outline`、`SegmentedControl` |
+| `PublicMedia` | 公开视觉资产解析器：在 `AspectRatio` 全幅容器内按语言与亮暗自动切换 `anatomy`（自包含双模 SVG）、`snapshot`（中英亮暗四象限 `.avif`）与 `photo`（`1px` 细线静止无投影） | 官方 `AspectRatio` 与主题令牌 |
 
 入口形状建在表现上：`recordList`（一类记录）、`resourceList`（一类资源的目录）、
 `objectBrowser`（所有已发布的业务类型）、`listPage`（任意读取路径）、`treeList`（层级）、`canvasPage`（任意读取路径画成节点图）、`dashboardPage`、`settingsPage`（按应用分组的设置）。
 `listPage` 可按答案出列、接着读下一页、把搜索交给宿主，并把动作放进页头“新建”与详情栏；
 新建要填的必填参数里有表单填不了的（json），就不出“新建”。
+
+公开表面经 `src/host/portal.ts` 消费首屏 `#platform-public-snapshot`、请求 `/v1/public/portal/*` 并携带幂等键提交留资；
+`Shell.tsx` 分发 `/welcome`、`/site`、`/site/{slug}`、`/docs`、`/docs/{space}` 与 `/docs/{space}/{slug}` 公开路由。
 
 ## 做一个新界面
 

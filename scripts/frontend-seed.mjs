@@ -9,7 +9,7 @@ const rawSeedTenants = process.env.PLATFORM_SEED_TENANTS;
 if (rawSeedTenants === "none") process.exit(0);
 const requestedTenants = rawSeedTenants ? new Set(rawSeedTenants.split(",").map((s) => s.trim()).filter(Boolean)) : null;
 
-const defaultFiles = ["./frontend-seed.json"];
+const defaultFiles = ["./frontend-seed.json", "./portal-seed.json"];
 const files = process.argv.slice(2).length ? process.argv.slice(2) : defaultFiles;
 
 async function connect(tenant, subject = "admin") {
@@ -91,15 +91,28 @@ async function members(session, sample) {
 
 async function records(session, sample, installed) {
   let written = 0;
+  const altSessions = new Map();
+  const sessionAs = async (subject) => {
+    if (!subject) return session;
+    if (!altSessions.has(subject)) {
+      altSessions.set(subject, await connect(session.identity.tenantId, subject));
+    }
+    return altSessions.get(subject);
+  };
   for (const type of (sample.types ?? []).filter((each) => !each.draft)) {
     const full = `${sample.project.name}.${type.name}`;
     const authority = session.authorityFor(full);
     if (!authority && installed && !installed.has(full)) continue;
     if (!authority) throw new Error(`${full}: no write authority`);
-    for (const [index, { id, transition, ...record }] of (type.records ?? []).entries()) {
+    for (const [index, { id, transition, transitions, createdAs, ...record }] of (type.records ?? []).entries()) {
       const target = id ?? `${type.prefix}-${String(index + 1).padStart(3, "0")}`;
-      const created = await session.submit(full, target, "create", record, authority);
-      if (transition) await session.submit(full, target, transition.action, transition.payload ?? {}, authority, created.revision);
+      const creator = await sessionAs(createdAs);
+      let current = await creator.submit(full, target, "create", record, authority);
+      const steps = transitions ?? (transition ? [transition] : []);
+      for (const step of steps) {
+        const actor = await sessionAs(step.as);
+        current = await actor.submit(full, target, step.action, step.payload ?? {}, authority, current.revision);
+      }
       written += 1;
     }
   }
@@ -200,7 +213,10 @@ if (!requestedTenants || requestedTenants.has("acceptance")) {
       }
       if (type.definition.actions?.length) {
         const id = `${sample.project.name}.${type.name}`;
-        track(id, await main.submit("build.object", id, "publish", {}, "build", revisions.get(`build.object/${id}`)));
+        const actionTypes = type.definition.actions.map(({ name }) => ({ ref: { app: "build", kind: "action", name: `${id}.${name}` } }));
+        const edited = await main.submit("build.object", id, "edit", { actionTypes }, "build", revisions.get(`build.object/${id}`));
+        track(id, edited);
+        track(id, await main.submit("build.object", id, "publish", {}, "build", edited.revision));
       }
     }
 
