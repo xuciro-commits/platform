@@ -21,7 +21,7 @@ import { type ComponentProps, useId, useState } from "react";
 import { type Api, request, requestBlob, useRead, reasonOf, send } from "../host";
 import { currentCurrency, t, useFormatConfig } from "../i18n";
 import { MemberInput } from "./MemberField";
-import { currencyMeta, formatTenantNumber, parseMoney, parseQuantity, PersonAvatar } from "../semantic";
+import { currencyMeta, formatTenantNumber, parseMoney, parseQuantity, PersonAvatar, STANDARD_DIMENSION_UNITS } from "../semantic";
 import { ReferenceInput } from "./ReferenceField";
 import { stereotypesOf } from "./enterprise";
 import { type InputStatus, isNumericParameter, isMultipleParameter, referenceTypeField, dependentReferences, changeInput } from "./fieldRules";
@@ -283,40 +283,99 @@ function MoneyInput({ parameter, value, label, description, status, onChange, on
   );
 }
 
-function QuantityInput({ parameter, value, label, description, status, onChange, onEnter, labelHidden, control, focused }: ParameterInputProps & {
+function QuantityInput({ parameter, described, value, label, description, status, onChange, onEnter, labelHidden, control, focused }: ParameterInputProps & {
   label: string;
   description?: string;
   control?: ComponentProps<typeof NumberInput>["controlXstyle"];
 }) {
   useFormatConfig();
+  const field = described?.fields.find((candidate) => candidate.name === parameter.name);
+  const dimension = parameter.dimension || field?.dimension || "";
+  const unitRef = parameter.unitRef || field?.unitRef || "";
+  const refRecords = useRead<Api.RecordPage>(unitRef ? `/v1/records/${unitRef}?limit=200` : null);
   const parsed = parseQuantity(value);
-  const unit = parsed?.unit || "pcs";
-  const amountNum = parsed ? Number(parsed.amount) : null;
+  const unitOptions: { value: string; label: string }[] = unitRef
+    ? (refRecords.status === "ready"
+      ? (refRecords.data.records as Record<string, unknown>[])
+        .filter((row) => !row.archived && (!dimension || !row.dimension || String(row.dimension) === dimension))
+        .map((row) => {
+          const code = String(row.id ?? "");
+          const title = typeof row.title === "string" && row.title.trim() ? t(row.title.trim()) : "";
+          return { value: code, label: title && title !== code ? `${title} (${code})` : t(code) };
+        })
+        .filter((opt) => Boolean(opt.value))
+      : [])
+    : (dimension && STANDARD_DIMENSION_UNITS[dimension]
+      ? STANDARD_DIMENSION_UNITS[dimension].map((code) => {
+        const localized = t(code);
+        return { value: code, label: localized !== code ? `${localized} (${code})` : code };
+      })
+      : []);
+  const fallbackUnit = unitOptions[0]?.value || (dimension && STANDARD_DIMENSION_UNITS[dimension]?.[0]) || "pcs";
+  const [pickedUnit, setPickedUnit] = useState("");
+  const unit = parsed?.unit || pickedUnit || fallbackUnit;
+  if (parsed?.unit && unitOptions.length > 0 && !unitOptions.some((opt) => opt.value === parsed.unit)) {
+    unitOptions.push({ value: parsed.unit, label: t(parsed.unit) });
+  }
+  const isRational = Boolean(parsed?.amount && parsed.amount.includes("/"));
+  const amountNum = parsed && !isRational ? Number(parsed.amount) : null;
+  const selectUnit = (nextUnit: string) => {
+    const clean = nextUnit.trim();
+    setPickedUnit(clean);
+    if (parsed?.amount) onChange({ amount: parsed.amount, unit: clean || unit });
+  };
   return (
     <HStack gap={1.5} vAlign="end">
       <StackItem size="fill">
-        <NumberInput
-          label={label}
-          isLabelHidden={labelHidden}
-          description={description}
-          isRequired={parameter.required}
-          status={status}
-          value={amountNum != null && Number.isFinite(amountNum) ? amountNum : null}
-          formatValue={(number) => formatTenantNumber(number, { maximumFractionDigits: 6 })}
-          controlXstyle={control}
-          onChange={(number) => onChange(Number.isFinite(number) ? { amount: String(number), unit } : "")}
-          onEnter={onEnter}
-          hasAutoFocus={focused}
-        />
+        {isRational ? (
+          <TextInput
+            label={label}
+            isLabelHidden={labelHidden}
+            description={description}
+            isRequired={parameter.required}
+            status={status}
+            value={parsed?.amount ?? ""}
+            controlXstyle={control}
+            onChange={(text) => onChange(text.trim() ? { amount: text.trim(), unit } : "")}
+            onEnter={onEnter}
+            hasAutoFocus={focused}
+          />
+        ) : (
+          <NumberInput
+            label={label}
+            isLabelHidden={labelHidden}
+            description={description}
+            isRequired={parameter.required}
+            status={status}
+            value={amountNum != null && Number.isFinite(amountNum) ? amountNum : null}
+            formatValue={(number) => formatTenantNumber(number, { maximumFractionDigits: 6 })}
+            controlXstyle={control}
+            onChange={(number) => onChange(Number.isFinite(number) ? { amount: String(number), unit } : "")}
+            onEnter={onEnter}
+            hasAutoFocus={focused}
+          />
+        )}
       </StackItem>
-      <TextInput
-        label={t("Unit")}
-        isLabelHidden
-        value={unit}
-        controlXstyle={control}
-        onChange={(nextUnit) => onChange(parsed ? { amount: parsed.amount, unit: nextUnit.trim() || unit } : "")}
-        onEnter={onEnter}
-      />
+      {unitOptions.length > 0 || unitRef ? (
+        <Selector
+          label={t("Unit")}
+          isLabelHidden
+          isDisabled={Boolean(unitRef && refRecords.status !== "ready" && unitOptions.length === 0)}
+          controlXstyle={control}
+          value={unit}
+          options={unitOptions}
+          onChange={(next) => selectUnit(next ?? fallbackUnit)}
+        />
+      ) : (
+        <TextInput
+          label={t("Unit")}
+          isLabelHidden
+          value={unit}
+          controlXstyle={control}
+          onChange={selectUnit}
+          onEnter={onEnter}
+        />
+      )}
     </HStack>
   );
 }
@@ -440,7 +499,7 @@ export function ParameterInput({ parameter, described, parameters, value, form, 
     );
   }
   if (parameter.type === "quantity") {
-    return <QuantityInput parameter={parameter} value={value} label={label} description={description} status={status} onChange={onChange}
+    return <QuantityInput parameter={parameter} described={described} value={value} label={label} description={description} status={status} onChange={onChange}
       onEnter={onEnter} labelHidden={labelHidden} control={control} focused={focused} />;
   }
   if (parameter.type === "money") {

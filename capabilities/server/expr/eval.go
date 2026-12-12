@@ -17,7 +17,7 @@ func (p *Program) EvalFrozenFormula(c Context) (Result, error) {
 	var check func(Expr) error
 	check = func(e Expr) error {
 		if e.Lit != nil || e.Ref != "" {
-			if !numeric(e.Kind) || e.Kind == "money" {
+			if !numeric(e.Kind) || e.Kind == "money" || e.Kind == "quantity" {
 				return fail("type", "$", "frozen formula needs numeric leaves")
 			}
 			return nil
@@ -344,6 +344,8 @@ func (p *Program) eval(e Expr, c Context, at string, reasons *[]Issue) (Value, e
 			yes = cmp >= 0
 		}
 		return out(yes)
+	case "convert-unit":
+		return evalQuantityOp(e.Op, e.Kind, values, c.Units, at)
 	case "+", "-", "*", "/", "negate", "abs", "round", "min", "max":
 		if p.frozenFormula {
 			n := values[0].(float64)
@@ -366,6 +368,18 @@ func (p *Program) eval(e Expr, c Context, at string, reasons *[]Issue) (Value, e
 				}
 			}
 			return Value{Kind: e.Kind, Status: "value", frozenNumber: &n}, nil
+		}
+		hasQty := e.Kind == "quantity"
+		if !hasQty {
+			for _, x := range values {
+				switch x.(type) {
+				case quantityVal:
+					hasQty = true
+				}
+			}
+		}
+		if hasQty {
+			return evalQuantityOp(e.Op, e.Kind, values, c.Units, at)
 		}
 		n, currency := numericParts(values[0])
 		if e.Kind == "money" && currency == "" {

@@ -24,6 +24,9 @@ func MergeTypes(dst, src Type) Type {
 	if dst.Kind == "" {
 		return src
 	}
+	if dst.Dimension == "" {
+		dst.Dimension = src.Dimension
+	}
 	if dst.Fields == nil {
 		dst.Fields = map[string]Type{}
 	}

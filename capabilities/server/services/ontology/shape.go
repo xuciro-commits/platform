@@ -14,7 +14,7 @@ import (
 
 const BaseField = "base"
 
-var fieldTypes = []string{"text", "longtext", "integer", "decimal", "money", "date", "datetime", "boolean", "choice", "reference", "member", "attachment"}
+var fieldTypes = []string{"text", "longtext", "integer", "decimal", "money", "quantity", "date", "datetime", "boolean", "choice", "reference", "member", "attachment"}
 
 func CheckEnterpriseUse(o Object, engine platform.RuleEngine) error {
 	if o.EnterpriseUse == nil {
@@ -25,7 +25,7 @@ func CheckEnterpriseUse(o Object, engine platform.RuleEngine) error {
 	}
 	refs := map[string]platform.ExprType{}
 	for _, field := range o.Fields {
-		refs[field.Name] = platform.ExprType{Kind: platform.RuleFieldKind(field.Type), Object: field.Ref}
+		refs[field.Name] = platform.ExprType{Kind: platform.RuleFieldKind(field.Type), Object: field.Ref, Dimension: field.Dimension}
 	}
 	if len(o.States) > 0 {
 		refs["state"] = platform.ExprType{Kind: "choice"}
@@ -61,6 +61,14 @@ func CheckFields(fields []Field, known func(string) bool, states ...State) error
 			return fmt.Errorf("the reference field %q says nothing it refers to", f.Name)
 		case f.Type == "reference" && f.Ref != "enterprise.element" && known != nil && !known(f.Ref):
 			return fmt.Errorf("the field %q refers to %q, which this tenant has no object for", f.Name, f.Ref)
+		case f.Dimension != "" && f.Type != "quantity":
+			return fmt.Errorf("the field %q declares a dimension but is not a quantity type", f.Name)
+		case f.Dimension != "" && !protocol.ValidDimension(f.Dimension):
+			return fmt.Errorf("the field %q has an unsupported dimension %q", f.Name, f.Dimension)
+		case f.UnitRef != "" && f.Type != "quantity":
+			return fmt.Errorf("the field %q declares a unit reference but is not a quantity type", f.Name)
+		case f.UnitRef != "" && (!strings.Contains(f.UnitRef, ".") || f.UnitRef == "enterprise.element" || (known != nil && !known(f.UnitRef))):
+			return fmt.Errorf("the field %q refers to unit object %q, which this tenant has no object for", f.Name, f.UnitRef)
 		case f.Ref == "enterprise.element" && f.Inverse != "":
 			return fmt.Errorf("enterprise references do not declare inverse record relations")
 		case f.Inverse != "" && f.Type != "reference":

@@ -427,6 +427,23 @@ func executeAction(c platform.Caller, e platform.RecordType, t platform.ActionTy
 					return nil, invalid
 				}
 			}
+			if !c.Replaying {
+				for name, rawVal := range given {
+					f, ok := info.Field(name)
+					if !ok || f.Type != "quantity" {
+						continue
+					}
+					sealed, sealErr := protocol.SealQuantityAny(c, rawVal, f.Dimension, f.UnitRef, !c.Automation, now)
+					if sealErr != nil {
+						return nil, sealErr
+					}
+					if sealed.IsZero() {
+						given[name] = json.RawMessage("null")
+					} else {
+						given[name] = platform.Raw(sealed)
+					}
+				}
+			}
 			base, err := json.Marshal(v.Interface())
 			var merged map[string]json.RawMessage
 			if err != nil || json.Unmarshal(base, &merged) != nil {

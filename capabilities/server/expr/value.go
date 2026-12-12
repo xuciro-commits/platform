@@ -93,6 +93,8 @@ func validateValue(v Value, at string) (any, error) {
 			return nil, fail("money", at, "bounded minor-unit amount and currency required")
 		}
 		return money{n, c}, nil
+	case "quantity":
+		return decodeQuantity(x, at)
 	case "text", "choice", "reference":
 		s, ok := x.(string)
 		if !ok || len(s) > MaxText {
@@ -216,6 +218,16 @@ func compare(a, b any, at string) (int, error) {
 			return x.amount.Cmp(y.amount), nil
 		default:
 			return 0, fail("currency", at, "comparison currencies differ")
+		}
+	case quantityVal:
+		switch y := b.(type) {
+		case quantityVal:
+			if err := checkSameQuantityDim(x, y, at); err != nil {
+				return 0, err
+			}
+			return x.base().Cmp(y.base()), nil
+		default:
+			return 0, fail("dimension", at, "comparison dimensions differ")
 		}
 	case string:
 		y, ok := b.(string)

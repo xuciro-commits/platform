@@ -50,7 +50,7 @@ func RuleSchema(expr platform.Expr, spec platform.RuleReadSpec, lookup func(stri
 			return schema, fmt.Errorf("rule object %s is undeclared", spec.Object)
 		}
 		for _, f := range record.Fields {
-			schema.Refs[f.Name] = platform.ExprType{Kind: platform.RuleFieldKind(f.Type), Object: f.Ref}
+			schema.Refs[f.Name] = platform.ExprType{Kind: platform.RuleFieldKind(f.Type), Object: f.Ref, Dimension: f.Dimension}
 		}
 		schema.Refs["id"] = platform.ExprType{Kind: "text"}
 		if spec.PriorBalance && record.Ledger != nil {
@@ -59,7 +59,7 @@ func RuleSchema(expr platform.Expr, spec platform.RuleReadSpec, lookup func(stri
 				measures := map[string]platform.ExprType{}
 				for _, m := range b.Measures {
 					if mf, ok := record.Field(m); ok {
-						measures[m] = platform.ExprType{Kind: platform.RuleFieldKind(mf.Type)}
+						measures[m] = platform.ExprType{Kind: platform.RuleFieldKind(mf.Type), Dimension: mf.Dimension}
 					}
 				}
 				schema.PriorBalances[b.Name] = measures
@@ -73,7 +73,7 @@ func RuleSchema(expr platform.Expr, spec platform.RuleReadSpec, lookup func(stri
 			}
 			fields := map[string]platform.ExprType{}
 			for _, f := range set.Fields {
-				fields[f.Name] = platform.ExprType{Kind: platform.RuleFieldKind(f.Type), Object: f.Ref}
+				fields[f.Name] = platform.ExprType{Kind: platform.RuleFieldKind(f.Type), Object: f.Ref, Dimension: f.Dimension}
 			}
 			schema.Sets[name] = platform.ExprSetType{Element: platform.ExprType{Kind: "reference", Object: set.Protocol, Fields: fields}, Policy: set.Policy}
 			continue
@@ -107,7 +107,7 @@ func RuleSchema(expr platform.Expr, spec platform.RuleReadSpec, lookup func(stri
 		}
 		fields := map[string]platform.ExprType{}
 		for _, f := range info.Fields {
-			fields[f.Name] = platform.ExprType{Kind: platform.RuleFieldKind(f.Type), Object: f.Ref}
+			fields[f.Name] = platform.ExprType{Kind: platform.RuleFieldKind(f.Type), Object: f.Ref, Dimension: f.Dimension}
 		}
 		schema.Sets[name] = platform.ExprSetType{Element: platform.ExprType{Kind: "reference", Object: set.Object, Fields: fields}, Policy: set.Policy}
 	}
@@ -137,7 +137,7 @@ func RuleSchema(expr platform.Expr, spec platform.RuleReadSpec, lookup func(stri
 				if err != nil {
 					return err
 				}
-				leaf := platform.ExprType{Kind: platform.RuleFieldKind(final.Type), Object: final.Ref}
+				leaf := platform.ExprType{Kind: platform.RuleFieldKind(final.Type), Object: final.Ref, Dimension: final.Dimension}
 				for i := len(path) - 1; i >= 0; i-- {
 					leaf = platform.ExprType{Kind: "reference", Fields: map[string]platform.ExprType{path[i]: leaf}}
 				}
@@ -156,7 +156,7 @@ func RuleSchema(expr platform.Expr, spec platform.RuleReadSpec, lookup func(stri
 			if err != nil {
 				return err
 			}
-			leaf := platform.ExprType{Kind: platform.RuleFieldKind(final.Type)}
+			leaf := platform.ExprType{Kind: platform.RuleFieldKind(final.Type), Dimension: final.Dimension}
 			for i := len(path) - 1; i >= 0; i-- {
 				leaf = platform.ExprType{Kind: "reference", Fields: map[string]platform.ExprType{path[i]: leaf}}
 			}
@@ -271,6 +271,11 @@ func RuleContext(c platform.Caller, expr platform.Expr, spec platform.RuleReadSp
 			value.Data = raw
 			if string(raw) == "null" || string(raw) == `""` && (value.Kind == "date" || value.Kind == "datetime") {
 				value.Status = "null"
+			} else if value.Kind == "quantity" {
+				var q platform.Quantity
+				if json.Unmarshal(raw, &q) == nil && q.IsZero() {
+					value.Status = "null"
+				}
 			}
 		}
 		ctx.Refs[field.Name] = value
@@ -347,6 +352,62 @@ func RuleContext(c platform.Caller, expr platform.Expr, spec platform.RuleReadSp
 	if err := visit(expr); err != nil {
 		return ctx, err
 	}
+	if c.HasRuntime() && usesOp(expr, "convert-unit") {
+		var unitRefs []string
+		for _, f := range info.Fields {
+			if f.UnitRef != "" && !slices.Contains(unitRefs, f.UnitRef) {
+				unitRefs = append(unitRefs, f.UnitRef)
+			}
+		}
+		for _, in := range spec.Inputs {
+			if in.Kind == "quantity" && in.Resource != "" && !slices.Contains(unitRefs, in.Resource) {
+				unitRefs = append(unitRefs, in.Resource)
+			}
+		}
+		if len(unitRefs) > 0 {
+			var targetCodes []string
+			var collectUnits func(platform.Expr)
+			collectUnits = func(e platform.Expr) {
+				if e.Op == "convert-unit" && len(e.Args) == 2 {
+					var code string
+					if e.Args[1].Lit != nil {
+						_ = json.Unmarshal(e.Args[1].Lit.Value, &code)
+					} else if e.Args[1].Ref != "" {
+						_ = json.Unmarshal(ctx.Refs[e.Args[1].Ref].Data, &code)
+					}
+					code = strings.TrimSpace(code)
+					if code != "" && !slices.Contains(targetCodes, code) {
+						targetCodes = append(targetCodes, code)
+					}
+				}
+				for _, arg := range e.Args {
+					collectUnits(arg)
+				}
+				if e.In != nil {
+					collectUnits(*e.In)
+				}
+			}
+			collectUnits(expr)
+			for _, code := range targetCodes {
+				for _, ref := range unitRefs {
+					uSpec, ok, _ := ResolveUnitSpec(c, ref, code, now)
+					if ok {
+						if ctx.Units == nil {
+							ctx.Units = map[string]platform.ExprUnitDef{}
+						}
+						ctx.Units[code] = platform.ExprUnitDef{
+							Dimension: uSpec.Dimension,
+							BaseUnit:  uSpec.BaseUnit,
+							FactorNum: uSpec.FactorNum,
+							FactorDen: uSpec.FactorDen,
+						}
+						ctx.Sources = append(ctx.Sources, ref+"/"+code)
+						break
+					}
+				}
+			}
+		}
+	}
 	if spec.PriorBalance && info.Ledger != nil && usesOp(expr, "prior-balance") {
 		ctx.PriorBalances = map[string]map[string]platform.ExprValue{}
 		for _, b := range info.Ledger.Balances {
@@ -387,6 +448,14 @@ func RuleContext(c platform.Caller, expr platform.Expr, spec platform.RuleReadSp
 						measures[m] = platform.ExprPresent("money", map[string]any{"amount": 0, "currency": cur.Currency})
 					} else {
 						measures[m] = platform.ExprValue{Kind: "money", Status: "missing"}
+					}
+				} else if kind == "quantity" {
+					var q platform.Quantity
+					_ = json.Unmarshal(values[m], &q)
+					if q.Unit != "" && q.Dimension != "" && q.FactorNum != "" && q.FactorDen != "" {
+						measures[m] = platform.ExprPresent("quantity", platform.Quantity{Amount: "0", Unit: q.Unit, Dimension: q.Dimension, BaseAmount: "0", BaseUnit: q.BaseUnit, FactorNum: q.FactorNum, FactorDen: q.FactorDen})
+					} else {
+						measures[m] = platform.ExprValue{Kind: "quantity", Status: "missing"}
 					}
 				} else {
 					measures[m] = platform.ExprPresent(kind, 0)
@@ -547,6 +616,12 @@ func RuleContext(c platform.Caller, expr platform.Expr, spec platform.RuleReadSp
 				} else if raw, ok := row[field.Name]; ok {
 					v.Status = "value"
 					v.Data = raw
+					if v.Kind == "quantity" {
+						var q platform.Quantity
+						if json.Unmarshal(raw, &q) == nil && q.IsZero() {
+							v.Status = "null"
+						}
+					}
 				}
 				item.Fields[field.Name] = v
 			}

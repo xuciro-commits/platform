@@ -120,6 +120,12 @@ func CompileObjectShape(o Object, app, builderRole string) platform.RecordType {
 		if f.RefType != "" {
 			tag += fmt.Sprintf(` refType:%q`, f.RefType)
 		}
+		if f.Dimension != "" {
+			tag += fmt.Sprintf(` dimension:%q`, f.Dimension)
+		}
+		if f.UnitRef != "" {
+			tag += fmt.Sprintf(` unitRef:%q`, f.UnitRef)
+		}
 		var marks []string
 		if f.Required {
 			marks = append(marks, "required")
@@ -150,7 +156,7 @@ func CompileObjectShape(o Object, app, builderRole string) platform.RecordType {
 		}
 		fieldType := goType(f.Type)
 		isMeasure := o.Ledger && slices.ContainsFunc(o.Balances, func(b Balance) bool { return slices.Contains(b.Measures, f.Name) })
-		if (!f.Required || f.FormulaExpr != nil || f.Live != nil || isMeasure) && (f.Type == "integer" || f.Type == "decimal" || f.Type == "boolean" || f.Type == "datetime" || f.Type == "money") {
+		if (!f.Required || f.FormulaExpr != nil || f.Live != nil || isMeasure) && (f.Type == "integer" || f.Type == "decimal" || f.Type == "boolean" || f.Type == "datetime" || f.Type == "money" || f.Type == "quantity") {
 			fieldType = reflect.PointerTo(fieldType)
 		}
 		fields = append(fields, reflect.StructField{Name: GoName(f.Name), Type: fieldType, Tag: reflect.StructTag(tag)})
@@ -252,6 +258,8 @@ func goType(kind string) reflect.Type {
 		return reflect.TypeFor[*platform.Attachment]()
 	case "money":
 		return reflect.TypeFor[platform.Money]()
+	case "quantity":
+		return reflect.TypeFor[platform.Quantity]()
 	case "datetime":
 		return reflect.TypeFor[time.Time]()
 	case "boolean":

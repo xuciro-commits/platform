@@ -191,6 +191,9 @@ func ObjectDependencies(asset platform.ReleaseAsset, historical bool) ([]platfor
 		if !historical && field.Ref != "" && field.Ref != "enterprise.element" {
 			addObject(field.Ref)
 		}
+		if !historical && field.UnitRef != "" && field.UnitRef != "enterprise.element" {
+			addObject(field.UnitRef)
+		}
 	}
 	if historical {
 		return requires, nil, nil
@@ -382,6 +385,7 @@ func ActionDependencies(asset platform.ReleaseAsset, historical bool) ([]platfor
 	addObject(action.Target)
 	for _, field := range action.Payload {
 		addObject(field.Ref)
+		addObject(field.UnitRef)
 	}
 	for _, use := range action.Uses {
 		protocol, _, _ := strings.Cut(use, "#")

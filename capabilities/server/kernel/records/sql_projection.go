@@ -95,6 +95,13 @@ func columns(info platform.RecordTypeInfo) []column {
 			out = append(out,
 				column{name + "_amount", "bigint", read(func(v reflect.Value) any { return v.Interface().(platform.Money).Amount })},
 				column{name + "_currency", "text", read(func(v reflect.Value) any { return v.Interface().(platform.Money).Currency })})
+		case "quantity":
+			out = append(out,
+				column{name + "_amount", "text", read(func(v reflect.Value) any { return v.Interface().(platform.Quantity).Amount })},
+				column{name + "_unit", "text", read(func(v reflect.Value) any { return v.Interface().(platform.Quantity).Unit })},
+				column{name + "_dimension", "text", read(func(v reflect.Value) any { return v.Interface().(platform.Quantity).Dimension })},
+				column{name + "_base_amount", "text", read(func(v reflect.Value) any { return v.Interface().(platform.Quantity).BaseAmount })},
+				column{name + "_base_unit", "text", read(func(v reflect.Value) any { return v.Interface().(platform.Quantity).BaseUnit })})
 		case "integer":
 			out = append(out, column{name, "bigint", read(func(v reflect.Value) any { x, _ := Comparable(v.Interface()).(float64); return int64(x) })})
 		case "decimal":

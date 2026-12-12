@@ -23,6 +23,7 @@ export {
   type ParsedQuantity,
   parseMoney,
   parseQuantity,
+  STANDARD_DIMENSION_UNITS,
   unwrapPlain,
 } from "./format";
 export { MoneyValue, NumberValue, PercentValue, QuantityValue } from "./MoneyValue";

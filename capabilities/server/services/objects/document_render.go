@@ -36,7 +36,7 @@ func parsePrintConfig(raw json.RawMessage) printLayoutConfig {
 
 func isNumericPrintField(f platform.FieldInfo) bool {
 	switch f.Type {
-	case "integer", "decimal", "money":
+	case "integer", "decimal", "money", "quantity":
 		return true
 	}
 	return false
@@ -170,6 +170,18 @@ func formatPrintFieldValue(
 	case map[string]any:
 		if f.Type == "money" {
 			return formatPrintMoney(v)
+		}
+		if f.Type == "quantity" {
+			amt, _ := v["amount"].(string)
+			unit, _ := v["unit"].(string)
+			amt, unit = strings.TrimSpace(amt), strings.TrimSpace(unit)
+			if amt == "" {
+				return ""
+			}
+			if unit != "" {
+				return amt + " " + say(unit)
+			}
+			return amt
 		}
 		if kind, _ := v["kind"].(string); kind == "decimal" {
 			if s, _ := v["value"].(string); s != "" {

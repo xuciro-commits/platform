@@ -133,7 +133,7 @@ func check(e Expr, s Schema, at string, depth int, nodes *int, mode int) (Type, 
 	if frozen && e.Lit == nil && e.Ref == "" && !strings.Contains(" + - * / negate round ", " "+e.Op+" ") {
 		return Type{}, fail("operator", at, "frozen formula is limited to old arithmetic")
 	}
-	valid := map[string]bool{"text": true, "string": true, "integer": true, "number": true, "decimal": true, "money": true, "boolean": true, "date": true, "datetime": true, "choice": true, "reference": true, "set": true, "json": true}
+	valid := map[string]bool{"text": true, "string": true, "integer": true, "number": true, "decimal": true, "money": true, "quantity": true, "boolean": true, "date": true, "datetime": true, "choice": true, "reference": true, "set": true, "json": true}
 	if !valid[e.Kind] {
 		return Type{}, fail("type", at+".kind", "explicit supported result type required")
 	}
@@ -147,7 +147,7 @@ func check(e Expr, s Schema, at string, depth int, nodes *int, mode int) (Type, 
 		if e.Lit != nil {
 			var value any
 			var err error
-			if frozen && numeric(e.Kind) && e.Kind != "money" {
+			if frozen && numeric(e.Kind) && e.Kind != "money" && e.Kind != "quantity" {
 				_, err = frozenNumeric(PresentRaw(e.Kind, e.Lit.Value), at)
 			} else {
 				value, err = validateValue(PresentRaw(e.Kind, e.Lit.Value), at)
@@ -174,6 +174,8 @@ func check(e Expr, s Schema, at string, depth int, nodes *int, mode int) (Type, 
 			switch m := value.(type) {
 			case money:
 				t.Currency = m.currency
+			case quantityVal:
+				t.Dimension = m.dimension
 			}
 			return t, nil
 		}
@@ -257,7 +259,7 @@ func check(e Expr, s Schema, at string, depth int, nodes *int, mode int) (Type, 
 				return Type{}, fail("type", at, "count returns integer and needs only a set")
 			}
 		case "sum", "min", "max", "avg":
-			if !numeric(value.Kind) || !numeric(e.Kind) || value.Kind == "money" && e.Kind != "money" || value.Kind != "money" && e.Kind == "money" || e.Op == "avg" && e.Kind == "integer" {
+			if !numeric(value.Kind) || !numeric(e.Kind) || (value.Kind == "money") != (e.Kind == "money") || (value.Kind == "quantity") != (e.Kind == "quantity") || e.Op == "avg" && e.Kind == "integer" {
 				return Type{}, fail("type", at, "aggregate needs a compatible numeric field or expression")
 			}
 		default:
@@ -266,7 +268,7 @@ func check(e Expr, s Schema, at string, depth int, nodes *int, mode int) (Type, 
 		if e.Op != "count" && e.Kind == "integer" && value.Kind != "integer" {
 			return Type{}, fail("type", at, "aggregate cannot narrow a decimal to integer")
 		}
-		return Type{Kind: e.Kind, Currency: value.Currency}, nil
+		return Type{Kind: e.Kind, Currency: value.Currency, Dimension: value.Dimension}, nil
 	}
 	if e.In != nil || len(e.Path) > 0 {
 		return Type{}, fail("shape", at, "scope and paths require their declared owner")
@@ -290,7 +292,11 @@ func check(e Expr, s Schema, at string, depth int, nodes *int, mode int) (Type, 
 	}
 	currency := ""
 	moneyUnknown := false
+	hasQuantity := e.Kind == "quantity"
 	for _, a := range args {
+		if a.Kind == "quantity" {
+			hasQuantity = true
+		}
 		if a.Kind == "money" {
 			if a.Currency == "" {
 				moneyUnknown = true
@@ -319,11 +325,15 @@ func check(e Expr, s Schema, at string, depth int, nodes *int, mode int) (Type, 
 			if args[1].Object != "" && args[2].Object != "" && args[1].Object != args[2].Object {
 				return Type{}, fail("reference", at, "conditional reference objects differ")
 			}
+			dim, err := mergeDeclaredDimensions(args[1:], at)
+			if err != nil {
+				return Type{}, err
+			}
 			object := args[1].Object
 			if object == "" {
 				object = args[2].Object
 			}
-			return Type{Kind: e.Kind, Object: object, Currency: currency}, nil
+			return Type{Kind: e.Kind, Object: object, Currency: currency, Dimension: dim}, nil
 		}
 	case "coalesce":
 		good = arity(2, 32) && all(e.Kind) && e.Kind != "set"
@@ -337,14 +347,28 @@ func check(e Expr, s Schema, at string, depth int, nodes *int, mode int) (Type, 
 			}
 		}
 		if good {
-			return Type{Kind: e.Kind, Object: object, Currency: currency}, nil
+			dim, err := mergeDeclaredDimensions(args, at)
+			if err != nil {
+				return Type{}, err
+			}
+			return Type{Kind: e.Kind, Object: object, Currency: currency, Dimension: dim}, nil
 		}
 	case "empty", "not-empty", "is-null", "is-not-null":
 		good = arity(1, 1) && e.Kind == "boolean"
 	case "=", "!=", "<", "<=", ">", ">=":
 		good = arity(2, 2) && e.Kind == "boolean"
 		if good {
-			good = same(args[0].Kind, args[1].Kind) || numeric(args[0].Kind) && numeric(args[1].Kind) && (args[0].Kind != "money" && args[1].Kind != "money" || currency != "" && !moneyUnknown)
+			if args[0].Kind == "quantity" || args[1].Kind == "quantity" {
+				if args[0].Kind != "quantity" || args[1].Kind != "quantity" {
+					return Type{}, fail("dimension", at, "cannot compare quantity with bare number or money")
+				}
+				if _, err := mergeDeclaredDimensions(args, at); err != nil {
+					return Type{}, err
+				}
+				good = true
+			} else {
+				good = same(args[0].Kind, args[1].Kind) || numeric(args[0].Kind) && numeric(args[1].Kind) && (args[0].Kind != "money" && args[1].Kind != "money" || currency != "" && !moneyUnknown)
+			}
 		}
 		if good && args[0].Kind == "reference" && args[1].Kind == "reference" && args[0].Object != "" && args[1].Object != "" && args[0].Object != args[1].Object {
 			return Type{}, fail("reference", at, "declared reference objects differ")
@@ -366,6 +390,9 @@ func check(e Expr, s Schema, at string, depth int, nodes *int, mode int) (Type, 
 		if e.Op == "round" {
 			lo, hi = 1, 2
 		}
+		if hasQuantity {
+			return checkQuantityMath(e, args, lo, hi, at)
+		}
 		good = arity(lo, hi) && numeric(e.Kind)
 		scale := e.Kind == "money" && len(args) == 2 && (args[0].Kind == "money") != (args[1].Kind == "money") && (e.Op == "*" || e.Op == "/" && args[0].Kind == "money")
 		for i, a := range args {
@@ -377,6 +404,19 @@ func check(e Expr, s Schema, at string, depth int, nodes *int, mode int) (Type, 
 		}
 		if good && e.Kind == "integer" && e.Op != "round" {
 			good = all("integer")
+		}
+	case "convert-unit":
+		if !frozen && arity(2, 2) && args[0].Kind == "quantity" && textual(args[1].Kind) && e.Kind == "quantity" {
+			if e.Args[1].Lit != nil {
+				var target string
+				if json.Unmarshal(e.Args[1].Lit.Value, &target) != nil || !qtyUnitPattern.MatchString(strings.TrimSpace(target)) || strings.Contains(target, "//") {
+					return Type{}, fail("unit", at, "convert-unit target needs a valid unit code")
+				}
+				if std, ok := stdUnits[strings.TrimSpace(target)]; ok && args[0].Dimension != "" && std.Dimension != args[0].Dimension {
+					return Type{}, fail("dimension", at, fmt.Sprintf("cannot convert %s quantity to %s unit %q", args[0].Dimension, std.Dimension, target))
+				}
+			}
+			return Type{Kind: "quantity", Dimension: args[0].Dimension}, nil
 		}
 	case "concat":
 		good = arity(2, 32) && all("text") && same(e.Kind, "text")
@@ -430,6 +470,11 @@ func check(e Expr, s Schema, at string, depth int, nodes *int, mode int) (Type, 
 		good = arity(2, 2) && args[0].Kind == "set" && args[1].Kind == "set" && args[0].Element != nil && args[1].Element != nil && textual(args[0].Element.Kind) && textual(args[1].Element.Kind) && e.Kind == "boolean"
 	case "range":
 		good = arity(3, 3) && same(args[0].Kind, args[1].Kind) && same(args[0].Kind, args[2].Kind) && numeric(args[0].Kind) && e.Kind == "boolean"
+		if good && args[0].Kind == "quantity" {
+			if _, err := mergeDeclaredDimensions(args, at); err != nil {
+				return Type{}, err
+			}
+		}
 	case "prior-balance":
 		if !frozen && arity(2, 2) && all("text") && e.Args[0].Lit != nil && e.Args[1].Lit != nil {
 			var bal, meas string

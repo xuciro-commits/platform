@@ -36,6 +36,8 @@ type ExprWindowSummary = ruleexpr.WindowSummary
 
 type ExprType = ruleexpr.Type
 
+type ExprUnitDef = ruleexpr.UnitDef
+
 type ExprSetType = ruleexpr.SetType
 
 type ExprSchema = ruleexpr.Schema

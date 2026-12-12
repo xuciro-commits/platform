@@ -70,6 +70,11 @@ func (b *Runtime) txnPost(c platform.Caller, r *pb.ChangeRecord, step platform.T
 		var money map[string]json.RawMessage
 		_ = json.Unmarshal(amount.Value.Data, &money)
 		current = platform.ExprPresent("money", map[string]any{"amount": 0, "currency": json.RawMessage(money["currency"])})
+	} else if kind == "quantity" && verb == "create" {
+		var q platform.Quantity
+		_ = json.Unmarshal(amount.Value.Data, &q)
+		q.Amount, q.BaseAmount = "0", "0"
+		current = platform.ExprPresent("quantity", q)
 	}
 	op := "+"
 	if p.Subtract {
@@ -85,6 +90,11 @@ func (b *Runtime) txnPost(c platform.Caller, r *pb.ChangeRecord, step platform.T
 			var money map[string]json.RawMessage
 			_ = json.Unmarshal(next.Data, &money)
 			zero = platform.ExprPresent("money", map[string]any{"amount": 0, "currency": json.RawMessage(money["currency"])})
+		} else if kind == "quantity" {
+			var q platform.Quantity
+			_ = json.Unmarshal(next.Data, &q)
+			q.Amount, q.BaseAmount = "0", "0"
+			zero = platform.ExprPresent("quantity", q)
 		}
 		comparison, err := c.Rules().CompareExprValues(next, zero)
 		if err != nil || comparison < 0 {

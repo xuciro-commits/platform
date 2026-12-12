@@ -62,7 +62,7 @@ func transactionReadSpec(txn *platform.BusinessTxn, inputs []platform.Field) pla
 		if kind == "string" {
 			kind = "text"
 		}
-		spec.Inputs[in.Name] = platform.ExprType{Kind: kind, Object: in.Ref}
+		spec.Inputs[in.Name] = platform.ExprType{Kind: kind, Object: in.Ref, Dimension: in.Dimension, Resource: in.UnitRef}
 	}
 	return spec
 }
@@ -236,6 +236,20 @@ func checkAction(c platform.Caller, manifest platform.Manifest, action platform.
 			if guardNeedsInputs(*txn.Guard, spec, inputs) {
 				result.Conditions = append(result.Conditions, ActionConditionCheck{Allowed: true, NeedsInputs: true})
 				continue
+			}
+			for _, param := range transition.Parameters {
+				if param.Type == "quantity" && inputs[param.Name] != nil {
+					sealed, sealErr := protocol.SealQuantityAny(c, inputs[param.Name], param.Dimension, param.UnitRef, true, now)
+					if sealErr != nil {
+						result.Message = sealErr.Message
+						return result
+					}
+					if sealed.IsZero() {
+						inputs[param.Name] = nil
+					} else {
+						inputs[param.Name] = sealed
+					}
+				}
 			}
 			reason, failure := transactionGuard(c, txn, spec, subject, inputs, now, lookup)
 			if failure != nil {

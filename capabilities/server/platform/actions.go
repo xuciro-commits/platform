@@ -3,10 +3,14 @@ package platform
 import (
 	"encoding/json"
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
+	"platformserver/kernel/values"
 	"slices"
 	"strings"
 	"time"
 )
+
+type InputConstraints = values.InputConstraints
+type DateRange = values.DateRange
 
 func ActionInputSchema(action Action, entity *RecordTypeInfo, roles []string) map[string]any {
 	properties := map[string]any{}
@@ -31,7 +35,7 @@ func ActionInputSchema(action Action, entity *RecordTypeInfo, roles []string) ma
 			if field.ReadOnly || roles != nil && (!field.ReadsAny(roles) || !field.WritesAny(roles)) {
 				continue
 			}
-			input := Field{Name: field.Name, Type: field.Type, Description: field.Help, Required: create && field.Required && field.When == nil,
+			input := Field{Name: field.Name, Type: field.Type, Dimension: field.Dimension, UnitRef: field.UnitRef, Description: field.Help, Required: create && field.Required && field.When == nil,
 				Choices: field.Choices, Ref: field.Ref, RefType: field.RefType, RefWhere: field.RefWhere, Stereotype: field.Stereotype, Stereotypes: field.Stereotypes, Constraints: field.Constraints, ValueType: field.ValueType}
 			if i := slices.IndexFunc(action.Payload, func(p Field) bool { return p.Name == field.Name }); i >= 0 {
 				original := action.Payload[i]
@@ -65,6 +69,8 @@ func inputFieldSchema(field Field, columns []FieldInfo, roles []string) map[stri
 		schema = map[string]any{"type": "object", "properties": map[string]any{"mediaSet": map[string]any{"type": "string", "minLength": 1}, "item": map[string]any{"type": "string", "pattern": "^[0-9a-f]{64}$"}}, "required": []string{"mediaSet", "item"}, "additionalProperties": false}
 	case "money":
 		schema = map[string]any{"type": "object", "properties": map[string]any{"amount": map[string]any{"type": "integer", "description": "In hundredths of the currency unit: 123456 is 1,234.56"}, "currency": map[string]any{"type": "string"}}, "required": []string{"amount", "currency"}, "additionalProperties": false}
+	case "quantity":
+		schema = map[string]any{"type": "object", "properties": map[string]any{"amount": map[string]any{"type": "string"}, "unit": map[string]any{"type": "string"}}, "required": []string{"amount", "unit"}, "additionalProperties": true}
 	case "lines":
 		items := ActionInputSchema(Action{Payload: field.Fields}, nil, roles)
 		row, required := items["properties"].(map[string]any), items["required"].([]string)
@@ -72,7 +78,7 @@ func inputFieldSchema(field Field, columns []FieldInfo, roles []string) map[stri
 			if column.ReadOnly || roles != nil && (!column.ReadsAny(roles) || !column.WritesAny(roles)) {
 				continue
 			}
-			row[column.Name] = inputFieldSchema(Field{Name: column.Name, Type: column.Type, Description: column.Help,
+			row[column.Name] = inputFieldSchema(Field{Name: column.Name, Type: column.Type, Dimension: column.Dimension, UnitRef: column.UnitRef, Description: column.Help,
 				Choices: column.Choices, Ref: column.Ref, RefType: column.RefType, RefWhere: column.RefWhere, Stereotype: column.Stereotype, Stereotypes: column.Stereotypes, Constraints: column.Constraints}, column.Fields, roles)
 			if column.When != nil {
 				row[column.Name].(map[string]any)["x-platform-when"] = column.When
@@ -106,6 +112,12 @@ func inputFieldSchema(field Field, columns []FieldInfo, roles []string) map[stri
 		schema["format"] = "date"
 	} else if field.Type == "datetime" {
 		schema["format"] = "date-time"
+	}
+	if field.Dimension != "" {
+		schema["x-platform-dimension"] = field.Dimension
+	}
+	if field.UnitRef != "" {
+		schema["x-platform-unit-reference"] = field.UnitRef
 	}
 	if field.Ref != "" {
 		schema["x-platform-reference"] = field.Ref
@@ -203,6 +215,8 @@ type ApprovalLevel struct {
 type Field struct {
 	Name        string            `json:"name"`
 	Type        string            `json:"type"`
+	Dimension   string            `json:"dimension,omitempty"`
+	UnitRef     string            `json:"unitRef,omitempty"`
 	Required    bool              `json:"required,omitempty"`
 	Description string            `json:"description"`
 	Choices     []string          `json:"choices,omitempty"`
@@ -221,27 +235,6 @@ type Field struct {
 	Range       *DateRange        `json:"range,omitempty"`
 	Group       string            `json:"group,omitempty"`
 	Manual      bool              `json:"manual,omitempty"`
-}
-
-type InputConstraints struct {
-	Min          *float64 `json:"min,omitempty"`
-	Max          *float64 `json:"max,omitempty"`
-	ExclusiveMin bool     `json:"exclusiveMin,omitempty"`
-	ExclusiveMax bool     `json:"exclusiveMax,omitempty"`
-	MinLength    *int     `json:"minLength,omitempty"`
-	MaxLength    *int     `json:"maxLength,omitempty"`
-	Before       string   `json:"before,omitempty"`
-	After        string   `json:"after,omitempty"`
-	Earliest     string   `json:"earliest,omitempty"`
-	Latest       string   `json:"latest,omitempty"`
-	Inclusive    bool     `json:"inclusive,omitempty"`
-	DateTime     bool     `json:"dateTime,omitempty"`
-	Pattern      string   `json:"pattern,omitempty"`
-}
-
-type DateRange struct {
-	End       string `json:"end"`
-	Inclusive bool   `json:"inclusive,omitempty"`
 }
 
 type FieldIssue struct {

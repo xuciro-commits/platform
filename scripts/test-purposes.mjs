@@ -269,6 +269,7 @@ K75ExternalIMBridgesWeComFeishuDingTalkUnifiedRuntimeAndArchive|企业微信飞�
 OmnichannelOperationsMetricsAndColdRestartInventory|全渠道接起耗时过滤预置欢迎语、AI独立解决率与人工接管率聚合、冷重启文件盘点及按成员权限裁剪引用
 K76OmnichannelConversationOperationsMetricsAndRBACScope|全渠道客服与语音运营看板跨重启指标聚合、待接管优先队列、结案纪要溯源与成员频道及对象权限隔离
 K77DocumentRenderManagedPDFRedactionArchiveAndChannelSend|受管单据PDF渲染契约未绑定降级、异构角色字段权限裁剪零泄露、跨页明细表头重复汇总、文件归档与全渠道会话一键直发及重放一致
+K78QuantityDimensionAlgebraBoundedConversionAndReplay|物理量纲与单位有界有理数精确换算、跨量纲编译期与运行期指名拒绝、极端比例防溢出及提交固化换算系数重放逐字节一致
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };

@@ -6,7 +6,7 @@ import (
 )
 
 func (c Context) fitsBudget() bool {
-	if len(c.Windows) != 0 || c.Now.Location() != time.UTC || c.Now.Year() < 0 || c.Now.Year() > 9999 {
+	if len(c.Windows) != 0 || len(c.Units) != 0 || c.Now.Location() != time.UTC || c.Now.Year() < 0 || c.Now.Year() > 9999 {
 		return false
 	}
 	remaining := MaxContextBytes/6 - 128 - len(c.Me) - len(c.Today)

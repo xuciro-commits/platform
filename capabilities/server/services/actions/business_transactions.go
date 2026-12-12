@@ -187,6 +187,16 @@ func (b *Runtime) transactAttempt(c platform.Caller, receipt *pb.ChangeRecord, t
 			for _, field := range transition.Parameters {
 				if _, given := values[field.Name]; !given {
 					values[field.Name] = nil
+				} else if field.Type == "quantity" && values[field.Name] != nil {
+					sealed, sealErr := ruleprotocol.SealQuantityAny(c, values[field.Name], field.Dimension, field.UnitRef, true, now)
+					if sealErr != nil {
+						return sealErr
+					}
+					if sealed.IsZero() {
+						values[field.Name] = nil
+					} else {
+						values[field.Name] = sealed
+					}
 				}
 			}
 			spec = transactionReadSpec(txn, transition.Parameters)
@@ -195,7 +205,18 @@ func (b *Runtime) transactAttempt(c platform.Caller, receipt *pb.ChangeRecord, t
 	if invocation.GetSchema().GetName() == txn.Subject+".create" {
 		info, _ := records.Describe(b.App, b.Entities[txn.Subject], func(reflect.Type) string { return "" })
 		for _, field := range info.Fields {
-			spec.Inputs[field.Name] = platform.ExprType{Kind: platform.RuleFieldKind(field.Type), Object: field.Ref}
+			spec.Inputs[field.Name] = platform.ExprType{Kind: platform.RuleFieldKind(field.Type), Object: field.Ref, Dimension: field.Dimension, Resource: field.UnitRef}
+			if field.Type == "quantity" && values[field.Name] != nil {
+				sealed, sealErr := ruleprotocol.SealQuantityAny(c, values[field.Name], field.Dimension, field.UnitRef, !c.Automation, now)
+				if sealErr != nil {
+					return sealErr
+				}
+				if sealed.IsZero() {
+					values[field.Name] = nil
+				} else {
+					values[field.Name] = sealed
+				}
+			}
 		}
 	}
 	if reason, failure := transactionGuard(c, txn, spec, subject, values, now, b.Lookup); failure != nil {

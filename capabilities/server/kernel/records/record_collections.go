@@ -215,6 +215,18 @@ func Comparable(v any) any {
 	switch x := v.(type) {
 	case platform.Money:
 		return float64(x.Amount)
+	case platform.Quantity:
+		if x.IsZero() {
+			return nil
+		}
+		base := x.BaseAmount
+		if base == "" {
+			base = x.Amount
+		}
+		if f, err := parseComparableRatFloat(base); err == nil {
+			return f
+		}
+		return strings.TrimSpace(x.Amount + " " + x.Unit)
 	case time.Time:
 		return x
 	case bool:
@@ -240,7 +252,35 @@ func Comparable(v any) any {
 	return fmt.Sprint(v)
 }
 
+func parseComparableRatFloat(s string) (float64, error) {
+	var num, den float64
+	if strings.Contains(s, "/") {
+		if _, err := fmt.Sscanf(s, "%f/%f", &num, &den); err == nil && den != 0 {
+			return num / den, nil
+		}
+		return 0, fmt.Errorf("invalid rational")
+	}
+	_, err := fmt.Sscanf(s, "%f", &num)
+	return num, err
+}
+
 func Searchable(v any) string {
+	if v != nil {
+		rv := reflect.ValueOf(v)
+		for rv.Kind() == reflect.Pointer {
+			if rv.IsNil() {
+				return ""
+			}
+			rv = rv.Elem()
+		}
+		switch q := rv.Interface().(type) {
+		case platform.Quantity:
+			if q.IsZero() {
+				return ""
+			}
+			return strings.TrimSpace(q.Amount + " " + q.Unit)
+		}
+	}
 	x := Comparable(v)
 	if x == nil {
 		return ""

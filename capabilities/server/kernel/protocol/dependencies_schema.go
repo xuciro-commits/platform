@@ -43,6 +43,14 @@ func CapabilityFieldSchema(kind, description string, choices []string) platform.
 		value.Type = "object"
 		value.Properties = map[string]platform.ValueSchema{"amount": {Type: "integer"}, "currency": {Type: "string"}}
 		value.Required = []string{"amount", "currency"}
+	case "quantity":
+		value.Type = "object"
+		value.Properties = map[string]platform.ValueSchema{
+			"amount": {Type: "string"}, "unit": {Type: "string"},
+			"dimension": {Type: "string"}, "baseAmount": {Type: "string"},
+			"baseUnit": {Type: "string"}, "factorNum": {Type: "string"}, "factorDen": {Type: "string"},
+		}
+		value.Required = []string{"amount", "unit"}
 	case "json":
 		return platform.ValueSchema{}
 	default:

@@ -85,7 +85,9 @@ type Field struct {
 	Title       string                    `json:"title" field:"required" title:"Label" example:"Visited on"`
 	Group       string                    `json:"group,omitempty" title:"Section"`
 	Aside       bool                      `json:"aside,omitempty" title:"Side rail"`
-	Type        string                    `json:"type" field:"required" choices:"text,longtext,integer,decimal,money,date,datetime,boolean,choice,reference,member,attachment" example:"date"`
+	Type        string                    `json:"type" field:"required" choices:"text,longtext,integer,decimal,money,quantity,date,datetime,boolean,choice,reference,member,attachment" example:"date"`
+	Dimension   string                    `json:"dimension,omitempty" title:"Dimension" help:"For a quantity: physical dimension such as mass, length, area, volume, time, temperature_delta, electric_current, data, or count"`
+	UnitRef     string                    `json:"unitRef,omitempty" title:"Unit reference" help:"For a quantity: same-authority unit definition object"`
 	Choices     string                    `json:"choices,omitempty" help:"For a choice: the values, comma-separated; value:Label gives one a display name" example:"open:Open,done:Done"`
 	Ref         string                    `json:"ref,omitempty" title:"Refers to" help:"For a reference: the object it points at" example:"core.partner"`
 	RefWhere    []platform.FieldCondition `json:"refWhere,omitempty" type:"json" title:"Reference filter" help:"Target choice or boolean fields and allowed values"`
@@ -225,7 +227,9 @@ type Input struct {
 	Name        string                     `json:"name" field:"required" example:"to"`
 	Title       string                     `json:"title" field:"required" title:"Label" example:"Handed to"`
 	Help        string                     `json:"help,omitempty" help:"What to give, shown under the input" example:"Leave empty to create one from the lead"`
-	Type        string                     `json:"type" field:"required" choices:"text,longtext,integer,decimal,date,datetime,boolean,choice,reference,attachment,money,member"`
+	Type        string                     `json:"type" field:"required" choices:"text,longtext,integer,decimal,date,datetime,boolean,choice,reference,attachment,money,quantity,member"`
+	Dimension   string                     `json:"dimension,omitempty" title:"Dimension"`
+	UnitRef     string                     `json:"unitRef,omitempty" title:"Unit reference"`
 	Choices     string                     `json:"choices,omitempty" help:"For a choice: the values, comma-separated; value:Label gives one a display name"`
 	Required    bool                       `json:"required,omitempty"`
 }
@@ -242,7 +246,7 @@ func (in Input) Field() platform.Field {
 	if in.Help != "" {
 		description = in.Help
 	}
-	return platform.Field{Name: in.Name, Type: ValueInputTypes[in.Type], Ref: in.Ref, RefType: in.RefType, Stereotype: in.Stereotype, Stereotypes: in.Stereotypes, Required: in.Required, Label: in.Title, Description: description, Choices: ValueChoices(in.Choices), Constraints: &c, Range: in.Range, Group: in.Group}
+	return platform.Field{Name: in.Name, Type: ValueInputTypes[in.Type], Dimension: in.Dimension, UnitRef: in.UnitRef, Ref: in.Ref, RefType: in.RefType, Stereotype: in.Stereotype, Stereotypes: in.Stereotypes, Required: in.Required, Label: in.Title, Description: description, Choices: ValueChoices(in.Choices), Constraints: &c, Range: in.Range, Group: in.Group}
 }
 
 type Set = platform.TxnSet

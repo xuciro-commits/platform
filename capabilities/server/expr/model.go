@@ -40,12 +40,13 @@ type Aggregate struct {
 	Field  []string `json:"field,omitempty"`
 }
 type Type struct {
-	Object   string          `json:"object,omitempty"`
-	Kind     string          `json:"kind"`
-	Fields   map[string]Type `json:"fields,omitempty"`
-	Element  *Type           `json:"element,omitempty"`
-	Resource string          `json:"resource,omitempty"`
-	Currency string          `json:"currency,omitempty"`
+	Object    string          `json:"object,omitempty"`
+	Kind      string          `json:"kind"`
+	Fields    map[string]Type `json:"fields,omitempty"`
+	Element   *Type           `json:"element,omitempty"`
+	Resource  string          `json:"resource,omitempty"`
+	Currency  string          `json:"currency,omitempty"`
+	Dimension string          `json:"dimension,omitempty"`
 }
 type SetType struct {
 	Element Type   `json:"element"`
@@ -78,6 +79,7 @@ type Collection struct {
 type Context struct {
 	Sources       []string                    `json:"sources,omitempty"`
 	Windows       map[string]WindowSummary    `json:"windows,omitempty"`
+	Units         map[string]UnitDef          `json:"units,omitempty"`
 	PriorBalances map[string]map[string]Value `json:"priorBalances,omitempty"`
 	Refs          map[string]Value            `json:"refs"`
 	Sets          map[string]Collection       `json:"sets,omitempty"`
@@ -115,7 +117,7 @@ func Present(kind string, v any) Value { return Value{Kind: kind, Status: "value
 func Missing(kind string) Value        { return Value{Kind: kind, Status: "missing"} }
 func fail(code, at, msg string) *Issue { return &Issue{code, at, msg} }
 func numeric(kind string) bool {
-	return kind == "integer" || kind == "decimal" || kind == "number" || kind == "money"
+	return kind == "integer" || kind == "decimal" || kind == "number" || kind == "money" || kind == "quantity"
 }
 func canonicalKind(k string) string {
 	if k == "number" {

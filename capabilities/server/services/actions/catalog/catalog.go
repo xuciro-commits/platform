@@ -23,11 +23,11 @@ func payloadColumns(columns []platform.FieldInfo) []platform.Field {
 			continue
 		}
 		typ := map[string]string{"integer": "integer", "decimal": "number", "boolean": "boolean", "date": "date", "datetime": "datetime",
-			"references": "string[]", "tags": "string[]", "money": "money", "attachment": "attachment", "json": "json", "lines": "lines"}[column.Type]
+			"references": "string[]", "tags": "string[]", "money": "money", "quantity": "quantity", "attachment": "attachment", "json": "json", "lines": "lines"}[column.Type]
 		if typ == "" {
 			typ = "string"
 		}
-		field := platform.Field{Name: column.Name, Type: typ, Required: column.Required && column.When == nil, Description: column.Title, Label: column.Title,
+		field := platform.Field{Name: column.Name, Type: typ, Dimension: column.Dimension, UnitRef: column.UnitRef, Required: column.Required && column.When == nil, Description: column.Title, Label: column.Title,
 			Choices: column.Choices, Constraints: column.Constraints, Range: column.Range, Fields: payloadColumns(column.Fields)}
 		if column.Ref == "enterprise.element" {
 			field.Ref, field.Stereotype, field.Stereotypes = column.Ref, column.Stereotype, slices.Clone(column.Stereotypes)
@@ -48,7 +48,7 @@ func EntityActions(e platform.RecordType) []platform.Action {
 			continue
 		}
 		typ := map[string]string{"integer": "integer", "decimal": "number", "boolean": "boolean", "date": "date", "datetime": "datetime",
-			"references": "string[]", "tags": "string[]", "money": "money", "attachment": "attachment", "json": "json", "lines": "lines"}[f.Type]
+			"references": "string[]", "tags": "string[]", "money": "money", "quantity": "quantity", "attachment": "attachment", "json": "json", "lines": "lines"}[f.Type]
 		if typ == "" {
 			typ = "string"
 		}
@@ -62,7 +62,7 @@ func EntityActions(e platform.RecordType) []platform.Action {
 		if f.Example != "" {
 			description += ", e.g. " + f.Example
 		}
-		field := platform.Field{Name: f.Name, Type: typ, Required: f.Required && f.When == nil, Description: description, Choices: f.Choices, Constraints: f.Constraints, ValueType: f.ValueType, Range: f.Range, Group: f.Group,
+		field := platform.Field{Name: f.Name, Type: typ, Dimension: f.Dimension, UnitRef: f.UnitRef, Required: f.Required && f.When == nil, Description: description, Choices: f.Choices, Constraints: f.Constraints, ValueType: f.ValueType, Range: f.Range, Group: f.Group,
 			Fields: payloadColumns(f.Fields)}
 		if f.Ref == "enterprise.element" {
 			field.Ref, field.Stereotype, field.Stereotypes = f.Ref, f.Stereotype, slices.Clone(f.Stereotypes)
@@ -70,7 +70,7 @@ func EntityActions(e platform.RecordType) []platform.Action {
 		createField := field
 		if f.Default != "" {
 			createField.Default = defaultPayload(f.Type, f.Default)
-			createField.Required = createField.Required && f.Type == "money"
+			createField.Required = createField.Required && (f.Type == "money" || f.Type == "quantity")
 		}
 		if f.Provenance == "from" {
 			createField.Required = false

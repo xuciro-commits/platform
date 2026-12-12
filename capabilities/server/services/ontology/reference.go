@@ -561,7 +561,7 @@ func referenceValueFits(kind string, raw json.RawMessage) bool {
 	case "text", "longtext", "choice", "reference", "member", "date", "datetime":
 		_, ok := value.(string)
 		return ok
-	case "money":
+	case "money", "quantity":
 		_, ok := value.(map[string]any)
 		return ok
 	}

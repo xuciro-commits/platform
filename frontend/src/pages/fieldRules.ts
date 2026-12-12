@@ -3,7 +3,7 @@ import type { Api } from "../host";
 export type InputStatus = { type: "error" | "success"; message?: string };
 
 const typed = new Set(["string", "text", "longtext", "date", "datetime", "entity", "member"]);
-const numeric = new Set(["integer", "number", "money"]);
+const numeric = new Set(["integer", "number", "money", "quantity"]);
 const multiple = new Set(["member[]", "action[]"]);
 
 export function isNumericParameter(type: string) { return numeric.has(type); }
@@ -21,6 +21,12 @@ export function settles(parameter: Api.Field, field?: Api.FieldInfo) {
 
 export function missingValue(parameter: Api.Field, value: unknown): boolean {
   if (value == null || value === "") return Boolean(parameter.required);
+  if (parameter.type === "quantity") {
+    if (!parameter.required) return false;
+    if (typeof value !== "object" || value === null || !("amount" in value) || !("unit" in value)) return true;
+    const candidate = value as { amount?: unknown; unit?: unknown };
+    return String(candidate.amount ?? "").trim() === "" || String(candidate.unit ?? "").trim() === "";
+  }
   if (parameter.type === "lines" && Array.isArray(value)) {
     return (Boolean(parameter.required) && value.length === 0) ||
       value.some((row) => parameter.fields?.some((field) => missingValue(field, row[field.name])));

@@ -10,6 +10,8 @@ type NumericAggregate struct {
 	count              int64
 	total              *big.Rat
 	mixed              bool
+	mixedDimension     bool
+	qtyAnchor          *quantityVal
 }
 
 func NewNumericAggregate(op, kind, currency string) (*NumericAggregate, error) {
@@ -33,6 +35,45 @@ func (a *NumericAggregate) Add(value Value) error {
 	}
 	if !numeric(value.Kind) {
 		return fail("type", "aggregate", "numeric aggregate operand required")
+	}
+	if a.kind == "quantity" || value.Kind == "quantity" {
+		if a.kind != "quantity" || value.Kind != "quantity" {
+			return fail("dimension", "aggregate", "quantity aggregate requires quantity operands")
+		}
+		q := x.(quantityVal)
+		base := q.base()
+		if a.total == nil {
+			anchor := q
+			a.qtyAnchor = &anchor
+			a.total = base
+			if a.currency != "" && a.currency != q.dimension {
+				a.mixed = true
+				a.mixedDimension = true
+			}
+		} else {
+			if a.qtyAnchor.dimension != q.dimension || a.qtyAnchor.baseUnit != q.baseUnit {
+				a.mixed = true
+				a.mixedDimension = true
+			} else {
+				switch a.op {
+				case "sum", "avg":
+					a.total.Add(a.total, base)
+				case "min":
+					if a.total.Cmp(base) > 0 {
+						a.total.Set(base)
+					}
+				case "max":
+					if a.total.Cmp(base) < 0 {
+						a.total.Set(base)
+					}
+				}
+			}
+		}
+		if a.total.Num().BitLen() > 256 || a.total.Denom().BitLen() > 256 {
+			return fail("budget", "aggregate", "aggregate numeric budget exceeded")
+		}
+		a.count++
+		return nil
 	}
 	n, currency := numericParts(x)
 	if a.total == nil {
@@ -72,7 +113,14 @@ func (a *NumericAggregate) Result() (Value, error) {
 		if a.op != "sum" {
 			return Value{}, fail("empty", "aggregate", "numeric aggregate has no operands")
 		}
-		if a.kind == "money" && a.currency == "" {
+		if (a.kind == "money" || a.kind == "quantity") && a.currency == "" {
+			return Null(a.kind), nil
+		}
+		if a.kind == "quantity" {
+			if std, ok := stdUnits[a.currency]; ok {
+				f, _ := parseQtyFactor(std.FactorNum, std.FactorDen, "aggregate")
+				return encodeQuantityValue(quantityVal{amount: new(big.Rat), unit: a.currency, dimension: std.Dimension, baseUnit: std.BaseUnit, factor: f}, "aggregate")
+			}
 			return Null(a.kind), nil
 		}
 		return numericValue(a.kind, new(big.Rat), a.currency, "aggregate")
@@ -80,6 +128,11 @@ func (a *NumericAggregate) Result() (Value, error) {
 	value := new(big.Rat).Set(a.total)
 	if a.op == "avg" {
 		value.Quo(value, new(big.Rat).SetInt64(a.count))
+	}
+	if a.kind == "quantity" {
+		out := *a.qtyAnchor
+		out.amount = new(big.Rat).Quo(value, out.factor)
+		return encodeQuantityValue(out, "aggregate")
 	}
 	return numericValue(a.kind, value, a.currency, "aggregate")
 }

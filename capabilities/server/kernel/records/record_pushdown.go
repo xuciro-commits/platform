@@ -79,7 +79,7 @@ var (
 )
 
 func hasCustomCodec(t reflect.Type) bool {
-	if t == timeType || t == moneyType {
+	if t == timeType || t == moneyType || t == quantityType {
 		return false
 	}
 	pt := reflect.PointerTo(t)

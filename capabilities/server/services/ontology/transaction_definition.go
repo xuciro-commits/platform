@@ -26,7 +26,7 @@ func literal(kind, value string) (any, error) {
 		return value, err
 	case "datetime":
 		return time.Parse(time.RFC3339, value)
-	case "money":
+	case "money", "quantity":
 		return nil, fmt.Errorf("an amount is not set to a fixed value")
 	}
 	return value, nil
@@ -122,7 +122,7 @@ func WalkBusinessTxn(txn *platform.BusinessTxn, visit func(platform.TxnStep)) {
 func WithTxnRow(spec platform.RuleReadSpec, info platform.RecordTypeInfo) platform.RuleReadSpec {
 	spec.Inputs = maps.Clone(spec.Inputs)
 	for _, field := range ruleprotocol.ConstraintEntity(info).Fields {
-		spec.Inputs["row."+field.Name] = platform.ExprType{Kind: platform.RuleFieldKind(field.Type), Object: field.Ref}
+		spec.Inputs["row."+field.Name] = platform.ExprType{Kind: platform.RuleFieldKind(field.Type), Object: field.Ref, Dimension: field.Dimension, Resource: field.UnitRef}
 	}
 	spec.Inputs["row.id"] = platform.ExprType{Kind: "text"}
 	spec.Inputs["row.$subject"] = platform.ExprType{Kind: "reference", Object: info.Type}

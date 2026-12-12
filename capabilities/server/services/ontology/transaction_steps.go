@@ -288,8 +288,8 @@ func checkTypedTxnStep(ctx TransactionContext, step platform.TxnStep, scope plat
 			return fmt.Errorf("Post steps need their owner's balance object and declared match fields")
 		}
 		field, found := info.Field(p.Field)
-		if !found || !slices.Contains([]string{"integer", "decimal", "money"}, field.Type) || field.ReadOnly {
-			return fmt.Errorf("Post steps need a writable numeric or money balance field")
+		if !found || !slices.Contains([]string{"integer", "decimal", "money", "quantity"}, field.Type) || field.ReadOnly {
+			return fmt.Errorf("Post steps need a writable numeric, money or quantity balance field")
 		}
 		if err := check(&p.Amount, platform.RuleFieldKind(field.Type)); err != nil {
 			if field.Type != "decimal" || p.Amount.Kind != "integer" {
@@ -375,7 +375,7 @@ func checkTypedTxnStep(ctx TransactionContext, step platform.TxnStep, scope plat
 		}
 	case "call":
 		call := step.Call
-		if call == nil || call.Ref.Check() != nil || call.Ref.Kind != platform.AssetQuery || call.Version < 0 || !slices.Contains([]string{"", "snapshot", "current"}, call.View) || !slices.Contains([]string{"text", "reference", "choice", "integer", "decimal", "boolean", "date", "datetime", "money"}, call.ResultType.Kind) {
+		if call == nil || call.Ref.Check() != nil || call.Ref.Kind != platform.AssetQuery || call.Version < 0 || !slices.Contains([]string{"", "snapshot", "current"}, call.View) || !slices.Contains([]string{"text", "reference", "choice", "integer", "decimal", "boolean", "date", "datetime", "money", "quantity"}, call.ResultType.Kind) {
 			return fmt.Errorf("Call steps require a synchronous pure query, a snapshot/current view and a typed scalar result")
 		}
 		if err := parameters(call.Inputs); err != nil {

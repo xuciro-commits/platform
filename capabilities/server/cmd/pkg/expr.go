@@ -527,7 +527,7 @@ var resultKinds = map[string]string{
 	"is-null": "boolean", "is-not-null": "boolean", "length": "integer", "diff-days": "integer", "diff-hours": "integer", "workdays": "integer",
 	"date-part": "integer", "concat": "text", "lower": "text", "upper": "text", "trim": "text", "replace": "text",
 	"start-of-day": "date", "add-days": "date", "add-months": "date", "start-of-hour": "datetime", "add-hours": "datetime",
-	"parse-decimal": "decimal", "parse-number": "decimal",
+	"parse-decimal": "decimal", "parse-number": "decimal", "convert-unit": "quantity",
 }
 
 func (s exprScope) call(n *exprNode, want string) (*object, string, error) {
@@ -634,16 +634,21 @@ func (s exprScope) call(n *exprNode, want string) (*object, string, error) {
 		return out, kind, nil
 	case "+", "-", "*", "/":
 		var args []any
+		var argKinds []string
 		kind := "integer"
 		for _, a := range n.args {
 			value, k, err := s.emit(a, "")
 			if err != nil {
 				return nil, "", err
 			}
-			if k == "money" || kind != "money" && k == "decimal" || kind == "integer" && k != "integer" {
+			argKinds = append(argKinds, k)
+			if k == "quantity" || k == "money" || (kind != "money" && kind != "quantity" && k == "decimal") || (kind == "integer" && k != "integer") {
 				kind = k
 			}
 			args = append(args, value)
+		}
+		if name == "/" && len(argKinds) == 2 && (argKinds[0] == "quantity" && argKinds[1] == "quantity" || argKinds[0] == "money" && argKinds[1] == "money") {
+			kind = "decimal"
 		}
 		out := exprObject(name, kind)
 		out.set("args", args)

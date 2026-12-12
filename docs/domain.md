@@ -60,7 +60,8 @@
 - 对象自己声明的只读字段，人不能改，只由它的动作事务写入（公式与读别名除外）。
 - 动作可声明 `open`：对象的一个引用字段。动作被接受后，界面打开这个字段指向的记录，例如事务新建并写进来的那条。
 - 对象类型单条读取的 `changes` 比较已发布定义。字段用 `fields.<字段名>` 标识，新增、删除、修改分别返回 `added`、`removed`、`changed`。
-- 字段类型：`text`、`longtext`、`integer`、`decimal`、`money`、`boolean`、`date`、`datetime`、`choice`、`tags`、`reference`、`references`、`member`、`lines`（明细行）、`attachment`、`json`。
+- 字段类型：`text`、`longtext`、`integer`、`decimal`、`money`、`quantity`、`boolean`、`date`、`datetime`、`choice`、`tags`、`reference`、`references`、`member`、`lines`（明细行）、`attachment`、`json`。
+- `quantity` 可声明物理量纲 `dimension` 与同权威单位对象 `unitRef`：有界有理数换算（38 位与 128/256-bit 上限），编译期与运行期拒绝跨量纲加减比较，接受瞬间将生效换算系数固化进结果字节，历史调率不改重放。
 - 引用字段可声明 `refWhere: [{field: kind, in: [goods, material]}]`，按目标类型的普通选项或布尔字段限制候选记录；多个条件同时满足。界面使用记录查询域；新设或改选引用时宿主以调用者权限读取目标并校验，空值仍按必填约束处理。历史引用不因目标状态变化被改写；已存非空字段转为引用或更换目标须显式迁移，禁止发布时直接重解释。
 - `reference` 指向同类型时，新设或改动该字段须保持该字段的层级无环。指向自己、下级或已有环路时按字段拒绝，清空引用可解除关系。
 - `choices` 用逗号分隔可选值；写成 `值:显示名` 给值起显示名。显示名随类型发布与安装，看板、筛选与输入框都显示它；存储与条件只用值。

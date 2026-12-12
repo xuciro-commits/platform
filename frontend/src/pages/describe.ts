@@ -41,11 +41,11 @@ export function withRestrictedFields(entity: Api.EntityInfo, restricted: Api.Rec
   return { ...entity, fields };
 }
 
-const tabular = new Set(["text", "longtext", "integer", "decimal", "money", "date", "datetime", "boolean", "choice", "reference", "member", "tags"]);
+const tabular = new Set(["text", "longtext", "integer", "decimal", "money", "quantity", "date", "datetime", "boolean", "choice", "reference", "member", "tags"]);
 const columnLimit = 6;
 const ungrouped = "Details";
 
-export const numeric = new Set(["integer", "decimal", "money"]);
+export const numeric = new Set(["integer", "decimal", "money", "quantity"]);
 
 export function statusField(described: Described) {
   const laneKey = (described.entity.view as { lanes?: string } | undefined)?.lanes;

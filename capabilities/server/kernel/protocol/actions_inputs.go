@@ -72,6 +72,8 @@ func InputIssues(fields []platform.Field, values map[string]any) []platform.Fiel
 			bad = !yes
 		case "money":
 			bad = !validMoney(v, f.Default != nil)
+		case "quantity":
+			bad = !validQuantity(v, f.Dimension)
 		}
 		if bad {
 			valid[f.Name] = false
@@ -92,6 +94,19 @@ func InputIssues(fields []platform.Field, values map[string]any) []platform.Fiel
 			if c.Pattern != "" {
 				if program, err := valuechecks.PatternProgram(c.Pattern); err != nil || !program.MatchString(text) {
 					add(f, "pattern", "Use the expected format.", "")
+				}
+			}
+		}
+		if f.Type == "quantity" && (c.Min != nil || c.Max != nil) {
+			if q, empty, err := DecodeRawQuantity(v); err == nil && !empty {
+				if r, rErr := valuechecks.ParseBoundedRat(q.Amount, valuechecks.MaxQuantityFactorDigits, valuechecks.MaxQuantityRatBits); rErr == nil {
+					qf, _ := r.Float64()
+					if c.Min != nil && (qf < *c.Min || c.ExclusiveMin && qf == *c.Min) {
+						add(f, "min", fmt.Sprintf("Value must be %s %g.", map[bool]string{false: "at least", true: "greater than"}[c.ExclusiveMin], *c.Min), "")
+					}
+					if c.Max != nil && (qf > *c.Max || c.ExclusiveMax && qf == *c.Max) {
+						add(f, "max", fmt.Sprintf("Value must be %s %g.", map[bool]string{false: "at most", true: "less than"}[c.ExclusiveMax], *c.Max), "")
+					}
 				}
 			}
 		}
@@ -179,4 +194,21 @@ func validMoney(v any, currencyOptional bool) bool {
 		return currencyOptional && fields["currency"] == nil
 	}
 	return len(currency) == 3 && strings.ToUpper(currency) == currency
+}
+
+func validQuantity(v any, expectedDim string) bool {
+	q, empty, err := DecodeRawQuantity(v)
+	if err != nil || empty {
+		return false
+	}
+	if !valuechecks.ValidUnitCode(q.Unit) {
+		return false
+	}
+	if _, err := valuechecks.ParseBoundedRat(q.Amount, valuechecks.MaxQuantityFactorDigits, valuechecks.MaxQuantityRatBits); err != nil {
+		return false
+	}
+	if q.Dimension != "" && (!valuechecks.ValidDimension(q.Dimension) || expectedDim != "" && q.Dimension != expectedDim) {
+		return false
+	}
+	return true
 }

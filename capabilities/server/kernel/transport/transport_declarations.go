@@ -268,6 +268,8 @@ func entitySchema(e platform.RecordTypeInfo) map[string]any {
 			p = attachmentSchema(p)
 		case "money":
 			p["type"], p["properties"] = "object", map[string]any{"amount": map[string]any{"type": "integer"}, "currency": map[string]any{"type": "string"}}
+		case "quantity":
+			p["type"], p["properties"] = "object", map[string]any{"amount": map[string]any{"type": "string"}, "unit": map[string]any{"type": "string"}, "dimension": map[string]any{"type": "string"}, "baseAmount": map[string]any{"type": "string"}, "baseUnit": map[string]any{"type": "string"}, "factorNum": map[string]any{"type": "string"}, "factorDen": map[string]any{"type": "string"}}
 		case "date":
 			p["type"], p["format"] = "string", "date"
 		case "datetime":
@@ -315,7 +317,7 @@ func payloadSchema(a platform.Action) map[string]any {
 			p["type"], p["items"] = "array", map[string]any{"type": "string"}
 		case "attachment":
 			p = attachmentSchema(p)
-		case "money":
+		case "money", "quantity":
 			p["type"] = "object"
 		case "date":
 			p["type"], p["format"] = "string", "date"

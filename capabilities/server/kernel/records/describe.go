@@ -23,6 +23,7 @@ type (
 	FieldInfo         = platform.FieldInfo
 	LifecycleInfo     = platform.LifecycleInfo
 	Money             = platform.Money
+	Quantity          = platform.Quantity
 	Record            = platform.Record
 	RecordImageFormat = platform.RecordImageFormat
 	TransitionInfo    = platform.TransitionInfo
@@ -31,9 +32,10 @@ type (
 type reference interface{ refType() reflect.Type }
 
 var (
-	timeType  = reflect.TypeFor[time.Time]()
-	moneyType = reflect.TypeFor[Money]()
-	refIface  = reflect.TypeFor[reference]()
+	timeType     = reflect.TypeFor[time.Time]()
+	moneyType    = reflect.TypeFor[Money]()
+	quantityType = reflect.TypeFor[Quantity]()
+	refIface     = reflect.TypeFor[reference]()
 )
 
 func Describe(app string, e Entity, typeOf func(reflect.Type) string) (EntityInfo, error) {
@@ -307,6 +309,8 @@ func describeFields(e Entity, t reflect.Type, from int, typeOf func(reflect.Type
 			f.Type = "attachment"
 		case ft == moneyType:
 			f.Type = "money"
+		case ft == quantityType:
+			f.Type = "quantity"
 		case ft.Kind() == reflect.String && sf.Tag.Get("ref") != "":
 			f.Type, f.Ref, f.Stereotype = "reference", sf.Tag.Get("ref"), sf.Tag.Get("stereo")
 			if values := sf.Tag.Get("stereos"); values != "" {
@@ -336,6 +340,14 @@ func describeFields(e Entity, t reflect.Type, from int, typeOf func(reflect.Type
 			}
 		default:
 			return nil, fmt.Errorf("entity %s: field %s has a type the kit does not know (%s)", e.Type, name, ft)
+		}
+		f.Dimension = sf.Tag.Get("dimension")
+		f.UnitRef = sf.Tag.Get("unitRef")
+		if (f.Dimension != "" || f.UnitRef != "") && f.Type != "quantity" {
+			return nil, fmt.Errorf("entity %s: field %s declares dimension or unitRef without quantity type", e.Type, name)
+		}
+		if f.Dimension != "" && !protocol.ValidDimension(f.Dimension) {
+			return nil, fmt.Errorf("entity %s: field %s has invalid dimension %q", e.Type, name, f.Dimension)
 		}
 		if (f.Type == "reference" || f.Type == "references") && f.Ref == "" {
 			return nil, fmt.Errorf("entity %s: field %s refers to a struct that is not an entity type of the app", e.Type, name)

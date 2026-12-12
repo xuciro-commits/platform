@@ -157,6 +157,13 @@ func fromCSV(f platform.FieldInfo, value, currency string, refer func(platform.F
 			cur = currency
 		}
 		return platform.Money{Amount: int64(x*100 + 0.5*sign(x)), Currency: cur}, err
+	case "quantity":
+		amount, unit, ok := strings.Cut(strings.TrimSpace(value), " ")
+		unit = strings.TrimSpace(unit)
+		if !ok || strings.TrimSpace(amount) == "" || unit == "" {
+			return nil, fmt.Errorf("quantity requires amount and unit")
+		}
+		return map[string]any{"amount": strings.TrimSpace(amount), "unit": unit}, nil
 	case "references":
 		parts := strings.Split(value, ";")
 		for i := range parts {
@@ -228,6 +235,11 @@ func toCSV(v any) string {
 			return ""
 		}
 		return fmt.Sprintf("%.2f %s", float64(x.Amount)/100, x.Currency)
+	case platform.Quantity:
+		if x.IsZero() {
+			return ""
+		}
+		return strings.TrimSpace(x.Amount + " " + x.Unit)
 	case []string:
 		return strings.Join(x, ";")
 	case time.Time:

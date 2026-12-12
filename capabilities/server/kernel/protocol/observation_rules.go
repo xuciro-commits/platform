@@ -62,8 +62,8 @@ func ObservationRuleSchema(def platform.ObservationDefinition, entity platform.R
 	}
 	for _, field := range entity.Fields {
 		kind := platform.RuleFieldKind(field.Type)
-		if slices.Contains([]string{"text", "integer", "decimal", "number", "money", "boolean", "date", "datetime", "choice", "reference"}, kind) {
-			schema.Refs["record."+field.Name] = platform.ExprType{Kind: kind, Object: field.Ref}
+		if slices.Contains([]string{"text", "integer", "decimal", "number", "money", "quantity", "boolean", "date", "datetime", "choice", "reference"}, kind) {
+			schema.Refs["record."+field.Name] = platform.ExprType{Kind: kind, Object: field.Ref, Dimension: field.Dimension}
 		}
 	}
 	return schema, nil

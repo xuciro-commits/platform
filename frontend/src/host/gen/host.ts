@@ -1723,6 +1723,7 @@ export type Constraint = {
 export type Context = {
   sources?: string[];
   windows?: Record<string, WindowSummary>;
+  units?: Record<string, UnitDef>;
   priorBalances?: Record<string, Record<string, Value>>;
   refs: Record<string, Value>;
   sets?: Record<string, Collection>;
@@ -2626,6 +2627,8 @@ export type ExternalBridgeWebhookAnswer = {
 export type Field = {
   name: string;
   type: string;
+  dimension?: string;
+  unitRef?: string;
   required?: boolean;
   description: string;
   choices?: string[];
@@ -2688,7 +2691,9 @@ export type FieldInfo = {
   format?: FormatRule[];
   name: string;
   title: string;
-  type: "text" | "longtext" | "integer" | "decimal" | "money" | "date" | "datetime" | "boolean" | "choice" | "reference" | "references" | "member" | "tags" | "lines" | "json" | "attachment";
+  type: "text" | "longtext" | "integer" | "decimal" | "money" | "quantity" | "date" | "datetime" | "boolean" | "choice" | "reference" | "references" | "member" | "tags" | "lines" | "json" | "attachment";
+  dimension?: string;
+  unitRef?: string;
   required?: boolean;
   search?: boolean;
   readOnly?: boolean;
@@ -2706,7 +2711,6 @@ export type FieldInfo = {
   stereotypes?: string[];
   inverse?: string;
   oneOf?: string;
-  knowledge?: boolean;
   read?: string[];
   write?: string[];
   personal?: string;
@@ -4469,6 +4473,7 @@ export type OnboardingPackageReviewRequest = {
 
 export type OntologyField = {
   markings?: MarkingSet;
+  knowledge?: boolean;
   aiInput?: boolean;
   sourceType?: "record" | "user-input" | "external-input" | "generated";
   property?: AssetBinding;
@@ -4478,7 +4483,9 @@ export type OntologyField = {
   title: string;
   group?: string;
   aside?: boolean;
-  type: "text" | "longtext" | "integer" | "decimal" | "money" | "date" | "datetime" | "boolean" | "choice" | "reference" | "member" | "attachment";
+  type: "text" | "longtext" | "integer" | "decimal" | "money" | "quantity" | "date" | "datetime" | "boolean" | "choice" | "reference" | "member" | "attachment";
+  dimension?: string;
+  unitRef?: string;
   choices?: string;
   ref?: string;
   refWhere?: FieldCondition[];
@@ -6985,6 +6992,7 @@ export type Type = {
   element?: Type;
   resource?: string;
   currency?: string;
+  dimension?: string;
 };
 
 export type Unit = {
@@ -6998,6 +7006,13 @@ export type Unit = {
   until?: string;
   closed?: string;
   calendar?: string;
+};
+
+export type UnitDef = {
+  dimension: string;
+  baseUnit: string;
+  factorNum: string;
+  factorDen: string;
 };
 
 export type Upload = {

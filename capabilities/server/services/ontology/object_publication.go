@@ -159,7 +159,7 @@ func CompatibleObjectSchema(previous, next Object) bool {
 		if slices.ContainsFunc(previous.Fields, func(old Field) bool { return old.Name == field.Name }) {
 			continue
 		}
-		if field.Required || field.Ref != "" || field.Property != nil || field.ValueType != nil || field.Formula != "" || field.FormulaExpr != nil || field.ReadOnly || field.AliasOf != "" || field.Choices != "" || !slices.Contains([]string{"text", "longtext", "integer", "decimal", "boolean", "date", "datetime"}, field.Type) {
+		if field.Required || field.Ref != "" || field.UnitRef != "" || field.Property != nil || field.ValueType != nil || field.Formula != "" || field.FormulaExpr != nil || field.ReadOnly || field.AliasOf != "" || field.Choices != "" || !slices.Contains([]string{"text", "longtext", "integer", "decimal", "boolean", "date", "datetime"}, field.Type) {
 			return false
 		}
 	}
@@ -198,7 +198,7 @@ func CompatibleObjectExpansion(previous, next Object) bool {
 		if slices.ContainsFunc(previous.Fields, func(old Field) bool { return old.Name == field.Name }) {
 			continue
 		}
-		if field.Required || field.Ref != "" || field.Property != nil || field.ValueType != nil || field.Choices != "" || !slices.Contains([]string{"text", "longtext", "integer", "decimal", "boolean", "date", "datetime"}, field.Type) {
+		if field.Required || field.Ref != "" || field.UnitRef != "" || field.Property != nil || field.ValueType != nil || field.Choices != "" || !slices.Contains([]string{"text", "longtext", "integer", "decimal", "boolean", "date", "datetime"}, field.Type) {
 			return false
 		}
 	}

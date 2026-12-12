@@ -5,11 +5,12 @@ import (
 	"slices"
 	"strings"
 
+	"platformserver/kernel/protocol"
 	"platformserver/platform"
 	"platformserver/services/resources/publication"
 )
 
-var ValueInputTypes = map[string]string{"text": "string", "longtext": "string", "integer": "integer", "decimal": "number", "date": "date", "datetime": "datetime", "boolean": "boolean", "choice": "string", "reference": "string", "attachment": "attachment", "money": "money", "member": "member"}
+var ValueInputTypes = map[string]string{"text": "string", "longtext": "string", "integer": "integer", "decimal": "number", "date": "date", "datetime": "datetime", "boolean": "boolean", "choice": "string", "reference": "string", "attachment": "attachment", "money": "money", "quantity": "quantity", "member": "member"}
 
 func CheckReservedActionNames(o Object) error {
 	for _, a := range o.Actions {
@@ -60,6 +61,9 @@ func CheckProcess(o Object, app, objectType, builderRole, userRole, functionCall
 	}
 	fields := map[string]Field{}
 	for _, f := range o.Fields {
+		if f.UnitRef != "" && platform.OwnerOfType(f.UnitRef) != app {
+			return fmt.Errorf("the field %q unit reference %q must belong to the same authority", f.Name, f.UnitRef)
+		}
 		fields[f.Name] = f
 	}
 	seen := map[string]bool{}
@@ -148,6 +152,23 @@ func CheckProcess(o Object, app, objectType, builderRole, userRole, functionCall
 			}
 			if err := CheckEnterpriseReference(in.Type, in.Ref, in.Stereotype, in.Stereotypes); err != nil {
 				return fmt.Errorf("%s: %w", where, err)
+			}
+			if in.Dimension != "" {
+				if in.Type != "quantity" || !protocol.ValidDimension(in.Dimension) {
+					return fmt.Errorf("%s input %q has an invalid quantity dimension %q", where, in.Name, in.Dimension)
+				}
+			}
+			if in.UnitRef != "" {
+				owner, ok := platform.OwnerOfType(in.UnitRef), strings.Contains(in.UnitRef, ".")
+				if in.Type != "quantity" || !ok || in.UnitRef == "enterprise.element" || owner != app || (platform.AssetRef{App: owner, Kind: platform.AssetObject, Name: in.UnitRef}).Check() != nil {
+					return fmt.Errorf("%s input %q needs a same-authority unit reference object", where, in.Name)
+				}
+				if lookup != nil {
+					info, known := lookup(in.UnitRef)
+					if !known || info.App != app || info.Type != in.UnitRef {
+						return fmt.Errorf("%s unit reference object %s is unavailable", where, in.UnitRef)
+					}
+				}
 			}
 			if in.MinLength != nil && (!slices.Contains([]string{"text", "longtext"}, in.Type) || *in.MinLength < 0 || *in.MinLength > 4096) {
 				return fmt.Errorf("%s input minimum length is not supported", where)
@@ -255,7 +276,7 @@ func RuleSpec(o Object, app string, a Action, read *platform.RuleReadSpec) platf
 		s.Collections = read.Collections
 	}
 	for _, in := range a.Inputs {
-		s.Inputs[in.Name] = platform.ExprType{Kind: platform.RuleFieldKind(in.Type), Object: in.Ref}
+		s.Inputs[in.Name] = platform.ExprType{Kind: platform.RuleFieldKind(in.Type), Object: in.Ref, Dimension: in.Dimension, Resource: in.UnitRef}
 	}
 	return s
 }
@@ -274,7 +295,7 @@ func RuleLookup(o Object, app, builderRole string, lookup func(string) (platform
 			if len(read) > 0 {
 				read = append([]string{builderRole}, read...)
 			}
-			field := platform.FieldInfo{Name: f.Name, Type: f.Type, Ref: f.Ref, RefType: f.RefType, Read: read, Inverse: f.Inverse}
+			field := platform.FieldInfo{Name: f.Name, Type: f.Type, Dimension: f.Dimension, UnitRef: f.UnitRef, Ref: f.Ref, RefType: f.RefType, Read: read, Inverse: f.Inverse}
 			if f.Live != nil {
 				field.Provenance = "live"
 				info.LiveRules[f.Name] = *f.Live

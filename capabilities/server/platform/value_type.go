@@ -5,14 +5,15 @@ import (
 	"platformserver/kernel/values"
 	"slices"
 	"strings"
-	"unicode/utf8"
 )
 
 const (
-	maxValuePattern = 256
 	maxValueChoices = 64
 	maxValueChoice  = 256
 )
+
+type Quantity = values.Quantity
+type UnitSpec = values.UnitSpec
 
 var valueBases = []string{"text", "longtext", "integer", "decimal", "date", "datetime"}
 
@@ -53,7 +54,7 @@ func (v ValueType) Check() error {
 		if !textual {
 			return fmt.Errorf("only a text value type takes a pattern")
 		}
-		if err := checkPattern(v.Pattern); err != nil {
+		if err := values.CheckPattern(v.Pattern); err != nil {
 			return err
 		}
 	}
@@ -84,16 +85,6 @@ func (v ValueType) Enforced() (*InputConstraints, []string) {
 	c := v.Constraints
 	c.Pattern = v.Pattern
 	return &c, slices.Clone(v.Choices)
-}
-
-func checkPattern(pattern string) error {
-	if len(pattern) > maxValuePattern || !utf8.ValidString(pattern) {
-		return fmt.Errorf("pattern exceeds %d bytes", maxValuePattern)
-	}
-	if _, err := values.PatternProgram(pattern); err != nil {
-		return fmt.Errorf("pattern is not a valid RE2 expression")
-	}
-	return nil
 }
 
 func (d Definition) ValueVersion(version string) *Definition {

@@ -264,11 +264,11 @@ func CheckFields(info platform.RecordTypeInfo, entity any, v, previous reflect.V
 				}
 				values[f.Name] = value
 			}
-			typ := map[string]string{"integer": "integer", "decimal": "number", "boolean": "boolean", "date": "date", "datetime": "datetime", "attachment": "attachment"}[f.Type]
+			typ := map[string]string{"integer": "integer", "decimal": "number", "boolean": "boolean", "date": "date", "datetime": "datetime", "attachment": "attachment", "money": "money", "quantity": "quantity"}[f.Type]
 			if typ == "" {
 				typ = "string"
 			}
-			fields = append(fields, platform.Field{Name: f.Name, Type: typ, Required: f.Required, Description: f.Title, Constraints: f.Constraints, Choices: f.Choices, ValueType: f.ValueType})
+			fields = append(fields, platform.Field{Name: f.Name, Type: typ, Dimension: f.Dimension, UnitRef: f.UnitRef, Required: f.Required, Description: f.Title, Constraints: f.Constraints, Choices: f.Choices, ValueType: f.ValueType})
 		}
 		fields, resolved := platform.ResolveValueTypes(fields, resolve)
 		if !resolved {
@@ -344,6 +344,19 @@ func CheckFields(info platform.RecordTypeInfo, entity any, v, previous reflect.V
 		case "money":
 			if m := fv.Interface().(platform.Money); m.Amount != 0 && len(m.Currency) != 3 {
 				return nil, invalid
+			}
+		case "quantity":
+			var q platform.Quantity
+			switch value := fv.Interface().(type) {
+			case platform.Quantity:
+				q = value
+			default:
+				return nil, invalid
+			}
+			if !q.IsZero() {
+				if err := protocol.ValidateSealedQuantity(q, f.Dimension); err != nil {
+					return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "{field}: {reason}", f.Name, err.Error())
+				}
 			}
 		case "reference", "references":
 			if f.Ref == "enterprise.element" {
@@ -686,7 +699,7 @@ func compileEnterpriseUse(info platform.RecordTypeInfo, engines ...platform.Rule
 	}
 	refs := map[string]platform.ExprType{"archived": {Kind: "boolean"}}
 	for _, field := range info.Fields {
-		refs[field.Name] = platform.ExprType{Kind: platform.RuleFieldKind(field.Type), Object: field.Ref}
+		refs[field.Name] = platform.ExprType{Kind: platform.RuleFieldKind(field.Type), Object: field.Ref, Dimension: field.Dimension}
 	}
 	return platform.RuleEngineOf(engines).CompileExpr(*info.EnterpriseUse, platform.ExprSchema{Refs: refs})
 }

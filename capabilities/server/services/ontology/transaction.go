@@ -83,7 +83,7 @@ func CheckTransactions(object Object, ctx TransactionContext, engines ...platfor
 			action.From = []string{object.States[0].Name}
 		}
 		for _, field := range object.Fields {
-			action.Inputs = append(action.Inputs, Input{Name: field.Name, Title: field.Title, Type: field.Type, Ref: field.Ref, Choices: field.Choices})
+			action.Inputs = append(action.Inputs, Input{Name: field.Name, Title: field.Title, Type: field.Type, Dimension: field.Dimension, UnitRef: field.UnitRef, Ref: field.Ref, Choices: field.Choices})
 		}
 		clone.Actions = append(clone.Actions, action)
 		clone.CreateTransaction = nil

@@ -1,7 +1,7 @@
 import type { Api } from "../host";
 import { t } from "../i18n";
 import { numeric, type Values } from "./describe";
-import { isPercentField, parseMoney } from "../semantic";
+import { isPercentField, parseMoney, parseQuantity, STANDARD_DIMENSION_UNITS } from "../semantic";
 import { importChoice } from "./workbook";
 
 export type Line = Values & { id: string; revision: number };
@@ -29,6 +29,7 @@ export function columnMinWidth(field: Api.FieldInfo, index: number): number {
   else if (field.type === "date") floor = 136;
   else if (field.type === "datetime") floor = 176;
   else if (field.type === "money") floor = 128;
+  else if (field.type === "quantity") floor = 152;
   else if (isNumericColumn(field)) floor = 104;
   else if (field.type === "choice") floor = 124;
   else if (field.type === "boolean") floor = 84;
@@ -90,6 +91,19 @@ export function parsePasted(field: Api.FieldInfo, text: string, currency: string
     const code = parts[1] && /^[A-Z]{3}$/.test(parts[1]) ? parts[1] : currency;
     return cleaned !== "" && Number.isFinite(amount) ? { amount: Math.round(amount * 100), currency: code } : undefined;
   }
+  if (field.type === "quantity") {
+    const parsed = parseQuantity(trimmed);
+    if (parsed) return parsed;
+    const parts = trimmed.split(/\s+/);
+    const cleaned = (parts[0] ?? "").replace(/,/g, "");
+    const fallbackUnit = (field.dimension && STANDARD_DIMENSION_UNITS[field.dimension]?.[0]) || "pcs";
+    const unit = parts.slice(1).join(" ").trim() || fallbackUnit;
+    if (!cleaned) return undefined;
+    if (/^[+-]?\d+\/\d+$/.test(cleaned) || Number.isFinite(Number(cleaned))) {
+      return { amount: cleaned, unit };
+    }
+    return undefined;
+  }
   if (field.type === "boolean") {
     const low = trimmed.toLowerCase();
     if (low === "true" || low === "1" || low === "yes") return true;
@@ -113,6 +127,10 @@ export function cellToCsv(field: Api.FieldInfo, value: unknown, raw?: string): s
     const money = value as { amount: number; currency?: string };
     const major = (money.amount / 100).toString();
     return money.currency ? `${major} ${money.currency}` : major;
+  }
+  if (field.type === "quantity") {
+    const qty = parseQuantity(value);
+    if (qty) return qty.unit ? `${qty.amount} ${qty.unit}` : qty.amount;
   }
   if (field.type === "boolean") return value ? "true" : "false";
   if (Array.isArray(value)) return value.map((item) => String(item)).join(";");

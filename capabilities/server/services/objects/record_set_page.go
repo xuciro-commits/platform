@@ -48,7 +48,7 @@ func (t *Owner) RecordSetPage(m platform.Member, root platform.RecordTypeInfo, i
 			continue
 		}
 		switch field.Type {
-		case "integer", "decimal", "money":
+		case "integer", "decimal", "money", "quantity":
 			fields = append(fields, field.Name)
 		}
 	}
@@ -91,17 +91,23 @@ func (t *Owner) RecordSetPage(m platform.Member, root platform.RecordTypeInfo, i
 				if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
 					continue
 				}
+				if field.Type == "quantity" {
+					var q platform.Quantity
+					if json.Unmarshal(raw, &q) == nil && q.IsZero() {
+						continue
+					}
+				}
 				operands = true
 				if err = fold.Add(platform.ExprValue{Kind: field.Type, Status: "value", Data: raw}); err != nil {
 					break
 				}
 			}
 		}
-		if err == nil && (operands || field.Type != "money") {
+		if err == nil && (operands || (field.Type != "money" && field.Type != "quantity")) {
 			var value platform.ExprValue
 			value, err = fold.Result()
 			if err == nil {
-				if field.Type == "money" {
+				if field.Type == "money" || field.Type == "quantity" {
 					page.Sums[name] = value.Data
 				} else {
 					var number string

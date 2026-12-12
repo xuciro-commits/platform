@@ -353,6 +353,9 @@ func (b *Build) normalizeObjectRules(o *ontology.Object) error {
 				if operand.Type == "money" && used[operand.Name] {
 					return fmt.Errorf("field %s legacy money formula needs an explicit currency-aware Expr", f.Name)
 				}
+				if operand.Type == "quantity" && used[operand.Name] {
+					return fmt.Errorf("field %s legacy quantity formula needs an explicit dimension-aware Expr", f.Name)
+				}
 			}
 			e, err := ontology.FormulaExpr(o.Fields, *f)
 			if err != nil {
@@ -378,7 +381,7 @@ func (b *Build) normalizeObjectRules(o *ontology.Object) error {
 		b.populateProtocolCollections(o.CreateTransaction.Reads)
 		action := ontology.Action{Name: "creation", Transaction: o.CreateTransaction}
 		for _, field := range o.Fields {
-			action.Inputs = append(action.Inputs, ontology.Input{Name: field.Name, Title: field.Title, Type: field.Type, Ref: field.Ref, Choices: field.Choices})
+			action.Inputs = append(action.Inputs, ontology.Input{Name: field.Name, Title: field.Title, Type: field.Type, Dimension: field.Dimension, UnitRef: field.UnitRef, Ref: field.Ref, Choices: field.Choices})
 		}
 		if err := ontology.NormalizeTransaction(*o, &action, lookup); err != nil {
 			return err

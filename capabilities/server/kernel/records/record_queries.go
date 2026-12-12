@@ -311,7 +311,7 @@ func (et *Type) Measure(name string) (measure, bool) {
 	}
 	op, field, _ := strings.Cut(name, ":")
 	f, ok := et.info.Field(field)
-	if !ok || f.Provenance == "live" || !slices.Contains([]string{"sum", "avg", "min", "max"}, op) || !slices.Contains([]string{"integer", "decimal", "number", "money"}, f.Type) {
+	if !ok || f.Provenance == "live" || !slices.Contains([]string{"sum", "avg", "min", "max"}, op) || !slices.Contains([]string{"integer", "decimal", "number", "money", "quantity"}, f.Type) {
 		return measure{}, false
 	}
 	col := Column{Name: name, Title: fmt.Sprintf("%s (%s)", f.Title, op), Kind: "measure", Type: "quantitative", Field: field, Money: f.Type == "money"}
@@ -319,7 +319,7 @@ func (et *Type) Measure(name string) (measure, bool) {
 	if f.Type == "money" {
 		kind = "integer"
 	}
-	if op == "avg" {
+	if op == "avg" && f.Type != "quantity" {
 		kind = "decimal"
 	}
 	return measure{column: col, op: op, field: f, kind: kind}, true
@@ -356,6 +356,7 @@ func (s *Store) Aggregate(et *Type, q AggregateQuery, rows []reflect.Value, comp
 	}
 	var measures []measure
 	currencies := map[string]bool{}
+	dimensions := map[string]bool{}
 	for _, name := range q.Measures {
 		m, ok := et.Measure(name)
 		if !ok {
@@ -367,8 +368,23 @@ func (s *Store) Aggregate(et *Type, q AggregateQuery, rows []reflect.Value, comp
 			f, _ := et.info.Field(m.column.Field)
 			groups = append(groups, grouping{column: Column{Name: f.Name + ".currency", Title: f.Title + " currency", Kind: "group", Type: "nominal", Field: f.Name},
 				key: func(v reflect.Value) any {
-					money, _ := aggregateGroupValue(v.FieldByIndex(f.Index)).(platform.Money)
-					return money.Currency
+					switch money := aggregateGroupValue(v.FieldByIndex(f.Index)).(type) {
+					case platform.Money:
+						return money.Currency
+					}
+					return ""
+				}})
+		}
+		if m.field.Type == "quantity" && m.field.Dimension == "" && !dimensions[m.column.Field] {
+			dimensions[m.column.Field] = true
+			f, _ := et.info.Field(m.column.Field)
+			groups = append(groups, grouping{column: Column{Name: f.Name + ".dimension", Title: f.Title + " dimension", Kind: "group", Type: "nominal", Field: f.Name},
+				key: func(v reflect.Value) any {
+					switch qty := aggregateGroupValue(v.FieldByIndex(f.Index)).(type) {
+					case platform.Quantity:
+						return qty.Dimension
+					}
+					return ""
 				}})
 		}
 	}
@@ -449,6 +465,14 @@ func (s *Store) Aggregate(et *Type, q AggregateQuery, rows []reflect.Value, comp
 					operand = money.Amount
 				}
 				kind = "integer"
+			}
+			if measure.field.Type == "quantity" {
+				switch qty := operand.(type) {
+				case platform.Quantity:
+					if qty.IsZero() {
+						continue
+					}
+				}
 			}
 			input := platform.ExprPresent(kind, operand)
 			group.added[i] = true

@@ -228,6 +228,22 @@ func (d domainField) reader(view string) (ruleexpr.Type, func(reflect.Value) rul
 				}
 				return ruleexpr.Value{Kind: "money", Status: "value", Data: raw}
 			}, nil
+		case "quantity":
+			return ruleexpr.Type{Kind: "quantity", Dimension: d.info.Dimension}, func(v reflect.Value) ruleexpr.Value {
+				value := d.read(v)
+				if value == nil {
+					return ruleexpr.Null("quantity")
+				}
+				raw, err := json.Marshal(value)
+				if err != nil || string(raw) == "null" {
+					return ruleexpr.Null("quantity")
+				}
+				var q platform.Quantity
+				if json.Unmarshal(raw, &q) == nil && q.IsZero() {
+					return ruleexpr.Null("quantity")
+				}
+				return ruleexpr.Value{Kind: "quantity", Status: "value", Data: raw}
+			}, nil
 		case "date":
 			return ruleexpr.Type{Kind: "date"}, func(v reflect.Value) ruleexpr.Value {
 				value := d.read(v)

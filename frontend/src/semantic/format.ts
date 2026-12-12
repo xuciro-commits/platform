@@ -189,16 +189,31 @@ export function formatMoneyValue(
   };
 }
 
+export const STANDARD_DIMENSION_UNITS: Record<string, readonly string[]> = {
+  mass: ["mg", "g", "kg", "t", "lb", "oz"],
+  length: ["um", "mm", "cm", "m", "km", "in", "ft"],
+  area: ["mm2", "cm2", "m2"],
+  volume: ["ml", "l", "m3"],
+  time: ["ms", "s", "min", "h", "d"],
+  temperature_delta: ["mK", "K"],
+  electric_current: ["uA", "mA", "A"],
+  data: ["B", "KB", "KiB", "MB", "MiB", "GB", "GiB"],
+  count: ["pcs", "pair", "dozen", "hundred", "thousand"],
+};
+
 export function parseQuantity(value: unknown): ParsedQuantity | undefined {
   const given = unwrapPlain(value);
   if (!given || typeof given !== "object" || !("amount" in given) || !("unit" in given)) return undefined;
   const candidate = given as Record<string, unknown>;
   if ((typeof candidate.amount === "string" || typeof candidate.amount === "number") && typeof candidate.unit === "string") {
+    const amount = String(candidate.amount).trim();
+    const unit = candidate.unit.trim();
+    if (!amount && !unit) return undefined;
     return {
-      amount: String(candidate.amount),
-      unit: candidate.unit,
-      baseAmount: candidate.baseAmount != null ? String(candidate.baseAmount) : undefined,
-      baseUnit: typeof candidate.baseUnit === "string" ? candidate.baseUnit : undefined,
+      amount,
+      unit,
+      baseAmount: candidate.baseAmount != null && String(candidate.baseAmount).trim() !== "" ? String(candidate.baseAmount).trim() : undefined,
+      baseUnit: typeof candidate.baseUnit === "string" && candidate.baseUnit.trim() !== "" ? candidate.baseUnit.trim() : undefined,
     };
   }
   return undefined;
@@ -206,12 +221,13 @@ export function parseQuantity(value: unknown): ParsedQuantity | undefined {
 
 export function formatQuantityValue(value: unknown): { text: string; tooltip?: string } | undefined {
   const parsed = parseQuantity(value);
-  if (!parsed) return undefined;
+  if (!parsed || !parsed.amount) return undefined;
   const num = Number(parsed.amount);
   const formatted = Number.isFinite(num)
     ? formatTenantNumber(num, { minimumFractionDigits: 0, maximumFractionDigits: 6 })
     : parsed.amount;
-  const text = `${formatted} ${t(parsed.unit)}`.trim();
+  const unitText = parsed.unit ? t(parsed.unit) : "";
+  const text = `${formatted} ${unitText}`.trim();
   if (parsed.baseAmount && parsed.baseUnit && parsed.baseUnit !== parsed.unit) {
     const baseNum = Number(parsed.baseAmount);
     const baseFormatted = Number.isFinite(baseNum)
