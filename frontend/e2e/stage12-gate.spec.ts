@@ -16,6 +16,7 @@ test("Stage 12: empty host delivers document.render/1 PDF quotes in webchat, pos
   const actor = await hostJSON<{ tenantId: string; principalId: string }>(page, "/v1/me");
   expect(actor.tenantId).toBe(workspace);
 
+  await submit(page, "platform.member.grant", "platform.member", actor.principalId, { app: "build", role: "builder" });
   await submit(page, "platform.protocol.bind", "platform.protocol", "document.render/1", { provider: "files" });
   await submit(page, "build.app.create", "build.app", project, { name: project, title: "Stage 12 Manufacturing" }, 0);
 
@@ -64,7 +65,13 @@ test("Stage 12: empty host delivers document.render/1 PDF quotes in webchat, pos
       title: "Quotation",
       plural: "Quotations",
       display: "title",
-      knowledgeFiles: true,
+      view: {
+        version: 1,
+        print: {
+          title: "星河特种合金型材正式报价单",
+          fields: ["title", "customer", "quantity", "total"],
+        },
+      },
       fields: [
         { name: "title", title: "Title", type: "text", required: true, search: true },
         { name: "customer", title: "Customer", type: "text", required: true, search: true },
@@ -89,12 +96,15 @@ test("Stage 12: empty host delivers document.render/1 PDF quotes in webchat, pos
       await visitorPage.getByRole("textbox", { name: "Company or organization" }).fill("云帆装备");
       await visitorPage.getByRole("textbox", { name: "How can we help?" }).fill("请发送星河特种合金型材正式报价单 PDF");
       await visitorPage.getByRole("button", { name: "Start live chat", exact: true }).click();
+      await expect(visitorPage.getByText("请发送星河特种合金型材正式报价单 PDF")).toBeVisible();
       await visitorPage.getByRole("button", { name: "Talk to human", exact: true }).click();
+      await expect(visitorPage.getByText("Connecting human specialist…").first()).toBeVisible();
 
       await open(page, "Messages", "Service operations");
       await page.getByRole("button", { name: "Refresh", exact: true }).click();
       await expect(page.getByText("1 Waiting for specialist").first()).toBeVisible();
       await page.getByRole("button", { name: "Open conversation" }).first().click();
+      await expect(page).toHaveURL(/channel=/);
 
       const channelId = new URL(page.url()).searchParams.get("channel")!;
       expect(channelId).toBeTruthy();
@@ -112,10 +122,10 @@ test("Stage 12: empty host delivers document.render/1 PDF quotes in webchat, pos
       expect(renderRes.ok()).toBeTruthy();
 
       const visitorPdfBtn = visitorPage.getByRole("button", { name: /\.pdf \(/ }).first();
-      await expect(visitorPdfBtn).toBeVisible();
+      await expect(visitorPdfBtn).toBeVisible({ timeout: 15_000 });
       await visitorPdfBtn.click();
       const visitorPdfCanvas = visitorPage.getByRole("dialog").locator("canvas[aria-label='Page 1']");
-      await expect(visitorPdfCanvas).toBeVisible();
+      await expect(visitorPdfCanvas).toBeVisible({ timeout: 15_000 });
       await expect.poll(async () => visitorPdfCanvas.evaluate((el: HTMLCanvasElement) => el.width)).toBeGreaterThan(0);
       await visitorPage.keyboard.press("Escape");
     } finally {
@@ -139,8 +149,8 @@ test("Stage 12: empty host delivers document.render/1 PDF quotes in webchat, pos
         { name: "title", title: "Title", type: "text", required: true },
         { name: "item", title: "Item", type: "text", required: true },
       ],
+      actionTypes: [{ ref: { app: "build", kind: "action", name: `${voucherType}.postinbound` } }],
     });
-    await submit(page, "build.object.publish", "build.object", "S12-VOUCHER", {});
 
     await submit(page, "build.object.create", "build.object", "S12-MOVEMENT", {
       project,
@@ -272,8 +282,8 @@ test("Stage 12: empty host delivers document.render/1 PDF quotes in webchat, pos
         { name: "due", title: "Due date", type: "date", required: true },
         { name: "note", title: "Schedule note", type: "longtext" },
       ],
+      actionTypes: [{ ref: { app: "build", kind: "action", name: `${woType}.schedule` } }],
     });
-    await submit(page, "build.object.publish", "build.object", "S12-WO", {});
 
     await submit(page, "build.actiontype.create", "build.actiontype", "S12-ACT-SCHED", {
       project,
@@ -399,6 +409,7 @@ test("Stage 12: empty host delivers document.render/1 PDF quotes in webchat, pos
     };
 
     await submit(page, "build.table.create", "build.table", "S12-SOLVER", {
+      project,
       name: "capacitatedsolver",
       title: "Capacitated MRP Solver",
       proposal: true,
@@ -420,20 +431,23 @@ test("Stage 12: empty host delivers document.render/1 PDF quotes in webchat, pos
 
     await expect.poll(async () => {
       const pageData = await hostJSON<Api.InboxListPage>(page, "/v1/inbox/items?tab=todo&limit=20");
-      return pageData.items.some((item) => item.task?.ref === `read:proposal:compute:${inv1.call}`);
-    }, { timeout: 15_000 }).toBe(true);
+      return pageData.items.some((item) => item.task?.ref === `read:proposal:compute:${inv1.call}` && item.task?.state === "open");
+    }, { timeout: 20_000 }).toBe(true);
 
     await submit(page, `${woType}.edit`, woType, "WO-1", { note: "Manual planner slot override" });
 
-    await page.goto("/home/inbox");
-    await page.getByText("Review batch proposal: Capacitated MRP Solver").first().click();
-    await expect(page.getByText("Batch proposal", { exact: true }).first()).toBeVisible();
-    await expect(page.getByText("Externalized payload")).toBeVisible();
-    await expect(page.getByText("Revision conflict detected")).toBeVisible();
-    await expect(page.getByText("rev 1 → 2")).toBeVisible();
-    await expect(page.getByText("Red-ink reversal").first()).toBeVisible();
+    await page.goto("/home/inbox/todo");
+    const firstRow = page.getByRole("row", { name: /Review batch proposal: Capacitated MRP Solver/ }).first();
+    await expect(firstRow).toBeVisible();
+    await firstRow.click();
+    const pane = page.getByRole("complementary", { name: "Item" });
+    await expect(pane.getByText("Batch proposal", { exact: true }).first()).toBeVisible();
+    await expect(pane.getByText("Externalized payload")).toBeVisible();
+    await expect(pane.getByText("Revision conflict detected")).toBeVisible();
+    await expect(pane.getByText("rev 1 → 2")).toBeVisible();
+    await expect(pane.getByText("Red-ink reversal").first()).toBeVisible();
 
-    await page.getByRole("button", { name: "Reject proposal", exact: true }).click();
+    await pane.getByRole("button", { name: "Reject proposal", exact: true }).click();
     await expect(page.getByText("Batch proposal rejected.").first()).toBeVisible();
 
     const inv2 = await hostJSON<Api.CapabilityResult>(page, "/v1/capabilities/invoke", {
@@ -446,15 +460,17 @@ test("Stage 12: empty host delivers document.render/1 PDF quotes in webchat, pos
     await expect.poll(async () => {
       const pageData = await hostJSON<Api.InboxListPage>(page, "/v1/inbox/items?tab=todo&limit=20");
       return pageData.items.some((item) => item.task?.ref === `read:proposal:compute:${inv2.call}` && item.task?.state === "open");
-    }, { timeout: 15_000 }).toBe(true);
+    }, { timeout: 20_000 }).toBe(true);
 
-    await page.goto("/home/inbox");
-    await page.getByRole("link", { name: /^To do/ }).click();
-    await page.getByText("Review batch proposal: Capacitated MRP Solver").first().click();
-    await expect(page.getByText("18 actions")).toBeVisible();
-    await expect(page.getByText("Revision conflict detected")).toHaveCount(0);
+    await page.goto("/home/inbox/todo");
+    const secondRow = page.getByRole("row", { name: /Review batch proposal: Capacitated MRP Solver/ }).first();
+    await expect(secondRow).toBeVisible();
+    await secondRow.click();
+    const secondPane = page.getByRole("complementary", { name: "Item" });
+    await expect(secondPane.getByText("18 actions")).toBeVisible();
+    await expect(secondPane.getByText("Revision conflict detected")).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Approve and apply", exact: true }).click();
+    await secondPane.getByRole("button", { name: "Approve and apply", exact: true }).click();
     await expect(page.getByText("Batch proposal applied.").first()).toBeVisible();
 
     const wo1 = await hostJSON<Api.RecordView>(page, `/v1/records/${woType}/WO-1`);

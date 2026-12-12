@@ -274,6 +274,7 @@ QuantityAlgebraSealingAndBounds|物理数量有界有理数换算约分与接受
 K78QuantityDimensionAlgebraBoundedConversionAndReplay|物理量纲与单位有界有理数精确换算、跨量纲编译期与运行期指名拒绝、极端比例防溢出及提交固化换算系数重放逐字节一致
 K79DoubleEntryConservationDualUnitPeriodCloseAndReversal|多腿复式过账借贷与双单位基准量纲守恒校验、期间关账截止拦截、分层消耗不可变红字冲正守卫及重放逐字节一致
 K80AsyncSolverBatchProposalExternalizationRevisionGuardAndReplay|异步隔离求解车道外执行、超16KiB批量提案外置文件存储不涨常驻内存、多对象差异预览与基准修订漂移确定性409拦截及批准幂等重放一致
+Stage12EmptyHostEndToEndHTTPFlow|阶段12空宿主全链路HTTP验收：受管单据PDF客服直发、跨单位双单位守恒过账与超16KiB求解批量提案审阅落账
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };
