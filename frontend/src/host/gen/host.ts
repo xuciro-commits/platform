@@ -2711,6 +2711,7 @@ export type FieldInfo = {
   stereotypes?: string[];
   inverse?: string;
   oneOf?: string;
+  knowledge?: boolean;
   read?: string[];
   write?: string[];
   personal?: string;
@@ -4473,7 +4474,6 @@ export type OnboardingPackageReviewRequest = {
 
 export type OntologyField = {
   markings?: MarkingSet;
-  knowledge?: boolean;
   aiInput?: boolean;
   sourceType?: "record" | "user-input" | "external-input" | "generated";
   property?: AssetBinding;
@@ -6874,11 +6874,22 @@ export type TxnLink = {
 };
 
 export type TxnPost = {
-  match: TxnSet[];
-  field: string;
-  amount: Expr;
+  match?: TxnSet[];
+  field?: string;
+  amount?: Expr;
   subtract?: boolean;
   floor?: boolean;
+  on?: Expr;
+  conserve?: string[];
+  legs?: TxnPostLeg[];
+  reverseBy?: string;
+};
+
+export type TxnPostLeg = {
+  name?: string;
+  target?: string;
+  direction?: string;
+  changes: TxnSet[];
 };
 
 export type TxnPropagate = {

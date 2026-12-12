@@ -17,6 +17,9 @@ const k48 = "TestInvariantK48LedgerReversalAndClose";
 const k49 = "TestInvariantK49LiveDerivedReadsCurrentSources";
 const k55 = "TestInvariantK55LedgerValuationAndDepletion";
 const k48Record = "TestInvariantK48LedgerRecordClose";
+const k79 = "TestInvariantK79DoubleEntryConservationDualUnitPeriodCloseAndReversal";
+const postValues = "capabilities/server/services/actions/business_transaction_values.go";
+const depletion = "capabilities/server/services/resources/authoring/depletion.go";
 const mutations = [
   ["record-closed-date", records + "ledger_records.go", "if day > plan.closedBefore {", "if false && day > plan.closedBefore {", k48Record, "want closed before 2026-10-01"],
   ["prior-balance", schema, "if completeKeys {", "if false && completeKeys {", k55, "weighted outbound amt ="],
@@ -28,6 +31,9 @@ const mutations = [
   ["stored-foreign-reference", "capabilities/server/services/ontology/stored_formulas.go", 'if e.Op == "path" {', 'if false && e.Op == "path" {', "TestInvariantK49StoredFormulaRejectsForeignReference", "foreign formula diagnostic:"],
   ["withheld-guard", rules, "if len(strict) > 0 && strict[0] && ruleWithheld(expr, context) {", "if false && len(strict) > 0 && strict[0] && ruleWithheld(expr, context) {", k49, "withheld source passed guard:"],
   ["live-guard", schema, "ctx.Refs[e.Ref] = value", 'ctx.Refs[e.Ref] = platform.ExprValue{Kind: value.Kind, Status: "value", Data: platform.Raw(0)}', k49, "stale approval guard:"],
+  ["double-entry-quantity-conservation", postValues, 'case "quantity":\n\t\t\tif sumRat.Sign() != 0 {', 'case "quantity":\n\t\t\tif false && sumRat.Sign() != 0 {', k79, "unbalanced quantity refusal:"],
+  ["double-entry-money-conservation", postValues, "if sumCents.Sign() != 0 {", "if false && sumCents.Sign() != 0 {", k79, "unbalanced money refusal:"],
+  ["consumed-slice-reversal", depletion, "if len(consumers) > 0 {", "if false && len(consumers) > 0 {", k79, "consumed slice reversal V-IN-1 refusal:"],
 ];
 const requested = process.argv.slice(2);
 if (requested.length && requested.some(name => !mutations.some(m => m[0] === name))) {
@@ -58,13 +64,14 @@ try {
     copyFileSync(join(root, path), target);
   }
   compile();
-  const original = test("^TestInvariantK(47|48|49|55)");
+  const original = test("^TestInvariantK(47|48|49|55|79)");
   if (original.status !== 0 || !/^--- PASS: TestInvariantK47LedgerFactsAndProjection /m.test(original.output) ||
       !/^--- PASS: TestInvariantK48LedgerReversalAndClose /m.test(original.output) ||
       !/^--- PASS: TestInvariantK48LedgerRecordClose /m.test(original.output) ||
       !/^--- PASS: TestInvariantK49LiveDerivedReadsCurrentSources /m.test(original.output) ||
       !/^--- PASS: TestInvariantK49StoredFormulaRejectsForeignReference /m.test(original.output) ||
-      !/^--- PASS: TestInvariantK55LedgerValuationAndDepletion /m.test(original.output)) {
+      !/^--- PASS: TestInvariantK55LedgerValuationAndDepletion /m.test(original.output) ||
+      !/^--- PASS: TestInvariantK79DoubleEntryConservationDualUnitPeriodCloseAndReversal /m.test(original.output)) {
     throw Error("Original invariants did not pass\n" + original.output);
   }
   console.log("baseline passed\n" + original.output);

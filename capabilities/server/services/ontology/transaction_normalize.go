@@ -19,23 +19,51 @@ func NormalizeTransaction(object Object, action *Action, lookup func(string) (pl
 				step.Call.View = "snapshot"
 			}
 			if step.Post != nil {
-				for j, match := range step.Post.Match {
-					if match.Expr != nil && match.From == "" {
-						continue
+				if len(step.Post.Legs) > 0 {
+					for li := range step.Post.Legs {
+						leg := &step.Post.Legs[li]
+						targetType := leg.Target
+						if targetType == "" {
+							targetType = step.Target.Type
+						}
+						info, ok := lookup(targetType)
+						if !ok {
+							return fmt.Errorf("Transaction ledger object is unavailable")
+						}
+						for j, change := range leg.Changes {
+							if change.Expr != nil && change.From == "" {
+								continue
+							}
+							field, ok := info.Field(change.Field)
+							if !ok {
+								return fmt.Errorf("Post leg field %s is unavailable", change.Field)
+							}
+							expr, err := AssignmentExpr(field.Type, change, scope)
+							if err != nil {
+								return err
+							}
+							leg.Changes[j] = platform.TxnSet{Field: change.Field, Expr: &expr}
+						}
 					}
-					info, ok := lookup(step.Target.Type)
-					if !ok {
-						return fmt.Errorf("Transaction balance object is unavailable")
+				} else {
+					for j, match := range step.Post.Match {
+						if match.Expr != nil && match.From == "" {
+							continue
+						}
+						info, ok := lookup(step.Target.Type)
+						if !ok {
+							return fmt.Errorf("Transaction balance object is unavailable")
+						}
+						field, ok := info.Field(match.Field)
+						if !ok {
+							return fmt.Errorf("Post match field is unavailable")
+						}
+						expr, err := AssignmentExpr(field.Type, match, scope)
+						if err != nil {
+							return err
+						}
+						step.Post.Match[j] = platform.TxnSet{Field: match.Field, Expr: &expr}
 					}
-					field, ok := info.Field(match.Field)
-					if !ok {
-						return fmt.Errorf("Post match field is unavailable")
-					}
-					expr, err := AssignmentExpr(field.Type, match, scope)
-					if err != nil {
-						return err
-					}
-					step.Post.Match[j] = platform.TxnSet{Field: match.Field, Expr: &expr}
 				}
 			}
 			for _, parameters := range []*[]platform.TxnSet{func() *[]platform.TxnSet {
@@ -176,6 +204,9 @@ func txnUsesLegacyRows(steps []platform.TxnStep) bool {
 		sets := step.Changes
 		if step.Post != nil {
 			sets = append(slices.Clone(sets), step.Post.Match...)
+			for _, leg := range step.Post.Legs {
+				sets = append(sets, leg.Changes...)
+			}
 		}
 		if step.Effect != nil {
 			sets = append(slices.Clone(sets), step.Effect.Payload...)

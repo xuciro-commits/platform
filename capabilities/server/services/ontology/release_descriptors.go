@@ -259,6 +259,13 @@ func ObjectDependencies(asset platform.ReleaseAsset, historical bool) ([]platfor
 				if step.Intervals != nil {
 					requires = append(requires, step.Intervals.Predecessors.Ref)
 				}
+				if step.Post != nil {
+					for _, leg := range step.Post.Legs {
+						if leg.Target != "" {
+							addObject(leg.Target)
+						}
+					}
+				}
 				if step.Propagate != nil {
 					if step.Propagate.Branch != nil {
 						addObject(step.Propagate.Branch.Type)
@@ -319,6 +326,13 @@ func ObjectDependencies(asset platform.ReleaseAsset, historical bool) ([]platfor
 				}
 				if step.Intervals != nil {
 					requires = append(requires, step.Intervals.Predecessors.Ref)
+				}
+				if step.Post != nil {
+					for _, leg := range step.Post.Legs {
+						if leg.Target != "" && leg.Target != asset.Ref.Name {
+							addObject(leg.Target)
+						}
+					}
 				}
 				if step.Propagate != nil {
 					if step.Propagate.Branch != nil {
@@ -424,6 +438,13 @@ func ActionDependencies(asset platform.ReleaseAsset, historical bool) ([]platfor
 			if step.Request != nil && step.Request.Reply != "" && action.Target != "" {
 				verb := step.Request.Reply[strings.LastIndex(step.Request.Reply, ".")+1:]
 				add(platform.AssetRef{App: asset.Ref.App, Kind: platform.AssetAction, Name: action.Target + "." + verb})
+			}
+			if step.Post != nil {
+				for _, leg := range step.Post.Legs {
+					if leg.Target != "" {
+						addObject(leg.Target)
+					}
+				}
 			}
 			if step.Propagate != nil {
 				if step.Propagate.Branch != nil {

@@ -189,11 +189,22 @@ func (t *TxnIntervals) UnmarshalJSON(raw []byte) error {
 }
 
 type TxnPost struct {
-	Match    []TxnSet `json:"match"`
-	Field    string   `json:"field"`
-	Amount   Expr     `json:"amount"`
-	Subtract bool     `json:"subtract,omitempty"`
-	Floor    bool     `json:"floor,omitempty"`
+	Match     []TxnSet     `json:"match,omitempty"`
+	Field     string       `json:"field,omitempty"`
+	Amount    Expr         `json:"amount,omitzero"`
+	Subtract  bool         `json:"subtract,omitempty"`
+	Floor     bool         `json:"floor,omitempty"`
+	On        *Expr        `json:"on,omitempty"`
+	Conserve  []string     `json:"conserve,omitempty"`
+	Legs      []TxnPostLeg `json:"legs,omitempty"`
+	ReverseBy string       `json:"reverseBy,omitempty"`
+}
+
+type TxnPostLeg struct {
+	Name      string   `json:"name,omitempty"`
+	Target    string   `json:"target,omitempty"`
+	Direction string   `json:"direction,omitempty"`
+	Changes   []TxnSet `json:"changes"`
 }
 
 type TxnEffect struct {
@@ -334,5 +345,15 @@ func (t *TxnForEach) UnmarshalJSON(raw []byte) error {
 
 func (t *TxnLink) UnmarshalJSON(raw []byte) error {
 	type plain TxnLink
+	return strictTxn(raw, (*plain)(t))
+}
+
+func (t *TxnPost) UnmarshalJSON(raw []byte) error {
+	type plain TxnPost
+	return strictTxn(raw, (*plain)(t))
+}
+
+func (t *TxnPostLeg) UnmarshalJSON(raw []byte) error {
+	type plain TxnPostLeg
 	return strictTxn(raw, (*plain)(t))
 }

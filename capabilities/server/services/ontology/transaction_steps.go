@@ -4,6 +4,7 @@ import (
 	"fmt"
 	ruleprotocol "platformserver/kernel/protocol"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -283,8 +284,39 @@ func checkTypedTxnStep(ctx TransactionContext, step platform.TxnStep, scope plat
 		return checkTxnPropagate(ctx, step, scope, lookup, engines...)
 	case "post":
 		p := step.Post
+		if p == nil || step.Target.ID != "" || step.Target.Via != "" {
+			return fmt.Errorf("Post steps need their owner's balance or ledger object")
+		}
+		if p.ReverseBy != "" {
+			if len(p.Legs) > 0 || len(p.Match) > 0 || p.Field != "" || p.Amount.Kind != "" || p.Subtract || p.Floor || len(p.Conserve) > 0 {
+				return fmt.Errorf("Ledger group reversal post steps cannot mix leg or single-balance fields")
+			}
+			if p.On != nil {
+				if err := check(p.On, "date"); err != nil {
+					return err
+				}
+			}
+			info, found := lookup(step.Target.Type)
+			if !found || info.App != ctx.App || platform.OwnerOfType(info.Type) != ctx.App || info.Ledger == nil {
+				return fmt.Errorf("Ledger group reversal requires an owned ledger object")
+			}
+			if step.Target.Type != scope.Object && !ctx.Saved(step.Target.Type) {
+				return fmt.Errorf("Ledger group reversal needs a saved ledger object")
+			}
+			f, ok := info.Field(p.ReverseBy)
+			if !ok || f.Type != "reference" || f.Ref != scope.Object {
+				return fmt.Errorf("Ledger group reversal reverseBy %q must reference %s", p.ReverseBy, scope.Object)
+			}
+			return nil
+		}
+		if len(p.Legs) > 0 {
+			return checkDoubleEntryPostStep(ctx, step, scope, lookup, check, engines...)
+		}
+		if p.On != nil || len(p.Conserve) > 0 {
+			return fmt.Errorf("Single-leg post steps cannot declare double-entry date or conservation fields")
+		}
 		info, found := lookup(step.Target.Type)
-		if p == nil || !found || info.App != ctx.App || len(p.Match) == 0 || step.Target.ID != "" || step.Target.Via != "" {
+		if !found || info.App != ctx.App || len(p.Match) == 0 {
 			return fmt.Errorf("Post steps need their owner's balance object and declared match fields")
 		}
 		field, found := info.Field(p.Field)
@@ -383,6 +415,147 @@ func checkTypedTxnStep(ctx TransactionContext, step platform.TxnStep, scope plat
 		}
 		if err := ctx.Call(*call); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+func isLedgerBalanceMeasure(info platform.RecordTypeInfo, name string) bool {
+	if info.Ledger == nil {
+		return false
+	}
+	for _, b := range info.Ledger.Balances {
+		if slices.Contains(b.Measures, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func checkDoubleEntryPostStep(ctx TransactionContext, step platform.TxnStep, scope platform.RuleReadSpec, lookup func(string) (platform.RecordTypeInfo, bool), check func(*platform.Expr, ...string) error, engines ...platform.RuleEngine) error {
+	p := step.Post
+	if len(p.Legs) < 2 || len(p.Match) > 0 || p.Field != "" || p.Amount.Kind != "" || p.Subtract || p.Floor {
+		return fmt.Errorf("Double-entry post steps require at least two legs and no single-balance fields")
+	}
+	if p.On != nil {
+		if err := check(p.On, "date"); err != nil {
+			return err
+		}
+	}
+	type legMeta struct {
+		info     platform.RecordTypeInfo
+		assigned map[string]bool
+	}
+	legs := make([]legMeta, len(p.Legs))
+	legNames := map[string]bool{}
+	allSameTarget := step.Target.Type != ""
+	for i, leg := range p.Legs {
+		name := leg.Name
+		if name != "" && !publication.ValidName(name) {
+			return fmt.Errorf("Double-entry post leg name %q is invalid", name)
+		}
+		if name == "" {
+			name = strconv.Itoa(i + 1)
+		}
+		if legNames[name] {
+			return fmt.Errorf("Double-entry post leg names must be distinct")
+		}
+		legNames[name] = true
+		if !slices.Contains([]string{"", "debit", "credit"}, leg.Direction) {
+			return fmt.Errorf("Double-entry post leg direction must be debit, credit or omitted")
+		}
+		targetType := leg.Target
+		if targetType == "" {
+			targetType = step.Target.Type
+		}
+		if targetType != step.Target.Type {
+			allSameTarget = false
+		}
+		info, found := lookup(targetType)
+		if !found || info.App != ctx.App || platform.OwnerOfType(info.Type) != ctx.App || info.Ledger == nil {
+			return fmt.Errorf("Double-entry post legs require an owned ledger object")
+		}
+		if targetType != scope.Object && !ctx.Saved(targetType) {
+			return fmt.Errorf("Double-entry post needs a saved ledger object")
+		}
+		if len(leg.Changes) == 0 {
+			return fmt.Errorf("Double-entry post leg %s requires field assignments", name)
+		}
+		assigned := map[string]bool{}
+		for _, assignment := range leg.Changes {
+			field, ok := info.Field(assignment.Field)
+			if !ok || field.ReadOnly || assigned[field.Name] || (assignment.Expr == nil && assignment.From == "") {
+				return fmt.Errorf("Double-entry post leg %s requires distinct writable ledger fields", name)
+			}
+			assigned[field.Name] = true
+			expr, err := AssignmentExpr(field.Type, assignment, scope)
+			if err != nil {
+				return err
+			}
+			if !RuleAssignmentFits(field.Type, expr.Kind) {
+				return fmt.Errorf("Double-entry post leg %s field %s assignment type differs", name, field.Name)
+			}
+			if _, err := ruleprotocol.RuleSchema(expr, scope, lookup, engines...); err != nil {
+				return err
+			}
+		}
+		for _, bal := range info.Ledger.Balances {
+			for _, key := range bal.Keys {
+				if !assigned[key] {
+					return fmt.Errorf("Double-entry post leg %s must assign ledger balance key %s", name, key)
+				}
+			}
+		}
+		legs[i] = legMeta{info: info, assigned: assigned}
+	}
+	conserve := slices.Clone(p.Conserve)
+	if len(conserve) == 0 {
+		if !allSameTarget {
+			return fmt.Errorf("Cross-ledger double-entry post steps must declare conserved measures")
+		}
+		for _, bal := range legs[0].info.Ledger.Balances {
+			for _, m := range bal.Measures {
+				if !slices.Contains(conserve, m) {
+					conserve = append(conserve, m)
+				}
+			}
+		}
+	}
+	if len(conserve) == 0 {
+		return fmt.Errorf("Double-entry post steps require at least one conserved measure")
+	}
+	seenConserve := map[string]bool{}
+	for _, m := range conserve {
+		if m == "" || seenConserve[m] {
+			return fmt.Errorf("Double-entry conserved measures must be distinct")
+		}
+		seenConserve[m] = true
+		cat, dim, count := "", "", 0
+		for i, lm := range legs {
+			declares := isLedgerBalanceMeasure(lm.info, m)
+			if declares && !lm.assigned[m] {
+				return fmt.Errorf("Double-entry post leg %d must assign conserved measure %s", i+1, m)
+			}
+			if !lm.assigned[m] {
+				continue
+			}
+			f, ok := lm.info.Field(m)
+			if !ok || !declares || !slices.Contains([]string{"integer", "decimal", "money", "quantity"}, f.Type) {
+				return fmt.Errorf("Double-entry conserved field %s must be a declared ledger balance measure", m)
+			}
+			legCat := f.Type
+			if legCat == "integer" {
+				legCat = "decimal"
+			}
+			if cat == "" {
+				cat, dim = legCat, f.Dimension
+			} else if cat != legCat || (cat == "quantity" && dim != f.Dimension) {
+				return fmt.Errorf("Double-entry conserved measure %s has incompatible types or dimensions across legs", m)
+			}
+			count++
+		}
+		if count < 2 {
+			return fmt.Errorf("Double-entry conserved measure %s requires at least two participating legs", m)
 		}
 	}
 	return nil

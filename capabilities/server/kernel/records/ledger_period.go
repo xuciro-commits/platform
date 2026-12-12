@@ -3,10 +3,12 @@ package records
 import (
 	"encoding/json"
 	"fmt"
+	"math/big"
 	"reflect"
 	"strings"
 	"time"
 
+	"platformserver/kernel/protocol"
 	"platformserver/platform"
 )
 
@@ -38,6 +40,19 @@ func (p ledgerProjection) period(b ledgerBalancePlan, keys []json.RawMessage, fr
 		if m.kind == "money" {
 			_, currency, _ := ledgerNumber(current[m.name])
 			return ledgerJSON(platform.Money{Currency: currency})
+		}
+		if m.kind == "quantity" {
+			if q, _, _, empty, err := protocol.ParseSealedQuantityRat(current[m.name], m.dimension); err == nil && !empty {
+				if z, err := protocol.BaseUnitQuantity(q.Dimension, q.BaseUnit, new(big.Rat)); err == nil {
+					return ledgerJSON(z)
+				}
+			}
+			if std := protocol.StandardUnitsForDimension(m.dimension); len(std) > 0 {
+				if z, err := protocol.BaseUnitQuantity(std[0].Dimension, std[0].BaseUnit, new(big.Rat)); err == nil {
+					return ledgerJSON(z)
+				}
+			}
+			return json.RawMessage("{}")
 		}
 		return json.RawMessage("0")
 	}

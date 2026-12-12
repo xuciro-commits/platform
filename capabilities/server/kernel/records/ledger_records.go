@@ -32,8 +32,8 @@ func compileLedgerPlan(info EntityInfo, engine platform.RuleEngine) (ledgerPlan,
 			if !ok {
 				return plan, fmt.Errorf("ledger measure %s is not declared", name)
 			}
-			next.measures = append(next.measures, ledgerMeasurePlan{name: name, kind: f.Type})
-			schema.Refs[name] = platform.ExprType{Kind: platform.RuleFieldKind(f.Type)}
+			next.measures = append(next.measures, ledgerMeasurePlan{name: name, kind: f.Type, dimension: f.Dimension})
+			schema.Refs[name] = platform.ExprType{Kind: platform.RuleFieldKind(f.Type), Dimension: f.Dimension}
 		}
 		for _, rule := range b.Constraints {
 			if rule.Expr == nil {

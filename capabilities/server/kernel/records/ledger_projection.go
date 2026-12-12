@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
+	"platformserver/kernel/protocol"
 	"platformserver/platform"
 	"strings"
 	"time"
@@ -50,7 +51,7 @@ type ledgerCheck struct {
 	message string
 }
 
-type ledgerMeasurePlan struct{ name, kind string }
+type ledgerMeasurePlan struct{ name, kind, dimension string }
 type ledgerFact struct {
 	id, on, reverses string
 	fields           map[string]json.RawMessage
@@ -191,6 +192,20 @@ func ledgerNumber(raw json.RawMessage) (*big.Rat, string, error) {
 		return new(big.Rat), "", nil
 	}
 	if raw[0] == '{' {
+		var probe struct {
+			Currency string `json:"currency"`
+			Unit     string `json:"unit"`
+		}
+		if err := json.Unmarshal(raw, &probe); err != nil {
+			return nil, "", fmt.Errorf("invalid composite amount")
+		}
+		if probe.Unit != "" && probe.Currency == "" {
+			q, _, base, empty, err := protocol.ParseSealedQuantityRat(raw, "")
+			if err != nil || empty {
+				return nil, "", fmt.Errorf("invalid quantity amount")
+			}
+			return base, "qty:" + q.Dimension + ":" + q.BaseUnit, nil
+		}
 		var m platform.Money
 		if err := json.Unmarshal(raw, &m); err != nil || m.Currency == "" {
 			return nil, "", fmt.Errorf("invalid money amount")
@@ -220,6 +235,25 @@ func addLedgerAmount(kind string, old, delta json.RawMessage) (json.RawMessage, 
 	if len(delta) == 0 || string(delta) == "null" {
 		return nil, fmt.Errorf("missing measure")
 	}
+	if kind == "quantity" {
+		dq, _, dBase, dEmpty, err := protocol.ParseSealedQuantityRat(delta, "")
+		if err != nil || dEmpty {
+			return nil, fmt.Errorf("invalid quantity measure")
+		}
+		sum := new(big.Rat).Set(dBase)
+		if len(old) > 0 && string(old) != "{}" {
+			oq, _, oBase, oEmpty, err := protocol.ParseSealedQuantityRat(old, dq.Dimension)
+			if err != nil || oEmpty || oq.Dimension != dq.Dimension || oq.BaseUnit != dq.BaseUnit {
+				return nil, fmt.Errorf("incompatible quantity units or dimensions")
+			}
+			sum.Add(oBase, dBase)
+		}
+		out, err := protocol.BaseUnitQuantity(dq.Dimension, dq.BaseUnit, sum)
+		if err != nil {
+			return nil, err
+		}
+		return ledgerJSON(out), nil
+	}
 	a, ac, err := ledgerNumber(old)
 	if err != nil {
 		return nil, err
@@ -227,6 +261,9 @@ func addLedgerAmount(kind string, old, delta json.RawMessage) (json.RawMessage, 
 	b, bc, err := ledgerNumber(delta)
 	if err != nil {
 		return nil, err
+	}
+	if strings.HasPrefix(ac, "qty:") || strings.HasPrefix(bc, "qty:") {
+		return nil, fmt.Errorf("unexpected quantity")
 	}
 	if kind == "money" {
 		if bc == "" || (ac != "" && ac != bc) {
@@ -281,6 +318,21 @@ func checkLedgerReversal(plan ledgerPlan, original, reversal ledgerFact) error {
 			}
 		}
 		for _, m := range b.measures {
+			if m.kind == "quantity" {
+				oq, oAmt, oBase, oEmpty, err := protocol.ParseSealedQuantityRat(original.fields[m.name], m.dimension)
+				if err != nil || oEmpty {
+					return fmt.Errorf("invalid original quantity %s", m.name)
+				}
+				rq, rAmt, rBase, rEmpty, err := protocol.ParseSealedQuantityRat(reversal.fields[m.name], m.dimension)
+				if err != nil || rEmpty {
+					return fmt.Errorf("invalid reversal quantity %s", m.name)
+				}
+				if oq.Dimension != rq.Dimension || oq.BaseUnit != rq.BaseUnit || oq.Unit != rq.Unit || oq.FactorNum != rq.FactorNum || oq.FactorDen != rq.FactorDen ||
+					new(big.Rat).Add(oAmt, rAmt).Sign() != 0 || new(big.Rat).Add(oBase, rBase).Sign() != 0 {
+					return fmt.Errorf("reversal measure %s is not the opposite fact", m.name)
+				}
+				continue
+			}
 			a, ac, err := ledgerNumber(original.fields[m.name])
 			if err != nil {
 				return err
@@ -298,6 +350,17 @@ func checkLedgerReversal(plan ledgerPlan, original, reversal ledgerFact) error {
 }
 
 func negateLedgerAmount(kind string, raw json.RawMessage) (json.RawMessage, error) {
+	if kind == "quantity" {
+		q, _, _, empty, err := protocol.ParseSealedQuantityRat(raw, "")
+		if err != nil || empty {
+			return nil, fmt.Errorf("invalid quantity measure")
+		}
+		neg, err := protocol.NegateSealedQuantity(q)
+		if err != nil {
+			return nil, err
+		}
+		return ledgerJSON(neg), nil
+	}
 	v, c, err := ledgerNumber(raw)
 	if err != nil {
 		return nil, err

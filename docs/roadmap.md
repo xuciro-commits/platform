@@ -19,11 +19,6 @@
 
 按依赖次序分波垂直交付；触及 `host/` 或 `platform/` 时在同一提交内下沉等价胶水代码，严守 `boundaries.json` 零例外、零行业词汇入核、`Lane` 持锁 ≤ 200 ms 与 `K1` 确定性重放。
 
-### W3 · L2 双单位守恒复式过账原语（`Double-Entry Posting`）
-
-- 事务过账升级：在 `services/actions` 既有 `txnPost` 与 `services/ontology` 静态检查上扩展多腿借贷／收发守恒定律、交易单位与基准核算单位双轨同步记账、会计／库存期间关账截止拦截及已消耗层不可变红字冲正。
-- 验收：新增不变量 `K79` 并通过 `node scripts/mutate-ledger.mjs` 变异检出，确保不平衡分录、跨期写入与非法冲正 100% 在决定阶段拦截且投影与重放一致。
-
 ### W4 · L3 异步隔离求解器与多对象批量提案审阅（`Solver → Batch Proposal`）
 
 - 后端隔离求解与大载荷外置：扩展 `services/functions` 隔离计算与 `proposal.go` 支持产出一组带目标对象期望修订号（`RevisionGuard`）的批量动作提案；超过 16 KiB 的提案载荷外置 `FileStore`，内存 `readImage` 仅保留 `fileRef`、SHA-256 与统计摘要，不在 `Lane` 内执行求解。

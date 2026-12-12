@@ -89,13 +89,13 @@ func CheckLedger(o Object, engine platform.RuleEngine) error {
 				return fmt.Errorf("ledger balance %s invalid key or measure %s", b.Name, name)
 			}
 			seen[name] = true
-			if slices.Contains(b.Measures, name) && !slices.Contains([]string{"integer", "decimal", "money"}, f.Type) {
+			if slices.Contains(b.Measures, name) && !slices.Contains([]string{"integer", "decimal", "money", "quantity"}, f.Type) {
 				return fmt.Errorf("ledger balance %s measure %s must be numeric", b.Name, name)
 			}
 			if slices.Contains(b.Keys, name) && !slices.Contains([]string{"text", "choice", "reference", "member", "date", "integer"}, f.Type) {
 				return fmt.Errorf("ledger balance %s key %s has unsupported type", b.Name, name)
 			}
-			refs[name] = platform.ExprType{Kind: platform.RuleFieldKind(f.Type), Object: f.Ref}
+			refs[name] = platform.ExprType{Kind: platform.RuleFieldKind(f.Type), Object: f.Ref, Dimension: f.Dimension}
 		}
 		for _, a := range b.Access {
 			if a.Create || a.Edit || a.Archive || (a.Read != "all" && a.Read != "none") {
@@ -127,7 +127,7 @@ func CheckLedger(o Object, engine platform.RuleEngine) error {
 		qf, qok := fields[d.Quantity]
 		af, aok := fields[d.Amount]
 		if d.Ledger == "" || d.Balance == "" || d.Origin == "" || d.Consumer == "" || !qok || !aok || !qf.Required || !af.Required ||
-			!slices.Contains([]string{"integer", "decimal"}, qf.Type) || !slices.Contains([]string{"integer", "decimal", "money"}, af.Type) {
+			!slices.Contains([]string{"integer", "decimal", "quantity"}, qf.Type) || !slices.Contains([]string{"integer", "decimal", "money"}, af.Type) {
 			return fmt.Errorf("ledger %s depletion requires target ledger, balance, origin, consumer and numeric quantity/amount fields", o.Type())
 		}
 		if d.When != nil && d.When.Kind != "boolean" {

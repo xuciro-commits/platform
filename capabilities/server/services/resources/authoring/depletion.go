@@ -81,7 +81,7 @@ func validateDepletionTarget(o ontology.Object, target platform.RecordTypeInfo) 
 	}
 	tqf, qok := target.Field(d.Quantity)
 	taf, aok := target.Field(d.Amount)
-	if !qok || !aok || tqf.Type != selfFields[d.Quantity].Type || taf.Type != selfFields[d.Amount].Type {
+	if !qok || !aok || tqf.Type != selfFields[d.Quantity].Type || tqf.Dimension != selfFields[d.Quantity].Dimension || taf.Type != selfFields[d.Amount].Type {
 		return fmt.Errorf("depletion measures %s and %s must match types on %s", d.Quantity, d.Amount, d.Ledger)
 	}
 	return nil
@@ -114,23 +114,45 @@ func depletionActive(c platform.Caller, o ontology.Object, lookup func(string) (
 	return res.Value.Status == "value" && string(res.Value.Data) == "true", nil
 }
 
-func decodeRat(raw json.RawMessage) (*big.Rat, string, bool) {
+type measureMeta struct {
+	currency  string
+	dimension string
+	baseUnit  string
+}
+
+func mergeMeasureMeta(dst, src measureMeta) measureMeta {
+	if dst.currency == "" {
+		dst.currency = src.currency
+	}
+	if dst.dimension == "" {
+		dst.dimension = src.dimension
+	}
+	if dst.baseUnit == "" {
+		dst.baseUnit = src.baseUnit
+	}
+	return dst
+}
+
+func decodeMeasureRat(raw json.RawMessage) (*big.Rat, measureMeta, bool) {
 	if len(raw) == 0 || string(raw) == "null" {
-		return new(big.Rat), "", true
+		return new(big.Rat), measureMeta{}, true
 	}
 	if raw[0] == '{' {
-		var m platform.Money
-		if json.Unmarshal(raw, &m) != nil {
-			return nil, "", false
+		if q, _, base, empty, err := ruleprotocol.ParseSealedQuantityRat(raw, ""); err == nil && !empty {
+			return base, measureMeta{dimension: q.Dimension, baseUnit: q.BaseUnit}, true
 		}
-		return new(big.Rat).SetInt64(m.Amount), m.Currency, true
+		var m platform.Money
+		if json.Unmarshal(raw, &m) != nil || m.Currency == "" {
+			return nil, measureMeta{}, false
+		}
+		return new(big.Rat).SetInt64(m.Amount), measureMeta{currency: m.Currency}, true
 	}
 	var n json.Number
 	if json.Unmarshal(raw, &n) != nil {
-		return nil, "", false
+		return nil, measureMeta{}, false
 	}
 	r, ok := new(big.Rat).SetString(string(n))
-	return r, "", ok
+	return r, measureMeta{}, ok
 }
 
 func roundRatScale(v *big.Rat, scale int) *big.Rat {
@@ -148,12 +170,15 @@ func roundRatScale(v *big.Rat, scale int) *big.Rat {
 	return new(big.Rat).Quo(new(big.Rat).SetInt(q), new(big.Rat).SetInt(factor))
 }
 
-func encodeRatValue(kind string, v *big.Rat, currency string) any {
+func encodeMeasureRat(kind string, v *big.Rat, meta measureMeta) (any, error) {
+	if kind == "quantity" {
+		return ruleprotocol.BaseUnitQuantity(meta.dimension, meta.baseUnit, v)
+	}
 	if kind == "integer" {
-		return v.Num().Int64()
+		return v.Num().Int64(), nil
 	}
 	if kind == "money" {
-		return platform.Money{Amount: v.Num().Int64(), Currency: currency}
+		return platform.Money{Amount: v.Num().Int64(), Currency: meta.currency}, nil
 	}
 	den := new(big.Int).Set(v.Denom())
 	two, five, one := big.NewInt(2), big.NewInt(5), big.NewInt(1)
@@ -170,7 +195,7 @@ func encodeRatValue(kind string, v *big.Rat, currency string) any {
 	if den.Cmp(one) != 0 || digits > 12 {
 		digits = 6
 	}
-	return json.Number(v.FloatString(digits))
+	return json.Number(v.FloatString(digits)), nil
 }
 
 func recordMap(v any) map[string]json.RawMessage {
@@ -180,13 +205,13 @@ func recordMap(v any) map[string]json.RawMessage {
 	return out
 }
 
-func (b *Build) planDepletion(c platform.Caller, o ontology.Object, values map[string]json.RawMessage, afterMainWrite bool) ([]depletionSlice, *big.Rat, string, bool, *platform.Error) {
+func (b *Build) planDepletion(c platform.Caller, o ontology.Object, values map[string]json.RawMessage, afterMainWrite bool) ([]depletionSlice, *big.Rat, measureMeta, measureMeta, bool, *platform.Error) {
 	d := o.Depletion
 	sliceEntity, ok1 := b.installed[d.Ledger]
 	balEntity, ok2 := b.installed[d.Ledger+"."+d.Balance]
 	selfEntity, ok3 := b.installed[o.Type()]
 	if !ok1 || !ok2 || !ok3 || sliceEntity.Ledger == nil {
-		return nil, nil, "", false, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "Depletion target ledger is unavailable")
+		return nil, nil, measureMeta{}, measureMeta{}, false, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "Depletion target ledger is unavailable")
 	}
 	var balSpec platform.LedgerBalance
 	for _, sb := range sliceEntity.Ledger.Balances {
@@ -213,28 +238,26 @@ func (b *Build) planDepletion(c platform.Caller, o ontology.Object, values map[s
 	reader := platform.ActingCaller(c, platform.Member{ID: "app:" + ID, Tenant: c.Tenant}, ID, true)
 	rows, _, err := reader.FindOf(reflect.TypeOf(balEntity.Model), platform.Query{Domain: domain})
 	if err != nil {
-		return nil, nil, "", false, err
+		return nil, nil, measureMeta{}, measureMeta{}, false, err
 	}
 	type openRow struct {
 		origin   string
 		originOn string
 		qty      *big.Rat
 		amt      *big.Rat
-		currency string
 	}
 	open := []openRow{}
 	sumSliceQty := new(big.Rat)
 	sumSliceAmt := new(big.Rat)
-	currency := ""
+	var qtyMeta, amtMeta measureMeta
 	for _, row := range rows {
 		rm := recordMap(row)
-		q, _, qok := decodeRat(rm[d.Quantity])
-		a, cur, aok := decodeRat(rm[d.Amount])
+		q, qm, qok := decodeMeasureRat(rm[d.Quantity])
+		a, am, aok := decodeMeasureRat(rm[d.Amount])
+		qtyMeta = mergeMeasureMeta(qtyMeta, qm)
+		amtMeta = mergeMeasureMeta(amtMeta, am)
 		if !qok || !aok || q.Sign() <= 0 {
 			continue
-		}
-		if cur != "" {
-			currency = cur
 		}
 		var origID string
 		_ = json.Unmarshal(rm[d.Origin], &origID)
@@ -244,7 +267,7 @@ func (b *Build) planDepletion(c platform.Caller, o ontology.Object, values map[s
 		}
 		sumSliceQty.Add(sumSliceQty, q)
 		sumSliceAmt.Add(sumSliceAmt, a)
-		open = append(open, openRow{origin: origID, originOn: origOn, qty: q, amt: a, currency: cur})
+		open = append(open, openRow{origin: origID, originOn: origOn, qty: q, amt: a})
 	}
 	slices.SortFunc(open, func(a, b openRow) int {
 		if a.originOn != b.originOn {
@@ -253,11 +276,10 @@ func (b *Build) planDepletion(c platform.Caller, o ontology.Object, values map[s
 		return strings.Compare(a.origin, b.origin)
 	})
 
-	qtyVal, _, _ := decodeRat(values[d.Quantity])
-	amtVal, curIn, _ := decodeRat(values[d.Amount])
-	if currency == "" {
-		currency = curIn
-	}
+	qtyVal, qmIn, _ := decodeMeasureRat(values[d.Quantity])
+	amtVal, amIn, _ := decodeMeasureRat(values[d.Amount])
+	qtyMeta = mergeMeasureMeta(qtyMeta, qmIn)
+	amtMeta = mergeMeasureMeta(amtMeta, amIn)
 	need := new(big.Rat).Neg(qtyVal)
 	totalAmt := new(big.Rat)
 	amtKind := "decimal"
@@ -277,11 +299,10 @@ func (b *Build) planDepletion(c platform.Caller, o ontology.Object, values map[s
 				mRows, _, mErr := reader.FindOf(reflect.TypeOf(mainBal.Model), platform.Query{Domain: domain})
 				if mErr == nil && len(mRows) == 1 {
 					mm := recordMap(mRows[0])
-					mq, _, _ := decodeRat(mm[d.Quantity])
-					ma, mcur, _ := decodeRat(mm[d.Amount])
-					if currency == "" {
-						currency = mcur
-					}
+					mq, mqm, _ := decodeMeasureRat(mm[d.Quantity])
+					ma, mam, _ := decodeMeasureRat(mm[d.Amount])
+					qtyMeta = mergeMeasureMeta(qtyMeta, mqm)
+					amtMeta = mergeMeasureMeta(amtMeta, mam)
 					if afterMainWrite {
 						mq.Sub(mq, qtyVal)
 						ma.Sub(ma, amtVal)
@@ -328,9 +349,9 @@ func (b *Build) planDepletion(c platform.Caller, o ontology.Object, values map[s
 		need.Sub(need, take)
 	}
 	if need.Sign() > 0 {
-		return nil, nil, currency, false, nil
+		return nil, nil, qtyMeta, amtMeta, false, nil
 	}
-	return planned, new(big.Rat).Neg(totalAmt), currency, true, nil
+	return planned, new(big.Rat).Neg(totalAmt), qtyMeta, amtMeta, true, nil
 }
 
 func (b *Build) computeDepletion(c platform.Caller, o ontology.Object, lookup func(string) (platform.RecordTypeInfo, bool), record, previous any, now time.Time) *platform.Error {
@@ -342,11 +363,11 @@ func (b *Build) computeDepletion(c platform.Caller, o ontology.Object, lookup fu
 		return err
 	}
 	vm := recordMap(record)
-	qty, _, ok := decodeRat(vm[o.Depletion.Quantity])
+	qty, _, ok := decodeMeasureRat(vm[o.Depletion.Quantity])
 	if !ok || qty.Sign() >= 0 {
 		return nil
 	}
-	_, negAmt, currency, sufficient, planErr := b.planDepletion(c, o, vm, false)
+	_, negAmt, _, amtMeta, sufficient, planErr := b.planDepletion(c, o, vm, false)
 	if planErr != nil || !sufficient {
 		return planErr
 	}
@@ -356,8 +377,12 @@ func (b *Build) computeDepletion(c platform.Caller, o ontology.Object, lookup fu
 			amtKind = f.Type
 		}
 	}
+	encoded, encErr := encodeMeasureRat(amtKind, negAmt, amtMeta)
+	if encErr != nil {
+		return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, encErr.Error())
+	}
 	target := reflect.ValueOf(record).Elem().FieldByName(ontology.GoName(o.Depletion.Amount))
-	if assignErr := assign(target, encodeRatValue(amtKind, negAmt, currency)); assignErr != nil {
+	if assignErr := assign(target, encoded); assignErr != nil {
 		return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, assignErr.Error())
 	}
 	return nil
@@ -386,7 +411,7 @@ func (b *Build) applyDepletionSlices(c platform.Caller, r *pb.ChangeRecord, o on
 		return platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "Depletion target ledger is unavailable")
 	}
 	vm := recordMap(after)
-	qty, _, _ := decodeRat(vm[d.Quantity])
+	qty, qtyMeta, _ := decodeMeasureRat(vm[d.Quantity])
 	var balSpec platform.LedgerBalance
 	for _, sb := range sliceEntity.Ledger.Balances {
 		if sb.Name == d.Balance {
@@ -419,28 +444,39 @@ func (b *Build) applyDepletionSlices(c platform.Caller, r *pb.ChangeRecord, o on
 		}
 	}
 	if qty.Sign() > 0 {
-		amt, cur, _ := decodeRat(vm[d.Amount])
+		amt, amtMeta, _ := decodeMeasureRat(vm[d.Amount])
 		payload := baseFields()
 		payload[d.Origin] = id
 		payload[d.Consumer] = id
-		payload[d.Quantity] = encodeRatValue(qtyKind, qty, "")
-		payload[d.Amount] = encodeRatValue(amtKind, amt, cur)
+		encQty, err1 := encodeMeasureRat(qtyKind, qty, qtyMeta)
+		encAmt, err2 := encodeMeasureRat(amtKind, amt, amtMeta)
+		if err1 != nil || err2 != nil {
+			return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Invalid depletion slice measure")
+		}
+		payload[d.Quantity] = encQty
+		payload[d.Amount] = encAmt
 		return b.authority.ApplyTxnRecord(c, r, sliceEntity, "create", id+"-1", platform.Raw(payload), now)
 	}
 	if qty.Sign() < 0 {
-		planned, _, cur, sufficient, planErr := b.planDepletion(c, o, vm, true)
+		planned, _, pQtyMeta, amtMeta, sufficient, planErr := b.planDepletion(c, o, vm, true)
 		if planErr != nil {
 			return planErr
 		}
 		if !sufficient {
 			return platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "Insufficient remaining slice balance")
 		}
+		qtyMeta = mergeMeasureMeta(qtyMeta, pQtyMeta)
 		for i, sl := range planned {
 			payload := baseFields()
 			payload[d.Origin] = sl.origin
 			payload[d.Consumer] = id
-			payload[d.Quantity] = encodeRatValue(qtyKind, new(big.Rat).Neg(sl.qty), "")
-			payload[d.Amount] = encodeRatValue(amtKind, new(big.Rat).Neg(sl.amt), cur)
+			encQty, err1 := encodeMeasureRat(qtyKind, new(big.Rat).Neg(sl.qty), qtyMeta)
+			encAmt, err2 := encodeMeasureRat(amtKind, new(big.Rat).Neg(sl.amt), amtMeta)
+			if err1 != nil || err2 != nil {
+				return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Invalid depletion slice measure")
+			}
+			payload[d.Quantity] = encQty
+			payload[d.Amount] = encAmt
 			if err := b.authority.ApplyTxnRecord(c, r, sliceEntity, "create", fmt.Sprintf("%s-%d", id, i+1), platform.Raw(payload), now); err != nil {
 				return err
 			}

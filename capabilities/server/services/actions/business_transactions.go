@@ -456,7 +456,7 @@ func (b *Runtime) transactAttempt(c platform.Caller, receipt *pb.ChangeRecord, t
 				continue
 			}
 			if step.Post != nil {
-				id, err := b.txnPost(c, receipt, step, scope, subject, facts, now, reserve)
+				id, err := b.txnPost(c, receipt, step, frame, scope, subject, facts, proposal, now, reserve)
 				if err != nil {
 					return err
 				}

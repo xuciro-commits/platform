@@ -136,8 +136,25 @@ func TxnResult(spec *platform.RuleReadSpec, step platform.TxnStep) {
 	if step.Kind == "sequence" {
 		spec.Inputs["step."+step.Name] = platform.ExprType{Kind: "text"}
 	}
-	if step.Kind == "create" || step.Kind == "post" {
+	if step.Kind == "create" || (step.Kind == "post" && step.Target.Type != "") {
 		spec.Inputs["step."+step.Name] = platform.ExprType{Kind: "reference", Object: step.Target.Type}
+	} else if step.Kind == "post" {
+		spec.Inputs["step."+step.Name] = platform.ExprType{Kind: "text"}
+	}
+	if step.Kind == "post" && step.Post != nil {
+		for i, leg := range step.Post.Legs {
+			legName := leg.Name
+			if legName == "" {
+				legName = strconv.Itoa(i + 1)
+			}
+			targetType := leg.Target
+			if targetType == "" {
+				targetType = step.Target.Type
+			}
+			if targetType != "" {
+				spec.Inputs["step."+step.Name+"."+legName] = platform.ExprType{Kind: "reference", Object: targetType}
+			}
+		}
 	}
 }
 

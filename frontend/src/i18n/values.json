@@ -1144,5 +1144,11 @@
   "{count} active": "{count} 项生效中",
   "{count} holders": "{count} 人持有",
   "{implementation} in {app}": "{app} 的{implementation}",
-  "{passed} of {total} security gates passed": "已通过 {passed} / {total} 道安全门禁"
+  "{passed} of {total} security gates passed": "已通过 {passed} / {total} 道安全门禁",
+  "Double-entry {direction} leg {leg} measure {measure} cannot be negative": "复式过账 {direction} 分录腿 {leg} 的度量 {measure} 不能为负数",
+  "Double-entry posting {step} mixes currencies ({c1} vs {c2}) on {measure}": "复式过账 {step} 在 {measure} 上混用了不同币种（{c1} 与 {c2}）",
+  "Double-entry posting {step} is unbalanced on {measure}: net {net} {unit}": "复式过账 {step} 在 {measure} 上不平衡：净差额 {net} {unit}",
+  "Double-entry posting {step} is unbalanced on {measure}: net {net} {currency}": "复式过账 {step} 在 {measure} 上不平衡：净差额 {net} {currency}",
+  "Double-entry posting {step} is unbalanced on {measure}: net {net}": "复式过账 {step} 在 {measure} 上不平衡：净差额 {net}",
+  "No active ledger postings to reverse": "没有可冲正的有效账本分录"
 }

@@ -300,8 +300,14 @@ func CheckTransactions(object Object, ctx TransactionContext, engines ...platfor
 						return fmt.Errorf("%s projection step cannot nest an iteration", where)
 					}
 					if step.Post != nil {
-						if err := reserve(platform.TxnRef{Type: step.Target.Type, ID: "post:" + string(platform.Raw(step.Post.Match))}, loop, step.When); err != nil {
-							return err
+						if len(step.Post.Legs) == 0 && step.Post.ReverseBy == "" {
+							if err := reserve(platform.TxnRef{Type: step.Target.Type, ID: "post:" + string(platform.Raw(step.Post.Match))}, loop, step.When); err != nil {
+								return err
+							}
+						} else if step.Post.ReverseBy != "" {
+							if err := reserve(platform.TxnRef{Type: step.Target.Type, ID: "reverseBy:" + step.Post.ReverseBy}, loop, step.When); err != nil {
+								return err
+							}
 						}
 					} else if step.Target.Type != "" {
 						if step.Kind != "effect" && step.Kind != "work" {
