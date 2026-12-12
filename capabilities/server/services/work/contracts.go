@@ -22,6 +22,7 @@ func messageBridgeConsumptions() []platform.Consumption {
 	return []platform.Consumption{
 		{Protocol: runtimeprotocol.PushDeliveryProtocol, Optional: true},
 		{Protocol: runtimeprotocol.MessagingBridgeProtocol, Optional: true},
+		{Protocol: runtimeprotocol.DocumentRenderProtocol, Optional: true},
 	}
 }
 

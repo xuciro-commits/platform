@@ -156,6 +156,17 @@ export async function closeWebChatSession(
   );
 }
 
+export function webChatAttachmentPath(
+  sessionId: string,
+  hash: string,
+  visitorToken: string,
+  tenant?: string,
+): string {
+  const params = new URLSearchParams({ token: visitorToken });
+  if (tenant) params.set("tenant", tenant);
+  return `/v1/webchat/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(hash)}?${params.toString()}`;
+}
+
 export function useWebChatStream(
   sessionId: string | null,
   visitorToken: string | null,

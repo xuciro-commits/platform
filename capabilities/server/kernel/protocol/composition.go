@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"platformserver/capability"
 	"platformserver/platform"
@@ -34,6 +35,9 @@ type OwnerBindings struct {
 type MediaFileHost interface {
 	platform.FileHost
 	platform.MediaFiles
+	DocumentRenderBound() bool
+	PrepareDocumentRender(c platform.Caller, target, title string, now time.Time) (DocumentRenderSnapshot, *platform.Error)
+	DeliverRenderedDocument(c platform.Caller, channel, body, target string, att MessageAttachment, now time.Time) *platform.Error
 }
 
 type OwnerAttacher interface {

@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -11,6 +12,10 @@ import (
 	"strings"
 	"time"
 )
+
+func ResolveTenantHint(r *http.Request, headerName, hint string) string {
+	return cmp.Or(strings.TrimSpace(hint), strings.TrimSpace(r.Header.Get(headerName)), strings.TrimSpace(r.URL.Query().Get("tenant")))
+}
 
 func ResolveOperator(entries []protocol.MessageMemberEntry, lookup func(string) (platform.Member, bool), tenantID string) platform.Member {
 	var fallback platform.Member
@@ -33,6 +38,13 @@ func ResolveOperator(entries []protocol.MessageMemberEntry, lookup func(string) 
 	return platform.Member{ID: "admin", Tenant: tenantID, Roles: map[string]string{"platform": "admin"}}
 }
 
+type TenantRuntimeHost interface {
+	protocol.ModelToolHost
+	Chat(platform.Member, platform.ChatRequest, time.Time, ...func(string)) (platform.ChatAnswer, *platform.Error, *platform.AIError)
+	DesignChat(platform.Member, platform.ChatRequest, time.Time, ...func(string)) (platform.ChatAnswer, *platform.Error, *platform.AIError)
+	ProviderModels(platform.Member, string, bool) ([]protocol.CatalogModel, *platform.Error, *platform.AIError)
+}
+
 type TenantRuntime struct {
 	TenantID       string
 	Gateway        gateway.Runtime
@@ -43,6 +55,54 @@ type TenantRuntime struct {
 	Chat           func(platform.ChatRequest, ...func(string)) (platform.ChatAnswer, *platform.Error, *platform.AIError)
 	DesignChat     func(platform.ChatRequest, ...func(string)) (platform.ChatAnswer, *platform.Error, *platform.AIError)
 	ProviderModels func(string, bool) ([]protocol.CatalogModel, *platform.Error, *platform.AIError)
+}
+
+func NewEngine(
+	tenantID string,
+	files platform.FileStore,
+	gw gateway.Runtime,
+	host protocol.ModelToolHost,
+	now func() time.Time,
+	say func(string) string,
+	display func(string) string,
+) Engine {
+	BindTenantFiles(tenantID, files)
+	return Engine{
+		Runtime:     gw,
+		Tools:       gateway.Tools{Host: host, Now: now},
+		Now:         now,
+		Say:         say,
+		DisplayName: display,
+	}
+}
+
+func NewTenantRuntime(
+	tenantID string,
+	host TenantRuntimeHost,
+	gw gateway.Runtime,
+	eng Engine,
+	m platform.Member,
+	now func() time.Time,
+	say func(string) string,
+	said func(*platform.Error) *platform.Error,
+) TenantRuntime {
+	return TenantRuntime{
+		TenantID: tenantID,
+		Gateway:  gw,
+		Tools:    gateway.Tools{Host: host, Now: now},
+		Engine:   eng,
+		Say:      say,
+		Said:     said,
+		Chat: func(req platform.ChatRequest, d ...func(string)) (platform.ChatAnswer, *platform.Error, *platform.AIError) {
+			return host.Chat(m, req, now(), d...)
+		},
+		DesignChat: func(req platform.ChatRequest, d ...func(string)) (platform.ChatAnswer, *platform.Error, *platform.AIError) {
+			return host.DesignChat(m, req, now(), d...)
+		},
+		ProviderModels: func(id string, ref bool) ([]protocol.CatalogModel, *platform.Error, *platform.AIError) {
+			return host.ProviderModels(m, id, ref)
+		},
+	}
 }
 
 type RuntimeRouteDeps struct {
@@ -151,6 +211,11 @@ func RegisterRuntimeRoutes(
 	public("GET /v1/webchat/sessions/{id}/events", "Subscribe to real-time webchat replies and human handoff updates", nil, nil, func(w http.ResponseWriter, r *http.Request) {
 		if tid, _, _, ok := deps.WebChat(w, r, ""); ok {
 			ServeWebChatStream(w, r, tid, r.PathValue("id"), deps.Now(), deps.ReplyErr)
+		}
+	})
+	public("GET /v1/webchat/sessions/{id}/attachments/{hash}", "Download an attachment shared in an authorized visitor webchat session", nil, nil, func(w http.ResponseWriter, r *http.Request) {
+		if tid, _, _, ok := deps.WebChat(w, r, ""); ok {
+			ServeWebChatAttachment(w, r, tid, r.PathValue("id"), r.PathValue("hash"), deps.ReplyErr)
 		}
 	})
 	public("POST /v1/webchat/sessions/{id}/messages", "Post a visitor message or human handoff request into a webchat session", WebChatMessageInput{}, WebChatSessionView{}, func(w http.ResponseWriter, r *http.Request) {

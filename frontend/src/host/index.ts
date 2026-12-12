@@ -16,10 +16,19 @@ export {
   saveStoredWebChat,
   startWebChatSession,
   useWebChatStream,
+  webChatAttachmentPath,
 } from "./webchat";
 export { useBlobState, useBlobUrl } from "./blob";
-export { type Read, changed as reread, readSnapshot, useRead, useReads } from "./read";
-export { HostRefusal, reasonOf, request, requestBlob, workspaceMemberAccounts } from "./request";
+export { type Read, changed as reread, readSnapshot, useDocumentRenderBound, useRead, useReads } from "./read";
+export {
+  HostRefusal,
+  createPdfBinaryDataFactory,
+  reasonOf,
+  request,
+  requestBlob,
+  requestStaticBytes,
+  workspaceMemberAccounts,
+} from "./request";
 export {
   type SavedAccount,
   type Session,
@@ -30,7 +39,7 @@ export {
   useAccounts,
   useSession,
 } from "./session";
-export { type BatchRow, send, sendBatch } from "./write";
+export { type BatchRow, renderRecordPdf, send, sendBatch } from "./write";
 export {
   createWorkspace,
   importWorkspace,

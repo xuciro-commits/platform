@@ -9,9 +9,10 @@ import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList"
 import { MoreMenu } from "@astryxdesign/core/MoreMenu";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Text } from "@astryxdesign/core/Text";
-import { ArrowTopRightOnSquareIcon, LockClosedIcon, RectangleGroupIcon } from "@heroicons/react/24/outline";
+import { useToast } from "@astryxdesign/core/Toast";
+import { ArrowTopRightOnSquareIcon, DocumentTextIcon, LockClosedIcon, RectangleGroupIcon } from "@heroicons/react/24/outline";
 import { useMemo, useState } from "react";
-import { type Api, reread, useRead } from "../host";
+import { type Api, reasonOf, renderRecordPdf, reread, useDocumentRenderBound, useRead } from "../host";
 import { t } from "../i18n";
 import { useRecordHref } from "../recordRoutes";
 import { CodeValue, StatusValue } from "../semantic";
@@ -27,6 +28,7 @@ export function ObjectCard({
   loading,
   entities,
   actions,
+  channelId,
   onPeek,
 }: {
   reference: string;
@@ -34,12 +36,15 @@ export function ObjectCard({
   loading?: boolean;
   entities: Api.EntityInfo[];
   actions: Api.Action[];
+  channelId?: string;
   onPeek?: (type: string, id: string, name?: string) => void;
 }) {
   const [rawType, rawId] = reference.split("/");
   const type = card?.type || rawType || "";
   const id = card?.id || rawId || "";
+  const toast = useToast();
   const recordHref = useRecordHref();
+  const docRenderBound = useDocumentRenderBound();
   const fallbackRead = useRead<Api.RecordView>(!loading && !card && type && id ? `/v1/records/${encodeURIComponent(type)}/${encodeURIComponent(id)}` : null);
   const resolved: ObjectCardItem | undefined = useMemo(() => {
     if (card) return card;
@@ -68,6 +73,7 @@ export function ObjectCard({
   const described = useMemo(() => (entity ? describe(entity, actions) : undefined), [entity, actions]);
   const act = useAct(described);
   const [failure, setFailure] = useState("");
+  const [sendingPdf, setSendingPdf] = useState(false);
 
   if (loading || (!resolved && fallbackRead.status === "loading")) {
     return (
@@ -119,6 +125,13 @@ export function ObjectCard({
     : [];
   const primarySteps = offeredSteps.filter((entry) => entry.verdict.allowed).slice(0, 2);
   const overflowSteps = offeredSteps.slice(primarySteps.length);
+  const canSendPdf =
+    Boolean(channelId) &&
+    docRenderBound &&
+    Boolean(type) &&
+    Boolean(id) &&
+    type !== "files.file" &&
+    actions.some((entry) => entry.schema === "files.file.render");
 
   const runStep = (entry: (typeof offeredSteps)[number]) => {
     setFailure("");
@@ -129,6 +142,20 @@ export function ObjectCard({
       }),
       prefill: entry.verdict.inputs as Record<string, unknown> | undefined,
     });
+  };
+
+  const handleSendPdf = async () => {
+    if (!channelId || !canSendPdf || sendingPdf) return;
+    setSendingPdf(true);
+    setFailure("");
+    try {
+      await renderRecordPdf({ target: `${type}/${id}`, channel: channelId });
+      toast({ body: t("Official PDF sent to conversation") });
+    } catch (problem) {
+      setFailure(reasonOf(problem));
+    } finally {
+      setSendingPdf(false);
+    }
   };
 
   return (
@@ -176,8 +203,19 @@ export function ObjectCard({
           </MetadataList>
         )}
 
-        {(primarySteps.length > 0 || overflowSteps.length > 0) && (
+        {(primarySteps.length > 0 || overflowSteps.length > 0 || canSendPdf) && (
           <HStack gap={1.5} vAlign="center" wrap="wrap">
+            {canSendPdf && (
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<Icon icon={DocumentTextIcon} size="sm" />}
+                label={t("Send official PDF")}
+                isLoading={sendingPdf}
+                isDisabled={act.busy || sendingPdf}
+                onClick={() => void handleSendPdf()}
+              />
+            )}
             {primarySteps.map((entry) => {
               const tone = described?.lifecycle?.states.find((s) => s.name === entry.step.transition.to[0])?.tone;
               const danger = isDangerAction(entry.step.action, tone);
@@ -187,7 +225,7 @@ export function ObjectCard({
                     size="sm"
                     variant={danger ? "destructive" : "secondary"}
                     label={t(entry.step.transition.title)}
-                    isDisabled={act.busy}
+                    isDisabled={act.busy || sendingPdf}
                     onClick={() => runStep(entry)}
                   />
                   {!entry.verdict.allowed && entry.verdict.reason && (
@@ -204,7 +242,7 @@ export function ObjectCard({
                   id: entry.step.action.schema,
                   label: t(entry.step.transition.title),
                   description: entry.verdict.allowed ? undefined : entry.verdict.reason,
-                  isDisabled: !entry.verdict.allowed || act.busy,
+                  isDisabled: !entry.verdict.allowed || act.busy || sendingPdf,
                   onClick: () => runStep(entry),
                 }))}
               />

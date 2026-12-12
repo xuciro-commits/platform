@@ -2563,6 +2563,7 @@ export type ExternalBridgeDelivery = {
   speaker: string;
   body: string;
   refs?: string[];
+  attachments?: MessageAttachment[];
   status: string;
   statusCode?: number;
   error?: string;
@@ -7167,6 +7168,7 @@ export type WebChatMessage = {
   speaker: string;
   body: string;
   refs?: string[];
+  attachments?: MessageAttachment[];
   at: string;
 };
 

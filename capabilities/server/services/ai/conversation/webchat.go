@@ -8,7 +8,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
+	"mime"
 	"net/http"
+	"net/url"
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
 	"platformserver/kernel/protocol"
 	"platformserver/platform"
@@ -40,12 +43,13 @@ type WebChatMessageInput struct {
 }
 
 type WebChatMessage struct {
-	ID      string    `json:"id"`
-	Role    string    `json:"role"`
-	Speaker string    `json:"speaker"`
-	Body    string    `json:"body"`
-	Refs    []string  `json:"refs,omitempty"`
-	At      time.Time `json:"at"`
+	ID          string                       `json:"id"`
+	Role        string                       `json:"role"`
+	Speaker     string                       `json:"speaker"`
+	Body        string                       `json:"body"`
+	Refs        []string                     `json:"refs,omitempty"`
+	Attachments []protocol.MessageAttachment `json:"attachments,omitempty"`
+	At          time.Time                    `json:"at"`
 }
 
 type WebChatSessionView struct {
@@ -233,6 +237,7 @@ func (r *webChatRoom) snapshot(includeToken bool) WebChatSessionView {
 	for i, m := range r.view.Messages {
 		mcp := m
 		mcp.Refs = slices.Clone(m.Refs)
+		mcp.Attachments = slices.Clone(m.Attachments)
 		cp.Messages[i] = mcp
 	}
 	return cp
@@ -269,7 +274,7 @@ func (r *webChatRoom) emitLocked(evt WebChatEvent) {
 
 func (h *WebChatHub) AppendMessage(sessionID string, msg WebChatMessage) {
 	room := h.findRoom(sessionID)
-	if room == nil || strings.TrimSpace(msg.Body) == "" {
+	if room == nil || (strings.TrimSpace(msg.Body) == "" && len(msg.Attachments) == 0) {
 		return
 	}
 	room.mu.Lock()
@@ -647,4 +652,53 @@ func ServeWebChatStream(
 			}
 		}
 	}
+}
+
+func ServeWebChatAttachment(
+	w http.ResponseWriter,
+	r *http.Request,
+	tenant, sessionID, hash string,
+	replyErr func(http.ResponseWriter, *platform.Error),
+) {
+	room := WebChatHubFor(tenant).getAuthorized(sessionID, extractVisitorToken(r, ""))
+	if room == nil {
+		replyErr(w, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "Session not found"})
+		return
+	}
+	cleanHash := strings.TrimSpace(hash)
+	snap := room.snapshot(false)
+	var matched *protocol.MessageAttachment
+	for i := range snap.Messages {
+		for j := range snap.Messages[i].Attachments {
+			att := &snap.Messages[i].Attachments[j]
+			if att.Hash == cleanHash || (att.ID == cleanHash && att.Hash != "") {
+				matched = att
+				break
+			}
+		}
+		if matched != nil {
+			break
+		}
+	}
+	if matched == nil || room.files == nil {
+		replyErr(w, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "Attachment not found"})
+		return
+	}
+	body, size, err := room.files.Get(r.Context(), tenant+"/"+matched.Hash)
+	if err != nil || body == nil {
+		replyErr(w, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "Attachment not found"})
+		return
+	}
+	defer body.Close()
+	kind := matched.Mime
+	if _, _, perr := mime.ParseMediaType(kind); perr != nil || kind == "" {
+		kind = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", kind)
+	w.Header().Set("Content-Length", fmt.Sprint(size))
+	w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(strings.ReplaceAll(matched.Name, "\"", "")))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+	_, _ = io.Copy(w, body)
 }

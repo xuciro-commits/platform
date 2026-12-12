@@ -404,7 +404,14 @@ export function LiveConversationCopilot({
                   </Card>
                 ))}
                 {allRefs.map((ref) => (
-                  <ObjectCard key={ref} reference={ref} entities={entities} actions={actions} onPeek={onPeekRecord} />
+                  <ObjectCard
+                    key={ref}
+                    reference={ref}
+                    entities={entities}
+                    actions={actions}
+                    channelId={isTextChannel ? sessionId : undefined}
+                    onPeek={onPeekRecord}
+                  />
                 ))}
               </VStack>
             )}

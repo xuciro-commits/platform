@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import type { Api } from "./contract";
 import { HostRefusal, invalidateRequests, request } from "./request";
 import { currentSession, type Session, useSession } from "./session";
 
@@ -30,6 +31,7 @@ const metaPaths = new Set([
   "/v1/declarations",
   "/v1/member-directory",
   "/v1/views",
+  "/v1/protocols",
 ]);
 
 function isMetaType(typ: string): boolean {
@@ -311,4 +313,9 @@ export function useReads<Answer>(paths: string[]): Read<Answer[]> {
     [allFresh, asked, generation, seen],
   );
   return shown ?? (read.key === key ? read.value : { status: "loading" });
+}
+
+export function useDocumentRenderBound(): boolean {
+  const protocols = useRead<Api.ProtocolInfo[]>("/v1/protocols");
+  return protocols.status === "ready" && protocols.data.some((entry) => entry.id === "document.render/1" && Boolean(entry.bound));
 }

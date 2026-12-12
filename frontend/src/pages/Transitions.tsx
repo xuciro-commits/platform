@@ -25,6 +25,8 @@ export type TransitionsProps = {
   publishProblem?: string;
   refreshing?: boolean;
   printHref?: string;
+  onRenderPdf?: () => void;
+  renderingPdf?: boolean;
   onFailure: (reason: string) => void;
 };
 
@@ -37,9 +39,9 @@ function Gated({ label, verdict, busy, danger, onClick }: { label: string; verdi
   );
 }
 
-export function Transitions({ described, id, values, revision, title, instances, allowed, contributed = [], publishProblem, refreshing, printHref, onFailure }: TransitionsProps) {
+export function Transitions({ described, id, values, revision, title, instances, allowed, contributed = [], publishProblem, refreshing, printHref, onRenderPdf, renderingPdf, onFailure }: TransitionsProps) {
   const act = useAct(described);
-  const busy = act.busy || Boolean(refreshing);
+  const busy = act.busy || Boolean(refreshing) || Boolean(renderingPdf);
   const lifecycle = described.lifecycle;
   const current = lifecycle ? String(values[lifecycle.field] ?? "") : "";
   const verdicts = new Map(allowed?.map((entry) => [entry.schema, entry]));
@@ -108,6 +110,7 @@ export function Transitions({ described, id, values, revision, title, instances,
       isDisabled: !entry.verdict.allowed || busy,
       onClick: () => runContributed(entry),
     })),
+    ...(onRenderPdf ? [{ id: "record.renderPdf", label: t("Generate official PDF"), description: undefined, isDisabled: busy, onClick: onRenderPdf }] : []),
     ...(printHref ? [{ id: "record.print", label: t("Print"), description: undefined, isDisabled: false, onClick: () => void navigate(printHref) }] : []),
   ];
 

@@ -6,9 +6,11 @@ import { Markdown } from "@astryxdesign/core/Markdown";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { radiusVars } from "@astryxdesign/core/theme/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
+import adobeGb1Ucs2Url from "pdfjs-dist/cmaps/Adobe-GB1-UCS2.bcmap?url";
+import uniGbUtf16HUrl from "pdfjs-dist/cmaps/UniGB-UTF16-H.bcmap?url";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { reasonOf, requestBlob } from "../host";
+import { createPdfBinaryDataFactory, reasonOf, requestBlob } from "../host";
 import { t } from "../i18n";
 
 export type Media = { path: string; name: string; contentType?: string };
@@ -189,6 +191,13 @@ function Reader({ media, onClose, children }: { media: Media; onClose: () => voi
   );
 }
 
+const bundledCmaps: Record<string, string> = {
+  "Adobe-GB1-UCS2.bcmap": adobeGb1Ucs2Url,
+  "UniGB-UTF16-H.bcmap": uniGbUtf16HUrl,
+};
+
+const BundledPdfBinaryDataFactory = createPdfBinaryDataFactory(bundledCmaps);
+
 function PdfContent({ media, blob }: { media: Media; blob: Blob }) {
   const pages = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<{ loading: boolean; failure: string }>({ loading: true, failure: "" });
@@ -204,6 +213,11 @@ function PdfContent({ media, blob }: { media: Media; blob: Blob }) {
           : new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).href;
       const loading = pdfjs.getDocument({
         data: new Uint8Array(await blob.arrayBuffer()),
+        cMapUrl: "bundled://cmaps/",
+        cMapPacked: true,
+        useWorkerFetch: false,
+        useSystemFonts: true,
+        BinaryDataFactory: BundledPdfBinaryDataFactory,
         enableXfa: false,
         disableFontFace: true,
         disableAutoFetch: true,

@@ -115,3 +115,42 @@ export async function sendBatch(action: Api.Action, rows: BatchRow[], payload: R
   }
   return results;
 }
+
+export async function renderRecordPdf(input: {
+  target: string;
+  fileId?: string;
+  title?: string;
+  channel?: string;
+  body?: string;
+}): Promise<{ fileId: string; changeId: string; revision: number }> {
+  const session = currentSession();
+  requireSession(session);
+  const fileId = input.fileId || `PDF-${crypto.randomUUID().slice(0, 12).toUpperCase()}`;
+  const key = `doc-render:${crypto.randomUUID()}`;
+  const payload: Record<string, unknown> = { target: input.target };
+  if (input.title) payload.title = input.title;
+  if (input.channel) payload.channel = input.channel;
+  if (input.body) payload.body = input.body;
+  const answer = await request<Accepted>(
+    `/v1/protocols/document.render/1/render/${encodeURIComponent(fileId)}`,
+    {
+      headers: { "Idempotency-Key": key },
+      body: payload,
+    },
+  );
+  requireSession(session);
+  if (!answer.record) throw refusal(200, answer);
+  const scopes = ["owner:files"];
+  const [targetType] = input.target.split("/");
+  const types = ["files.file", ...(targetType ? [targetType] : [])];
+  if (input.channel) {
+    scopes.push("messages", "owner:work", `channel:${input.channel}`);
+    types.push("work.message", "work.channel");
+  }
+  changedScopes(types, scopes);
+  return {
+    fileId: answer.record.submission?.target?.id || fileId,
+    changeId: answer.record.changeId,
+    revision: answer.record.revision,
+  };
+}

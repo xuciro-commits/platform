@@ -268,6 +268,7 @@ K74DurableWebChatRecoveryKnowledgeSearchAndCRMTimelineArchive|知识库按权限
 K75ExternalIMBridgesWeComFeishuDingTalkUnifiedRuntimeAndArchive|企业微信飞书钉钉外部IM回调验签幂等入站、零秒客户备料、坐席回复双向出站推送、重启恢复及结案纪要回写客户时间线
 OmnichannelOperationsMetricsAndColdRestartInventory|全渠道接起耗时过滤预置欢迎语、AI独立解决率与人工接管率聚合、冷重启文件盘点及按成员权限裁剪引用
 K76OmnichannelConversationOperationsMetricsAndRBACScope|全渠道客服与语音运营看板跨重启指标聚合、待接管优先队列、结案纪要溯源与成员频道及对象权限隔离
+K77DocumentRenderManagedPDFRedactionArchiveAndChannelSend|受管单据PDF渲染契约未绑定降级、异构角色字段权限裁剪零泄露、跨页明细表头重复汇总、文件归档与全渠道会话一键直发及重放一致
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };

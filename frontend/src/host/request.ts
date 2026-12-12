@@ -86,10 +86,45 @@ export async function request<Answer>(path: string, options: Options = {}): Prom
 }
 
 export async function requestBlob(path: string, signal?: AbortSignal) {
+  if (path.startsWith("/v1/webchat/sessions/")) {
+    const response = await fetch(path, { signal, cache: "no-store" });
+    if (response.ok) return response.blob();
+    throw refusal(response.status, await response.json().catch(() => null));
+  }
   const session = currentSession();
   const blob = await (await respond(path, { signal, cache: "no-store" }, session)).blob();
   requireSession(session);
   return blob;
+}
+
+const staticBytesCache = new Map<string, Promise<Uint8Array>>();
+
+export function requestStaticBytes(assetUrl: string): Promise<Uint8Array> {
+  let pending = staticBytesCache.get(assetUrl);
+  if (!pending) {
+    pending = fetch(assetUrl)
+      .then(async (response) => {
+        if (!response.ok) throw new Error(t("This file could not be shown"));
+        return new Uint8Array(await response.arrayBuffer());
+      })
+      .catch((problem) => {
+        staticBytesCache.delete(assetUrl);
+        throw problem;
+      });
+    staticBytesCache.set(assetUrl, pending);
+  }
+  return pending.then((bytes) => bytes.slice());
+}
+
+export function createPdfBinaryDataFactory(cmaps: Record<string, string>) {
+  return class {
+    async fetch({ kind, filename }: { kind: string; filename: string }): Promise<Uint8Array> {
+      if (kind === "cMapUrl" && cmaps[filename]) {
+        return requestStaticBytes(cmaps[filename]);
+      }
+      throw new Error(`${kind}/${filename}`);
+    }
+  };
 }
 
 export function reasonOf(problem: unknown) {

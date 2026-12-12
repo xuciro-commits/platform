@@ -525,6 +525,18 @@ test.describe("messages · stage 10 & P10.1 enterprise communication gate", () =
 
       const copilotPane = page.getByRole("complementary", { name: "Live copilot" });
       await expect(copilotPane).toBeVisible();
+      await expect(copilotPane.getByRole("button", { name: "Send official PDF" }).first()).toBeVisible();
+      await copilotPane.getByRole("button", { name: "Send official PDF" }).first().click();
+      await expect(page.getByText("Official PDF sent to conversation").first()).toBeVisible();
+
+      const visitorPdfBtn = visitorPage.getByRole("button", { name: /\.pdf \(/ }).first();
+      await expect(visitorPdfBtn).toBeVisible();
+      await visitorPdfBtn.click();
+      const visitorPdfCanvas = visitorPage.getByRole("dialog").locator("canvas[aria-label='Page 1']");
+      await expect(visitorPdfCanvas).toBeVisible();
+      await expect.poll(async () => visitorPdfCanvas.evaluate((el: HTMLCanvasElement) => el.width)).toBeGreaterThan(0);
+      await visitorPage.keyboard.press("Escape");
+
       await copilotPane.getByRole("button", { name: "Close & archive", exact: true }).click();
       await expect(copilotPane.getByText("Session archived to CRM timeline")).toBeVisible();
       await expect(visitorPage.getByText("AI service summary")).toBeVisible();
@@ -538,6 +550,18 @@ test.describe("messages · stage 10 & P10.1 enterprise communication gate", () =
     await filterBox.fill("北风工具");
     await expect(page.getByText("Human assisted").first()).toBeVisible();
     await expect(page.getByRole("link", { name: "Customer · 北风工具" }).first()).toBeVisible();
+
+    await page.goto("/ontology/objects/sales.customer/CUS-001");
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Generate official PDF", exact: true }).click();
+    await expect(page.getByText("Official PDF archived to record files").first()).toBeVisible();
+    const recordPdfCanvas = page.getByRole("dialog").locator("canvas[aria-label='Page 1']");
+    await expect(recordPdfCanvas).toBeVisible();
+    await expect.poll(async () => recordPdfCanvas.evaluate((el: HTMLCanvasElement) => el.width)).toBeGreaterThan(0);
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("tab", { name: "Files", exact: true }).click();
+    await expect(page.getByText(/北风工具-CUS-001\.pdf/).first()).toBeVisible();
 
     await page.goto("/ontology/objects/sales.customer/CUS-001/activity");
     await expect(page.getByText("AI conversation summary").first()).toBeVisible();

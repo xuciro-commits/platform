@@ -1,26 +1,23 @@
 package host
 
 import (
-	"cmp"
 	"net/http"
 	"platformserver/kernel/protocol"
 	transport "platformserver/kernel/transport"
 	"platformserver/platform"
 	"platformserver/services/ai/conversation"
 	"platformserver/services/ai/gateway"
-	"strings"
 	"time"
 )
 
 func (t *Tenant) conversationEngine(now func() time.Time, m platform.Member, r *http.Request) conversation.Engine {
-	conversation.BindTenantFiles(t.ID, t.files())
-	return conversation.Engine{Runtime: t.gatewayRuntime(), Tools: gateway.Tools{Host: t, Now: now}, Now: now,
-		Say: func(k string) string {
+	return conversation.NewEngine(t.ID, t.files(), t.gatewayRuntime(), t, now,
+		func(k string) string {
 			return t.i18n.Say(readOnly(t, func(t *Tenant) string { return t.Language(m, r) }), k)
 		},
-		DisplayName: func(id string) string {
+		func(id string) string {
 			return readOnly(t, func(t *Tenant) string { return t.IdentityProfile.MemberDisplayName(id) })
-		}}
+		})
 }
 
 func (h *Host) routesAI(rt *routes) {
@@ -54,23 +51,12 @@ func (h *Host) routesAI(rt *routes) {
 	}))
 	conversation.RegisterRuntimeRoutes(func(p, s string, b, a any, q [][2]string, fn func(http.ResponseWriter, *http.Request, platform.Member, conversation.TenantRuntime)) {
 		rt.handle(transport.Route{Pattern: p, Summary: s, Body: b, Answer: a, Query: transport.Params(q)}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
-			fn(w, r, m, conversation.TenantRuntime{
-				TenantID: t.ID, Gateway: t.gatewayRuntime(), Tools: gateway.Tools{Host: t, Now: h.Now}, Engine: t.conversationEngine(h.Now, m, r), Say: say(t, m, r), Said: said(t, m, r),
-				Chat: func(req platform.ChatRequest, d ...func(string)) (platform.ChatAnswer, *platform.Error, *platform.AIError) {
-					return t.Chat(m, req, h.Now(), d...)
-				},
-				DesignChat: func(req platform.ChatRequest, d ...func(string)) (platform.ChatAnswer, *platform.Error, *platform.AIError) {
-					return t.DesignChat(m, req, h.Now(), d...)
-				},
-				ProviderModels: func(id string, ref bool) ([]protocol.CatalogModel, *platform.Error, *platform.AIError) {
-					return t.ProviderModels(m, id, ref)
-				},
-			})
+			fn(w, r, m, conversation.NewTenantRuntime(t.ID, t, t.gatewayRuntime(), t.conversationEngine(h.Now, m, r), m, h.Now, say(t, m, r), said(t, m, r)))
 		})
 	}, func(p, s string, b, a any, fn http.HandlerFunc) {
 		rt.public(transport.Route{Pattern: p, Summary: s, Body: b, Answer: a}, fn)
 	}, conversation.RuntimeRouteDeps{MaxBytes: chatMaxBytes, Now: h.Now, ReplyErr: func(w http.ResponseWriter, e *platform.Error) { Reply(w, nil, e) }, WriteJSON: WriteJSON, WebChat: func(w http.ResponseWriter, r *http.Request, hint string) (string, platform.Member, conversation.Engine, bool) {
-		tid := cmp.Or(strings.TrimSpace(hint), strings.TrimSpace(r.Header.Get(TenantHeader)), strings.TrimSpace(r.URL.Query().Get("tenant")))
+		tid := conversation.ResolveTenantHint(r, TenantHeader, hint)
 		t := h.tenantByID(tid)
 		if t == nil && tid == "" && len(h.currentTenants()) > 0 {
 			t = h.currentTenants()[0]

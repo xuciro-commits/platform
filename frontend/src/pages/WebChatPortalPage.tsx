@@ -27,10 +27,12 @@ import {
   startWebChatSession,
   useSession,
   useWebChatStream,
+  webChatAttachmentPath,
 } from "../host";
 import { t } from "../i18n";
 import { navigate, useSearch } from "../router";
 import { TemporalValue } from "../semantic";
+import { AttachmentGallery } from "./AttachmentGallery";
 
 export function WebChatPortalPage() {
   const workspaceSession = useSession();
@@ -331,6 +333,20 @@ export function WebChatPortalPage() {
                 <ChatMessageList>
                   {(activeSession?.messages ?? []).map((msg) => {
                     const isVisitor = msg.role === "customer";
+                    const msgAttachments = (msg.attachments ?? [])
+                      .filter((att) => Boolean(att.hash))
+                      .map((att, idx) => ({
+                        id: att.id || att.hash || `${msg.id}-${idx}`,
+                        path: webChatAttachmentPath(
+                          creds.sessionId,
+                          att.hash!,
+                          creds.visitorToken,
+                          creds.tenant || tenantParam || undefined,
+                        ),
+                        name: att.name,
+                        contentType: att.mime,
+                        size: att.size,
+                      }));
                     return (
                       <ChatMessage key={msg.id} sender={isVisitor ? "user" : "assistant"}>
                         <VStack gap={1}>
@@ -344,7 +360,12 @@ export function WebChatPortalPage() {
                             <ChatMessageBubble>{msg.body}</ChatMessageBubble>
                           ) : (
                             <Card padding={3}>
-                              <Markdown density="compact">{msg.body}</Markdown>
+                              <VStack gap={2}>
+                                {msg.body && <Markdown density="compact">{msg.body}</Markdown>}
+                                {msgAttachments.length > 0 && (
+                                  <AttachmentGallery items={msgAttachments} scale="md" onFailure={setFailure} />
+                                )}
+                              </VStack>
                             </Card>
                           )}
                         </VStack>

@@ -244,28 +244,107 @@ func (e Engine) ObserveMessageSubmission(tenantID string, m platform.Member, sub
 	now := e.now()
 
 	switch schema {
+	case protocol.SchemaFileRender:
+		var rp struct {
+			Target  string `json:"target"`
+			Channel string `json:"channel"`
+			Body    string `json:"body"`
+		}
+		if json.Unmarshal(sub.GetPayload(), &rp) != nil {
+			return
+		}
+		chID := strings.TrimSpace(rp.Channel)
+		if chID == "" || !isExternalCustomerChannel(chID) || e.Tools.Host == nil {
+			return
+		}
+		domain, _ := json.Marshal([][]any{{"id", "=", msgID}})
+		raw, qErr := e.Tools.Host.QueryModelObjects(m, protocol.ModelObjectQuery{
+			Set:   (platform.Query{Domain: domain}).ObjectSet(platform.FileType, nil),
+			Limit: 1,
+		}, now)
+		if qErr != nil || len(raw) == 0 {
+			return
+		}
+		var page struct {
+			Records []struct {
+				ID          string `json:"id"`
+				Name        string `json:"name"`
+				Hash        string `json:"hash"`
+				ContentType string `json:"contentType"`
+				Size        int    `json:"size"`
+			} `json:"records"`
+		}
+		if json.Unmarshal(raw, &page) != nil || len(page.Records) == 0 || page.Records[0].Hash == "" {
+			return
+		}
+		rec := page.Records[0]
+		atts := []protocol.MessageAttachment{{
+			ID:   rec.ID,
+			Hash: rec.Hash,
+			Name: rec.Name,
+			Mime: cmp.Or(rec.ContentType, "application/pdf"),
+			Size: rec.Size,
+		}}
+		refs := []string{}
+		if cleanTarget := strings.TrimSpace(rp.Target); cleanTarget != "" {
+			refs = []string{cleanTarget}
+		}
+		speaker := e.memberName(m.ID)
+		body := strings.TrimSpace(rp.Body)
+		s := HubFor(tenantID).GetOrCreate(chID, now)
+		if !s.RememberIngested("pdf:" + msgID) {
+			return
+		}
+		s.AutoTakeoverFromHandoff(m.ID, speaker, now)
+		kind, _ := inferChannelBinding(chID)
+		if strings.HasPrefix(chID, "WEB-") {
+			WebChatHubFor(tenantID).SyncControl(chID, s.Controller(), speaker, now)
+			WebChatHubFor(tenantID).AppendMessage(chID, WebChatMessage{
+				ID:          "MSG-PDF-" + msgID,
+				Role:        "human",
+				Speaker:     speaker,
+				Body:        body,
+				Refs:        refs,
+				Attachments: atts,
+				At:          now,
+			})
+		} else {
+			ExternalBridgeHubFor(tenantID).DeliverOutbound(context.Background(), chID, "human", speaker, body, refs, now, atts)
+		}
+		utterText := cmp.Or(body, "已发送单据 PDF："+rec.Name)
+		s.AppendUtterance(ConversationInput{
+			ChannelKind: kind,
+			ChannelID:   chID,
+			HumanMember: m.ID,
+			Role:        "human",
+			Speaker:     speaker,
+			Text:        utterText,
+			SeedRefs:    refs,
+		}, true, now)
+
 	case protocol.SchemaMessagePost:
 		if protocol.ReadAICaller(m) != nil || m.ID == "assistant" || strings.HasPrefix(m.ID, "app:") || strings.HasPrefix(m.ID, "agent:") {
 			return
 		}
 		var p struct {
-			Channel       string   `json:"channel"`
-			Body          string   `json:"body"`
-			Kind          string   `json:"kind"`
-			ThreadRoot    string   `json:"threadRoot"`
-			Refs          []string `json:"refs"`
-			Mentions      []string `json:"mentions"`
-			ClientBatchID string   `json:"clientBatchId"`
+			Channel       string                       `json:"channel"`
+			Body          string                       `json:"body"`
+			Kind          string                       `json:"kind"`
+			ThreadRoot    string                       `json:"threadRoot"`
+			Refs          []string                     `json:"refs"`
+			Mentions      []string                     `json:"mentions"`
+			Attachments   []protocol.MessageAttachment `json:"attachments"`
+			ClientBatchID string                       `json:"clientBatchId"`
 		}
 		if json.Unmarshal(sub.GetPayload(), &p) != nil {
 			return
 		}
 		chID := strings.TrimSpace(p.Channel)
 		body := strings.TrimSpace(p.Body)
-		if chID == "" || strings.HasPrefix(chID, "SELF-") || body == "" || (p.Kind != "" && p.Kind != "text") {
+		if chID == "" || strings.HasPrefix(chID, "SELF-") || (body == "" && len(p.Attachments) == 0) || (p.Kind != "" && p.Kind != "text") {
 			return
 		}
-		if strings.HasPrefix(p.ClientBatchID, "conv:") || strings.HasPrefix(p.ClientBatchID, "assistant:") || strings.HasPrefix(p.ClientBatchID, "ext:") {
+		if strings.HasPrefix(p.ClientBatchID, "conv:") || strings.HasPrefix(p.ClientBatchID, "assistant:") || strings.HasPrefix(p.ClientBatchID, "ext:") || strings.HasPrefix(p.ClientBatchID, "docpdf:") {
 			return
 		}
 		speaker := e.memberName(m.ID)
@@ -284,15 +363,20 @@ func (e Engine) ObserveMessageSubmission(tenantID string, m platform.Member, sub
 			if strings.HasPrefix(chID, "WEB-") {
 				WebChatHubFor(tenantID).SyncControl(chID, s.Controller(), speaker, now)
 				WebChatHubFor(tenantID).AppendMessage(chID, WebChatMessage{
-					ID:      msgID,
-					Role:    "human",
-					Speaker: speaker,
-					Body:    body,
-					Refs:    slices.Clone(p.Refs),
-					At:      now,
+					ID:          msgID,
+					Role:        "human",
+					Speaker:     speaker,
+					Body:        body,
+					Refs:        slices.Clone(p.Refs),
+					Attachments: slices.Clone(p.Attachments),
+					At:          now,
 				})
 			} else {
-				ExternalBridgeHubFor(tenantID).DeliverOutbound(context.Background(), chID, "human", speaker, body, slices.Clone(p.Refs), now)
+				ExternalBridgeHubFor(tenantID).DeliverOutbound(context.Background(), chID, "human", speaker, body, slices.Clone(p.Refs), now, p.Attachments)
+			}
+			utterText := body
+			if utterText == "" && len(p.Attachments) > 0 {
+				utterText = "已发送附件：" + p.Attachments[0].Name
 			}
 			u := s.AppendUtterance(ConversationInput{
 				ChannelKind: kind,
@@ -300,10 +384,10 @@ func (e Engine) ObserveMessageSubmission(tenantID string, m platform.Member, sub
 				HumanMember: m.ID,
 				Role:        "human",
 				Speaker:     speaker,
-				Text:        body,
+				Text:        utterText,
 				SeedRefs:    p.Refs,
 			}, true, now)
-			if !isTrivialBackchannel(u.Text) {
+			if !isTrivialBackchannel(u.Text) && body != "" {
 				live := e.withLiveElapsed(now)
 				go live.evaluateL1AndDispatchOpts(m, s, u, replyOptions{allowSpeak: false})
 			}

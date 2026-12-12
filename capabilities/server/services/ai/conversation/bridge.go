@@ -75,18 +75,19 @@ type ExternalBridgeRoom struct {
 }
 
 type ExternalBridgeDelivery struct {
-	ID             string    `json:"id"`
-	Provider       string    `json:"provider"`
-	ChannelID      string    `json:"channelId"`
-	ExternalRoomID string    `json:"externalRoomId,omitempty"`
-	Role           string    `json:"role"`
-	Speaker        string    `json:"speaker"`
-	Body           string    `json:"body"`
-	Refs           []string  `json:"refs,omitempty"`
-	Status         string    `json:"status"`
-	StatusCode     int       `json:"statusCode,omitempty"`
-	Error          string    `json:"error,omitempty"`
-	At             time.Time `json:"at"`
+	ID             string                       `json:"id"`
+	Provider       string                       `json:"provider"`
+	ChannelID      string                       `json:"channelId"`
+	ExternalRoomID string                       `json:"externalRoomId,omitempty"`
+	Role           string                       `json:"role"`
+	Speaker        string                       `json:"speaker"`
+	Body           string                       `json:"body"`
+	Refs           []string                     `json:"refs,omitempty"`
+	Attachments    []protocol.MessageAttachment `json:"attachments,omitempty"`
+	Status         string                       `json:"status"`
+	StatusCode     int                          `json:"statusCode,omitempty"`
+	Error          string                       `json:"error,omitempty"`
+	At             time.Time                    `json:"at"`
 }
 
 type ExternalBridgeOverview struct {
@@ -364,6 +365,7 @@ func (h *ExternalBridgeHub) Overview() ExternalBridgeOverview {
 	for i := len(h.deliveries) - 1; i >= 0; i-- {
 		d := h.deliveries[i]
 		d.Refs = slices.Clone(d.Refs)
+		d.Attachments = slices.Clone(d.Attachments)
 		deliveries = append(deliveries, d)
 	}
 	h.mu.Unlock()
@@ -523,12 +525,25 @@ func (h *ExternalBridgeHub) markRoomInitialized(chID string) bool {
 	return true
 }
 
-func formatProviderOutboundBody(provider, speaker, role, body string, refs []string, room ExternalBridgeRoom) []byte {
+func formatProviderOutboundBody(provider, speaker, role, body string, refs []string, attachments []protocol.MessageAttachment, room ExternalBridgeRoom) []byte {
 	prefix := ""
 	if role == "human" && strings.TrimSpace(speaker) != "" {
 		prefix = fmt.Sprintf("【客服专员 · %s】\n", strings.TrimSpace(speaker))
 	}
-	fullText := prefix + strings.TrimSpace(body)
+	var attLines []string
+	for _, att := range attachments {
+		if strings.TrimSpace(att.Name) != "" {
+			attLines = append(attLines, fmt.Sprintf("📎 %s", strings.TrimSpace(att.Name)))
+		}
+	}
+	coreText := strings.TrimSpace(body)
+	if len(attLines) > 0 {
+		if coreText != "" {
+			coreText += "\n"
+		}
+		coreText += strings.Join(attLines, "\n")
+	}
+	fullText := prefix + coreText
 	var payload any
 	switch provider {
 	case BridgeWeCom:
@@ -564,6 +579,7 @@ func formatProviderOutboundBody(provider, speaker, role, body string, refs []str
 			"speaker":        speaker,
 			"body":           strings.TrimSpace(body),
 			"refs":           refs,
+			"attachments":    attachments,
 		}
 	}
 	raw, _ := json.Marshal(payload)
@@ -583,9 +599,13 @@ func guardedBridgeHTTPClient() *http.Client {
 	}
 }
 
-func (h *ExternalBridgeHub) DeliverOutbound(ctx context.Context, channelID, role, speaker, body string, refs []string, now time.Time) {
+func (h *ExternalBridgeHub) DeliverOutbound(ctx context.Context, channelID, role, speaker, body string, refs []string, now time.Time, atts ...[]protocol.MessageAttachment) {
+	var attachments []protocol.MessageAttachment
+	if len(atts) > 0 {
+		attachments = slices.Clone(atts[0])
+	}
 	cleanBody := strings.TrimSpace(body)
-	if cleanBody == "" || !strings.HasPrefix(channelID, "EXT-") {
+	if (cleanBody == "" && len(attachments) == 0) || !strings.HasPrefix(channelID, "EXT-") {
 		return
 	}
 	provider, _ := inferChannelBinding(channelID)
@@ -608,12 +628,13 @@ func (h *ExternalBridgeHub) DeliverOutbound(ctx context.Context, channelID, role
 		Speaker:        speaker,
 		Body:           cleanBody,
 		Refs:           slices.Clone(refs),
+		Attachments:    attachments,
 		Status:         "recorded",
 		At:             now,
 	}
 
 	if targetURL != "" {
-		rawPayload := formatProviderOutboundBody(provider, speaker, role, cleanBody, refs, room)
+		rawPayload := formatProviderOutboundBody(provider, speaker, role, cleanBody, refs, attachments, room)
 		reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		httpReq, err := http.NewRequestWithContext(reqCtx, http.MethodPost, targetURL, bytes.NewReader(rawPayload))
 		if err != nil {

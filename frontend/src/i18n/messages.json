@@ -358,5 +358,9 @@
   "Clear channel filter": "查看全渠道",
   "{failed} delivery failures": "{failed} 次推送失败",
   "Omnichannel operations could not be loaded": "无法加载全渠道服务运营看板",
-  "External messages": "外部消息"
+  "External messages": "外部消息",
+  "Generate official PDF": "生成正式 PDF",
+  "Official PDF archived to record files": "正式 PDF 已生成并归档至记录文件",
+  "Send official PDF": "发送正式 PDF",
+  "Official PDF sent to conversation": "正式 PDF 已发送至当前会话"
 }

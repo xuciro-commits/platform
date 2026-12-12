@@ -456,6 +456,7 @@ export function MessageRow({
                   loading={cardsLoading}
                   entities={entities}
                   actions={actions}
+                  channelId={message.channel}
                   onPeek={onPeekRecord}
                 />
               ))}

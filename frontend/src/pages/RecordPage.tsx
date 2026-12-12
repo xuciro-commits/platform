@@ -9,9 +9,10 @@ import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList"
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Tab, TabList } from "@astryxdesign/core/TabList";
 import { Heading, Text } from "@astryxdesign/core/Text";
+import { useToast } from "@astryxdesign/core/Toast";
 import { CheckIcon, ClipboardDocumentIcon } from "@heroicons/react/24/outline";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
-import { type Api, useRead } from "../host";
+import { type Api, reasonOf, renderRecordPdf, useDocumentRenderBound, useRead } from "../host";
 import { t } from "../i18n";
 import { originOf, usePath, useSearch } from "../router";
 import { useCommandSearch } from "../commandScope";
@@ -20,6 +21,7 @@ import { DefinitionRows, stateProblem } from "./DefinitionRows";
 import { describe, type Described, headerStatus, statusField, type Values, withRestrictedFields } from "./describe";
 import { ProjectObjectsSection } from "./ExtensionCreator";
 import { KeyboardHelp } from "./KeyboardHelp";
+import { type Media, MediaPreview } from "./MediaPreview";
 import { type Editor, FieldGroup, useEditor } from "./RecordFields";
 import { DownstreamDocuments, RecordFiles, RecordLinks, relatedGroups } from "./RecordAttachments";
 import { Collaboration, RecordActivity } from "./RecordActivity";
@@ -35,7 +37,7 @@ import { motionStyles } from "./motion";
 import { PropertyField } from "./PropertyField";
 import { ProjectAccessPanel } from "./rebac/ProjectAccessDialog";
 import { RequestAccessButton } from "./rebac/RequestAccessDialog";
-import { dots, type Instances, Transitions } from "./Transitions";
+import { type Instances, Transitions } from "./Transitions";
 import { plain } from "./values";
 
 type Stamp = { by?: string; at?: string };
@@ -230,6 +232,30 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
     ...(narrow ? [{ value: "properties", label: "Properties" }] : []),
   ];
   const tab = tabs.find((candidate) => candidate.value === asked)?.value ?? "details";
+  const toast = useToast();
+  const docRenderBound = useDocumentRenderBound();
+  const [renderingPdf, setRenderingPdf] = useState(false);
+  const [renderedPdf, setRenderedPdf] = useState<Media | null>(null);
+  const canRenderPdf = docRenderBound && Boolean(attach) && catalog.some((action) => action.schema === "files.file.render");
+  const handleRenderPdf = async () => {
+    if (!canRenderPdf || renderingPdf) return;
+    setRenderingPdf(true);
+    setRefusal("");
+    try {
+      const created = await renderRecordPdf({ target: `${described.type}/${id}` });
+      toast({ body: t("Official PDF archived to record files") });
+      const stem = name.includes(id) ? name : `${name}-${id}`;
+      setRenderedPdf({
+        path: `/v1/files/${encodeURIComponent(created.fileId)}`,
+        name: stem.toLowerCase().endsWith(".pdf") ? stem : `${stem}.pdf`,
+        contentType: "application/pdf",
+      });
+    } catch (problem) {
+      setRefusal(reasonOf(problem));
+    } finally {
+      setRenderingPdf(false);
+    }
+  };
 
   const actions = kept && (
     <Transitions
@@ -244,6 +270,8 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
       refreshing={definitionRefreshing || editor.refreshing}
       publishProblem={definition && stateProblem(definition)}
       printHref={`${base}/print`}
+      onRenderPdf={canRenderPdf ? () => void handleRenderPdf() : undefined}
+      renderingPdf={renderingPdf}
       onFailure={setRefusal}
     />
   );
@@ -265,6 +293,7 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
   }
 
   return (
+    <>
     <Layout
       height="fill"
       contentWidth={1600}
@@ -407,5 +436,13 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
         ) : undefined
       }
     />
+    {renderedPdf && (
+      <MediaPreview
+        media={renderedPdf}
+        onClose={() => setRenderedPdf(null)}
+        onFailure={setRefusal}
+      />
+    )}
+    </>
   );
 }

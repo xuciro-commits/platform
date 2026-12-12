@@ -95,24 +95,20 @@ func (h *Host) routesDiscovery(rt *routes) {
 		return t.capabilities(m), nil
 	}))
 	rt.metadata(transport.Route{Pattern: "GET /v1/capabilities/{app}/{kind}/{name}", Summary: "Read a callable owner's exact retained input/output schema", Query: []transport.Param{{Name: "version", Description: "Retained query/compute/AI ordinal; zero selects code declarations or the installed compute/AI version"}}, Answer: runtimeprotocol.CapabilityDescriptor{}}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
-		version := 0
+		version, err := 0, error(nil)
 		if text := r.URL.Query().Get("version"); text != "" {
-			var err error
-			version, err = strconv.Atoi(text)
-			if err != nil || version < 0 {
+			if version, err = strconv.Atoi(text); err != nil || version < 0 {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
 		}
-		answer, err := t.describeCapability(m, platform.AssetRef{App: r.PathValue("app"), Kind: platform.AssetKind(r.PathValue("kind")), Name: r.PathValue("name")}, version)
-		t.answerIn(w, r, m, answer, err)
+		answer, refusal := t.describeCapability(m, platform.AssetRef{App: r.PathValue("app"), Kind: platform.AssetKind(r.PathValue("kind")), Name: r.PathValue("name")}, version)
+		t.answerIn(w, r, m, answer, refusal)
 	})
 }
-
 func applicationRef(r *http.Request) platform.AssetRef {
 	return platform.AssetRef{App: r.PathValue("app"), Kind: platform.AssetApp, Name: r.PathValue("name")}
 }
-
 func viewRoute(kind, failure string) func(http.ResponseWriter, *http.Request, platform.Member, *Tenant) {
 	return func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
 		if err := t.WriteView(kind, m, t.Language(m, r), w, r); err != nil {
@@ -120,43 +116,34 @@ func viewRoute(kind, failure string) func(http.ResponseWriter, *http.Request, pl
 		}
 	}
 }
-
 func translating[R any](f func(*http.Request, platform.Member, *Tenant) (R, *platform.Error)) func(http.ResponseWriter, *http.Request, platform.Member, *Tenant) {
 	return func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
 		out, refusal := f(r, m, t)
 		t.answerIn(w, r, m, out, refusal)
 	}
 }
-
 func (t *Tenant) answerIn(w http.ResponseWriter, r *http.Request, m platform.Member, answer any, refusal *platform.Error) {
 	if refusal == nil {
 		answer = t.i18n.Translate(answer, t.Language(m, r))
 	}
 	transport.Answer(w, answer, refusal)
 }
-
 func saying[R any](f func(*http.Request, platform.Member, *Tenant) (R, *platform.Error)) func(http.ResponseWriter, *http.Request, platform.Member, *Tenant) {
 	return func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
 		out, refusal := f(r, m, t)
 		transport.Answer(w, out, t.i18n.Said(refusal, t.Language(m, r)))
 	}
 }
-
 func (t *Tenant) DispatchTargets(member platform.Member, id string, at time.Time) ([]dataowner.DispatchTarget, *platform.Error) {
 	return recordRead(t, context.Background(), func(t *Tenant) ([]dataowner.DispatchTarget, *platform.Error) {
-		return t.DataOwner().DispatchTargets(
-			platform.NewCaller(runtime{t: t}, member, build.ID, false, false),
-			member, id, at, t.Admits, hostView{t: t}.Readable,
-		)
+		return t.DataOwner().DispatchTargets(platform.NewCaller(runtime{t: t}, member, build.ID, false, false), member, id, at, t.Admits, hostView{t: t}.Readable)
 	})
 }
-
 func (t *Tenant) WriteView(kind string, m platform.Member, lang string, w http.ResponseWriter, r *http.Request) error {
 	m = t.authorizationMember(m)
 	return t.viewCache().WriteNamedView(t.viewEpoch(), t.surfaceRights(m, kind == "definitions"), kind, lang, w, r,
 		func() any { return t.Entities(m) }, func() any { return t.Catalog(m) }, func() ([]platform.Definition, error) { return t.DefinitionsFor(m) }, t.i18n.Translate)
 }
-
 func (h *Host) routesApplications(rt *routes) {
 	rt.metadata(transport.Route{Pattern: "GET /v1/applications", Summary: "Every application this member may open, with the pages each offers", Answer: []runtimeprotocol.ApplicationView{}},
 		translating(func(_ *http.Request, m platform.Member, t *Tenant) ([]runtimeprotocol.ApplicationView, *platform.Error) {
