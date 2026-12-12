@@ -39,6 +39,8 @@ const rules = [
   [/^frontend\/src\/pages\/CallDock\.tsx$/, ["phone"]],
   [/^frontend\/src\/pages\/Capabilities\.tsx$/, ["connector", "workspace"]],
   [/^frontend\/src\/pages\/InboxPage\.tsx$/, ["crm", "rebac", "workspace"]],
+  [/^frontend\/src\/pages\/(InboxBatchProposalCard|InboxItemPane|RecordComparison)\.tsx$/, ["stage12-gate", "workspace"]],
+  [/^frontend\/src\/pages\/inbox\.ts$/, ["stage12-gate", "workspace"]],
   [/^frontend\/src\/pages\/(ActionTypeDialog|ConditionBuilder|ExpressionEditor)\.tsx$/, ["builder", "package-extension"]],
   [/^frontend\/src\/pages\/(Package[A-Za-z]*|FormWizard|MemberRoles)\.tsx$/, ["ecosystem-gate", "package-lifecycle", "package-extension", "marketplace", "package-upgrade", "party-upgrade", "package-library", "package-apps", "official"]],
   [/^frontend\/src\/pages\/(CalendarView|AppDashboard|DashboardPage|ImportWizard)\.tsx$/, ["crm", "crm-records", "workspace"]],

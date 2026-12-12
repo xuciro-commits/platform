@@ -43,7 +43,9 @@ const intentLabels: Record<string, string> = {
 export const inboxItemKey = (item: Pick<Api.InboxListItem, "kind" | "id">) => `${item.kind}:${item.id}`;
 
 export const kindOf = (item: InboxItem) =>
-  t(item.record?.kind ?? intentLabels[item.intent] ?? (item.kind === "task" ? "Task" : "Notification"));
+  item.task?.ref?.startsWith("read:proposal:")
+    ? t("Batch proposal")
+    : t(item.record?.kind ?? intentLabels[item.intent] ?? (item.kind === "task" ? "Task" : "Notification"));
 
 export const requiresDecision = (item: InboxItem) =>
   item.intent === "question" ||
@@ -52,6 +54,7 @@ export const requiresDecision = (item: InboxItem) =>
   Boolean(
     item.task?.ref?.startsWith("work.question/") ||
     item.task?.ref?.startsWith("work.approval/") ||
+    item.task?.ref?.startsWith("read:proposal:") ||
     item.task?.ref === "read:access-requests",
   );
 

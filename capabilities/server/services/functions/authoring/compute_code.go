@@ -120,8 +120,11 @@ func (o *Owner) submitCodeCompiled(c platform.Caller, s *pb.Submission, now time
 }
 
 func (o *Owner) AnswerCompilation(c platform.Caller, app platform.Service, effect platform.Effect, out platform.Outcome, now time.Time) *platform.Error {
-	if effect.Endpoint != "operation" || !strings.HasPrefix(effect.Target, protocol.CodeType+"/") {
+	if effect.Endpoint != "operation" {
 		return nil
+	}
+	if !strings.HasPrefix(effect.Target, protocol.CodeType+"/") {
+		return o.answerOperationProposal(c, app, effect, out, now)
 	}
 	var result protocol.CodeBuildResult
 	var binding struct {

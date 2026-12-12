@@ -64,8 +64,8 @@ func (p CompositePlan) Prepare(m platform.Member, key string, edits []protocol.C
 	if err := p.Admits(m); err != nil {
 		return protocol.CompositeAnswer{}, nil, err
 	}
-	if key == "" || len(key) > 200 || len(edits) == 0 || len(edits) > 64 || now.IsZero() {
-		return protocol.CompositeAnswer{}, nil, fmt.Errorf("a composite needs an idempotency key and one to 64 edits")
+	if key == "" || len(key) > 200 || len(edits) == 0 || len(edits) > platform.MaxProposedActions+1 || now.IsZero() {
+		return protocol.CompositeAnswer{}, nil, fmt.Errorf("a composite needs an idempotency key and one to %d edits", platform.MaxProposedActions+1)
 	}
 	if !p.Hosted() {
 		return protocol.CompositeAnswer{}, nil, fmt.Errorf("this tenant runs no builder")

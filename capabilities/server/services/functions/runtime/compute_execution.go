@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -165,6 +166,33 @@ func (c *Channel) Read(handle platform.StagedResult) ([]byte, error) {
 }
 
 func (c *Channel) Output(op platform.Operation, callID string, raw []byte) (json.RawMessage, *platform.StagedResult, error) {
+	if bytes.Contains(raw, []byte(platform.EditProposalVersion)) && len(raw) > platform.MaxInlineProposalBytes {
+		budget := max(op.Limits.StagedOutputBytes, op.Limits.MaxOutputBytes)
+		if budget <= platform.MaxInlineProposalBytes {
+			return nil, nil, fmt.Errorf("the edit proposal exceeds 16 KiB and requires a staged output budget")
+		}
+		proposal, ok := platform.ParseEditProposal(raw, budget)
+		if !ok {
+			return nil, nil, fmt.Errorf("invalid edit proposal output")
+		}
+		if err := op.Output.Validate(raw, budget); err != nil {
+			return nil, nil, err
+		}
+		handle, err := c.Stage(callID, op.Name, raw, budget)
+		if err != nil {
+			return nil, nil, err
+		}
+		env := platform.EditProposalEnvelope{
+			Kind:    platform.EditProposalRefVersion,
+			FileRef: handle.Key,
+			SHA256:  strings.TrimPrefix(handle.Digest, "sha256:"),
+			Size:    len(raw),
+			Staged:  &handle,
+			Summary: platform.SummarizeEditProposal(proposal),
+		}
+		reference, _ := json.Marshal(env)
+		return reference, &handle, nil
+	}
 	if len(raw) <= op.Limits.MaxOutputBytes && len(raw) <= MaxInlineOutputBytes {
 		if err := op.Output.Validate(raw, op.Limits.MaxOutputBytes); err != nil {
 			return nil, nil, err

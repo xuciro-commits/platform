@@ -60,7 +60,7 @@ func CheckTableShape(tb Table, lookup func(string) (platform.RecordTypeInfo, boo
 		}
 		for j, cell := range row.Then {
 			if tb.Proposal {
-				if err := platform.EditProposalSchema().Validate(json.RawMessage(cell), 16<<10); err != nil {
+				if err := platform.EditProposalSchema().Validate(json.RawMessage(cell), 1<<20); err != nil {
 					return fmt.Errorf("row %d, proposal: %w", i+1, err)
 				}
 			} else if _, err := castCell(cell, tb.Outputs[j].Type); err != nil {
@@ -74,7 +74,7 @@ func CheckTableShape(tb Table, lookup func(string) (platform.RecordTypeInfo, boo
 		}
 		for j, cell := range tb.Default {
 			if tb.Proposal {
-				if err := platform.EditProposalSchema().Validate(json.RawMessage(cell), 16<<10); err != nil {
+				if err := platform.EditProposalSchema().Validate(json.RawMessage(cell), 1<<20); err != nil {
 					return fmt.Errorf("default, proposal: %w", err)
 				}
 			} else if _, err := castCell(cell, tb.Outputs[j].Type); err != nil {
@@ -127,11 +127,13 @@ func valueColumnSchema(cols []TableColumn) platform.ValueSchema {
 func (tb Table) Definition() platform.Operation {
 	plan, _ := tb.RulePlan()
 	output := valueColumnSchema(tb.Outputs)
+	limits := platform.OperationLimits{TimeoutMillis: 1000, MemoryPages: 1, MaxInputBytes: 64 << 10, MaxOutputBytes: 16 << 10}
 	if tb.Proposal {
 		output = platform.EditProposalSchema()
+		limits.StagedOutputBytes = 4 << 20
 	}
 	return platform.Operation{Rules: plan, Name: tb.Name, Title: tb.Title, Description: tb.Description, Input: valueColumnSchema(tb.Inputs), Output: output, Roles: []string{"builder", "user"},
-		Binding: platform.OperationBinding{Kind: "native"}, Limits: platform.OperationLimits{TimeoutMillis: 1000, MemoryPages: 1, MaxInputBytes: 64 << 10, MaxOutputBytes: 16 << 10}}
+		Binding: platform.OperationBinding{Kind: "native"}, Limits: limits}
 }
 
 type valueCondition struct {
@@ -222,7 +224,7 @@ func (tb Table) RulePlan() (*platform.RuleTablePlan, error) {
 		}
 		if tb.Proposal {
 			proposal := json.RawMessage(cells[0])
-			if err := platform.EditProposalSchema().Validate(proposal, 16<<10); err != nil {
+			if err := platform.EditProposalSchema().Validate(proposal, 1<<20); err != nil {
 				return nil, err
 			}
 			return proposal, nil

@@ -2269,6 +2269,21 @@ export type Edge = {
 export type EditProposal = {
   kind: string;
   edits: ProposedAction[];
+  fileRef?: string;
+  sha256?: string;
+  size?: number;
+  summary?: EditProposalSummary;
+  conflicts?: number;
+  decision?: string;
+  decidedBy?: string;
+};
+
+export type EditProposalSummary = {
+  total: number;
+  creates: number;
+  updates: number;
+  reversals: number;
+  types?: Record<string, number>;
 };
 
 export type Effect = {
@@ -2831,6 +2846,11 @@ export type FunctionRun = {
   adoptedAction?: string;
   adoptedChange?: string;
   amendments?: unknown;
+  engine?: string;
+  fileRef?: string;
+  outputSha256?: string;
+  outputSize?: number;
+  proposalSummary?: EditProposalSummary;
   applications?: AssetBinding[];
   question?: string;
   history?: string[];
@@ -5571,6 +5591,15 @@ export type ProposedAction = {
   id: string;
   payload: string;
   revision: number;
+  operation?: string;
+  typeTitle?: string;
+  actionTitle?: string;
+  targetTitle?: string;
+  currentRevision?: number;
+  conflict?: string;
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown>;
+  refs?: Record<string, Record<string, string>>;
 };
 
 export type Protocol = {
@@ -7332,4 +7361,4 @@ export type WorkspaceLifecycleAnswer = {
 
 export const imageRegionLimits = {"maxIDBytes":128,"maxLabelBytes":256,"maxRegions":64} as const;
 
-export const editProposalSchema = {"type":"object","properties":{"edits":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"payload":{"type":"string","description":"The proposed action's JSON inputs"},"revision":{"type":"integer"},"schema":{"type":"string"},"type":{"type":"string"}},"required":["schema","type","id","payload","revision"]},"minItems":1,"maxItems":64},"kind":{"type":"string","enum":["edit-proposal/v1"]}},"required":["kind","edits"]} as const;
+export const editProposalSchema = {"type":"object","properties":{"edits":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"payload":{"type":"string","description":"The proposed action's JSON inputs"},"revision":{"type":"integer"},"schema":{"type":"string"},"type":{"type":"string"}},"required":["schema","type","id","payload","revision"]},"minItems":1,"maxItems":256},"kind":{"type":"string","enum":["edit-proposal/v1"]}},"required":["kind","edits"]} as const;

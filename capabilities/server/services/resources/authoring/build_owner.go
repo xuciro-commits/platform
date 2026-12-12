@@ -517,7 +517,7 @@ func (b *Build) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*pb.
 	if slices.Contains([]string{runtimeprotocol.DispatchAnswerSchema, runtimeprotocol.DispatchReviewSchema, runtimeprotocol.DispatchTickSchema}, s.GetSchema().GetName()) {
 		return b.data.UpdateDispatch(c, s, now)
 	}
-	if name := s.GetSchema().GetName(); name == runtimeprotocol.SchemaProposalReview || name == runtimeprotocol.SchemaFunctionCall || name == runtimeprotocol.SchemaFunctionAnswer {
+	if slices.Contains([]string{runtimeprotocol.SchemaProposalReview, runtimeprotocol.SchemaProposalStage, runtimeprotocol.SchemaProposalAdopt, runtimeprotocol.SchemaFunctionCall, runtimeprotocol.SchemaFunctionAnswer}, s.GetSchema().GetName()) {
 		return b.functions.Submit(c, s, now)
 	}
 	if s.GetSchema().GetName() == SchemaEvaluationSetPublish {

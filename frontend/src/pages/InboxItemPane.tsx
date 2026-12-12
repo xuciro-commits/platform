@@ -33,6 +33,7 @@ import {
   type useInboxActions,
 } from "./inbox";
 import { InboxApprovalSection } from "./InboxApprovalSection";
+import { InboxBatchProposalSection } from "./InboxBatchProposalCard";
 import { InboxQuestionSection } from "./InboxQuestionCard";
 import { RelatedRecord } from "./InboxRelatedRecord";
 import { motionStyles } from "./motion";
@@ -148,6 +149,9 @@ export function InboxItemPane({
   const accessRequestId = task?.ref === "read:access-requests" && task.key?.startsWith("access:") ? task.key.slice(7) : undefined;
   const questionId = task?.ref?.startsWith("work.question/") ? task.ref.slice("work.question/".length) : undefined;
   const approvalId = task?.ref?.startsWith("work.approval/") ? task.ref.slice("work.approval/".length) : undefined;
+  const proposalParts = task?.ref?.startsWith("read:proposal:") ? task.ref.slice("read:proposal:".length).split(":") : undefined;
+  const proposalEngine = proposalParts?.[0];
+  const proposalCallId = proposalParts && proposalParts.length > 1 ? proposalParts.slice(1).join(":") : undefined;
   const record =
     !approvalId &&
     item.ref &&
@@ -265,6 +269,7 @@ export function InboxItemPane({
           {accessRequestId && <InboxAccessRequestSection requestId={accessRequestId} />}
           {questionId && <InboxQuestionSection questionId={questionId} />}
           {approvalId && <InboxApprovalSection id={approvalId} />}
+          {proposalEngine && proposalCallId && <InboxBatchProposalSection engine={proposalEngine} callId={proposalCallId} />}
           {task?.state === "open" && !requiresDecision(item) && (
             <HStack gap={2} wrap="wrap">
               {task.answers?.length ? (

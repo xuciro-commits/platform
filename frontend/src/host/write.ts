@@ -154,3 +154,24 @@ export async function renderRecordPdf(input: {
     revision: answer.record.revision,
   };
 }
+
+export async function applyEditProposal(input: {
+  engine: string;
+  id: string;
+  key?: string;
+  step?: string;
+}): Promise<Api.CompositeAnswer> {
+  const session = currentSession();
+  requireSession(session);
+  const body: Api.ApplyEditsRequest = {
+    key: input.key || `proposal-apply:${input.id}:${crypto.randomUUID()}`,
+    ...(input.step ? { step: input.step } : {}),
+  };
+  const answer = await request<Api.CompositeAnswer>(
+    `/v1/capabilities/calls/${encodeURIComponent(input.engine)}/${encodeURIComponent(input.id)}/edits`,
+    { body },
+  );
+  requireSession(session);
+  changed();
+  return answer;
+}

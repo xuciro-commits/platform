@@ -23,6 +23,7 @@ func ValidateOperation(o platform.Operation, app platform.Service, executor rule
 				return fmt.Errorf("rule collection %s is not bound", name)
 			}
 		}
+		outputBudget := max(o.Limits.MaxOutputBytes, o.Limits.StagedOutputBytes)
 		for i, row := range o.Rules.Rows {
 			if row.Condition.Kind != "boolean" {
 				return fmt.Errorf("row %d requires boolean", i+1)
@@ -30,12 +31,12 @@ func ValidateOperation(o platform.Operation, app platform.Service, executor rule
 			if _, err := ruleprotocol.RuleSchema(row.Condition, o.Rules.Reads, entity, engine); err != nil {
 				return err
 			}
-			if err := o.Output.Validate(row.Result, o.Limits.MaxOutputBytes); err != nil {
+			if err := o.Output.Validate(row.Result, outputBudget); err != nil {
 				return err
 			}
 		}
 		if len(o.Rules.Default) > 0 {
-			if err := o.Output.Validate(o.Rules.Default, o.Limits.MaxOutputBytes); err != nil {
+			if err := o.Output.Validate(o.Rules.Default, outputBudget); err != nil {
 				return err
 			}
 		}

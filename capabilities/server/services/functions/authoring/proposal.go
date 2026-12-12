@@ -1,7 +1,10 @@
 package authoring
 
 import (
+	"bytes"
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -208,4 +211,163 @@ func assignProposalField(field reflect.Value, value any) error {
 
 func proposalGoName(name string) string {
 	return strings.ToUpper(name[:1]) + name[1:]
+}
+
+type stagedOperationProposal struct {
+	Engine       string                       `json:"engine"`
+	App          string                       `json:"app"`
+	Function     string                       `json:"function"`
+	Title        string                       `json:"title,omitempty"`
+	Version      int                          `json:"version,omitempty"`
+	Member       string                       `json:"member"`
+	Definition   string                       `json:"definition,omitempty"`
+	Dependencies string                       `json:"dependencies,omitempty"`
+	InputHash    string                       `json:"inputHash,omitempty"`
+	Release      string                       `json:"release,omitempty"`
+	Sources      []string                     `json:"sources,omitempty"`
+	Output       string                       `json:"output"`
+	FileRef      string                       `json:"fileRef,omitempty"`
+	SHA256       string                       `json:"sha256,omitempty"`
+	Size         int                          `json:"size,omitempty"`
+	Summary      platform.EditProposalSummary `json:"summary"`
+}
+
+func (o *Owner) answerOperationProposal(c platform.Caller, app platform.Service, effect platform.Effect, out platform.Outcome, now time.Time) *platform.Error {
+	if out.Result != "delivered" || len(out.Answer) == 0 {
+		return nil
+	}
+	var env platform.EditProposalEnvelope
+	isRef := bytes.Contains(out.Answer, []byte(platform.EditProposalRefVersion)) && json.Unmarshal(out.Answer, &env) == nil && env.Kind == platform.EditProposalRefVersion
+	var inline platform.EditProposal
+	isInline := !isRef && bytes.Contains(out.Answer, []byte(platform.EditProposalVersion))
+	if isInline {
+		var ok bool
+		inline, ok = platform.ParseEditProposal(out.Answer, platform.MaxInlineProposalBytes)
+		if !ok {
+			return nil
+		}
+	}
+	if !isRef && !isInline {
+		return nil
+	}
+	var binding struct {
+		Definition platform.Operation     `json:"definition"`
+		Call       platform.OperationCall `json:"call"`
+		Member     string                 `json:"member"`
+	}
+	if json.Unmarshal([]byte(effect.Body), &binding) != nil || binding.Member == "" {
+		return nil
+	}
+	o.env.AddActions(functionCallActions(o.env.AllRoles())...)
+	stage := stagedOperationProposal{
+		Engine:       "compute",
+		App:          cmp.Or(effect.App, o.env.App()),
+		Function:     binding.Definition.Name,
+		Title:        cmp.Or(binding.Definition.Title, binding.Definition.Name),
+		Version:      binding.Call.Version,
+		Member:       binding.Member,
+		Definition:   binding.Call.Definition,
+		Dependencies: binding.Call.Dependencies,
+		InputHash:    binding.Call.InputHash,
+		Release:      binding.Call.Release,
+		Sources:      slices.Clone(binding.Call.Sources),
+		Output:       string(out.Answer),
+	}
+	if isRef {
+		stage.FileRef = env.FileRef
+		stage.SHA256 = env.SHA256
+		stage.Size = env.Size
+		stage.Summary = env.Summary
+	} else {
+		sum := sha256.Sum256(out.Answer)
+		stage.SHA256 = hex.EncodeToString(sum[:])
+		stage.Size = len(out.Answer)
+		stage.Summary = platform.SummarizeEditProposal(inline)
+	}
+	payload, _ := json.Marshal(stage)
+	_, err := platform.Decide(c, app, &pb.Submission{
+		TenantId:       c.Tenant,
+		PrincipalId:    c.ID,
+		Authority:      o.env.App(),
+		IdempotencyKey: "proposal-stage:" + effect.ID,
+		Target:         &pb.EntityRef{Type: protocol.FunctionCallType, Id: effect.ID},
+		Schema:         &pb.SchemaRef{Name: protocol.SchemaProposalStage, Version: 1},
+		Payload:        payload,
+	}, now)
+	return err
+}
+
+func (o *Owner) submitProposalStage(c platform.Caller, s *pb.Submission, now time.Time) (*pb.ChangeRecord, *platform.Error) {
+	return o.env.Ledger().Receive(c, s, now, nil, func() (func(*pb.ChangeRecord), *platform.Error) {
+		if !c.Automation {
+			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "Batch proposals are staged only by settled solver runs")
+		}
+		id := s.GetTarget().GetId()
+		if _, exists := platform.Get[protocol.FunctionRun](c, id); exists {
+			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_CONFLICT}
+		}
+		var stage stagedOperationProposal
+		if json.Unmarshal(s.GetPayload(), &stage) != nil || stage.Member == "" || stage.Function == "" || stage.Summary.Total < 1 {
+			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
+		}
+		return func(r *pb.ChangeRecord) {
+			due := now.Add(24 * time.Hour)
+			summary := stage.Summary
+			run := protocol.FunctionRun{
+				Record:          platform.Record{ID: id},
+				Engine:          cmp.Or(stage.Engine, "compute"),
+				App:             cmp.Or(stage.App, o.env.App()),
+				Function:        stage.Function,
+				Version:         stage.Version,
+				Member:          stage.Member,
+				State:           "ready",
+				Decision:        "pending",
+				ExpiresAt:       due,
+				Output:          stage.Output,
+				FileRef:         stage.FileRef,
+				OutputSHA256:    stage.SHA256,
+				OutputSize:      stage.Size,
+				ProposalSummary: &summary,
+				Definition:      stage.Definition,
+				Dependencies:    stage.Dependencies,
+				InputHash:       stage.InputHash,
+				Release:         stage.Release,
+				Sources:         slices.Clone(stage.Sources),
+			}
+			_ = c.Assign(r, platform.Assignment{
+				Title: "Review batch proposal: " + cmp.Or(stage.Title, stage.Function),
+				Ref:   "read:proposal:" + run.Engine + ":" + id,
+				To:    []platform.Recipient{{Member: stage.Member}},
+				Due:   due,
+				Key:   "proposal:" + id,
+			})
+			c.Put(r, run)
+		}, nil
+	})
+}
+
+func (o *Owner) submitProposalAdopt(c platform.Caller, s *pb.Submission, now time.Time) (*pb.ChangeRecord, *platform.Error) {
+	return o.env.Ledger().Receive(c, s, now, nil, func() (func(*pb.ChangeRecord), *platform.Error) {
+		raw, err := c.ReadRecord(protocol.FunctionCallType, s.GetTarget().GetId(), now)
+		var visible protocol.FunctionRun
+		run, ok := platform.Get[protocol.FunctionRun](c, s.GetTarget().GetId())
+		if err != nil || json.Unmarshal(raw, &visible) != nil || visible.Withheld || !ok || run.ProposalSummary == nil || run.State != "ready" {
+			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "The batch proposal is not available for adoption")
+		}
+		if c.ID != run.Member && !c.Holds(o.env.App(), "builder") && !slices.Contains(run.Reviewers, c.ID) {
+			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "The batch proposal is not available for adoption")
+		}
+		if run.Decision != "pending" {
+			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "This batch proposal has already been decided")
+		}
+		return func(r *pb.ChangeRecord) {
+			run.Decision = "adopted"
+			run.DecidedBy = c.ID
+			run.DecidedAt = now
+			run.AdoptedAction = "composite"
+			run.AdoptedChange = r.GetChangeId()
+			_ = c.Assign(r, platform.Assignment{Key: "proposal:" + run.ID, Close: true})
+			c.Put(r, run)
+		}, nil
+	})
 }

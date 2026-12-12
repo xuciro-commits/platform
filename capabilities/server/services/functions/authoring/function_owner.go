@@ -132,7 +132,30 @@ func functionCallActions(roles []string) []platform.Action {
 			{Name: "release", Type: "string", Description: "Retained release for a native automation; empty keeps a development run"},
 			{Name: "onBehalf", Type: "string", Description: "Retained member for a native automation"}}},
 		{Schema: protocol.SchemaFunctionAnswer, Target: protocol.FunctionCallType, Capability: "functions", Title: "Record AI function answer",
-			Description: "Keep the validated suggestion or refusal on its call record.", Automation: true, Payload: protocol.FunctionAnswerFields()}}, platform.Action{Schema: protocol.SchemaProposalReview, Target: protocol.FunctionCallType, Capability: "functions", Title: "Review AI proposal", Description: "Reject or expire a retained proposal without changing its business source.", Roles: []string{platform.AnyMember}, Payload: []platform.Field{{Name: "decision", Type: "string", Required: true, Choices: []string{"rejected", "expired"}, Description: "Proposal decision"}}})
+			Description: "Keep the validated suggestion or refusal on its call record.", Automation: true, Payload: protocol.FunctionAnswerFields()},
+		{Schema: protocol.SchemaProposalStage, Target: protocol.FunctionCallType, New: true, Capability: "functions", Title: "Stage batch proposal",
+			Description: "Retain an isolated solver batch proposal summary and externalized file reference for human review.", Automation: true,
+			Payload: []platform.Field{
+				{Name: "engine", Type: "string", Description: "Execution engine"},
+				{Name: "app", Type: "string", Description: "Registered operation owner"},
+				{Name: "function", Type: "string", Required: true, Description: "Operation name"},
+				{Name: "title", Type: "string", Description: "Operation title"},
+				{Name: "version", Type: "integer", Description: "Operation version"},
+				{Name: "member", Type: "string", Required: true, Description: "Requesting member"},
+				{Name: "definition", Type: "string", Description: "Operation definition digest"},
+				{Name: "dependencies", Type: "string", Description: "Dependency digest"},
+				{Name: "inputHash", Type: "string", Description: "Input digest"},
+				{Name: "release", Type: "string", Description: "Release digest"},
+				{Name: "sources", Type: "json", Description: "Source record references"},
+				{Name: "output", Type: "string", Required: true, Description: "Inline proposal or externalized reference envelope"},
+				{Name: "fileRef", Type: "string", Description: "Externalized FileStore reference"},
+				{Name: "sha256", Type: "string", Description: "Canonical proposal SHA-256"},
+				{Name: "size", Type: "integer", Description: "Canonical proposal byte size"},
+				{Name: "summary", Type: "json", Required: true, Description: "Proposal action statistics"},
+			}},
+		{Schema: protocol.SchemaProposalAdopt, Target: protocol.FunctionCallType, Capability: "functions", Title: "Adopt batch proposal",
+			Description: "Mark a pending batch proposal as adopted inside an atomic composite submission.", Roles: []string{platform.AnyMember}, Payload: []platform.Field{}}},
+		platform.Action{Schema: protocol.SchemaProposalReview, Target: protocol.FunctionCallType, Capability: "functions", Title: "Review AI proposal", Description: "Reject or expire a retained proposal without changing its business source.", Roles: []string{platform.AnyMember}, Payload: []platform.Field{{Name: "decision", Type: "string", Required: true, Choices: []string{"rejected", "expired"}, Description: "Proposal decision"}}})
 }
 
 func (o *Owner) validate(f protocol.Function) (protocol.Function, error) {
@@ -391,6 +414,10 @@ func (o *Owner) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*pb.
 		return o.submitCall(c, s, now)
 	case protocol.SchemaProposalReview:
 		return o.submitProposalReview(c, s, now)
+	case protocol.SchemaProposalStage:
+		return o.submitProposalStage(c, s, now)
+	case protocol.SchemaProposalAdopt:
+		return o.submitProposalAdopt(c, s, now)
 	}
 	return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_UNKNOWN_SCHEMA}
 }
@@ -450,7 +477,17 @@ func (o *Owner) submitCall(c platform.Caller, s *pb.Submission, now time.Time) (
 			run.Output, run.State, run.Code, run.Reason = answer.Text, "ready", "", ""
 		}
 		return func(r *pb.ChangeRecord) {
-			if run.State == "ready" && run.Contract.Proposal != nil {
+			if run.State == "ready" && run.Contract.OutputMode == "edit-proposal" {
+				if proposal, ok := platform.ParseEditProposal([]byte(run.Output), run.Contract.MaxOutputBytes); ok {
+					summary := platform.SummarizeEditProposal(proposal)
+					run.Engine = "ai"
+					run.Decision = "pending"
+					run.ExpiresAt = now.Add(24 * time.Hour)
+					run.OutputSize = len(run.Output)
+					run.ProposalSummary = &summary
+					_ = c.Assign(r, platform.Assignment{Title: "Review batch proposal: " + cmp.Or(run.Contract.Title, run.Function), Ref: "read:proposal:ai:" + run.ID, To: []platform.Recipient{{Member: run.Member}}, Due: run.ExpiresAt, Key: "proposal:" + run.ID})
+				}
+			} else if run.State == "ready" && run.Contract.Proposal != nil {
 				run.Decision = "pending"
 				run.ExpiresAt = now.Add(time.Duration(run.Contract.Proposal.ExpiresAfterSeconds) * time.Second)
 				if NeedsHandover(run) {
@@ -474,7 +511,13 @@ func (o *Owner) submitProposalReview(c platform.Caller, s *pb.Submission, now ti
 		raw, err := c.ReadRecord(protocol.FunctionCallType, s.GetTarget().GetId(), now)
 		var visible protocol.FunctionRun
 		run, ok := platform.Get[protocol.FunctionRun](c, s.GetTarget().GetId())
-		if err != nil || json.Unmarshal(raw, &visible) != nil || visible.Withheld || !ok || run.Contract.Proposal == nil || run.State != "ready" || run.Decision != "pending" || c.ID != run.Member && !c.Holds(o.env.App(), run.Contract.Proposal.HandoffRole) && !c.Holds(o.env.App(), "builder") {
+		handoffRole := ""
+		if run.Contract.Proposal != nil {
+			handoffRole = run.Contract.Proposal.HandoffRole
+		}
+		hasProposal := run.Contract.Proposal != nil || run.ProposalSummary != nil
+		authorized := c.ID == run.Member || handoffRole != "" && c.Holds(o.env.App(), handoffRole) || c.Holds(o.env.App(), "builder")
+		if err != nil || json.Unmarshal(raw, &visible) != nil || visible.Withheld || !ok || !hasProposal || run.State != "ready" || run.Decision != "pending" || !authorized {
 			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "The pending proposal is not available for review")
 		}
 		var input struct {
@@ -484,7 +527,7 @@ func (o *Owner) submitProposalReview(c platform.Caller, s *pb.Submission, now ti
 			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Choose rejection, or expiry after the proposal deadline")
 		}
 		return func(r *pb.ChangeRecord) {
-			if input.Decision == "rejected" {
+			if input.Decision == "rejected" && run.Contract.Proposal != nil {
 				fact := platform.BusinessRefusalFact{Level: "rejected", Code: "AI_PROPOSAL_REJECTED", Message: "The reviewer rejected the AI proposal", Translations: map[string]string{"zh-CN": "审核人驳回了 AI 提议"}, Subject: protocol.FunctionCallType + "/" + run.ID, Action: s.GetSchema().GetName(), Member: c.ID, At: now.UTC(), Original: raw, Inputs: map[string]json.RawMessage{"decision": platform.Raw(input.Decision)}, Record: protocol.FunctionCallType + "/" + run.ID}
 				if err := c.CaptureBusinessRefusal(r, fact); err != nil {
 					c.FailDecision(err)
@@ -494,7 +537,7 @@ func (o *Owner) submitProposalReview(c platform.Caller, s *pb.Submission, now ti
 			run.Decision = input.Decision
 			run.DecidedBy = c.ID
 			run.DecidedAt = now
-			if NeedsHandover(run) {
+			if NeedsHandover(run) || run.ProposalSummary != nil {
 				if err := c.Assign(r, platform.Assignment{Key: "proposal:" + run.ID, Close: true}); err != nil {
 					return
 				}
