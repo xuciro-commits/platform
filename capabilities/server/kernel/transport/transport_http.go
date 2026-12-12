@@ -17,6 +17,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"platformserver/kernel/protocol"
 	"runtime"
 	"slices"
 	"strconv"
@@ -509,9 +510,10 @@ type webAsset struct {
 }
 
 type WebFiles struct {
-	files map[string]webAsset
-	index webAsset
-	total int64
+	files          map[string]webAsset
+	index          webAsset
+	total          int64
+	PublicInjector func(*http.Request) *protocol.PublicHTMLInjection
 }
 
 const maxWebBytes = 64 << 20
@@ -638,6 +640,11 @@ func (f *WebFiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	asset, ok := f.files[path.Clean("/"+r.URL.Path)]
 	if !ok || r.URL.Path == "/" {
 		asset = f.index
+		if f.PublicInjector != nil {
+			if inj := f.PublicInjector(r); inj != nil {
+				asset = injectPublicHTML(asset, inj)
+			}
+		}
 	}
 	if asset.immutable {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
