@@ -41,7 +41,10 @@ test("publisher tenant: master data packages share one entry for authorized memb
   await open(page, "Delivery", "Marketplace");
   await page.getByRole("combobox", { name: "Kind filter", exact: true }).click();
   await page.getByRole("option", { name: "Master data package", exact: true }).click();
-  const card = page.getByRole("listitem").filter({ hasText: "Units of measure" }).filter({ hasText: "Local" });
+  await page.getByRole("radio", { name: /^Installed/ }).click();
+  const card = page.getByRole("listitem").filter({ hasText: "Units of measure" });
+  await expect(card).toContainText("Official library");
+  await expect(card).toContainText(`uom · ${release.version}`);
   await expect(card).toContainText("Master data package");
   await expect(page.getByRole("listitem").filter({ hasText: "Application package" })).toHaveCount(0);
   await card.click();

@@ -190,20 +190,20 @@ export function PackageImportWizard({
     try {
       const body = await buildInspectBody(override);
       const answer = await request<Api.PackagePreview>("/v1/packages/inspect", { body });
-      let resolved = emptyDependencies;
+      setPreview(answer);
+      setNamespace(undefined);
+      setStep(1);
       if ((answer.descriptor.requires?.length ?? 0) > 0) {
+        setProgress(t("Checking required packages…"));
         const localViews = packages.status === "ready" ? packages.data : await request<Api.PackageView[]>("/v1/packages");
         const libViews = libraries.status === "ready" ? libraries.data : await request<Api.PackageLibraryView[]>("/v1/packages/libraries");
-        resolved = await resolvePackageDependencies(answer.descriptor, localViews, libViews, inspectPackage);
+        setDependencies(await resolvePackageDependencies(answer.descriptor, localViews, libViews, inspectPackage));
       }
-      setPreview(answer);
-      setDependencies(resolved);
-      setNamespace(undefined);
-      setImported(false);
-      setStep(1);
     } catch (problem) {
+      setStep(0);
       setError(reasonOf(problem));
     } finally {
+      setProgress("");
       setBusy(false);
     }
   };
@@ -399,7 +399,7 @@ export function PackageImportWizard({
               ))}
             </VStack>
           )}
-          {hasBlockingPrecheck && (
+          {!busy && hasBlockingPrecheck && (
             <Banner status="error" title={t("This version cannot be used as it stands")} description={[...(preview.precheck.problems ?? []), ...dependencies.unresolved].join(" · ")} />
           )}
           <MetadataList columns="single" label={{ position: "start", width: 140 }}>

@@ -804,6 +804,7 @@
   "Quality": "质量",
   "quantity": "数量",
   "Quantity": "数量",
+  "Checking required packages…": "正在核对依赖包…",
   "Re-checking target package…": "正在重新校验目标包…",
   "Read": "读取",
   "Read live from the records it refers to; not stored": "读取时从引用的记录现算，不存储",

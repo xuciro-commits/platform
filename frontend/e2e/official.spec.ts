@@ -315,7 +315,10 @@ test("official tenant: CRM upgrades to the next authoritative version and retain
   await addToLibrary(wizard);
   await wizard.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(wizard).toBeHidden();
-  const card = page.getByRole("listitem").filter({ hasText: /^CRM/ }).filter({ hasText: `crm · ${input("crm-next").version}` });
+  const target = input("crm-next");
+  await page.getByRole("textbox", { name: "Search", exact: true }).fill(`${target.id} ${target.version}`);
+  const card = page.getByRole("listitem").filter({ hasText: /^CRM/ });
+  await expect(card).toContainText(`crm · ${target.version}`);
   await card.getByRole("button", { name: "Upgrade", exact: true }).click();
   const review = page.getByRole("dialog", { name: /Review and install/ });
   const extItem = review.getByRole("listitem").filter({ hasText: "crmext.leadext" });
