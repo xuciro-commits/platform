@@ -140,11 +140,11 @@ test("assistant: a member asks who won the most this month, gets a record link, 
   const enable = page.getByRole("dialog", { name: "Enable model", exact: true });
   await enable.getByRole("button", { name: "Enable model", exact: true }).click();
   await expect(enable).toBeHidden();
-  await page.getByRole("row").filter({ hasText: "catalog/assistant" }).click();
-  await page.getByRole("button", { name: "Use for assistant", exact: true }).click();
-  const defaultModel = page.getByRole("alertdialog", { name: /^Use for assistant/ });
-  await defaultModel.getByRole("button", { name: "Use for assistant", exact: true }).click();
-  await expect(defaultModel).toBeHidden();
+  await expect(page.getByRole("row").filter({ hasText: "catalog/assistant" })).toBeVisible();
+  const execution = page.getByRole("combobox", { name: "Unified business execution brain" });
+  await execution.click();
+  await page.getByRole("option", { name: "script/catalog/assistant", exact: true }).click();
+  await expect(execution).toContainText("script/catalog/assistant");
 
   await page.goto("/crm/dashboard");
   await page.getByRole("button", { name: "Assistant", exact: true }).first().click();
