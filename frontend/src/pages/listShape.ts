@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { Api } from "../host";
 import type { CellEdit } from "./PropertyField";
 import type { Dot } from "./Transitions";
 import type { Described } from "./describe";
@@ -87,6 +88,14 @@ export type ListSummary = {
   options: Options;
 };
 
+export type ListPlan = {
+  described: Described;
+  observations: Api.ObservationInfo[];
+  options: Options;
+  refs?: Api.RecordPage["refs"];
+  rowActions?: Api.RecordPage["actions"];
+};
+
 export type ListShape<Answer, Row> = {
   title: string;
   about: string;
@@ -99,6 +108,7 @@ export type ListShape<Answer, Row> = {
   calendar?: ListCalendar<Row>;
   gantt?: ListGantt<Row>;
   summary?: ListSummary;
+  plan?: ListPlan;
   notices?: string[];
   bulk?: (ids: string[], clear: () => void) => ReactNode;
   detail?: (id: string) => ReactNode;

@@ -4,7 +4,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { MoreMenu } from "@astryxdesign/core/MoreMenu";
 import { type ComponentType, type ReactNode, lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { type Api, type Read, requestBlob, useRead, reasonOf, send } from "../host";
+import { type Api, type Read, requestBlob, useObservations, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
 import { usePageCommands } from "../commandScope";
 import { useRecordHref } from "../recordRoutes";
@@ -24,6 +24,7 @@ import { ExtensionListLoaders, type ExtensionMap, extensionListColumns, extensio
 import { type RecordPanel, RecordPage } from "./RecordPage";
 import { type Dot, dots, Transitions } from "./Transitions";
 import { isCodeField, isEmailField, isPercentField, isPhoneField, isUrlField, parseQuantity } from "../semantic";
+import { readPlanDeclaration } from "./planModel";
 import { money, plain, present } from "./values";
 import { domainOf, ganttSpan, monthSpan, newView, parseDomain, readView, reportView, shownMonth, type ViewState } from "./view";
 
@@ -68,7 +69,7 @@ function keyOf(field: Api.FieldInfo | undefined, title: string) {
 
 type RecordShape = ListShape<Api.RecordPage, Row>;
 
-function shape(described: Described, declared: Declared, listPath: string, extra?: Pick<RecordShape, "board" | "calendar" | "gantt" | "bulk" | "detail" | "summary">, options: Options = {}, drill?: { href: string; keys: string[]; measures: Set<string> }): RecordShape {
+function shape(described: Described, declared: Declared, listPath: string, extra?: Pick<RecordShape, "board" | "calendar" | "gantt" | "bulk" | "detail" | "summary" | "plan">, options: Options = {}, drill?: { href: string; keys: string[]; measures: Set<string> }): RecordShape {
   const lifecycle = described.lifecycle;
   const states = lifecycle?.states ?? [];
   const linked = (field: Api.FieldInfo, row: Row) => described.members(field).find((member) => row[member.name]) ?? field;
@@ -188,6 +189,7 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
   const pending = useMemo<ListShape<Api.RecordPage, Row>>(() => ({ title: declared.title ?? "", about: declared.about, rows: () => [], id: () => "", columns: [] }), [declared]);
   const types = useRead<Api.EntityInfo[]>("/v1/entities");
   const actions = useRead<Api.Action[]>("/v1/actions");
+  const observationsRead = useObservations(!id);
   const [creating, setCreating] = useState<Record<string, unknown> | false>(() => initialCreate ? {} : false);
   const [importing, setImporting] = useState(false);
   const [exportFailure, setExportFailure] = useState("");
@@ -424,11 +426,32 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
     void navigate(currentPath + (next.size ? `?${next}` : ""), null, true);
   }, [wantsCreate, id, createAllowed, currentSearch, currentPath]);
   usePageCommands(!id && create && createAllowed ? [{ id: `create:${described?.type}`, label: t(create.title), run: () => setCreating({}) }] : []);
+  const entityObservations = useMemo(
+    () => (described && observationsRead.status === "ready"
+      ? observationsRead.data.filter((item) => item.definition.object.name === described.type || `${item.definition.object.app}.${item.definition.object.name}` === described.type)
+      : []),
+    [described, observationsRead],
+  );
+  const hasPlan = Boolean(
+    described && (
+      entityObservations.length > 0 ||
+      readPlanDeclaration(described.entity.view) !== undefined ||
+      (described.entity.view as { layout?: string } | undefined)?.layout === "plan" ||
+      view.layout === "plan"
+    ),
+  );
   const definition = useMemo(() => {
     if (!described) return pending;
     const effective = editRowsAllowed ? described : { ...described, edit: undefined, editable: new Set<string>() };
     const summary = { described, listPath, baseDomain: [...domainOf(view.filters, choiceOf), ...parseDomain(externalDomain)], options };
-    const baseShape = shape(effective, declared, listPath, { board, calendar, gantt, bulk, detail, summary }, options, balanceDrill);
+    const plan: RecordShape["plan"] = hasPlan ? {
+      described,
+      observations: entityObservations,
+      options,
+      refs: records.answer.refs,
+      rowActions: records.answer.actions,
+    } : undefined;
+    const baseShape = shape(effective, declared, listPath, { board, calendar, gantt, bulk, detail, summary, plan }, options, balanceDrill);
     const extColumns = extensions.length > 0
       ? extensionListColumns(extensions, extPages, new Set(baseShape.columns.map((column) => column.header)))
       : [];
@@ -446,7 +469,7 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
       unfiltered: records.unfiltered,
       page: { total: records.total, loaded: records.loaded, hasMore: records.hasMore || Boolean(extDate && extCalendar.hasMore), loading: records.loading || Boolean(extDate && extCalendar.loading), loadMore: records.hasMore || !extDate ? records.loadMore : extCalendar.loadMore },
     };
-  }, [described, declared, listPath, pending, board, calendar, gantt, bulk, options, detail, extensions, extPages, records.total, records.unfiltered, records.loaded, records.hasMore, records.loading, records.loadMore, externalDomain, view.filters, actions, balanceDrill, extDate, extCalendar.hasMore, extCalendar.loading, extCalendar.loadMore]);
+  }, [described, declared, listPath, pending, board, calendar, gantt, bulk, options, detail, extensions, extPages, records.total, records.unfiltered, records.loaded, records.hasMore, records.loading, records.loadMore, records.answer.refs, records.answer.actions, hasPlan, entityObservations, externalDomain, view.filters, actions, balanceDrill, extDate, extCalendar.hasMore, extCalendar.loading, extCalendar.loadMore]);
   const exportList = async () => {
     setExportFailure("");
     try {

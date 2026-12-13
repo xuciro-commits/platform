@@ -17,9 +17,7 @@
 
 ## 本轮队列
 
-阶段 12 四波垂直交付（`K77–K80`、`stage12-gate.spec.ts`）已收口；当前推进**阶段 13：物理感知、证据与业务数字孪生 · M0**，触及 `host/` 或 `platform/` 时同步下沉等价胶水代码，严守零例外、零行业词、`Lane` 持锁 ≤ 200 ms 与零遥测入核日志。
-
-1. **W4 2D 矢量平面视图 `PlanView.tsx` 与空宿主四组对抗验收（`stage13-gate.spec.ts`）**：新增 `frontend/src/host/observations.ts` 与 `PlanView.tsx`（6 种诚实认知态 + 双时态栏），跑通 `make trunk SPEC=stage13-gate`。
+阶段 12（`K77–K80`、`stage12-gate.spec.ts`）与阶段 13 物理感知、证据与业务数字孪生 · M0（`K84–K86`、2D 矢量空间平面视图 `PlanView` 及空宿主四组对抗门禁 `stage13-gate.spec.ts`）四波垂直交付均已收口；后续批次从下方随使用场景排期推进，严守零例外、零行业词、`Lane` 持锁 ≤ 200 ms 与零遥测入核日志。
 
 ### P3 随使用场景排期
 

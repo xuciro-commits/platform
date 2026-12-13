@@ -1,5 +1,13 @@
 export type { Api } from "./contract";
 export { useLiveChanges } from "./changes";
+export {
+  type ObservationStreamStatus,
+  evaluateObservation,
+  ingestObservationSamples,
+  readObservation,
+  useObservationStream,
+  useObservations,
+} from "./observations";
 export { type VoiceCaption, type VoiceCaptionStatus, useVoiceCaptions } from "./captions";
 export {
   type ConversationStreamStatus,
