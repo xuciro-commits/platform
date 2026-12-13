@@ -123,7 +123,7 @@ export function CommandSearch({
 }) {
   const path = usePath();
   const searchParams = useSearch();
-  const recordAt = useRecordHref();
+  const recordAt = useRecordHref(true);
   const [open, setOpen] = useState(false);
   const [failure, setFailure] = useState("");
   const me = useRead<Api.MeView>("/v1/me");
@@ -324,6 +324,7 @@ export function CommandSearch({
         controller = new AbortController();
         const { signal } = controller;
         const { appId, storageKey, targets, savedViewTargets, createTargets, object, recordAt } = latest.current;
+        if (!recordAt) return [];
         setFailure("");
         const term = query.trim();
         const prefix = term[0];
@@ -497,7 +498,7 @@ export function CommandSearch({
   return (
     <SearchScope.Provider value={scope}>
       {children}
-      {open && <CommandPalette
+      {open && recordAt && <CommandPalette
         isOpen
         onOpenChange={setOpen}
         label={t("Command palette")}
