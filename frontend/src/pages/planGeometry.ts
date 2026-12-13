@@ -86,7 +86,6 @@ function readNum(row: Record<string, unknown>, keys: string[], fields?: Api.Fiel
     const num = Number(val);
     if (Number.isFinite(num)) return num;
   }
-  // Dynamic records omit zero values. Only a required numeric field establishes a zero coordinate.
   return fields?.some((field) => keys.includes(field.name) && field.required &&
     (field.type === "decimal" || field.type === "integer") && !field.read?.length && !field.markings && !field.provenance)
     ? 0 : undefined;

@@ -366,7 +366,6 @@ test("Stage 13: empty host spatial twin PlanView enforces single-zone contention
 
     await expect(page.getByText("Live stream")).toBeVisible({ timeout: 10_000 });
 
-    // Event time must increase. A late packet cannot advance the 35-second gap clock.
     const misplacedAt = new Date(Date.now() - 31_000).toISOString();
     await ingestSamples([
       {

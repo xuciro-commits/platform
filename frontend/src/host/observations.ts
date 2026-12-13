@@ -99,7 +99,6 @@ export function useObservationStream(options: {
           return;
         }
         if (!response.ok || !response.body) {
-          // The connection check completes asynchronously after the source is published.
           if (response.status === 409) {
             reconnect();
             return;
