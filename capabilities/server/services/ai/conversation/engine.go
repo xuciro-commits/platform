@@ -26,6 +26,7 @@ type Engine struct {
 }
 
 type replyOptions struct {
+	counterparty      string
 	allowSpeak        bool
 	forceChannelReply bool
 	threadRoot        string
@@ -507,7 +508,7 @@ func (e Engine) HandleInput(ctx context.Context, m platform.Member, s *Session, 
 			task, taskCtx := s.startTask(goal, "", "hydrate", now)
 			seedRefs := slices.Clone(in.SeedRefs)
 			live := e.withLiveElapsed(now)
-			go live.runL2TaskWithSeeds(taskCtx, m, s, task, seedRefs, replyOptions{})
+			go live.runL2TaskWithSeeds(taskCtx, m, s, task, seedRefs, replyOptions{counterparty: cp})
 		}
 	case "utterance.delta":
 		s.AppendUtterance(in, false, now)
@@ -835,25 +836,6 @@ func heuristicFallbackDecision(snap ConversationView, trigger Utterance) routerD
 	return routerDecision{Decision: "none", ReadOnly: true}
 }
 
-func hydrationEntityPriority(info platform.RecordTypeInfo) int {
-	if !isCRMTimelineTarget(info.Type + "/_probe") {
-		return 0
-	}
-	score := 1
-	if info.Display != "" {
-		score += 2
-	}
-	for _, f := range info.Fields {
-		if f.Search {
-			score += 2
-		}
-		if f.Name == info.Display {
-			score++
-		}
-	}
-	return score
-}
-
 func (e Engine) matchCounterpartyRecords(m platform.Member, counterparty string) ([]string, []string) {
 	if e.Tools.Host == nil || strings.TrimSpace(counterparty) == "" {
 		return nil, nil
@@ -872,31 +854,13 @@ func (e Engine) matchCounterpartyRecords(m platform.Member, counterparty string)
 		return nil, nil
 	}
 	surface := e.Tools.Host.ModelToolCatalog(m)
-	type scoredEntity struct {
-		info  platform.RecordTypeInfo
-		score int
-	}
-	var pool []scoredEntity
-	for _, info := range surface.Entities {
-		if sc := hydrationEntityPriority(info); sc > 0 {
-			pool = append(pool, scoredEntity{info: info, score: sc})
-		}
-	}
-	slices.SortFunc(pool, func(a, b scoredEntity) int {
-		if a.score != b.score {
-			return b.score - a.score
-		}
-		return strings.Compare(a.info.Type, b.info.Type)
-	})
-	limit := min(len(pool), 6)
-	candidates := make([]platform.RecordTypeInfo, 0, limit)
-	for i := 0; i < limit; i++ {
-		candidates = append(candidates, pool[i].info)
-	}
 	var refs []string
 	var labels []string
 	now := e.now()
-	for _, info := range candidates {
+	for _, info := range surface.Entities {
+		if !isCRMTimelineTarget(info.Type+"/_probe") || !slices.ContainsFunc(info.Fields, func(f platform.FieldInfo) bool { return f.Search }) {
+			continue
+		}
 		for _, tok := range tokens {
 			raw, err := e.Tools.Host.QueryModelObjects(m, protocol.ModelObjectQuery{
 				Set:   platform.ObjectSet{Object: info.Type, Search: tok},
@@ -946,8 +910,8 @@ func (e Engine) runL2TaskWithSeeds(ctx context.Context, m platform.Member, s *Se
 	}
 	snap := s.Snapshot()
 	var hydratedLabels []string
-	if task.Kind == "hydrate" && strings.TrimSpace(snap.Counterparty) != "" {
-		matchedRefs, labels := e.matchCounterpartyRecords(m, snap.Counterparty)
+	if task.Kind == "hydrate" {
+		matchedRefs, labels := e.matchCounterpartyRecords(m, opts.counterparty)
 		hydratedLabels = labels
 		for _, mr := range matchedRefs {
 			if !slices.Contains(seedRefs, mr) {

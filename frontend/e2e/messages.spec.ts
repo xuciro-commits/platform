@@ -218,6 +218,7 @@ test.describe("messages · stage 10 & P10.1 enterprise communication gate", () =
 
     await page.getByRole("button", { name: "Attach a record", exact: true }).click();
     await expect(page.getByRole("button", { name: "All types", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Opportunity", exact: true }).click();
     await expect(page.getByText("冲压线改造").first()).toBeVisible();
     await page.getByText("冲压线改造").first().click();
     await expect(page.getByText("Opportunity · 冲压线改造")).toBeVisible();
@@ -560,7 +561,7 @@ test.describe("messages · stage 10 & P10.1 enterprise communication gate", () =
     await expect.poll(async () => recordPdfCanvas.evaluate((el: HTMLCanvasElement) => el.width)).toBeGreaterThan(0);
     await page.keyboard.press("Escape");
 
-    await page.getByRole("tab", { name: "Files", exact: true }).click();
+    await page.getByRole("navigation", { name: "Tabs" }).getByRole("link", { name: "Files", exact: true }).click();
     await expect(page.getByText(/北风工具-CUS-001\.pdf/).first()).toBeVisible();
 
     await page.goto("/ontology/objects/sales.customer/CUS-001/activity");
