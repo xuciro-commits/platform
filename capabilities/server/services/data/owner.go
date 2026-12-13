@@ -37,12 +37,20 @@ type Owner struct {
 	integration     IntegrationRuntime
 	releaseDraftIDs map[platform.AssetRef]string
 	inventory       IntegrationInventory
+	telemetry       *TelemetryStore
 }
 
 type IntegrationInventory func(platform.AssetKind) ([]any, error)
 
 func New(host Host, resolver publication.Resolver) *Owner {
-	return &Owner{host: host, resolver: resolver}
+	return &Owner{host: host, resolver: resolver, telemetry: newTelemetryStore()}
+}
+
+func (o *Owner) Telemetry() *TelemetryStore {
+	if o == nil {
+		return nil
+	}
+	return o.telemetry
 }
 
 func (o *Owner) AttachFiles(files runtimeprotocol.MediaFileHost) {
@@ -50,7 +58,7 @@ func (o *Owner) AttachFiles(files runtimeprotocol.MediaFileHost) {
 }
 
 func (o *Owner) Fork(host Host) *Owner {
-	return &Owner{host: host, resolver: o.resolver, files: o.files, integration: o.integration, releaseDraftIDs: cloneDraftIDs(o.releaseDraftIDs)}
+	return &Owner{host: host, resolver: o.resolver, files: o.files, integration: o.integration, releaseDraftIDs: cloneDraftIDs(o.releaseDraftIDs), telemetry: o.telemetry}
 }
 
 func (o *Owner) WithInventory(inventory IntegrationInventory) *Owner {

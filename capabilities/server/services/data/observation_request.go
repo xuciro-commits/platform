@@ -9,9 +9,13 @@ import (
 	"platformserver/platform"
 )
 
-func DecodeObservationRequest(body io.Reader, value any) *platform.Error {
-	raw, err := io.ReadAll(io.LimitReader(body, (16<<10)+1))
-	if err != nil || len(raw) > 16<<10 {
+func DecodeObservationRequest(body io.Reader, value any, maxBytes ...int64) *platform.Error {
+	limit := int64(16 << 10)
+	if len(maxBytes) > 0 && maxBytes[0] > 0 {
+		limit = maxBytes[0]
+	}
+	raw, err := io.ReadAll(io.LimitReader(body, limit+1))
+	if err != nil || int64(len(raw)) > limit {
 		return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Observation request exceeds its bounded shape")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))

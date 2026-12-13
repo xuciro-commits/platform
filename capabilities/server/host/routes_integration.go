@@ -24,6 +24,9 @@ func (h *Host) routesIntegration(rt *routes) {
 	rt.handle(transport.Route{Pattern: "POST /v1/observations/{app}/{name}/evaluate", Summary: "Evaluate one external summary with the shared rule language and submit only compact results through the original business action", Body: dataowner.ObservationEvaluate{}, Answer: ObservationEvaluation{}}, observationRoute(func(r *http.Request, m platform.Member, t *Tenant, ref platform.AssetRef, request dataowner.ObservationEvaluate) (ObservationEvaluation, *platform.Error) {
 		return t.EvaluateObservation(r.Context(), m, ref, request, h.Now())
 	}))
+	rt.handle(transport.Route{Pattern: "POST /v1/observations/{app}/{name}/samples", Summary: "Ingest bounded high-frequency telemetry samples into the built-in memory ring without writing raw points to the tenant journal", Body: dataowner.ObservationIngestRequest{}, Answer: dataowner.ObservationIngestAnswer{}}, observationRoute(func(r *http.Request, m platform.Member, t *Tenant, ref platform.AssetRef, request dataowner.ObservationIngestRequest) (dataowner.ObservationIngestAnswer, *platform.Error) {
+		return t.IngestObservationSamples(r.Context(), m, ref, request, h.Now())
+	}, 512<<10))
 	rt.recordRead(transport.Route{Pattern: "GET /v1/schedules", Summary: "Independent pipeline schedules visible to the caller, with their next due time and last build", Answer: []dataowner.PipelineSchedule{}}, transport.Answering(func(_ *http.Request, m platform.Member, t *Tenant) ([]dataowner.PipelineSchedule, *platform.Error) {
 		now := h.Now()
 		page, refusal := t.objectOwner(t.Projection).SelectionFrom(t.Projection, m, platform.ScheduleType, platform.Query{Sort: []string{"id"}}, now)
@@ -116,10 +119,10 @@ func (h *Host) routesIntegration(rt *routes) {
 	}))
 }
 
-func observationRoute[B, R any](f func(*http.Request, platform.Member, *Tenant, platform.AssetRef, B) (R, *platform.Error)) func(http.ResponseWriter, *http.Request, platform.Member, *Tenant) {
+func observationRoute[B, R any](f func(*http.Request, platform.Member, *Tenant, platform.AssetRef, B) (R, *platform.Error), maxBytes ...int64) func(http.ResponseWriter, *http.Request, platform.Member, *Tenant) {
 	return func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
 		var request B
-		if refusal := dataowner.DecodeObservationRequest(r.Body, &request); refusal != nil {
+		if refusal := dataowner.DecodeObservationRequest(r.Body, &request, maxBytes...); refusal != nil {
 			Reply(w, nil, refusal)
 			return
 		}

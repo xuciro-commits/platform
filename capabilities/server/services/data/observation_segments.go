@@ -179,10 +179,18 @@ type rawObservationAdapterAnswer struct {
 	Window    platform.ObservationWindow         `json:"window"`
 	Points    []platform.ObservationPoint        `json:"points,omitempty"`
 	Coverage  *platform.ObservationCoverage      `json:"coverage,omitempty"`
+	Latest    *platform.ObservationSample        `json:"latest,omitempty"`
 	Intervals *platform.ObservationIntervalInput `json:"intervals,omitempty"`
 }
 
-func (o Observations) callAdapter(ctx context.Context, plan ObservationPlan, device string, since, until time.Time, knownAt *time.Time, mode string, limit int) (rawObservationAdapterAnswer, error) {
+func (o Observations) callAdapter(ctx context.Context, plan ObservationPlan, device string, since, until time.Time, knownAt *time.Time, mode string, limit int, now time.Time) (rawObservationAdapterAnswer, error) {
+	if IsInternalTelemetryAddress(plan.Connection.Address) {
+		owner := o.host.DataOwner()
+		if owner == nil || owner.Telemetry() == nil {
+			return rawObservationAdapterAnswer{}, fmt.Errorf("observation telemetry store is unavailable")
+		}
+		return owner.Telemetry().QueryAdapter(plan.Info.Definition, device, since.UTC(), until.UTC(), knownAt, mode, limit, now)
+	}
 	var answer rawObservationAdapterAnswer
 	var kt *time.Time
 	if knownAt != nil {
@@ -276,9 +284,12 @@ func (o Observations) fetchMultiSegment(ctx context.Context, plan ObservationPla
 		coverageMissing := false
 
 		for i, seg := range segments {
-			ans, err := o.callAdapter(ctx, plan, seg.Device, seg.Since, seg.Until, q.KnownAt, "intervals", q.Limit)
+			ans, err := o.callAdapter(ctx, plan, seg.Device, seg.Since, seg.Until, q.KnownAt, "intervals", q.Limit, now)
 			if err != nil {
 				return result, err
+			}
+			if ans.Latest != nil && (result.Latest == nil || !ans.Latest.At.Before(result.Latest.At)) {
+				result.Latest = ans.Latest
 			}
 			if ans.Intervals == nil || ans.Window != (platform.ObservationWindow{}) || len(ans.Points) > 0 || ans.Coverage != nil || !ans.Intervals.Since.Equal(seg.Since) || !ans.Intervals.Until.Equal(seg.Until) || len(ans.Intervals.Points) > q.Limit {
 				return result, fmt.Errorf("state observations must match their requested window and bounded point shape")
@@ -389,9 +400,12 @@ func (o Observations) fetchMultiSegment(ctx context.Context, plan ObservationPla
 		segLimit = platform.ObservationMaxPoints
 	}
 	for _, seg := range segments {
-		ans, err := o.callAdapter(ctx, plan, seg.Device, seg.Since, seg.Until, q.KnownAt, segMode, segLimit)
+		ans, err := o.callAdapter(ctx, plan, seg.Device, seg.Since, seg.Until, q.KnownAt, segMode, segLimit, now)
 		if err != nil {
 			return result, err
+		}
+		if ans.Latest != nil && (result.Latest == nil || !ans.Latest.At.Before(result.Latest.At)) {
+			result.Latest = ans.Latest
 		}
 		if ans.Intervals != nil {
 			return result, fmt.Errorf("state intervals cannot replace a numeric observation window")

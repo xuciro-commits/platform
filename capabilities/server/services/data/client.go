@@ -378,6 +378,9 @@ func (r Client) Check(c Connection) (ConnectionCheck, error) {
 		}
 		return ConnectionCheck{Detail: "OData v2"}, nil
 	default:
+		if IsInternalTelemetryAddress(c.Address) {
+			return ConnectionCheck{Detail: "internal telemetry ring"}, nil
+		}
 		if _, err := r.Fetch(c.Resolve(""), r.Authorization(c), c.AllowPrivate, "*/*"); err != nil {
 			return ConnectionCheck{}, err
 		}

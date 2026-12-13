@@ -2,19 +2,105 @@ package protocol
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"platformserver/platform"
 )
 
 func intervalRuleSchema(kind string) platform.ExprSchema {
-	return platform.ExprSchema{Refs: map[string]platform.ExprType{
-		"sample.value":      {Kind: kind},
+	refs := map[string]platform.ExprType{
 		"sample.at":         {Kind: "datetime"},
 		"sample.receivedAt": {Kind: "datetime"},
-	}}
+	}
+	if kind == "pose" {
+		refs["sample.inside"] = platform.ExprType{Kind: "boolean"}
+		refs["sample.frame"] = platform.ExprType{Kind: "text"}
+	} else {
+		refs["sample.value"] = platform.ExprType{Kind: kind}
+	}
+	return platform.ExprSchema{Refs: refs}
+}
+
+func pointSegmentDistance(px, py float64, a, b platform.ObservationVertex) float64 {
+	dx := b.X - a.X
+	dy := b.Y - a.Y
+	lenSq := dx*dx + dy*dy
+	if lenSq <= 1e-18 {
+		return math.Hypot(px-a.X, py-a.Y)
+	}
+	t := ((px-a.X)*dx + (py-a.Y)*dy) / lenSq
+	if t < 0 {
+		t = 0
+	} else if t > 1 {
+		t = 1
+	}
+	return math.Hypot(px-(a.X+t*dx), py-(a.Y+t*dy))
+}
+
+func CheckPoseContainment(pose platform.ObservationPose, fence platform.ObservationFence) (string, error) {
+	if err := pose.Check(); err != nil {
+		return "", err
+	}
+	if err := fence.Check(); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(pose.Frame) != strings.TrimSpace(fence.Frame) {
+		return "uncertain", nil
+	}
+	verts := fence.Poly
+	if len(verts) == 0 {
+		verts = []platform.ObservationVertex{
+			{X: fence.MinX, Y: fence.MinY},
+			{X: fence.MaxX, Y: fence.MinY},
+			{X: fence.MaxX, Y: fence.MaxY},
+			{X: fence.MinX, Y: fence.MaxY},
+		}
+	}
+	minDist := math.Inf(1)
+	inside := false
+	for i, j := 0, len(verts)-1; i < len(verts); j, i = i, i+1 {
+		d := pointSegmentDistance(pose.X, pose.Y, verts[j], verts[i])
+		if d < minDist {
+			minDist = d
+		}
+		xi, yi := verts[i].X, verts[i].Y
+		xj, yj := verts[j].X, verts[j].Y
+		if ((yi > pose.Y) != (yj > pose.Y)) && (pose.X < (xj-xi)*(pose.Y-yi)/(yj-yi)+xi) {
+			inside = !inside
+		}
+	}
+	if minDist < 1e-9 || minDist < pose.Accuracy {
+		return "uncertain", nil
+	}
+	if inside {
+		return "inside", nil
+	}
+	return "outside", nil
+}
+
+func decodeObservationPosePoint(raw string) (platform.ObservationPose, error) {
+	var pose platform.ObservationPose
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || len(trimmed) > 1024 {
+		return pose, fmt.Errorf("state observation pose exceeds its bounded shape")
+	}
+	dec := json.NewDecoder(strings.NewReader(trimmed))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&pose); err != nil {
+		return pose, fmt.Errorf("state observation pose is invalid: %w", err)
+	}
+	if dec.More() {
+		return pose, fmt.Errorf("state observation pose contains trailing tokens")
+	}
+	if err := pose.Check(); err != nil {
+		return pose, err
+	}
+	return pose, nil
 }
 
 func intervalPointValue(kind, value string, engines ...platform.RuleEngine) (platform.ExprValue, error) {
@@ -81,6 +167,8 @@ func AnalyzeObservationIntervals(policy platform.ObservationIntervals, input pla
 	}
 	counts := map[string]int64{}
 	values := make([]platform.ExprValue, len(input.Points))
+	poseStates := make([]string, len(input.Points))
+	poseFrames := make([]string, len(input.Points))
 	for i, point := range input.Points {
 		untrusted := point.Clock == "untrusted"
 		if point.At.Before(input.Since) || !point.At.Before(input.Until) || i > 0 && !input.Points[i-1].At.Before(point.At) || point.ReceivedAt.IsZero() || (!untrusted && point.ReceivedAt.Before(point.At)) || point.ReceivedAt.After(now) || !slices.Contains([]string{"good", "bad", "uncertain", "stale"}, point.Quality) {
@@ -92,11 +180,24 @@ func AnalyzeObservationIntervals(policy platform.ObservationIntervals, input pla
 		}
 		counts[effQuality]++
 		if effQuality == "good" {
-			value, err := intervalPointValue(policy.ValueKind, point.Value, engines...)
-			if err != nil {
-				return out, err
+			if policy.ValueKind == "pose" {
+				pose, err := decodeObservationPosePoint(point.Value)
+				if err != nil {
+					return out, err
+				}
+				state, err := CheckPoseContainment(pose, *policy.Fence)
+				if err != nil {
+					return out, err
+				}
+				poseStates[i] = state
+				poseFrames[i] = strings.TrimSpace(pose.Frame)
+			} else {
+				value, err := intervalPointValue(policy.ValueKind, point.Value, engines...)
+				if err != nil {
+					return out, err
+				}
+				values[i] = value
 			}
-			values[i] = value
 		}
 	}
 	coverage := input.Coverage
@@ -126,13 +227,25 @@ func AnalyzeObservationIntervals(policy platform.ObservationIntervals, input pla
 			s.unknown = "late"
 		case effQuality != "good":
 			s.unknown = effQuality
+		case policy.ValueKind == "pose" && poseStates[i] == "uncertain":
+			s.unknown = "uncertain"
 		default:
+			refs := map[string]platform.ExprValue{
+				"sample.at":         {Kind: "datetime", Status: "value", Data: platform.Raw(point.At.UTC())},
+				"sample.receivedAt": {Kind: "datetime", Status: "value", Data: platform.Raw(point.ReceivedAt.UTC())},
+			}
+			if policy.ValueKind == "pose" {
+				insideRaw := []byte("false")
+				if poseStates[i] == "inside" {
+					insideRaw = []byte("true")
+				}
+				refs["sample.inside"] = platform.ExprValue{Kind: "boolean", Status: "value", Data: insideRaw}
+				refs["sample.frame"] = platform.ExprPresent("text", poseFrames[i])
+			} else {
+				refs["sample.value"] = values[i]
+			}
 			ctx := platform.ExprContext{
-				Refs: map[string]platform.ExprValue{
-					"sample.value":      values[i],
-					"sample.at":         {Kind: "datetime", Status: "value", Data: platform.Raw(point.At.UTC())},
-					"sample.receivedAt": {Kind: "datetime", Status: "value", Data: platform.Raw(point.ReceivedAt.UTC())},
-				},
+				Refs:  refs,
 				Now:   now.UTC(),
 				Today: now.UTC().Format(time.DateOnly),
 			}

@@ -4318,6 +4318,15 @@ export type ObservationEvaluation = {
   reused?: boolean;
 };
 
+export type ObservationFence = {
+  frame: string;
+  minX?: number;
+  minY?: number;
+  maxX?: number;
+  maxY?: number;
+  poly?: ObservationVertex[];
+};
+
 export type ObservationHealth = {
   enabled: boolean;
   pending: number;
@@ -4336,6 +4345,15 @@ export type ObservationInfo = {
   ref: AssetRef;
   version: string;
   definition: ObservationDefinition;
+};
+
+export type ObservationIngestAnswer = {
+  accepted: number;
+  revision: string;
+};
+
+export type ObservationIngestRequest = {
+  samples: ObservationSampleInput[];
 };
 
 export type ObservationInterval = {
@@ -4357,7 +4375,8 @@ export type ObservationIntervalResult = {
 };
 
 export type ObservationIntervals = {
-  valueKind: "decimal" | "choice" | "boolean";
+  valueKind: "decimal" | "choice" | "boolean" | "pose";
+  fence?: ObservationFence;
   when: Expr;
   maxGapSeconds: number;
   latePolicy: "reject" | "correct";
@@ -4425,6 +4444,17 @@ export type ObservationSample = {
   source: ObservationSampleSource;
 };
 
+export type ObservationSampleInput = {
+  device: string;
+  value?: unknown;
+  quality?: string;
+  at: string;
+  receivedAt?: string;
+  clock?: string;
+  sequence?: string;
+  reason?: string;
+};
+
 export type ObservationSampleSource = {
   connection: string;
   revision: string;
@@ -4463,6 +4493,11 @@ export type ObservationUnknown = {
   since: string;
   until: string;
   reason: "coverage" | "gap" | "bad" | "uncertain" | "stale" | "late" | "rule";
+};
+
+export type ObservationVertex = {
+  x: number;
+  y: number;
 };
 
 export type OnboardingCatalogAnswer = {

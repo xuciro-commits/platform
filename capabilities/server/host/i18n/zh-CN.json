@@ -3213,5 +3213,14 @@
   "A subject binding record needs a readable device identifier": "主体绑定记录需要可读取的设备标识",
   "A subject binding record needs a valid start timestamp": "主体绑定记录需要有效的生效起始时间戳",
   "A subject binding end timestamp must follow its start timestamp": "主体绑定记录的失效时间必须晚于起始时间",
-  "Overlapping device bindings on the subject make telemetry attribution ambiguous": "同一主体存在时间重叠的设备绑定，遥测归属消歧拒绝"
+  "Overlapping device bindings on the subject make telemetry attribution ambiguous": "同一主体存在时间重叠的设备绑定，遥测归属消歧拒绝",
+  "Provide between 1 and 1000 telemetry samples per batch": "单批次须提交 1 至 1000 条遥测采样",
+  "Each telemetry sample needs a bounded device identifier": "每条遥测采样均需提供长度有界的设备标识",
+  "Each telemetry sample needs an event timestamp": "每条遥测采样均需提供事件时间戳",
+  "Telemetry sample receivedAt cannot exceed the current clock": "遥测采样的接收时间不能晚于当前时钟",
+  "Telemetry sample clock must be trusted or untrusted": "遥测采样时钟标记须为 trusted 或 untrusted",
+  "Telemetry sample event timestamp exceeds arrival timestamp without untrusted clock flag": "遥测事件时间超前于接收时间且未标注不可信时钟",
+  "Telemetry sample quality must be good, bad, uncertain or stale": "遥测采样质量须为 good、bad、uncertain 或 stale",
+  "Choose a declared observation source": "请选择已声明的观测源",
+  "Observation source uses an external adapter rather than built-in telemetry storage": "该观测源绑定外部存储适配器，不接受内建环形遥测写入"
 }

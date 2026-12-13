@@ -263,7 +263,7 @@ func TestInvariantK84TemporalSubjectBindingAndBiTemporalKnownAt(t *testing.T) {
 		{Device: "TAG-UNTRUSTED", At: tm("10:01:10"), ReceivedAt: tm("10:01:00"), Quality: "good", Value: "present", Clock: "untrusted"},
 	}
 
-	tsdb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	tsdbHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet || r.URL.Path == "/" {
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(`{"ok":true}`))
@@ -317,8 +317,16 @@ func TestInvariantK84TemporalSubjectBindingAndBiTemporalKnownAt(t *testing.T) {
 				},
 			},
 		})
-	}))
-	defer tsdb.Close()
+	})
+	for _, tn := range th.host.currentTenants() {
+		if tn.ID == th.workspace {
+			tn.Outbound = func(req *http.Request, _ bool) (*http.Response, error) {
+				rec := httptest.NewRecorder()
+				tsdbHandler.ServeHTTP(rec, req)
+				return rec.Result(), nil
+			}
+		}
+	}
 
 	rev0 := uint32(0)
 	th.mustSubmit("build.app.create", "build.app", "s13", map[string]any{"name": "s13", "title": "Stage 13 Twin"}, &rev0)
@@ -360,7 +368,7 @@ func TestInvariantK84TemporalSubjectBindingAndBiTemporalKnownAt(t *testing.T) {
 	}, nil)
 
 	th.mustSubmit("build.connection.create", "build.connection", "CONN-S13", map[string]any{
-		"project": "s13", "name": "s13tsdb", "title": "S13 Telemetry", "kind": "http", "address": tsdb.URL, "allowPrivate": true,
+		"project": "s13", "name": "s13tsdb", "title": "S13 Telemetry", "kind": "http", "address": "https://tsdb.stage13.test", "allowPrivate": true,
 	}, nil)
 	th.mustSubmit("build.connection.check", "build.connection", "CONN-S13", map[string]any{}, nil)
 	th.drainDispatches(clockNow)
@@ -478,5 +486,227 @@ func TestInvariantK84TemporalSubjectBindingAndBiTemporalKnownAt(t *testing.T) {
 	ovCode, _, ovRaw := readObs(th.token, "SUBJ-B", "10:00:00", "10:04:00", nil)
 	if ovCode != http.StatusConflict {
 		t.Fatalf("expected 409 conflict on overlapping active bindings for SUBJ-B, got %d: %s", ovCode, ovRaw)
+	}
+}
+
+func (th *stage13TestHarness) journalCount() int {
+	th.t.Helper()
+	for _, tn := range th.host.currentTenants() {
+		if tn.ID == th.workspace {
+			entries, err := tn.JournalEntries(th.t.Context(), 0)
+			if err != nil {
+				th.t.Fatalf("read journal entries: %v", err)
+			}
+			return len(entries)
+		}
+	}
+	th.t.Fatalf("tenant %s not found", th.workspace)
+	return 0
+}
+
+func TestInvariantK85PoseFenceUncertaintyAndBoundedTelemetryStore(t *testing.T) {
+	clockNow := time.Date(2026, 10, 12, 12, 5, 0, 0, time.UTC)
+	th := newStage13TestHarness(t, "s13k85", func() time.Time { return clockNow })
+
+	rev0 := uint32(0)
+	th.mustSubmit("build.app.create", "build.app", "s13", map[string]any{"name": "s13", "title": "Stage 13 Pose"}, &rev0)
+
+	th.mustSubmit("build.object.create", "build.object", "S13-SUBJECT", map[string]any{
+		"project": "s13", "name": "subject", "title": "Spatial Subject", "plural": "Spatial Subjects", "display": "title",
+		"fields": []map[string]any{
+			{"name": "title", "title": "Title", "type": "text", "required": true, "search": true},
+			{"name": "device", "title": "Device", "type": "text", "required": true, "search": true},
+			{"name": "status", "title": "Status", "type": "text"},
+		},
+	}, nil)
+	th.mustSubmit("build.object.publish", "build.object", "S13-SUBJECT", map[string]any{}, nil)
+
+	th.mustSubmit("s13.subject.create", "s13.subject", "SUBJ-EDGE", map[string]any{"title": "Boundary Straddler", "device": "TAG-EDGE", "status": "assigned"}, nil)
+	th.mustSubmit("s13.subject.create", "s13.subject", "SUBJ-FRAME", map[string]any{"title": "Wrong Frame", "device": "TAG-FRAME", "status": "assigned"}, nil)
+	th.mustSubmit("s13.subject.create", "s13.subject", "SUBJ-OUT", map[string]any{"title": "Outside Subject", "device": "TAG-OUT", "status": "assigned"}, nil)
+	th.mustSubmit("s13.subject.create", "s13.subject", "SUBJ-IN", map[string]any{"title": "Inside Subject", "device": "TAG-IN", "status": "assigned"}, nil)
+	th.mustSubmit("s13.subject.create", "s13.subject", "SUBJ-RING", map[string]any{"title": "Ring Subject", "device": "TAG-RING", "status": "assigned"}, nil)
+
+	th.mustSubmit("build.connection.create", "build.connection", "CONN-RING", map[string]any{
+		"project": "s13", "name": "internalring", "title": "Internal Telemetry Ring", "kind": "http", "address": "https://telemetry.platform.internal",
+	}, nil)
+	th.mustSubmit("build.connection.check", "build.connection", "CONN-RING", map[string]any{}, nil)
+	th.drainDispatches(clockNow)
+
+	th.mustSubmit("build.observation.create", "build.observation", "OBS-ZONEPOSE", map[string]any{
+		"project":                    "s13",
+		"name":                       "zonepose",
+		"title":                      "Zone pose containment",
+		"connection":                 "CONN-RING",
+		"object":                     "s13.subject",
+		"deviceField":                "device",
+		"signal":                     "pose",
+		"unit":                       "m",
+		"path":                       "/internal/pose",
+		"windowSeconds":              120,
+		"expectedRetentionSeconds":   86400,
+		"expectedGranularitySeconds": 5,
+		"roles":                      []string{"*"},
+		"intervals": map[string]any{
+			"valueKind": "pose",
+			"fence": map[string]any{
+				"frame": "site-plan",
+				"minX":  0.0,
+				"minY":  0.0,
+				"maxX":  10.0,
+				"maxY":  10.0,
+			},
+			"when":            platform.Expr{Op: "=", Kind: "boolean", Args: []platform.Expr{{Kind: "boolean", Ref: "sample.inside"}, platform.ExprLiteralValue("boolean", true)}},
+			"maxGapSeconds":   90,
+			"latePolicy":      "correct",
+			"latenessSeconds": 60,
+			"maxIntervals":    32,
+		},
+		"decision": map[string]any{
+			"mode":   "intervals",
+			"when":   platform.Expr{Op: ">", Kind: "boolean", Args: []platform.Expr{{Kind: "integer", Ref: "intervals.count"}, platform.ExprLiteralValue("integer", 0)}},
+			"action": map[string]any{"app": "build", "kind": "action", "name": "s13.subject.edit"},
+			"inputs": map[string]any{
+				"status": platform.ExprLiteralValue("text", "arrived"),
+			},
+		},
+	}, nil)
+	th.mustSubmit("build.observation.publish", "build.observation", "OBS-ZONEPOSE", map[string]any{}, nil)
+
+	guestToken := th.accounts.Mint("user:viewer@stage13.test", clockNow)
+	th.mustSubmit("platform.member.add", "platform.member", "viewer-s13", map[string]any{"subject": "user:viewer@stage13.test", "name": "Read Viewer"}, nil)
+	th.mustSubmit("platform.member.grant", "platform.member", "viewer-s13", map[string]any{"app": "build", "role": "viewer"}, nil)
+
+	unauthCode, unauthRaw := th.callAs(guestToken, http.MethodPost, "/v1/observations/build/zonepose/samples", th.workspace, map[string]any{
+		"samples": []map[string]any{
+			{"device": "TAG-IN", "at": "2026-10-12T12:03:00Z", "value": map[string]any{"frame": "site-plan", "x": 5.0, "y": 5.0, "accuracy": 0.5}},
+		},
+	}, nil)
+	if unauthCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for unprivileged viewer ingesting samples, got %d: %s", unauthCode, unauthRaw)
+	}
+
+	journalBefore := th.journalCount()
+
+	ingest := func(samples []map[string]any) {
+		t.Helper()
+		code, raw := th.call(http.MethodPost, "/v1/observations/build/zonepose/samples", map[string]any{"samples": samples}, nil)
+		if code != http.StatusOK {
+			t.Fatalf("ingest samples failed (%d): %s", code, raw)
+		}
+	}
+
+	ingest([]map[string]any{
+		{"device": "TAG-EDGE", "at": "2026-10-12T12:03:00Z", "receivedAt": "2026-10-12T12:03:01Z", "value": map[string]any{"frame": "site-plan", "x": 9.6, "y": 5.0, "accuracy": 1.0}},
+		{"device": "TAG-EDGE", "at": "2026-10-12T12:04:00Z", "receivedAt": "2026-10-12T12:04:01Z", "value": map[string]any{"frame": "site-plan", "x": 9.7, "y": 5.0, "accuracy": 0.9}},
+		{"device": "TAG-FRAME", "at": "2026-10-12T12:03:00Z", "receivedAt": "2026-10-12T12:03:01Z", "value": map[string]any{"frame": "wrong-floor", "x": 5.0, "y": 5.0, "accuracy": 0.3}},
+		{"device": "TAG-FRAME", "at": "2026-10-12T12:04:00Z", "receivedAt": "2026-10-12T12:04:01Z", "value": map[string]any{"frame": "wrong-floor", "x": 5.0, "y": 5.0, "accuracy": 0.3}},
+		{"device": "TAG-OUT", "at": "2026-10-12T12:03:00Z", "receivedAt": "2026-10-12T12:03:01Z", "value": map[string]any{"frame": "site-plan", "x": 16.0, "y": 5.0, "accuracy": 0.8}},
+		{"device": "TAG-OUT", "at": "2026-10-12T12:04:00Z", "receivedAt": "2026-10-12T12:04:01Z", "value": map[string]any{"frame": "site-plan", "x": 15.5, "y": 5.0, "accuracy": 0.8}},
+		{"device": "TAG-IN", "at": "2026-10-12T12:04:00Z", "receivedAt": "2026-10-12T12:04:02Z", "value": map[string]any{"frame": "site-plan", "x": 5.2, "y": 4.8, "yaw": 90.0, "accuracy": 0.6}},
+		{"device": "TAG-IN", "at": "2026-10-12T12:03:00Z", "receivedAt": "2026-10-12T12:03:05Z", "value": map[string]any{"frame": "site-plan", "x": 5.0, "y": 5.0, "yaw": 90.0, "accuracy": 0.6}},
+	})
+
+	ringBase := time.Date(2026, 10, 12, 11, 0, 0, 0, time.UTC)
+	var bulk []map[string]any
+	for i := 0; i < 2100; i++ {
+		ts := ringBase.Add(time.Duration(i) * time.Second).Format(time.RFC3339)
+		bulk = append(bulk, map[string]any{
+			"device":     "TAG-RING",
+			"at":         ts,
+			"receivedAt": ts,
+			"value":      map[string]any{"frame": "site-plan", "x": 4.0, "y": 4.0, "accuracy": 0.5},
+		})
+		if len(bulk) == 500 || i == 2099 {
+			ingest(bulk)
+			bulk = nil
+		}
+	}
+
+	if got := th.journalCount(); got != journalBefore {
+		t.Fatalf("raw telemetry ingestion must NEVER write to kernel journal: before=%d after=%d", journalBefore, got)
+	}
+
+	readPose := func(record, since, until string) (int, platform.ObservationResult, []byte) {
+		t.Helper()
+		code, raw := th.call(http.MethodPost, "/v1/observations/build/zonepose/read", map[string]any{
+			"record": record,
+			"since":  since,
+			"until":  until,
+			"mode":   "intervals",
+		}, nil)
+		var res platform.ObservationResult
+		_ = json.Unmarshal(raw, &res)
+		return code, res, raw
+	}
+
+	code, edgeRes, edgeRaw := readPose("SUBJ-EDGE", "2026-10-12T12:03:00Z", "2026-10-12T12:05:00Z")
+	if code != http.StatusOK || edgeRes.Intervals == nil {
+		t.Fatalf("read SUBJ-EDGE failed (%d): %s", code, edgeRaw)
+	}
+	if edgeRes.Intervals.Ready || len(edgeRes.Intervals.Intervals) != 0 || len(edgeRes.Intervals.Unknown) != 1 || edgeRes.Intervals.Unknown[0].Reason != "uncertain" {
+		t.Fatalf("boundary-straddling pose accuracy circle must yield unknown=uncertain and Ready=false, got %+v", edgeRes.Intervals)
+	}
+	if edgeRes.Latest == nil || edgeRes.Latest.Device != "TAG-EDGE" || edgeRes.Latest.Type != "pose" {
+		t.Fatalf("expected Latest pose sample on SUBJ-EDGE, got %+v", edgeRes.Latest)
+	}
+
+	evalEdgeCode, evalEdgeRaw := th.call(http.MethodPost, "/v1/observations/build/zonepose/evaluate", map[string]any{
+		"record": "SUBJ-EDGE",
+		"until":  "2026-10-12T12:05:00Z",
+		"key":    "eval-edge-1",
+	}, nil)
+	if evalEdgeCode != http.StatusConflict {
+		t.Fatalf("expected 409 conflict blocking auto-decision on boundary-uncertain pose, got %d: %s", evalEdgeCode, evalEdgeRaw)
+	}
+	if got := th.journalCount(); got != journalBefore {
+		t.Fatalf("blocked uncertain evaluation must write 0 journal entries: before=%d after=%d", journalBefore, got)
+	}
+
+	code, frameRes, frameRaw := readPose("SUBJ-FRAME", "2026-10-12T12:03:00Z", "2026-10-12T12:05:00Z")
+	if code != http.StatusOK || frameRes.Intervals == nil || frameRes.Intervals.Ready || len(frameRes.Intervals.Unknown) == 0 || frameRes.Intervals.Unknown[0].Reason != "uncertain" {
+		t.Fatalf("coordinate frame mismatch must yield unknown=uncertain, got (%d) %+v %s", code, frameRes.Intervals, frameRaw)
+	}
+
+	code, outRes, outRaw := readPose("SUBJ-OUT", "2026-10-12T12:03:00Z", "2026-10-12T12:05:00Z")
+	if code != http.StatusOK || outRes.Intervals == nil || !outRes.Intervals.Ready || len(outRes.Intervals.Intervals) != 0 {
+		t.Fatalf("clearly-outside pose must yield Ready=true with 0 matching intervals, got (%d) %+v %s", code, outRes.Intervals, outRaw)
+	}
+	evalOutCode, evalOutRaw := th.call(http.MethodPost, "/v1/observations/build/zonepose/evaluate", map[string]any{
+		"record": "SUBJ-OUT",
+		"until":  "2026-10-12T12:05:00Z",
+		"key":    "eval-out-1",
+	}, nil)
+	var evalOut ObservationEvaluation
+	_ = json.Unmarshal(evalOutRaw, &evalOut)
+	if evalOutCode != http.StatusOK || evalOut.Matched || evalOut.Receipt != nil {
+		t.Fatalf("clearly-outside pose evaluation must return Matched=false with nil Receipt, got (%d) %+v %s", evalOutCode, evalOut, evalOutRaw)
+	}
+
+	code, evictedRes, evictedRaw := readPose("SUBJ-RING", "2026-10-12T11:00:00Z", "2026-10-12T11:01:00Z")
+	if code != http.StatusOK || evictedRes.Intervals == nil || evictedRes.Intervals.Ready || len(evictedRes.Intervals.Unknown) == 0 || evictedRes.Intervals.Unknown[0].Reason != "coverage" {
+		t.Fatalf("evicted ring tail must report honest coverage unknown rather than silently passing, got (%d) %+v %s", code, evictedRes.Intervals, evictedRaw)
+	}
+	code, retainedRes, retainedRaw := readPose("SUBJ-RING", "2026-10-12T11:33:00Z", "2026-10-12T11:35:00Z")
+	if code != http.StatusOK || retainedRes.Intervals == nil || !retainedRes.Intervals.Ready || len(retainedRes.Intervals.Intervals) != 1 {
+		t.Fatalf("retained ring head must remain readable and Ready=true, got (%d) %+v %s", code, retainedRes.Intervals, retainedRaw)
+	}
+
+	evalInCode, evalInRaw := th.call(http.MethodPost, "/v1/observations/build/zonepose/evaluate", map[string]any{
+		"record": "SUBJ-IN",
+		"until":  "2026-10-12T12:05:00Z",
+		"key":    "eval-in-1",
+	}, nil)
+	var evalIn ObservationEvaluation
+	_ = json.Unmarshal(evalInRaw, &evalIn)
+	if evalInCode != http.StatusOK || !evalIn.Matched || evalIn.Receipt == nil {
+		t.Fatalf("clearly-inside pose must auto-confirm arrival via compact decision receipt, got (%d) %s", evalInCode, evalInRaw)
+	}
+	if got := th.journalCount(); got != journalBefore+1 {
+		t.Fatalf("accepted arrival decision must append exactly 1 compact journal entry: want=%d got=%d", journalBefore+1, got)
+	}
+	recCode, recRaw := th.call(http.MethodGet, "/v1/records/s13.subject/SUBJ-IN", nil, nil)
+	if recCode != http.StatusOK || !bytes.Contains(recRaw, []byte(`"status":"arrived"`)) {
+		t.Fatalf("expected SUBJ-IN status=arrived after accepted decision, got (%d) %s", recCode, recRaw)
 	}
 }
