@@ -79,14 +79,17 @@ export function extractPose(rawValue: unknown): PlanPose | undefined {
   return { frame, x, y, z, yaw, accuracy };
 }
 
-function readNum(row: Record<string, unknown>, keys: string[]): number | undefined {
+function readNum(row: Record<string, unknown>, keys: string[], fields?: Api.FieldInfo[]): number | undefined {
   for (const key of keys) {
     const val = plain(row[key]);
     if (val === undefined || val === null || val === "") continue;
     const num = Number(val);
     if (Number.isFinite(num)) return num;
   }
-  return undefined;
+  // Dynamic records omit zero values. Only a required numeric field establishes a zero coordinate.
+  return fields?.some((field) => keys.includes(field.name) && field.required &&
+    (field.type === "decimal" || field.type === "integer") && !field.read?.length && !field.markings && !field.provenance)
+    ? 0 : undefined;
 }
 
 export function detectZoneField(described: Described, decl?: PlanViewDeclaration): Api.FieldInfo | undefined {
@@ -106,6 +109,7 @@ export function detectZoneField(described: Described, decl?: PlanViewDeclaration
 export function buildPlanZones(params: {
   decl?: PlanViewDeclaration;
   zoneRecords: Record<string, unknown>[];
+  zoneFields?: Api.FieldInfo[];
   zoneOptions?: Options[string];
   fence?: Api.ObservationFence;
   rows: Record<string, unknown>[];
@@ -137,10 +141,10 @@ export function buildPlanZones(params: {
         id,
         title,
         frame,
-        minX: readNum(rec, ["minx", "minX", "x0"]),
-        minY: readNum(rec, ["miny", "minY", "y0"]),
-        maxX: readNum(rec, ["maxx", "maxX", "x1"]),
-        maxY: readNum(rec, ["maxy", "maxY", "y1"]),
+        minX: readNum(rec, ["minx", "minX", "x0"], params.zoneFields),
+        minY: readNum(rec, ["miny", "minY", "y0"], params.zoneFields),
+        maxX: readNum(rec, ["maxx", "maxX", "x1"], params.zoneFields),
+        maxY: readNum(rec, ["maxy", "maxY", "y1"], params.zoneFields),
       });
     }
   } else if (zoneOptions?.length) {

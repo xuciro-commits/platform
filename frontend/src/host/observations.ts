@@ -77,6 +77,9 @@ export function useObservationStream(options: {
 
     const connect = async (delayMs: number) => {
       if (!owns()) return;
+      const reconnect = () => {
+        timer = window.setTimeout(() => void connect(Math.min(delayMs * 2, 4000)), delayMs);
+      };
       setStatus("connecting");
       const controller = new AbortController();
       active = controller;
@@ -96,6 +99,11 @@ export function useObservationStream(options: {
           return;
         }
         if (!response.ok || !response.body) {
+          // The connection check completes asynchronously after the source is published.
+          if (response.status === 409) {
+            reconnect();
+            return;
+          }
           setStatus("error");
           return;
         }
@@ -120,9 +128,7 @@ export function useObservationStream(options: {
         if (closed) return;
         setStatus("error");
       }
-      if (owns()) {
-        timer = window.setTimeout(() => void connect(Math.min(delayMs * 2, 4000)), delayMs);
-      }
+      if (owns()) reconnect();
     };
 
     void connect(300);

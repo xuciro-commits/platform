@@ -90,6 +90,8 @@ export function PlanView({
   const planDecl = useMemo(() => readPlanDeclaration(described.entity.view), [described.entity.view]);
   const zoneField = useMemo(() => detectZoneField(described, planDecl), [described, planDecl]);
   const zoneRefType = zoneField?.type === "reference" && zoneField.ref ? zoneField.ref : null;
+  const entities = useRead<Api.EntityInfo[]>("/v1/entities");
+  const zoneFields = entities.status === "ready" ? entities.data.find((type) => type.type === zoneRefType)?.fields : undefined;
   const zoneRead = useRead<Api.RecordPage>(zoneRefType ? `/v1/records/${zoneRefType}?limit=100` : null);
   const zoneRecords = useMemo(
     () => (zoneRead.status === "ready" ? (zoneRead.data.records as Record<string, unknown>[]) : []),
@@ -101,12 +103,13 @@ export function PlanView({
       buildPlanZones({
         decl: planDecl,
         zoneRecords,
+        zoneFields,
         zoneOptions: zoneField ? options[zoneField.name] : undefined,
         fence: activeObservation?.definition.intervals?.fence,
         rows,
         zoneField,
       }),
-    [activeObservation, options, planDecl, rows, zoneField, zoneRecords],
+    [activeObservation, options, planDecl, rows, zoneField, zoneFields, zoneRecords],
   );
 
   const recordIds = useMemo(() => rows.map((row) => String(row.id ?? "")).filter(Boolean), [rows]);

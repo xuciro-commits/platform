@@ -366,12 +366,13 @@ test("Stage 13: empty host spatial twin PlanView enforces single-zone contention
 
     await expect(page.getByText("Live stream")).toBeVisible({ timeout: 10_000 });
 
-    const nowIso = new Date().toISOString();
+    // Event time must increase. A late packet cannot advance the 35-second gap clock.
+    const misplacedAt = new Date(Date.now() - 31_000).toISOString();
     await ingestSamples([
       {
         device: "TAG-01",
-        at: nowIso,
-        receivedAt: nowIso,
+        at: misplacedAt,
+        receivedAt: misplacedAt,
         value: { frame: "floor-1", x: 19.0, y: 5.0, accuracy: 0.5 },
       },
     ]);
@@ -383,7 +384,7 @@ test("Stage 13: empty host spatial twin PlanView enforces single-zone contention
   await test.step("Group 3: boundary-straddling accuracy circle & telemetry gap block auto-decision and require reason-backed manual verification", async () => {
     const inspector = page.getByRole("complementary", { name: "Spatial subjects" });
 
-    const agedSampleIso = new Date(Date.now() - 33_000).toISOString();
+    const agedSampleIso = new Date(Date.now() - 29_000).toISOString();
     await ingestSamples([
       {
         device: "TAG-01",

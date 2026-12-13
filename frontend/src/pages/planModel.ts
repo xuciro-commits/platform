@@ -68,17 +68,10 @@ export function findManualVerifyAction(
   for (const action of candidates) {
     if (action.new || action.automation || action.confirmationOnly) continue;
     if (allowedSet && !allowedSet.has(action.schema)) continue;
-    const reasonParam = action.payload.find(
-      (p: Api.Field) => (p.type === "text" || p.type === "longtext") && (p.required || /(?:reason|note|evidence|verify|remark)/i.test(p.name)),
-    );
-    if (reasonParam && /(?:verify|confirm|arrive|resolve|override|check)/i.test(action.schema + " " + action.title)) {
-      return { action, reasonField: reasonParam.name };
-    }
-  }
-  for (const action of candidates) {
-    if (action.new || action.automation || action.confirmationOnly) continue;
-    if (allowedSet && !allowedSet.has(action.schema)) continue;
-    const reasonParam = action.payload.find((p: Api.Field) => (p.type === "text" || p.type === "longtext") && p.required);
+    if (!/(?:verify|confirm|arrive|resolve|override|check)/i.test(action.schema + " " + action.title)) continue;
+    const reasonParam = action.payload.find((p) =>
+      !p.ref && !p.choices?.length && ["string", "text", "longtext"].includes(p.type) &&
+      (p.required || /(?:reason|note|evidence|verify|remark)/i.test(p.name)));
     if (reasonParam) return { action, reasonField: reasonParam.name };
   }
   return undefined;

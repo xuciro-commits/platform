@@ -167,6 +167,7 @@ export default recordList({
 | `frame` | 全站唯一的页边距与页头标题（返回、H1、主动作、说明行）；每个表现都用它，不另写页边距 | 官方 `LayoutHeader` 的页头 |
 | `ListView` | 列表：条件筛选、排序、分组、勾选批量、表格、看板与日历切换 | 官方 `table-grouped`、`table-filter` |
 | `TreeList` | 树表：父行由子行汇总（不存）；兄弟间排序，搜索剪枝后重算汇总并强制展开；只有一个根时默认展开它；方向键走树 | 官方 `table-tree` |
+| `PlanView` | 平面图读取区域边界时，仅为无读取限制的必填数值输入字段还原序列化时省略的零。缺少边界定义时保留示意图。观测连接检查尚未完成时，实时流沿用断线重连的退避间隔。 | `Token`、`Dialog` |
 | `BoardView` | 看板：按可编辑的选项字段分列，没有记录也列出每一列；拖卡即提交编辑动作；列头加号在那一列新建 | 官方 `kanban-board` |
 | `CalendarView` | 日历：按日期字段排进月格（周一起），只取可见六周的记录，拖到另一天即提交编辑动作；拖动与看板共用 `drag.ts` | 官方 `Calendar` 的 `useCalendarDays`、`useCalendarNavigation` |
 | `RecordPeek` | 记录侧滑抽屉：点引用字段与列表详情共用，显示页头、状态、字段、主动作与“打开完整页面”，Esc 关闭并回焦 | 官方 `Drawer`、`DrawerHeader` |
@@ -237,7 +238,6 @@ pnpm --dir frontend astryx docs tokens
 | 观感 | 亮色与暗色、窄窗口、中文各看一眼；然后交给负责人按 [design](design.md) 的六步看 |
 
 检查报错就按它说的改，不改检查脚本。没有在浏览器里看过的界面，报告里要说没看过。
-
 
 ## 易错点
 
