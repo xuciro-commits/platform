@@ -12,6 +12,7 @@ import { Heading, Text } from "@astryxdesign/core/Text";
 import { useToast } from "@astryxdesign/core/Toast";
 import { CheckIcon, ClipboardDocumentIcon } from "@heroicons/react/24/outline";
 import { type ReactNode, lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { DraftButton } from "./DraftButton";
 import { type Api, reasonOf, renderRecordPdf, useDocumentRenderBound, useRead } from "../host";
 import { t } from "../i18n";
 import { originOf, usePath, useSearch } from "../router";
@@ -265,22 +266,25 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
   };
 
   const actions = kept && (
-    <Transitions
-      described={described}
-      id={id}
-      values={values}
-      revision={kept.revision}
-      title={name}
-      instances={instances}
-      allowed={read.status === "ready" ? read.data.actions : undefined}
-      contributed={contributedActions}
-      refreshing={definitionRefreshing || editor.refreshing}
-      publishProblem={definition && stateProblem(definition)}
-      printHref={`${base}/print`}
-      onRenderPdf={canRenderPdf ? () => void handleRenderPdf() : undefined}
-      renderingPdf={renderingPdf}
-      onFailure={setRefusal}
-    />
+    <HStack gap={2} vAlign="center" wrap="wrap">
+      {canCompose && (blockSet || article) && <DraftButton entity={detail.entity} entities={entities} actions={catalog} listPath={listPath} id={id} />}
+      <Transitions
+        described={described}
+        id={id}
+        values={values}
+        revision={kept.revision}
+        title={name}
+        instances={instances}
+        allowed={read.status === "ready" ? read.data.actions : undefined}
+        contributed={contributedActions}
+        refreshing={definitionRefreshing || editor.refreshing}
+        publishProblem={definition && stateProblem(definition)}
+        printHref={`${base}/print`}
+        onRenderPdf={canRenderPdf ? () => void handleRenderPdf() : undefined}
+        renderingPdf={renderingPdf}
+        onFailure={setRefusal}
+      />
+    </HStack>
   );
 
   if (asked === "print" && kept) {

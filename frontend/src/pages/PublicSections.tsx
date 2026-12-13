@@ -188,7 +188,7 @@ export function PublicSectionBlock({ section, pageSlug, brand, preview = false }
     <VStack gap={3} xstyle={styles.lead}>
       {eyebrow && <Text type="supporting">{eyebrow}</Text>}
       {title && <Heading level={2} type="display-3" weight="semibold" textWrap="balance">{title}</Heading>}
-      {body && (kind === "markdown" ? <Markdown>{body}</Markdown> : <Text type="large" color="secondary">{body}</Text>)}
+      {body && <Markdown>{body}</Markdown>}
     </VStack>
   );
   if (kind === "cta_band") return (
@@ -208,7 +208,7 @@ export function PublicSectionBlock({ section, pageSlug, brand, preview = false }
             <Collapsible key={item.id} trigger={<Text type="large" weight="medium">{item.title}</Text>}>
               <VStack paddingBlock={3}><Text type="body" color="secondary">{item.description}</Text></VStack>
             </Collapsible>
-          )) : items.length > 0 && <Features items={items} catalog={kind === "catalog"} />}
+          )) : items.length > 0 && <Features items={items} catalog={kind === "catalog" || section.sourceRef === "packages"} />}
           {actions}
         </>
       )}

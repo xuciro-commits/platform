@@ -1,3 +1,4 @@
+import { DraftButton } from "./DraftButton";
 import { dependentReferences } from "./fieldRules";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -510,6 +511,8 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
         primary={described ? (
           <HStack gap={2} vAlign="center">
             {primaryExtra}
+            {createAllowed && types.status === "ready" && actions.status === "ready" &&
+              <DraftButton entity={described.entity} entities={types.data} actions={actions.data} listPath={listPath} />}
             {createAllowed && <Button label={t("New")} variant="primary" onClick={() => setCreating({})} />}
             <MoreMenu label={t("More actions")} alignment="end" items={[
               ...(createAllowed ? [{ id: "import-records", label: t("Import"), onClick: () => setImporting(true) }] : []),

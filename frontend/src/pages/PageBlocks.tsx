@@ -15,10 +15,10 @@ import "./platform-public.css";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
-import { type Api, type PublicPortalSectionView, reasonOf, send, useRead } from "../host";
+import { type Api, sectionView, reasonOf, send, useRead } from "../host";
 import { t, useLocale } from "../i18n";
 import { useRecordHref } from "../recordRoutes";
-import { type Described, type Values } from "./describe";
+import { type Described } from "./describe";
 import { ParameterInput } from "./ParameterInput";
 import { PublicSectionBlock } from "./PublicSections";
 import { EditorConflict, useEditor } from "./RecordFields";
@@ -130,30 +130,7 @@ function SectionRow({ row, child, images, slug, brand, editing, withheld }: {
   const set = !["hero", "cta_band", "markdown"].includes(String(values.sectionkind)) && child.entity.sets?.find(candidate => candidate.name === "items");
   const children = useRead<Api.RecordSetResult>(set ? `/v1/record-sets/${child.type}/${encodeURIComponent(row.id)}/${set.name}` : null);
   const suffix = locale === "en" ? "en" : "zh";
-  const text = (record: Values, key: string) => String(record[key + suffix] || record[key] || "");
-  const mediaFor = (id: unknown) => {
-    const asset = images.get(String(id));
-    return asset && {
-      track: text(asset, "track"), alt: text(asset, "alt"), caption: text(asset, "caption"),
-      url: text(asset, "filepath"), lightUrl: text(asset, "lightpath"), darkUrl: text(asset, "darkpath"),
-      lightEnUrl: text(asset, "lightenpath"), darkEnUrl: text(asset, "darkenpath"),
-      lightZhUrl: text(asset, "lightzhpath"), darkZhUrl: text(asset, "darkzhpath"),
-    };
-  };
-  const section: PublicPortalSectionView = {
-    id: row.id, kind: String(values.sectionkind), rowPosition: Number(values.rowposition),
-    title: text(values, "title"), body: text(values, "body"), eyebrow: text(values, "eyebrow"),
-    ctaPrimaryLabel: text(values, "ctaprimarylabel"), ctaPrimaryHref: text(values, "ctaprimaryhref"),
-    ctaSecondaryLabel: text(values, "ctasecondarylabel"), ctaSecondaryHref: text(values, "ctasecondaryhref"),
-    code: text(values, "code"), codeLanguage: text(values, "codelanguage"), codeTitle: text(values, "codetitle"),
-    matrixHeaders: text(values, "matrixheaders").split(",").map(s => s.trim()).filter(Boolean),
-    media: mediaFor(values.asset),
-    items: children.status === "ready" ? (children.data.records as Line[]).map(item => ({
-      id: item.id, media: mediaFor(item.asset), title: text(item, "title"), description: text(item, "description"), href: text(item, "href"),
-      value: text(item, "value"), badge: text(item, "badge"), sourceRef: text(item, "sourceref"),
-      col2: text(item, "col2"), col3: text(item, "col3"), code: text(item, "code"), language: text(item, "codelanguage"),
-    })) : [],
-  };
+  const section = sectionView(row.id, values, children.status === "ready" ? children.data.records as Line[] : [], locale, images);
   const fields = ["sectionkind", "eyebrow", "title", "body", "asset"];
   if (["hero", "cta_band"].includes(section.kind)) fields.push("ctaprimarylabel", "ctaprimaryhref", "ctasecondarylabel", "ctasecondaryhref");
   if (["live_sandbox", "comparison"].includes(section.kind)) fields.push("matrixheaders");

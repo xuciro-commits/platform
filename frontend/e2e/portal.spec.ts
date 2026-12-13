@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import { expect, test } from "@playwright/test";
 import { expectRevision, signIn, submit } from "./support";
 
@@ -148,5 +149,86 @@ test.describe.serial("declarative public portal and same-origin knowledge base",
     expect(check.email).toBe("evelyn.zhao@kestrel-industrial.example");
     expect(check.dlgName).toBe("portal-editorial-steward");
     expect(check.dlgState).toBe("active");
+  });
+
+  test("portal: draft from product metadata, refine, confirm and reopen after a manual edit", async ({ page }) => {
+    const prompts: string[] = [];
+    const model = createServer(async (request, response) => {
+      let input = "";
+      for await (const chunk of request) input += chunk;
+      const { messages } = JSON.parse(input);
+      const prompt = messages.at(-1).content;
+      prompts.push(prompt);
+      const { request: instruction } = JSON.parse(prompt);
+      const title = instruction === "First" ? "Customer workflows" : "Keep every deal moving";
+      const content = JSON.stringify({
+        title, summary: "From leads to follow-up", slug: "ai-demo",
+        blocks: instruction === "Invalid" ? [{ kind: "script", body: "unknown" }]
+          : instruction === "Guide" ? [{ kind: "heading", body: "First steps" }, { kind: "list", body: "Qualify a lead\nAdd a contact" }]
+          : [{ kind: "hero", title, body: "Assign the next step." }, {
+            kind: "faq", title: "Questions", items: [{ title: "Where do I start?", description: "Open your pipeline." }],
+          }],
+      });
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ model: "writer", choices: [{ finish_reason: "stop", message: { role: "assistant", content } }],
+        usage: { prompt_tokens: 120, completion_tokens: 80 } }));
+    });
+    await new Promise<void>(resolve => model.listen(Number(process.env.PLATFORM_TRUNK_MODEL_PORT), "127.0.0.1", resolve));
+    try {
+      await signIn(page);
+      await submit(page, "ai.provider.add", "ai.provider", "script", {
+        kind: "local", baseUrl: `http://127.0.0.1:${process.env.PLATFORM_TRUNK_MODEL_PORT}/v1`, wire: "openai",
+      });
+      await submit(page, "ai.model.enable", "ai.model", "script/writer", { access: "everyone" });
+      await submit(page, "platform.setting.set", "platform.setting", "ai/app-model", { value: "script/writer" });
+      await page.goto("/ontology/objects/portal.page");
+      const open = page.getByRole("button", { name: /Draft with AI|AI 起草/ });
+      await open.click();
+      const dialog = page.getByRole("dialog");
+      const ask = async (text: string) => {
+        const box = dialog.locator('[contenteditable="true"]').last();
+        await box.fill(text);
+        await box.press("Enter");
+      };
+      await dialog.getByRole("button", { name: /Product Platform|产品 Platform/ }).click();
+      await page.getByRole("option", { name: /CRM|客户关系/ }).first().click();
+      await ask("Invalid");
+      await expect(dialog.getByText(/invalid layout|模型返回的结构/)).toBeVisible();
+      const save = dialog.getByRole("button", { name: /Create draft|创建草稿/ });
+      await expect(save).toBeDisabled();
+      await ask("First");
+      await expect(dialog.getByRole("heading", { name: "Customer workflows" })).toBeVisible();
+      expect(prompts.at(-1)).toMatch(/Leads with response times|线索跟进/);
+      await ask("Shorter");
+      await expect(dialog.getByRole("heading", { name: "Keep every deal moving" })).toBeVisible();
+      expect(prompts.at(-1)).toContain("Customer workflows");
+      await save.click();
+      await expect(page).toHaveURL(/\/blocks$/);
+      await expect(page.getByText("Open your pipeline.")).toBeVisible();
+      expect((await page.request.get("/v1/public/portal/pages/ai-demo")).status()).toBe(404);
+
+      await page.goto("/ontology/objects/portal.article");
+      await open.click();
+      await ask("Guide");
+      await expect(dialog.getByRole("heading", { name: "First steps" })).toBeVisible();
+      await save.click();
+      await expect(page).toHaveURL(/\/blocks$/);
+      await page.getByRole("button", { name: /^(Edit blocks|编辑区块)$/ }).click();
+      await page.getByRole("button", { name: /^(Edit block|编辑区块) 1$/ }).click();
+      const heading = page.getByRole("textbox", { name: /Block content|区块内容/ });
+      await heading.fill("A manual heading");
+      await heading.blur();
+      await expectRevision(page, 2);
+      await page.reload();
+      await page.getByRole("button", { name: /Revise with AI|用 AI 修改/ }).click();
+      await expect(dialog.getByRole("heading", { name: "A manual heading" })).toBeVisible();
+      await ask("Guide");
+      await expect(dialog.getByRole("heading", { name: "First steps" })).toBeVisible();
+      expect(prompts.at(-1)).toContain("A manual heading");
+      await dialog.getByRole("button", { name: /Apply to draft|应用到草稿/ }).click();
+      await expectRevision(page, 3);
+    } finally {
+      model.close();
+    }
   });
 });

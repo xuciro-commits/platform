@@ -184,7 +184,7 @@ export default recordList({
 | `PublicShell` | 公开表面外壳：居中顶栏、⌘K 公开检索、语言与亮暗切换、登录态感知主按钮与可选内联 `/webchat` 副驾抽屉 | 官方 `shell-top-nav` |
 | `PublicPortalPage` | 公开营销与专题页：消费 `PublicPageProjection`，按序渲染区块并承接首屏快照水合 | 官方 `centered-hero` 与 `PublicShell` |
 | `PublicSections` | 由区块类型选择首屏、特性、产品包目录、代码、演示、问答、咨询与 Markdown。工作区预览与公开页共用组件 | `centered-hero`、`documentation-technical` |
-| `PageBlocks`、`ArticleBlocks` | 由反向区块集或知识长文本字段提供记录页签。编辑复用字段控件与提交队列，文章以 Markdown 保存 | `RecordPage`、`ParameterInput`、`Markdown` |
+| `PageBlocks`、`ArticleBlocks`、`ContentComposer` | 反向区块集或知识长文本提供记录页签。对话创作按产品目录与当前草稿调用模型网关，校验声明后复用区块与 Markdown 预览，确认才走记录动作 | `RecordPage`、`ChatComposer`、`Markdown` |
 | `PublicLiveSandbox` | 阶段、示例行与代码来自区块，预览中的状态变更只在本页生效 | `Grid`、`SegmentedControl` |
 | `PublicDocsPage` | 桌面为左树、中间文章与右侧大纲，窄屏折叠目录。Markdown 与大纲共用标题锚点插件 | `documentation-technical`、`Outline` |
 | `PublicMedia` | 按语言与亮暗选择图解、截图和静态封面 | `Card` 与主题令牌 |
