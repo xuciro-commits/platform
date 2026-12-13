@@ -99,8 +99,8 @@ func (resolver Resolver) candidate(roots []platform.AssetRef, available []platfo
 				return empty, err
 			}
 			if err := observationprotocol.CheckObservationDefinition(observation, func(typ string) (platform.RecordTypeInfo, bool) {
-				target, exists := lookup[observation.Object]
-				if typ != observation.Object.Name || !exists {
+				target, exists := lookup[platform.AssetRef{App: observation.Object.App, Kind: platform.AssetObject, Name: typ}]
+				if !exists {
 					return platform.RecordTypeInfo{}, false
 				}
 				info, err := resolver.ObjectDescriptor(target.Body)
@@ -109,9 +109,38 @@ func (resolver Resolver) candidate(roots []platform.AssetRef, available []platfo
 				return empty, fmt.Errorf("observation %s: %w", ref, err)
 			}
 			if observation.Decision != nil {
-				actionAsset, exists := lookup[observation.Decision.Action]
-				action, err := resolver.ActionDescriptor(actionAsset.Body)
-				if !exists || err != nil {
+				var action platform.Action
+				var haveAction bool
+				if actionAsset, exists := lookup[observation.Decision.Action]; exists {
+					if parsed, aErr := resolver.ActionDescriptor(actionAsset.Body); aErr == nil {
+						action, haveAction = parsed, true
+					}
+				} else if objAsset, objExists := lookup[observation.Object]; objExists {
+					var inlineObj struct {
+						Type    string `json:"type"`
+						Actions []struct {
+							Name   string `json:"name"`
+							Inputs []struct {
+								Name     string `json:"name"`
+								Type     string `json:"type"`
+								Required bool   `json:"required"`
+							} `json:"inputs"`
+						} `json:"actions"`
+					}
+					if json.Unmarshal(objAsset.Body, &inlineObj) == nil {
+						for _, ia := range inlineObj.Actions {
+							if observation.Object.Name+"."+ia.Name == observation.Decision.Action.Name {
+								act := platform.Action{Schema: observation.Decision.Action.Name, Target: observation.Object.Name}
+								for _, in := range ia.Inputs {
+									act.Payload = append(act.Payload, platform.Field{Name: in.Name, Type: in.Type, Required: in.Required})
+								}
+								action, haveAction = act, true
+								break
+							}
+						}
+					}
+				}
+				if !haveAction {
 					return empty, fmt.Errorf("observation %s action is unavailable", ref)
 				}
 				if err := observationprotocol.CheckObservationAction(observation, action); err != nil {

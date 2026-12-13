@@ -45,6 +45,9 @@ const styles = stylex.create({
   footer: {
     breakInside: "avoid",
   },
+  qr: {
+    width: 88,
+  },
 });
 
 function isNumericColumn(field: Api.FieldInfo): boolean {
@@ -296,7 +299,7 @@ export function RecordPrint({
               {printConfig?.footer && <Text type="supporting" color="secondary">{t(printConfig.footer)}</Text>}
             </VStack>
           </StackItem>
-          <Thumbnail src={qr} alt={t("Record QR code")} label={t("Record QR code")} />
+          <Thumbnail src={qr} alt={t("Record QR code")} label={t("Record QR code")} xstyle={styles.qr} />
         </HStack>
       </VStack>
       {renderedPdf && (

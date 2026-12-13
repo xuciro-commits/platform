@@ -238,7 +238,7 @@ func substituteSeedPrincipal(raw json.RawMessage, memberID string) json.RawMessa
 	return out
 }
 
-func FillSeed(c platform.Caller, lang, pkgID string, seeds []json.RawMessage, install, restore bool, runKey string, startAt int, now time.Time, model func(string) (reflect.Type, bool), submit func(*pb.Submission) *platform.Error) *platform.Error {
+func FillSeed(c platform.Caller, lang, pkgID string, seeds []json.RawMessage, install, restore bool, runKey string, startAt int, now time.Time, model func(string) (reflect.Type, bool), submit func(*pb.Submission) *platform.Error, stepPending ...func(typ string, val any, action string) bool) *platform.Error {
 	type seedRecord struct {
 		Kind   string                       `json:"kind"`
 		Type   string                       `json:"type"`
@@ -321,8 +321,14 @@ func FillSeed(c platform.Caller, lang, pkgID string, seeds []json.RawMessage, in
 					}
 				}
 			}
-			if !actionOnly || (restore && !planned[key]) {
+			if !actionOnly {
 				continue
+			}
+			if restore && !planned[key] {
+				if len(seed.Then) == 0 || len(stepPending) == 0 || stepPending[0] == nil || !stepPending[0](seed.Type, val, seed.Then[0].Action) {
+					continue
+				}
+				planned[key] = true
 			}
 		}
 		for stepIdx, step := range seed.Then {

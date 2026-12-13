@@ -286,6 +286,7 @@ K84TemporalSubjectBindingAndBiTemporalKnownAt|时态设备换绑按事件时刻�
 K85PoseFenceUncertaintyAndBoundedTelemetryStore|空间位姿围栏精度圆跨界不确定态阻断自动落账、内建有界环形观测存储零日志写入与淘汰诚实覆盖截断
 K86ObservationStreamAuthorizedAndOutOfLane|车道外只读鉴权实时观测流按D5裁剪记录与换绑字段、动态校验换绑窗口并在断流超阈值时自动推送gap帧
 Stage13EmptyHostFourAdversarialGroupsEndToEnd|阶段13空宿主四组对抗全链路HTTP验收：并发抢位互斥、爽约预留与区域偏离、跨界阻断与断流人工核验、换绑双时态回放与取消绝不诈尸
+K24PackageMinPlatformVersionGate|产品包最低平台版本契约预检、格式校验、超前版本拦截与多语言提示
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };

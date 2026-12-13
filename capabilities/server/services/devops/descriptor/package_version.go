@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+const PlatformVersion = "0.6.0"
+
 type PackageVersion struct {
 	Major, Minor, Patch int
 	Prerelease          string

@@ -153,6 +153,9 @@ func (resolver Resolver) describeAssetFresh(asset platform.ReleaseAsset, histori
 		}
 		add(observation.Connection)
 		add(observation.Object)
+		if observation.SubjectBinding != nil {
+			add(observation.SubjectBinding.Object)
+		}
 		modes := []string{"summary", "points"}
 		if observation.Intervals != nil {
 			modes = append(modes, "intervals")

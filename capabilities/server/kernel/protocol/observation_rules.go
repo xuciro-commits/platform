@@ -157,7 +157,9 @@ func EvaluateObservationIntervals(def platform.ObservationDefinition, entity pla
 
 func evaluateObservationResult(engine platform.RuleEngine, def platform.ObservationDefinition, entity platform.RecordTypeInfo, record json.RawMessage, window platform.ObservationWindow, intervals *platform.ObservationIntervalResult, at time.Time) (bool, map[string]json.RawMessage, error) {
 	inputs := map[string]json.RawMessage{}
-	if err := CheckObservationDefinition(def, func(typ string) (platform.RecordTypeInfo, bool) { return entity, typ == entity.Type }, engine); err != nil {
+	defForSubject := def
+	defForSubject.SubjectBinding = nil
+	if err := CheckObservationDefinition(defForSubject, func(typ string) (platform.RecordTypeInfo, bool) { return entity, typ == entity.Type }, engine); err != nil {
 		return false, inputs, err
 	}
 	if def.Decision == nil {

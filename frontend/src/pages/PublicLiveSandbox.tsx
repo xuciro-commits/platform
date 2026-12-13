@@ -77,7 +77,7 @@ display: title
 naming: OPP-{year}-{n:5}
 fields:
   - {name: title, type: text, required: true}
-  - {name: account, type: reference, ref: party.organization}
+  - {name: account, type: reference, ref: revenue.account}
   - {name: amount, type: money, read: [salesmanager]}
   - {name: owner, type: member, aside: true}
 states:

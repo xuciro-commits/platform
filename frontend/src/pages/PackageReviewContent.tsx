@@ -9,7 +9,7 @@ import { Token } from "@astryxdesign/core/Token";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { useState } from "react";
 import type { Api, Read } from "../host";
-import { t } from "../i18n";
+import { t, useLocale } from "../i18n";
 import { kindLabel, kindPlace, sourceMeta } from "./PackageCard";
 import { isOfficialPackageOrigin } from "./packageMarket";
 import { comparePackageFields, RecordComparison } from "./RecordComparison";
@@ -30,6 +30,20 @@ function stepLabel(action: string, status: string) {
   return t(action || status);
 }
 
+function packageTranslations(descriptor: Api.PackageDescriptor, locale: string): Record<string, string> {
+  if (locale !== "zh-CN") return {};
+  const merged: Record<string, string> = {};
+  for (const asset of descriptor.blueprint?.assets ?? []) {
+    if (asset.ref.kind !== "app" || !asset.body || typeof asset.body !== "object") continue;
+    const langs = (asset.body as { languages?: Record<string, Record<string, string>> }).languages?.[locale];
+    if (langs) Object.assign(merged, langs);
+  }
+  if (descriptor.languages?.[locale]) {
+    Object.assign(merged, descriptor.languages[locale]);
+  }
+  return merged;
+}
+
 export function PackageReviewContent({
   view,
   mode,
@@ -41,8 +55,11 @@ export function PackageReviewContent({
   review: Read<Api.PackageReview>;
   preparation: Read<Api.PackagePreparation>;
 }) {
+  const locale = useLocale();
   const [copied, setCopied] = useState(false);
   const { id, version, description, contributions } = view.descriptor;
+  const pkgDict = packageTranslations(view.descriptor, locale);
+  const tp = (text: string) => (locale === "zh-CN" ? (pkgDict[text] ?? t(text)) : t(text));
   const source = sourceMeta(view.source, view.origin);
   const installed = view.installed;
   const impact = review.status === "ready" ? review.data.impact : undefined;
@@ -53,11 +70,11 @@ export function PackageReviewContent({
   const steps = view.plan.steps ?? [];
   const digest = view.descriptor.artifactDigest || view.sourceDigest || installed?.artifact;
   const apps = preparation.status === "ready" && preparation.data.applications.length
-    ? preparation.data.applications.map((app) => t(app.title || app.ref.name)).join(", ")
+    ? preparation.data.applications.map((app) => tp(app.title || app.ref.name)).join(", ")
     : String(changes.filter((change) => change.ref.kind === "app").length);
   const prerequisites = [
     ...(view.descriptor.requires ?? []),
-    ...steps.filter((step) => step.id !== id).map((step) => `${t(step.title || step.id)} (${step.id} · ${step.version})`),
+    ...steps.filter((step) => step.id !== id).map((step) => `${tp(step.title || step.id)} (${step.id} · ${step.version})`),
   ];
   const uniquePrerequisites = [...new Set(prerequisites)];
   const roles = preparation.status === "ready" ? preparation.data.roles : [];
@@ -82,12 +99,17 @@ export function PackageReviewContent({
       {mode === "install" && view.source === "imported" && !isOfficialPackageOrigin(view.origin) && (
         <Banner status="warning" title={t("Local library")} description={t("Self-declared metadata from an external source")} />
       )}
-      {description && <Text type="supporting" color="secondary">{t(description)}</Text>}
+      {description && <Text type="supporting" color="secondary">{tp(description)}</Text>}
 
       <MetadataList columns="single" label={{ position: "start", width: 140 }}>
         <MetadataListItem label={t("Version")}>
           <Text type="body" hasTabularNumbers>{id} · {version}</Text>
         </MetadataListItem>
+        {view.descriptor.minPlatformVersion && (
+          <MetadataListItem label={t("Minimum platform")}>
+            <Text type="body" hasTabularNumbers>v{view.descriptor.minPlatformVersion}</Text>
+          </MetadataListItem>
+        )}
         {view.kind && (
           <MetadataListItem label={t("Package kind")}>
             <VStack gap={1}>
@@ -189,7 +211,7 @@ export function PackageReviewContent({
             {steps.map((step) => (
               <ListItem
                 key={`${step.id}@${step.version}`}
-                label={t(step.title || step.id)}
+                label={tp(step.title || step.id)}
                 description={`${step.id} · ${step.version}${step.problem ? ` · ${step.problem}` : ""}`}
                 endContent={<Token label={stepLabel(step.action, step.status)} color={step.problem ? "red" : "blue"} size="sm" />}
               />

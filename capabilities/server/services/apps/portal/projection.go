@@ -2,6 +2,7 @@ package portal
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"platformserver/kernel/protocol"
 	"platformserver/kernel/records"
@@ -355,7 +356,7 @@ func collectMediaLookup(store *records.Store) map[string]MediaEntry {
 	return out
 }
 
-func Build(tenantID, lang string, store *records.Store) *Compiled {
+func Build(tenantID, lang string, rawStore *records.Store) *Compiled {
 	out := &Compiled{
 		TenantID:     tenantID,
 		Lang:         lang,
@@ -364,8 +365,21 @@ func Build(tenantID, lang string, store *records.Store) *Compiled {
 		PublicScopes: map[string]protocol.PublicPortalArticleView{},
 		Media:        map[string]MediaEntry{},
 	}
-	if store == nil {
+	if rawStore == nil {
 		return out
+	}
+	rawStore.Lock()
+	store := rawStore.ForkReadOnly()
+	rawStore.Unlock()
+	view, openErr := store.Current().Open(context.Background())
+	if openErr != nil {
+		return out
+	}
+	if view != nil {
+		defer func() {
+			store.Current().Detach()
+			_ = view.Close()
+		}()
 	}
 
 	allMedia := collectMediaLookup(store)

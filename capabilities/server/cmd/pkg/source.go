@@ -48,7 +48,7 @@ var kindDirectories = map[string]string{
 var defaultContract = map[string]int{"link-type": 4}
 
 var sourceFamily = map[string]string{
-	"agent": "agent", "connection": "connection", "dataset": "dataset", "evaluation-set": "evaluation", "function": "function",
+	"agent": "agent", "compute": "compute", "connection": "connection", "dataset": "dataset", "evaluation-set": "evaluation", "function": "function",
 	"link-type": "link", "matching": "matching", "observation": "observation", "query": "query", "sample-set": "samples",
 	"source": "source", "test-plan": "tests", "writeback": "writeback", "listener": "listener", "mediaset": "mediaset",
 	"schedule": "schedule", "pipeline": "pipeline", "contract": "contract", "implementation": "implementation",

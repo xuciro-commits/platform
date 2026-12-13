@@ -360,9 +360,29 @@ func (b *Build) Listen(c platform.Caller, e platform.Event, names []string, now 
 	} else if clearMore && clearRunKey != "" {
 		runKey = clearRunKey
 	}
+	stepPending := func(typ string, val any, action string) bool {
+		entity, ok := b.installed[typ]
+		if !ok || entity.Lifecycle == nil {
+			return false
+		}
+		idx := slices.IndexFunc(entity.Lifecycle.Actions, func(a platform.ActionType) bool { return a.Name == action })
+		if idx < 0 {
+			return false
+		}
+		cond := entity.Lifecycle.Actions[idx].Criteria.State
+		if cond == nil || len(cond.In) == 0 {
+			return false
+		}
+		var row map[string]any
+		if json.Unmarshal(platform.Raw(val), &row) != nil {
+			return false
+		}
+		state, _ := row[cond.Field].(string)
+		return cond.Holds(state, seedCaller.Rules())
+	}
 	if install || continues || switchPkg {
 		if seeds, ok := b.host.PackageSeed(pkgID); ok {
-			if refusal := ontology.FillSeed(seedCaller, lang, pkgID, seeds, install, loadDemo, runKey, seedStart, now, model, seedSubmit); refusal != nil {
+			if refusal := ontology.FillSeed(seedCaller, lang, pkgID, seeds, install, loadDemo, runKey, seedStart, now, model, seedSubmit, stepPending); refusal != nil {
 				return refusal
 			}
 		}

@@ -139,7 +139,11 @@ func (r Runtime) portalArticlePublic(id string) bool {
 		}
 		v = v.Elem()
 	}
-	if rec, ok := v.FieldByName("Record").Interface().(platform.Record); !ok || rec.Archived {
+	rec := v.FieldByName("Record")
+	if !rec.IsValid() {
+		return false
+	}
+	if arch := rec.FieldByName("Archived"); !arch.IsValid() || arch.Bool() {
 		return false
 	}
 	st := v.FieldByName("State")

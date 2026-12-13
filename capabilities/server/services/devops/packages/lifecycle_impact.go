@@ -22,6 +22,12 @@ type Impact struct {
 
 func StoredImpact(store *records.Store, definitions []platform.Definition, active func(string) bool, extensions func(protocol.ReleaseCandidate) ([]platform.PackageImpactExtension, error), runs func(platform.AssetRef, int) (protocol.ApplicationRunPage, *platform.Error)) Impact {
 	resources := Resources(store)
+	publishedApps := map[platform.AssetRef]bool{}
+	for _, d := range definitions {
+		if d.Application != nil {
+			publishedApps[d.Ref] = true
+		}
+	}
 	return Impact{Resources: resources,
 		Records: func(typ string) (int, bool) {
 			if objects := store.Type(typ); objects != nil {
@@ -36,7 +42,12 @@ func StoredImpact(store *records.Store, definitions []platform.Definition, activ
 			return RemovalImpacts(resources, definitions, active, removed, replaced)
 		},
 		Extensions: extensions,
-		Runs:       runs}
+		Runs: func(ref platform.AssetRef, offset int) (protocol.ApplicationRunPage, *platform.Error) {
+			if !publishedApps[ref] {
+				return protocol.ApplicationRunPage{Application: ref}, nil
+			}
+			return runs(ref, offset)
+		}}
 }
 
 func (i Impact) Of(id string, after []platform.ReleaseAsset) (platform.PackageLifecycleImpact, error) {

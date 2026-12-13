@@ -1,4 +1,4 @@
-type VersionSpec = { version: number; size: number; dataBytes: number; ecBytes: number; blocks: number; align: number[] };
+type VersionSpec = { version: number; size: number; dataBytes: number; ecBytes: number; blocks: number; align: number[]; versionInfo?: number };
 
 const versions: VersionSpec[] = [
   { version: 1, size: 21, dataBytes: 19, ecBytes: 7, blocks: 1, align: [] },
@@ -7,6 +7,9 @@ const versions: VersionSpec[] = [
   { version: 4, size: 33, dataBytes: 80, ecBytes: 20, blocks: 1, align: [6, 26] },
   { version: 5, size: 37, dataBytes: 108, ecBytes: 26, blocks: 1, align: [6, 30] },
   { version: 6, size: 41, dataBytes: 136, ecBytes: 18, blocks: 2, align: [6, 34] },
+  { version: 7, size: 45, dataBytes: 156, ecBytes: 20, blocks: 2, align: [6, 22, 38], versionInfo: 0x07c94 },
+  { version: 8, size: 49, dataBytes: 194, ecBytes: 24, blocks: 2, align: [6, 24, 42], versionInfo: 0x085bc },
+  { version: 9, size: 53, dataBytes: 232, ecBytes: 30, blocks: 2, align: [6, 26, 46], versionInfo: 0x09a99 },
 ];
 
 const expTable = new Uint8Array(512);
@@ -105,18 +108,27 @@ function encodeMatrix(text: string): boolean[][] {
   finder(0, 0);
   finder(0, n - 7);
   finder(n - 7, 0);
-  for (let i = 8; i < n - 8; i += 1) {
-    set(6, i, i % 2 === 0);
-    set(i, 6, i % 2 === 0);
-  }
   for (const r of spec.align) {
     for (const c of spec.align) {
-      if (used[r][c]) continue;
+      if ((r <= 8 && c <= 8) || (r <= 8 && c >= n - 8) || (r >= n - 8 && c <= 8)) continue;
       for (let dr = -2; dr <= 2; dr += 1) {
         for (let dc = -2; dc <= 2; dc += 1) {
           set(r + dr, c + dc, Math.max(Math.abs(dr), Math.abs(dc)) !== 1);
         }
       }
+    }
+  }
+  for (let i = 8; i < n - 8; i += 1) {
+    if (!used[6][i]) set(6, i, i % 2 === 0);
+    if (!used[i][6]) set(i, 6, i % 2 === 0);
+  }
+  if (spec.versionInfo !== undefined) {
+    for (let i = 0; i < 18; i += 1) {
+      const bit = Boolean((spec.versionInfo >> i) & 1);
+      const a = Math.floor(i / 3);
+      const b = (i % 3) + (n - 11);
+      set(a, b, bit);
+      set(b, a, bit);
     }
   }
   const format = 0x77c4;
@@ -126,13 +138,13 @@ function encodeMatrix(text: string): boolean[][] {
   set(7, 8, Boolean((format >> 6) & 1));
   for (let i = 0; i <= 5; i += 1) set(5 - i, 8, Boolean((format >> (5 - i)) & 1));
   for (let i = 0; i <= 7; i += 1) set(8, n - 1 - i, Boolean((format >> i) & 1));
-  for (let i = 0; i <= 6; i += 1) set(n - 7 + i, 8, Boolean((format >> (14 - i)) & 1));
+  for (let i = 0; i <= 6; i += 1) set(n - 1 - i, 8, Boolean((format >> (14 - i)) & 1));
   set(n - 8, 8, true);
 
   let bitPos = 0;
-  for (let col = n - 1; col >= 1; col -= 2) {
-    const right = col === 6 ? col - 1 : col;
-    const upward = ((n - 1 - right) >> 1) % 2 === 0;
+  let upward = true;
+  for (let right = n - 1; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
     for (let step = 0; step < n; step += 1) {
       const r = upward ? n - 1 - step : step;
       for (const c of [right, right - 1]) {
@@ -143,13 +155,14 @@ function encodeMatrix(text: string): boolean[][] {
         bitPos += 1;
       }
     }
+    upward = !upward;
   }
   return grid;
 }
 
 export function qrDataUri(text: string): string {
   const matrix = encodeMatrix(text);
-  const quiet = 2;
+  const quiet = 4;
   const total = matrix.length + quiet * 2;
   const parts: string[] = [];
   for (let r = 0; r < matrix.length; r += 1) {

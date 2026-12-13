@@ -311,7 +311,20 @@ func TestInvariantK50OptionalDeferredRequestAndKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	consumerPkg := platform.PackageDescriptor{ID: "consumer", Version: "1.0.0", Namespace: "consumer", Title: "Consumer", Contracts: &platform.PackageContracts{Optional: []string{contract}}, Blueprint: &platform.PackageBlueprint{Roots: consumerRoots, Assets: consumerCand.Assets}}
+	consumerPkg := platform.PackageDescriptor{
+		ID: "consumer", Version: "1.0.0", Namespace: "consumer", Title: "Consumer",
+		Contracts: &platform.PackageContracts{Optional: []string{contract}},
+		Blueprint: &platform.PackageBlueprint{
+			Roots: consumerRoots, Assets: consumerCand.Assets,
+			Seed: []json.RawMessage{
+				platform.Raw(map[string]any{
+					"type": docType, "id": "seed-v1",
+					"values": map[string]any{"note": "demo voucher"},
+					"then":   []map[string]any{{"action": "post"}},
+				}),
+			},
+		},
+	}
 
 	seat := protocol.Seat{Subjects: []string{"opt-admin"}, Member: platform.Member{ID: "opt-admin", Roles: map[string]string{"platform": "admin", "invariantproject": ontology.BuilderRole}}}
 	target := newInvariantTenant(t, "optional-request-target", seat)
@@ -332,11 +345,15 @@ func TestInvariantK50OptionalDeferredRequestAndKey(t *testing.T) {
 		}
 		submitPkg(d.ID, packages.SchemaPackageImport, map[string]any{"id": d.ID, "digest": view.Digest})
 		submitPkg(d.ID, packages.SchemaPackageInstall, map[string]any{"id": d.ID, "version": d.Version, "namespace": d.Namespace})
+		target.Work(invariantClock)
 	}
 
 	install(consumerPkg)
 	const installedDoc = "consumer.voucher"
 	const installedLedger = "provider.entry"
+	if seedView, refusal := target.RecordOf(t.Context(), target.member(t), installedDoc, "seed-v1", invariantClock); refusal != nil || !strings.Contains(string(platform.Raw(seedView.Record)), `"state":"posted"`) {
+		t.Fatalf("expected seeded optional-deferred voucher to settle to posted without POLICY_DENIED, got %+v %v", seedView, refusal)
+	}
 	findPost := func(l *invariantTenant) (platform.Action, bool) {
 		for _, a := range l.Catalog(l.member(t)) {
 			if a.Schema == installedDoc+".post" {

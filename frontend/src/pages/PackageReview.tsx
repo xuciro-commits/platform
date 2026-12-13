@@ -1,3 +1,4 @@
+import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
@@ -5,6 +6,7 @@ import { HStack, Layout, LayoutContent, LayoutFooter, LayoutHeader, StackItem, V
 import { Selector } from "@astryxdesign/core/Selector";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
+import { useToast } from "@astryxdesign/core/Toast";
 import { colorVars, radiusVars } from "@astryxdesign/core/theme/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -55,9 +57,12 @@ export function PackageReview({
   const allPackages = useRead<Api.PackageView[]>(mode === "install" ? "/v1/packages" : null);
   const libraries = useRead<Api.PackageLibraryView[]>(mode === "install" ? "/v1/packages/libraries" : null);
   const catalog = useRead<Api.Action[]>("/v1/actions");
+  const toast = useToast();
   const [failure, setFailure] = useState("");
   const [progress, setProgress] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmLoadDemo, setConfirmLoadDemo] = useState(false);
+  const [confirmClearDemo, setConfirmClearDemo] = useState(false);
   const [accepted, setAccepted] = useState("");
   const [dependencies, setDependencies] = useState<DependencyResolution>(emptyDependencies);
   const [resolvingDeps, setResolvingDeps] = useState(false);
@@ -110,6 +115,8 @@ export function PackageReview({
   const installAction = actions.find((action) => action.schema === intent?.schema);
   const drainAction = actions.find((action) => action.schema === "platform.package.drain");
   const retireAction = actions.find((action) => action.schema === "platform.package.retire");
+  const loadDemoAction = actions.find((action) => action.schema === "platform.package.load-demo");
+  const clearDemoAction = actions.find((action) => action.schema === "platform.package.clear-demo");
 
   const hasAutoDeps = mode === "install" && dependencies.steps.length > 0 && dependencies.unresolved.length === 0;
   const canRunAutoDeps = !hasAutoDeps || dependencies.steps.every((dep) => {
@@ -170,6 +177,51 @@ export function PackageReview({
     || resolvingDeps
     || (mode === "install" && preparation.status === "loading");
   const state = installed?.state ?? "";
+  const seedDemoRefs = useMemo(() => {
+    return (view.descriptor.blueprint?.seed ?? []).flatMap((raw) => {
+      if (!raw || typeof raw !== "object") return [];
+      const entry = raw as { type?: string; id?: string; kind?: string };
+      if (entry.kind === "data" || !entry.type || !entry.id) return [];
+      return [`${entry.type}/${entry.id}`];
+    });
+  }, [view.descriptor.blueprint?.seed]);
+  const { hasDemo, canLoadDemo } = useMemo(() => {
+    if (mode !== "manage" || !installed || state !== "active" || seedDemoRefs.length === 0) {
+      return { hasDemo: false, canLoadDemo: false };
+    }
+    const ownedCounts = new Map<string, number>();
+    for (const out of impact?.outputs ?? []) {
+      if (out.resource.kind === "object") {
+        ownedCounts.set(out.resource.name, out.records);
+      }
+    }
+    const ownedDemoTypes = [...new Set(seedDemoRefs.map((ref) => ref.split("/")[0]).filter((typ) => ownedCounts.has(typ)))];
+    const anyOwnedEmpty = review.status === "ready" && ownedDemoTypes.length > 0 && ownedDemoTypes.some((typ) => (ownedCounts.get(typ) ?? 0) === 0);
+    const allOwnedEmpty = review.status === "ready" && ownedDemoTypes.length > 0 && ownedDemoTypes.every((typ) => (ownedCounts.get(typ) ?? 0) === 0);
+    const missingRefs = seedDemoRefs.some((ref) => !(installed.demoRecords ?? []).includes(ref));
+    return {
+      hasDemo: Boolean(installed.demoRecords?.length && !installed.demoCleared && !allOwnedEmpty),
+      canLoadDemo: Boolean(installed.demoCleared || missingRefs || anyOwnedEmpty),
+    };
+  }, [impact?.outputs, installed, mode, review.status, seedDemoRefs, state]);
+
+  const runDemoAction = async (kind: "load" | "clear") => {
+    const act = kind === "load" ? loadDemoAction : clearDemoAction;
+    if (!act) return;
+    setBusy(true);
+    setFailure("");
+    try {
+      await send(act, id, { id });
+      if (kind === "load") setConfirmLoadDemo(false);
+      else setConfirmClearDemo(false);
+      reread();
+      toast({ body: t(kind === "load" ? "Demo data loaded" : "Demo data cleared") });
+    } catch (problem) {
+      setFailure(reasonOf(problem));
+    } finally {
+      setBusy(false);
+    }
+  };
   const primaryLabel = hasAutoDeps && intent?.schema === "platform.package.upgrade" ? t("Upgrade dependencies and continue")
     : hasAutoDeps && intent?.schema === "platform.package.install" ? t("Install dependencies and continue")
     : t(intent?.label ?? "Manage installation");
@@ -280,6 +332,12 @@ export function PackageReview({
           footer={
             <LayoutFooter padding={4} hasDivider>
               <HStack gap={2} vAlign="center">
+                {mode === "manage" && canLoadDemo && loadDemoAction && (
+                  <Button label={t("Load demo data")} variant="secondary" isDisabled={busy || loading} onClick={() => setConfirmLoadDemo(true)} />
+                )}
+                {mode === "manage" && hasDemo && clearDemoAction && (
+                  <Button label={t("Clear demo data")} variant="ghost" isDisabled={busy || loading} onClick={() => setConfirmClearDemo(true)} />
+                )}
                 <StackItem size="fill" />
                 <Button label={t("Cancel")} variant="secondary" onClick={close} />
                 {mode === "install" && (
@@ -303,6 +361,27 @@ export function PackageReview({
           }
         />
       </VStack>
+      <AlertDialog
+        isOpen={confirmLoadDemo}
+        title={t("Load demo data for {app}?").replace("{app}", t(view.descriptor.title || id))}
+        description={t("This loads the sample records shipped with this app. Existing records you created stay untouched.")}
+        cancelLabel={t("Cancel")}
+        actionLabel={t("Load demo data")}
+        isActionLoading={busy}
+        onOpenChange={(open) => !open && !busy && setConfirmLoadDemo(false)}
+        onAction={() => void runDemoAction("load")}
+      />
+      <AlertDialog
+        isOpen={confirmClearDemo}
+        title={t("Clear demo data for {app}?").replace("{app}", t(view.descriptor.title || id))}
+        description={t("This archives the sample records installed with this app. Your settings, reference data, and any records you created stay.")}
+        cancelLabel={t("Cancel")}
+        actionLabel={t("Clear demo data")}
+        actionVariant="destructive"
+        isActionLoading={busy}
+        onOpenChange={(open) => !open && !busy && setConfirmClearDemo(false)}
+        onAction={() => void runDemoAction("clear")}
+      />
     </Dialog>
   );
 }

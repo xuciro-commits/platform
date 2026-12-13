@@ -388,11 +388,19 @@ func TestInvariantK24PackageDemoSeedOnDemandLoadAndReload(t *testing.T) {
 	if refusal := submit(packages.SchemaPackageImport, map[string]any{"id": descriptor.ID, "digest": preview.Digest}); refusal != nil {
 		t.Fatalf("import: %v", refusal)
 	}
-	if refusal := submit(packages.SchemaPackageInstall, map[string]any{"id": descriptor.ID, "version": descriptor.Version}); refusal != nil {
-		t.Fatalf("install: %v", refusal)
+	installReq := live.submission(packages.SchemaPackageInstall, protocol.PackageType, descriptor.ID, map[string]any{"id": descriptor.ID, "version": descriptor.Version})
+	installReq.Authority, installReq.PrincipalId = "platform", admin.ID
+	if _, refusal := live.Submit(admin, installReq, invariantClock); refusal != nil {
+		t.Fatalf("install without background seed work: %v", refusal)
+	}
+	if view := appView(); view.HasDemo || !view.CanLoadDemo {
+		t.Fatalf("expected hasDemo=false canLoadDemo=true when async seed has not landed, got %+v", view)
+	}
+	if refusal := submit(packages.SchemaPackageLoadDemo, map[string]any{"id": descriptor.ID}); refusal != nil {
+		t.Fatalf("load-demo must recover missing demo records when async seed did not land: %v", refusal)
 	}
 	if view := appView(); !view.HasDemo || view.CanLoadDemo {
-		t.Fatalf("expected hasDemo=true canLoadDemo=false after install, got %+v", view)
+		t.Fatalf("expected hasDemo=true canLoadDemo=false after install/recovery, got %+v", view)
 	}
 	if refusal := submit(packages.SchemaPackageLoadDemo, map[string]any{"id": descriptor.ID}); refusal == nil || refusal.Code != pb.ErrorCode_ERROR_CODE_CONFLICT {
 		t.Fatalf("load-demo while already loaded should be refused, got %v", refusal)
@@ -693,4 +701,87 @@ func TestInvariantK24PackageReferenceReadiness(t *testing.T) {
 	}
 	live.Work(invariantClock)
 	readiness(packages.PackageReadiness{Ready: true})
+}
+
+func TestInvariantK24PackageMinPlatformVersionGate(t *testing.T) {
+	live := newInvariantTenant(t, "invariant-k24-min-platform",
+		protocol.Seat{Subjects: []string{"admin"}, Member: platform.Member{ID: "admin", Roles: map[string]string{"platform": "admin", build.ID: ontology.BuilderRole}}},
+	)
+	raw, err := os.ReadFile(fixturePath(t, "production-provider"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var offer platform.PackageDescriptor
+	if err := json.Unmarshal(raw, &offer); err != nil {
+		t.Fatal(err)
+	}
+	admin, _ := live.Member("admin")
+
+	// 1. Malformed minPlatformVersion is rejected at descriptor validation / inspection time.
+	badOffer := offer
+	badOffer.MinPlatformVersion = "not-a-semver"
+	if _, err := live.InspectPackage(t.Context(), protocol.PackageInspectRequest{Content: platform.Raw(badOffer)}); err == nil || !strings.Contains(err.Error(), "minPlatformVersion") {
+		t.Fatalf("expected invalid minPlatformVersion refusal, got %v", err)
+	}
+
+	// 2. Future minPlatformVersion (9.0.0 > current PlatformVersion) fails precheck and refuses installation.
+	futureOffer := offer
+	futureOffer.Version = "0.9.0"
+	futureOffer.MinPlatformVersion = "9.0.0"
+	futurePreview, refusal := live.InspectPackage(t.Context(), protocol.PackageInspectRequest{Content: platform.Raw(futureOffer)})
+	if refusal != nil {
+		t.Fatalf("inspect future package: %v", refusal)
+	}
+	if futurePreview.Precheck.OK || !slices.ContainsFunc(futurePreview.Precheck.Problems, func(p string) bool {
+		return strings.Contains(p, "needs platform 9.0.0 or newer, this host is ")
+	}) {
+		t.Fatalf("expected minPlatformVersion precheck problem, got %+v", futurePreview.Precheck)
+	}
+	importFuture := live.submission(packages.SchemaPackageImport, protocol.PackageType, futurePreview.Descriptor.ID, map[string]any{"id": futurePreview.Descriptor.ID, "digest": futurePreview.Digest})
+	importFuture.Authority, importFuture.PrincipalId = "platform", admin.ID
+	if _, err := live.Submit(admin, importFuture, invariantClock); err != nil {
+		t.Fatalf("import future package: %v", err)
+	}
+	installFuture := live.submission(packages.SchemaPackageInstall, protocol.PackageType, futurePreview.Descriptor.ID, map[string]any{"id": futurePreview.Descriptor.ID, "version": futurePreview.Descriptor.Version})
+	installFuture.Authority, installFuture.PrincipalId = "platform", admin.ID
+	if _, err := live.Submit(admin, installFuture, invariantClock); err == nil || err.Code != pb.ErrorCode_ERROR_CODE_POLICY_DENIED || !strings.Contains(err.Message, "needs platform 9.0.0 or newer") {
+		t.Fatalf("expected POLICY_DENIED refusal when minPlatformVersion exceeds host, got %+v", err)
+	}
+
+	// Verify zh-CN localized PackageView problem translation on HTTP surface.
+	_, handler := observationHost(live.Tenant)
+	reqZh, _ := http.NewRequest(http.MethodGet, "/v1/packages", nil)
+	reqZh.Header.Set("Authorization", "Bearer "+observationToken(live.ID, "admin"))
+	reqZh.Header.Set("Platform-Tenant", live.ID)
+	reqZh.Header.Set("Accept-Language", "zh-CN")
+	recZh := httptest.NewRecorder()
+	handler.ServeHTTP(recZh, reqZh)
+	if recZh.Code != http.StatusOK || !strings.Contains(recZh.Body.String(), "需要平台版本 9.0.0 或更高，当前宿主为 ") {
+		t.Fatalf("expected zh-CN localized minPlatformVersion problem, got %d %s", recZh.Code, recZh.Body.String())
+	}
+
+	// 3. Matching or older minPlatformVersion (0.6.0) passes precheck and installs cleanly.
+	okOffer := offer
+	okOffer.Version = "0.2.0"
+	okOffer.MinPlatformVersion = "0.6.0"
+	okPreview, refusal := live.InspectPackage(t.Context(), protocol.PackageInspectRequest{Content: platform.Raw(okOffer)})
+	if refusal != nil {
+		t.Fatalf("inspect compatible package: %v", refusal)
+	}
+	if !okPreview.Precheck.OK {
+		t.Fatalf("expected compatible minPlatformVersion precheck OK, got %+v", okPreview.Precheck)
+	}
+	for _, step := range []struct {
+		schema string
+		body   map[string]any
+	}{
+		{packages.SchemaPackageImport, map[string]any{"id": okPreview.Descriptor.ID, "digest": okPreview.Digest}},
+		{packages.SchemaPackageInstall, map[string]any{"id": okPreview.Descriptor.ID, "version": okPreview.Descriptor.Version}},
+	} {
+		req := live.submission(step.schema, protocol.PackageType, okPreview.Descriptor.ID, step.body)
+		req.Authority, req.PrincipalId = "platform", admin.ID
+		if _, err := live.Submit(admin, req, invariantClock); err != nil {
+			t.Fatalf("%s compatible package: %v", step.schema, err)
+		}
+	}
 }

@@ -220,10 +220,19 @@ func (o *Owner) tableFromAsset(asset platform.ReleaseAsset) (Table, error) {
 	if tb.Inputs, err = columns(op.Input); err != nil {
 		return Table{}, err
 	}
-	if tb.Outputs, err = columns(op.Output); err != nil {
+	if bytes.Equal(platform.Raw(op.Output), platform.Raw(platform.EditProposalSchema())) {
+		tb.Proposal = true
+		tb.Outputs = []TableColumn{{Name: "proposal", Type: "text"}}
+	} else if tb.Outputs, err = columns(op.Output); err != nil {
 		return Table{}, err
 	}
 	results := func(raw json.RawMessage) ([]string, error) {
+		if tb.Proposal {
+			if err := platform.EditProposalSchema().Validate(raw, 1<<20); err != nil {
+				return nil, err
+			}
+			return []string{string(raw)}, nil
+		}
 		var values map[string]any
 		decoder := json.NewDecoder(bytes.NewReader(raw))
 		decoder.UseNumber()

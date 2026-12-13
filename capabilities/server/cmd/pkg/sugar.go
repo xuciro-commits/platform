@@ -12,6 +12,7 @@ import (
 
 	"platformserver/platform"
 	packagedesc "platformserver/services/devops/descriptor"
+	computeauthoring "platformserver/services/functions/authoring"
 	"platformserver/services/resources/publication"
 )
 
@@ -609,6 +610,71 @@ func expandSteps(steps []any, s *exprScope, at string) error {
 			}
 			continue
 		}
+		if postObj := asObject(step.values["post"]); postObj != nil {
+			if !step.has("name") {
+				step.set("name", "post")
+			}
+			step.set("kind", "post")
+			target, err := stepTarget(step, *s)
+			if err != nil {
+				return fmt.Errorf("%s step %s: %w", at, text(step, "name"), err)
+			}
+			if onVal, ok := postObj.get("on"); ok {
+				compiled, err := compileAt(onVal, *s, "date", at+" step "+text(step, "name")+" post on")
+				if err != nil {
+					return err
+				}
+				postObj.set("on", compiled)
+			}
+			if amtVal, ok := postObj.get("amount"); ok {
+				want := s.objects[target][text(postObj, "field")].kind
+				compiled, err := compileAt(amtVal, *s, want, at+" step "+text(step, "name")+" post amount")
+				if err != nil {
+					return err
+				}
+				postObj.set("amount", compiled)
+			}
+			if legsVal, ok := postObj.get("legs"); ok {
+				legs, _ := legsVal.([]any)
+				for li, legElem := range legs {
+					leg := asObject(legElem)
+					if leg == nil {
+						continue
+					}
+					legTarget := text(leg, "target")
+					if legTarget == "" {
+						legTarget = target
+					}
+					if setObj := asObject(leg.values["set"]); setObj != nil {
+						changes := []any{}
+						for _, field := range setObj.order() {
+							ch := &object{}
+							ch.set("field", field)
+							if src, _ := setObj.values[field].(string); src == "$subject" {
+								ch.set("from", "$subject")
+							} else if strings.ReplaceAll(src, " ", "") == "me()" {
+								ch.set("from", "$me")
+							} else {
+								want := s.objects[legTarget][field].kind
+								raw := setObj.values[field]
+								if _, isText := raw.(string); !isText {
+									raw = literalSource(raw)
+								}
+								compiled, err := compileAt(raw, *s, want, fmt.Sprintf("%s step %s leg %d %s", at, text(step, "name"), li, field))
+								if err != nil {
+									return err
+								}
+								ch.set("expr", compiled)
+							}
+							changes = append(changes, ch)
+						}
+						leg.remove("set")
+						leg.set("changes", changes)
+					}
+				}
+			}
+			continue
+		}
 		target, err := stepTarget(step, *s)
 		if err != nil {
 			return fmt.Errorf("%s step %s: %w", at, text(step, "name"), err)
@@ -759,6 +825,104 @@ func expandFlow(body *object, types map[string]map[string]exprField, at string) 
 			return err
 		}
 		definition.set("trigger", compiled)
+	}
+	return nil
+}
+
+func expandCompute(body *object, at string) (*object, error) {
+	if !body.has("rows") {
+		return body, nil
+	}
+	var tb computeauthoring.Table
+	if err := json.Unmarshal([]byte(stringify(body)), &tb); err != nil {
+		return nil, fmt.Errorf("%s: %w", at, err)
+	}
+	if tb.Proposal && len(tb.Outputs) == 0 {
+		tb.Outputs = []computeauthoring.TableColumn{{Name: "proposal", Type: "text"}}
+	}
+	if err := tb.NormalizeRules(); err != nil {
+		return nil, fmt.Errorf("%s: %w", at, err)
+	}
+	return asObject(toValue(tb.Definition())), nil
+}
+
+func expandObservation(body *object, types map[string]map[string]exprField, at string) error {
+	refObj := func(kind, name string) *object {
+		o := &object{}
+		o.set("app", "build")
+		o.set("kind", kind)
+		o.set("name", name)
+		return o
+	}
+	if conn := text(body, "connection"); conn != "" {
+		body.set("connection", refObj("connection", conn))
+	}
+	objName := text(body, "object")
+	if objName != "" {
+		body.set("object", refObj("object", objName))
+	} else if objRef := asObject(body.values["object"]); objRef != nil {
+		objName = text(objRef, "name")
+	}
+	if sb := asObject(body.values["subjectBinding"]); sb != nil {
+		if sbObj := text(sb, "object"); sbObj != "" {
+			sb.set("object", refObj("object", sbObj))
+		}
+	}
+	if iv := asObject(body.values["intervals"]); iv != nil {
+		if when, ok := iv.get("when"); ok {
+			valKind := "decimal"
+			switch text(iv, "valueKind") {
+			case "boolean":
+				valKind = "boolean"
+			case "text":
+				valKind = "text"
+			}
+			sampleVars := map[string]exprField{
+				"sample.inside":   {kind: "boolean"},
+				"sample.x":        {kind: "decimal"},
+				"sample.y":        {kind: "decimal"},
+				"sample.accuracy": {kind: "decimal"},
+				"sample.value":    {kind: valKind},
+			}
+			compiled, err := compileAt(when, exprScope{objects: map[string]map[string]exprField{"$obs:sample": sampleVars}, self: "$obs:sample"}, "boolean", at+" intervals when")
+			if err != nil {
+				return err
+			}
+			iv.set("when", compiled)
+		}
+	}
+	if dec := asObject(body.values["decision"]); dec != nil {
+		if act := text(dec, "action"); act != "" {
+			dec.set("action", refObj("action", act))
+		}
+		decVars := map[string]exprField{
+			"record.id":          {kind: "text"},
+			"observation.latest": {kind: "decimal"},
+			"observation.lastat": {kind: "datetime"},
+			"intervals.count":    {kind: "integer"},
+			"intervals.since":    {kind: "datetime"},
+			"intervals.until":    {kind: "datetime"},
+		}
+		for fn, ff := range types[objName] {
+			decVars["record."+fn] = ff
+		}
+		decScope := exprScope{objects: map[string]map[string]exprField{"$obs:decision": decVars}, self: "$obs:decision"}
+		if when, ok := dec.get("when"); ok {
+			compiled, err := compileAt(when, decScope, "boolean", at+" decision when")
+			if err != nil {
+				return err
+			}
+			dec.set("when", compiled)
+		}
+		if inObj := asObject(dec.values["inputs"]); inObj != nil {
+			for _, k := range inObj.order() {
+				compiled, err := compileAt(inObj.values[k], decScope, "", at+" decision input "+k)
+				if err != nil {
+					return err
+				}
+				inObj.set(k, compiled)
+			}
+		}
 	}
 	return nil
 }
@@ -942,7 +1106,9 @@ func expand(dir string, manifest *object, resources []resource, released bool, e
 	objects := map[string]*object{}
 	var apps []*object
 	var contracts []*object
-	for _, r := range out {
+	computeWordings := map[platform.AssetRef]*object{}
+	for i := range out {
+		r := &out[i]
 		body := asObject(r.body)
 		if icon := text(body, "icon"); !released && icon != "" && (r.ref.Kind == "object" || r.ref.Kind == "app") && !slices.Contains(packagedesc.Icons, icon) {
 			return nil, fmt.Errorf("%s: icon %q is not one of the platform icons (Heroicons outline names, e.g. user-plus, briefcase, building-office-2)", r.path, icon)
@@ -957,6 +1123,25 @@ func expand(dir string, manifest *object, resources []resource, released bool, e
 			objects[r.ref.Name] = body
 		case "flow":
 			if err := expandFlow(body, types, r.path); err != nil {
+				return nil, err
+			}
+		case "compute":
+			if body.has("rows") {
+				authored := &object{}
+				for _, k := range []string{"title", "description", "inputs", "outputs", "roles"} {
+					if v, ok := body.get(k); ok {
+						authored.set(k, v)
+					}
+				}
+				computeWordings[r.ref] = authored
+			}
+			expanded, err := expandCompute(body, r.path)
+			if err != nil {
+				return nil, err
+			}
+			r.body = expanded
+		case "observation":
+			if err := expandObservation(body, types, r.path); err != nil {
 				return nil, err
 			}
 		case "page":
@@ -1002,6 +1187,10 @@ func expand(dir string, manifest *object, resources []resource, released bool, e
 			}
 		}
 		for _, r := range out {
+			if authored, ok := computeWordings[r.ref]; ok {
+				wording(authored, "", "", wanted)
+				continue
+			}
 			wording(r.body, "", "", wanted)
 		}
 		pkgLanguages := &object{}

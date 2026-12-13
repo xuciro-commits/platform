@@ -1,4 +1,5 @@
 import { Banner } from "@astryxdesign/core/Banner";
+import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { Layout, LayoutContent, VStack } from "@astryxdesign/core/Layout";
 import { Lightbox } from "@astryxdesign/core/Lightbox";
@@ -178,13 +179,28 @@ function ImageGalleryViewer({
   );
 }
 
-function Reader({ media, onClose, children }: { media: Media; onClose: () => void; children: ReactNode }) {
+function Reader({ media, blob, onClose, children }: { media: Media; blob?: Blob; onClose: () => void; children: ReactNode }) {
+  const download = () => {
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const link = window.document.createElement("a");
+    link.href = url;
+    link.download = media.name;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
   return (
     <Dialog isOpen onOpenChange={onClose} width={880} maxHeight="88dvh">
       <Layout
         height="fill"
         padding={4}
-        header={<DialogHeader title={media.name} onOpenChange={onClose} />}
+        header={
+          <DialogHeader
+            title={media.name}
+            onOpenChange={onClose}
+            endContent={blob ? <Button label={t("Download")} variant="secondary" size="sm" onClick={download} /> : undefined}
+          />
+        }
         content={<LayoutContent isScrollable>{children}</LayoutContent>}
       />
     </Dialog>
@@ -323,7 +339,7 @@ export function MediaPreview({
     return <ImageGalleryViewer items={imageItems} initialIndex={resolvedIndex} onClose={onClose} onFailure={onFailure} />;
   }
   return (
-    <Reader media={media} onClose={onClose}>
+    <Reader media={media} blob={blob} onClose={onClose}>
       {kind === "pdf"
         ? (blob ? <PdfContent media={media} blob={blob} /> : <VStack xstyle={styles.loading}><Spinner /></VStack>)
         : kind === "audio"

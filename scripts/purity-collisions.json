@@ -60,6 +60,9 @@
   "capabilities/server/services/apps/pages/page_visibility.go": [
     {"context":"if e.Ref != \"\" && !strings.HasPrefix(e.Ref, \"item.\") {","words":["item."],"count":1}
   ],
+  "capabilities/server/services/apps/portal/tenant.go": [
+    {"context":"\"phone\":       strings.TrimSpace(in.Phone),","words":["phone"],"count":1}
+  ],
   "capabilities/server/services/automate/runtime/automation_engine_take.go": [
     {"context":"tok.Waits, tok.Child = \"call\", id","words":["call"],"count":1}
   ],

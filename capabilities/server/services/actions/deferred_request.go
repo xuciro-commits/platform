@@ -24,9 +24,17 @@ type deferredRequest struct {
 	Submission *pb.Submission `json:"submission"`
 }
 
+func isPackageDemoSeed(record *pb.ChangeRecord) bool {
+	key := record.GetSubmission().GetIdempotencyKey()
+	return strings.HasPrefix(key, "seed:") || strings.HasPrefix(key, "load-demo:")
+}
+
 func (r Router) PlanDeferredRequest(c platform.Caller, record *pb.ChangeRecord, q platform.Request) (platform.Effect, *platform.Error) {
-	if c.Automation || !r.consumes(c, q.Protocol) {
+	if !r.consumes(c, q.Protocol) {
 		return platform.Effect{}, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "A deferred capability request requires an authorized member of a consuming application")
+	}
+	if q.Optional && isPackageDemoSeed(record) {
+		return platform.Effect{}, nil
 	}
 	binding, ok := r.Resolve(q.Protocol)
 	if !ok {
@@ -34,6 +42,9 @@ func (r Router) PlanDeferredRequest(c platform.Caller, record *pb.ChangeRecord, 
 			return platform.Effect{}, nil
 		}
 		return platform.Effect{}, r.Unavailable(q.Protocol)
+	}
+	if c.Automation {
+		return platform.Effect{}, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "A deferred capability request requires an authorized member of a consuming application")
 	}
 	key := q.Target
 	if q.Key != "" {

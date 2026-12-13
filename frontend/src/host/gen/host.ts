@@ -4746,6 +4746,7 @@ export type PackageDescriptor = {
   blueprint?: PackageBlueprint;
   id: string;
   version: string;
+  minPlatformVersion?: string;
   title?: string;
   namespace: string;
   requires?: string[];

@@ -3178,6 +3178,7 @@
   "A required package is preparing to uninstall": "所依赖的包正准备卸载",
   "view {view} is already brought by {owner}": "视图 {view} 已由包 {owner} 提供",
   "needs platform {required}, this host is {current}": "需要平台版本 {required}，当前宿主为 {current}",
+  "needs platform {required} or newer, this host is {current}": "需要平台版本 {required} 或更高，当前宿主为 {current}",
   "module {module} requires {contract} interface {version} semantics {semantics}": "模块 {module} 需要契约 {contract}（接口 {version} · 语义 {semantics}）",
   "no available version of product {package} satisfies {constraint}": "产品包 {package} 没有满足 {constraint} 的可用版本",
   "product {package}@{version} does not satisfy {constraint}": "产品包 {package}@{version} 不满足版本约束 {constraint}",
@@ -3224,5 +3225,9 @@
   "Choose a declared observation source": "请选择已声明的观测源",
   "Observation source uses an external adapter rather than built-in telemetry storage": "该观测源绑定外部存储适配器，不接受内建环形遥测写入",
   "Observation stream requires built-in telemetry storage": "实时观测流需要绑定内建环形观测存储",
-  "Choose a declared observation source and 1 to 64 record identifiers": "请选择已声明的观测源及 1 至 64 个记录标识"
+  "Choose a declared observation source and 1 to 64 record identifiers": "请选择已声明的观测源及 1 至 64 个记录标识",
+  "A project named {name} already exists; install under another name": "名为 {name} 的项目已存在；请改用其他名称安装，或将原有草稿资源迁入该包",
+  "The package cannot replace resource {resource} in another project": "产品包不能替换其他项目中的资源 {resource}",
+  "Demo seed record {type}/{id} already exists": "演示种子记录 {type}/{id} 已存在",
+  "The package cannot be installed: {reason}": "产品包无法安装：{reason}"
 }

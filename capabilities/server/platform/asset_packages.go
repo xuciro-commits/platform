@@ -21,19 +21,20 @@ type PackageContracts struct {
 }
 
 type PackageDescriptor struct {
-	Contracts      *PackageContracts               `json:"contracts,omitempty"`
-	Blueprint      *PackageBlueprint               `json:"blueprint,omitempty"`
-	ID             string                          `json:"id"`
-	Version        string                          `json:"version"`
-	Title          string                          `json:"title,omitempty"`
-	Namespace      string                          `json:"namespace"`
-	Requires       []string                        `json:"requires,omitempty"`
-	Capabilities   []capability.CapabilityContract `json:"capabilities,omitempty"`
-	Compatibility  string                          `json:"compatibility,omitempty"`
-	Contributions  []PackageContribution           `json:"contributions,omitempty"`
-	ArtifactDigest string                          `json:"artifactDigest,omitempty"`
-	Description    string                          `json:"description,omitempty"`
-	Languages      Languages                       `json:"languages,omitempty"`
+	Contracts          *PackageContracts               `json:"contracts,omitempty"`
+	Blueprint          *PackageBlueprint               `json:"blueprint,omitempty"`
+	ID                 string                          `json:"id"`
+	Version            string                          `json:"version"`
+	MinPlatformVersion string                          `json:"minPlatformVersion,omitempty"`
+	Title              string                          `json:"title,omitempty"`
+	Namespace          string                          `json:"namespace"`
+	Requires           []string                        `json:"requires,omitempty"`
+	Capabilities       []capability.CapabilityContract `json:"capabilities,omitempty"`
+	Compatibility      string                          `json:"compatibility,omitempty"`
+	Contributions      []PackageContribution           `json:"contributions,omitempty"`
+	ArtifactDigest     string                          `json:"artifactDigest,omitempty"`
+	Description        string                          `json:"description,omitempty"`
+	Languages          Languages                       `json:"languages,omitempty"`
 }
 type PackageBlueprint struct {
 	Roots  []AssetRef        `json:"roots"`

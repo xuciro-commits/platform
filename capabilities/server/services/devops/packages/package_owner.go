@@ -428,14 +428,58 @@ func AttachDemo(views []protocol.ApplicationView, owner PreparationOwner, store 
 			}
 		}
 	}
+	canInspectRows := store != nil && (store.Current() == nil || store.Current().Backend() == nil || store.Current().View() != nil)
 	for i := range views {
 		if pkg := byApp[views[i].Name]; pkg != nil {
+			hasDemo := len(pkg.DemoRecords) > 0 && !pkg.DemoCleared
+			canLoad := owner.CanLoadDemo(pkg.ID)
+			if hasDemo && canInspectRows {
+				firstOK, lastOK, checked := storeDemoEndpointsPresent(store, pkg.DemoRecords)
+				if checked {
+					if !firstOK && !lastOK {
+						hasDemo = false
+					}
+					if !firstOK || !lastOK {
+						canLoad = true
+					}
+				}
+			}
 			views[i].Package = pkg.ID
-			views[i].HasDemo = len(pkg.DemoRecords) > 0 && !pkg.DemoCleared
-			views[i].CanLoadDemo = owner.CanLoadDemo(pkg.ID)
+			views[i].HasDemo = hasDemo
+			views[i].CanLoadDemo = canLoad
 		}
 	}
 	return views
+}
+
+func storeDemoEndpointsPresent(store *records.Store, refs []string) (firstOK, lastOK, checked bool) {
+	var candidates []string
+	for _, ref := range refs {
+		typ, id, ok := strings.Cut(ref, "/")
+		if !ok || typ == "" || id == "" || typ == "enterprise.element" {
+			continue
+		}
+		candidates = append(candidates, ref)
+	}
+	if len(candidates) == 0 {
+		return false, false, false
+	}
+	check := func(ref string) (present, knownType bool) {
+		typ, id, _ := strings.Cut(ref, "/")
+		store.Lock()
+		defer store.Unlock()
+		et := store.Type(typ)
+		if et == nil {
+			return false, false
+		}
+		return et.Rows().Get(id) != nil, true
+	}
+	fPresent, fKnown := check(candidates[0])
+	lPresent, lKnown := check(candidates[len(candidates)-1])
+	if !fKnown || !lKnown {
+		return false, false, false
+	}
+	return fPresent, lPresent, true
 }
 
 func (d *Owner) packagesOf() map[string]*protocol.InstalledPackage {
@@ -495,6 +539,9 @@ func (d *Owner) precheck(p platform.PackageDescriptor, index *protocol.PackageIn
 	}
 	if p.Compatibility != "" && !strings.HasPrefix(platformCompatibility, p.Compatibility) {
 		out.Problems = append(out.Problems, fmt.Sprintf("needs platform %s, this host is %s", p.Compatibility, platformCompatibility))
+	}
+	if p.MinPlatformVersion != "" && packagedesc.ComparePackageVersions(packagedesc.PlatformVersion, p.MinPlatformVersion) < 0 {
+		out.Problems = append(out.Problems, fmt.Sprintf("needs platform %s or newer, this host is %s", p.MinPlatformVersion, packagedesc.PlatformVersion))
 	}
 	installed := d.packagesOf()
 	if err := d.verifyPackageVersion(p, installed[p.ID]); err != nil {
@@ -680,30 +727,34 @@ func (d *Owner) decide(c platform.Caller, s *pb.Submission) (func(*pb.ChangeReco
 		now := time.Now().UTC()
 		merged := slices.Clone(held.DemoRecords)
 		added := 0
+		missing := 0
 		for _, ref := range refs {
-			if slices.Contains(merged, ref) {
-				continue
-			}
 			typ, id, ok := strings.Cut(ref, "/")
 			if !ok || typ == "" || id == "" {
 				continue
 			}
+			live := false
 			if typ == "enterprise.element" {
-				if _, live := c.Element(id, now); live {
-					continue
-				}
+				_, live = c.Element(id, now)
 			} else if raw, refusal := c.ReadRecord(typ, id, now); refusal == nil {
 				var rec struct {
 					Archived bool `json:"archived"`
 				}
-				if json.Unmarshal(raw, &rec) == nil && !rec.Archived {
-					continue
+				live = json.Unmarshal(raw, &rec) == nil && !rec.Archived
+			}
+			if slices.Contains(merged, ref) {
+				if !live {
+					missing++
 				}
+				continue
+			}
+			if live {
+				continue
 			}
 			merged = append(merged, ref)
 			added++
 		}
-		if !held.DemoCleared && added == 0 {
+		if !held.DemoCleared && added == 0 && missing == 0 {
 			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "This package's demo data is already loaded")
 		}
 		return func(*pb.ChangeRecord) {

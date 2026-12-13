@@ -21,7 +21,7 @@ export GOPROXY
 PLATFORM_WAL_ARCHIVE_MODE ?= off
 infra local docker local-update: export PLATFORM_WAL_ARCHIVE_MODE := $(PLATFORM_WAL_ARCHIVE_MODE)
 
-.PHONY: _check _check-contract _check-frontend _test-pg _verify help hooks bootstrap setup local docker infra infra-down build-compute dev dev-light host lite build bundle contract local-update packages fast check check-frontend verify verify-sql load-sql frontend-host frontend-dev trunk trunk-special trunk-changed test test-fast test-runner test-pg test-security-pg test-voice
+.PHONY: _check _check-contract _check-frontend _test-pg _verify help hooks bootstrap setup local docker infra infra-down build-compute dev dev-light host lite build bundle contract local-update packages fast check check-frontend audit-capabilities verify verify-sql load-sql frontend-host frontend-dev trunk trunk-special trunk-changed test test-fast test-runner test-pg test-security-pg test-voice
 
 help:
 	@bash -c '\
@@ -39,6 +39,7 @@ help:
 	printf "  %s%-18s%s %s\n" "$$C" "fast" "$$R" "只核对暂存变更的空白与 Go 格式"; \
 	printf "  %s%-18s%s %s\n" "$$C" "check" "$$R" "后端与仓库全检（本机编译/边界/契约；CHECK_CROSS=1 加 Windows）"; \
 	printf "  %s%-18s%s %s\n" "$$C" "check-frontend" "$$R" "新前端静态门禁、类型检查与生产构建"; \
+	printf "  %s%-18s%s %s\n" "$$C" "audit-capabilities" "$$R" "常态化体检：零耦合、minPlatformVersion、协议闭环、原语覆盖率与孤儿代码"; \
 	printf "  %s%-18s%s %s  %s%s%s\n" "$$C" "test-fast" "$$R" "秒级核心不变量验收（Small <=1s + 内核子包）" "$$D" "RUN=K13 可缩窄" "$$R"; \
 	printf "  %s%-18s%s %s  %s%s%s\n" "$$C" "test" "$$R" "服务端测试（6 分片并行，含非宿主包）" "$$D" "RUN=K13 只跑指定编号" "$$R"; \
 	printf "  %s%-18s%s %s  %s%s%s\n" "$$C" "trunk" "$$R" "PostgreSQL 浏览器主干验收（常驻池、隔离数据库）" "$$D" "SPEC=crm 或 LAYER=runtime，HEADED=1 可看过程" "$$R"; \
@@ -136,6 +137,9 @@ contract:
 
 packages:
 	@$(TIMED) packages node scripts/package-fixtures.mjs --check --install
+
+audit-capabilities:
+	@node scripts/audit-capabilities.mjs $(ARGS)
 
 fast:
 	@bash .githooks/pre-commit

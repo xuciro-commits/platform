@@ -20,6 +20,14 @@ func Validate(p platform.PackageDescriptor, withDependencies func(platform.Relea
 	if _, err := ParsePackageVersion(p.Version); err != nil {
 		return err
 	}
+	if p.MinPlatformVersion != "" {
+		if len(p.MinPlatformVersion) > 200 || strings.ContainsAny(p.MinPlatformVersion, "/\\") || strings.IndexFunc(p.MinPlatformVersion, func(r rune) bool { return r <= ' ' || r == 127 }) >= 0 {
+			return fmt.Errorf("minPlatformVersion must be a semantic version")
+		}
+		if _, err := ParsePackageVersion(p.MinPlatformVersion); err != nil {
+			return fmt.Errorf("minPlatformVersion: %w", err)
+		}
+	}
 	for _, need := range p.Requires {
 		id, constraint := PackageDependency(need)
 		if id == "" || id == p.ID {

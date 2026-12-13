@@ -375,6 +375,12 @@ func (s exprScope) resolve(name string) (exprField, string, []string, error) {
 	if s.json {
 		return exprField{kind: "json"}, name, nil, nil
 	}
+	if strings.HasPrefix(s.self, "$") {
+		if f, ok := s.objects[s.self][name]; ok {
+			return f, name, nil, nil
+		}
+		return exprField{}, "", nil, fmt.Errorf("unknown observation variable %s", name)
+	}
 	parts := strings.Split(name, ".")
 	root, rest := parts[0], parts[1:]
 	var f exprField
