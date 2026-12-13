@@ -88,7 +88,24 @@ type Rotation struct{ turn int }
 
 func (r *Rotation) Next(n int) { r.turn = (r.turn + 1) % max(n, 1) }
 
+func (b *WorkBoard) Pause(wake func()) func() {
+	b.Lock()
+	b.pauses++
+	b.Unlock()
+	return func() {
+		b.Lock()
+		b.pauses--
+		ready := b.pauses == 0
+		b.Unlock()
+		if ready {
+			wake()
+		}
+	}
+}
+func (b *WorkBoard) Paused() bool { b.Lock(); defer b.Unlock(); return b.pauses != 0 }
+
 type WorkBoard struct {
+	pauses int
 	sync.Mutex
 	Queues   map[string][]*Task
 	Failed   []*Task

@@ -86,7 +86,7 @@ func (t *Tenant) step(now time.Time) (more bool) {
 			more = false
 		}
 	}()
-	if !t.workLoop().Pending(now) {
+	if t.work.Paused() || !t.workLoop().Pending(now) {
 		return false
 	}
 	type progress struct {
@@ -95,14 +95,17 @@ func (t *Tenant) step(now time.Time) (more bool) {
 		scope *Tenant
 	}
 	result, refusal := decideOnImage(t, context.Background(), "work", func(scope *Tenant) (progress, *platform.Error) {
+		if t.work.Paused() {
+			return progress{}, nil
+		}
 		more, took := scope.workLoop().Round(now, 1)
 		if scope.readOrigin == nil && took > 0 {
 			scope.WorkEpoch.Add(1)
 		}
 		return progress{more: more, took: took, scope: scope}, nil
 	}, func(t *Tenant, decision preparedAccepted, value progress, refusal *platform.Error) (progress, *platform.Error) {
-		if value.took == 0 {
-			return value, refusal
+		if value.took == 0 || t.work.Paused() {
+			return progress{}, refusal
 		}
 		if len(decision.entry.Body) > 0 {
 			committed, err := t.acceptResult(decision.entry, decision.key, decision.hash)

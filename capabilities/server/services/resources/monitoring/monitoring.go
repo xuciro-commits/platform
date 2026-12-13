@@ -61,8 +61,10 @@ func New(tenant string, authorities platform.Authorities) *Monitoring {
 	return &Monitoring{authority: authorities(tenant, ID, platform.NewCatalog(actions...), ViewType, QuotaType, BackupType, AlertRuleType, AlertType), projector: &UsageProjector{}, laneTracker: &LaneHoldTracker{}}
 }
 
+func (*Monitoring) ManifestID() string { return ID }
+
 func (m *Monitoring) Manifest() platform.Manifest {
-	return platform.Manifest{ID: ID, Title: platform.BuiltinManifestTitle(ID), Version: "1", Actions: m.authority.Catalog(),
+	return platform.Manifest{ID: m.ManifestID(), Title: platform.BuiltinManifestTitle(ID), Version: "1", Actions: m.authority.Catalog(),
 		Entities: []platform.RecordType{
 			{Type: ViewType, Title: "Monitoring view", Model: SavedView{}, Display: "title",
 				Scope: platform.Scope{Default: platform.ScopeOwn, Owner: "owner", Participants: func(value any) []string { return []string{value.(SavedView).Owner} }}},

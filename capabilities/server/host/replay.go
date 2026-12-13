@@ -10,8 +10,12 @@ import (
 )
 
 func (t *Tenant) Replay(entries []Entry) error {
+	return t.ReplayEntries(entries, t.replayHooks())
+}
+
+func (t *Tenant) replayHooks() runtimekernel.ReplayHooks {
 	platformMember := "app:" + controlowner.PlatformApp
-	return t.ReplayEntries(entries, runtimekernel.ReplayHooks{
+	return runtimekernel.ReplayHooks{
 		Rules: map[string]runtimekernel.ReplayRule{
 			"release-result": {Label: "immutable release result", Apply: func(body []byte) (runtimekernel.ReplayedResult, error) {
 				saved, err := t.releaseAcceptance().Apply(body)
@@ -65,5 +69,5 @@ func (t *Tenant) Replay(entries []Entry) error {
 		App:           t.App,
 		Enqueue:       t.enqueue,
 		PublishRecord: t.publishAccepted,
-	})
+	}
 }

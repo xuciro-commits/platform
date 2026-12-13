@@ -74,9 +74,11 @@ func entities() []platform.RecordType {
 		Scope:       platform.Scope{Through: func(record any) string { return record.(File).Target }}}}
 }
 
+func (*Files) ManifestID() string { return ID }
+
 func (f *Files) Manifest() platform.Manifest {
 	return platform.Manifest{
-		ID:       ID,
+		ID:       f.ManifestID(),
 		Title:    platform.BuiltinManifestTitle(ID),
 		Version:  "1",
 		Actions:  f.authority.Catalog(),

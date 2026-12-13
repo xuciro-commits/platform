@@ -16,7 +16,7 @@ func (t *Tenant) publish(e platform.Event) {
 func (t *Tenant) planAcceptedEvent(e platform.Event) (protocol.AcceptedEventPlan, *platform.Error) {
 	return automation.AcceptedEventPlanner{Routed: t.router().Events, Effects: func(e platform.Event, names []string) ([]platform.Effect, *platform.Error) {
 		return t.eventEffects(e, names, true)
-	}, Apps: t.LiveApps, Listeners: t.Listeners, Listener: func(id string) platform.Listener { return t.App(id).(platform.Listener) }}.Plan(e)
+	}, Subscriptions: t.subscriptions, Active: t.OwnerActive, Listeners: t.Listeners, Listener: func(id string) platform.Listener { return t.App(id).(platform.Listener) }}.Plan(e)
 }
 
 func (t *Tenant) publishAccepted(e platform.Event, plan protocol.AcceptedEventPlan) {

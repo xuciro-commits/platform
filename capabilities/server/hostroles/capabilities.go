@@ -68,7 +68,7 @@ func CapabilitiesOfIDs(apps []platform.Service, ids []string) Capabilities {
 			id = ids[i]
 		}
 		if id == "" {
-			id = app.Manifest().ID
+			id = protocol.ServiceID(app)
 		}
 		switch owner := app.(type) {
 		case platform.AcceptedStateApp:
@@ -312,7 +312,7 @@ type PrivateRoles struct {
 }
 
 func (p *PrivateRoles) Add(app platform.Service) {
-	id := app.Manifest().ID
+	id := protocol.ServiceID(app)
 	switch owner := app.(type) {
 	case protocol.IdentityProfile:
 		if p.IdentityProfiles == nil {

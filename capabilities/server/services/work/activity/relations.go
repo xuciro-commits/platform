@@ -102,8 +102,10 @@ func (r *Relations) LegacyRelations() []platform.RelationLink {
 	return slices.Clone(r.links)
 }
 
+func (*Relations) ManifestID() string { return ID }
+
 func (r *Relations) Manifest() platform.Manifest {
-	return platform.Manifest{ID: ID, Title: platform.BuiltinManifestTitle(ID), Version: "1", Actions: r.authority.Catalog(), Reads: []string{"links", "timeline"}, Everyone: []string{"links", "timeline"},
+	return platform.Manifest{ID: r.ManifestID(), Title: platform.BuiltinManifestTitle(ID), Version: "1", Actions: r.authority.Catalog(), Reads: []string{"links", "timeline"}, Everyone: []string{"links", "timeline"},
 		Entities: entities()}
 }
 

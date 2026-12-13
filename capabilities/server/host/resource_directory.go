@@ -2,6 +2,7 @@ package host
 
 import (
 	"cmp"
+	"context"
 	"net/http"
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
 	"platformserver/kernel/protocol"
@@ -50,8 +51,10 @@ func (t *Tenant) initializeResources(now time.Time) error {
 	if owner == nil {
 		return nil
 	}
-	t.Lane.Lock()
-	defer t.Lane.Unlock()
+	// Startup and onboarding exclusively own the tenant until registration.
+	// Bind the SQL read scope and publish the first complete image before handing it off.
+	t.beginRecordRead(context.Background())
+	defer t.endLane()
 	if refusal := t.recordReadRefusal(); refusal != nil {
 		return refusal
 	}

@@ -32,13 +32,12 @@ type Owner struct {
 	packageSources   map[string]protocol.PackageSource
 	packageLibraries map[string]protocol.PackageLibrary
 	flowClosures     map[string][]string
-	index            *protocol.PackageIndex
 	host             protocol.PackageHost
 	cache            *ownerCache
 }
 
 func New(tenant string, resolver publication.Resolver) *Owner {
-	return &Owner{tenant: tenant, resolver: resolver, packages: map[string]*protocol.InstalledPackage{}, index: &protocol.PackageIndex{}, cache: newOwnerCache()}
+	return &Owner{tenant: tenant, resolver: resolver, packages: map[string]*protocol.InstalledPackage{}, cache: newOwnerCache()}
 }
 
 func cloneInstalledPackages(src map[string]*protocol.InstalledPackage) map[string]*protocol.InstalledPackage {
@@ -67,7 +66,6 @@ func (d *Owner) ForkPackages() protocol.ConsolePackages {
 		packageSources:   maps.Clone(d.packageSources),
 		packageLibraries: maps.Clone(d.packageLibraries),
 		flowClosures:     protocol.CloneFlowClosures(d.flowClosures),
-		index:            d.index,
 		host:             d.host,
 		cache:            d.cache,
 	}
@@ -76,14 +74,18 @@ func (d *Owner) ForkPackages() protocol.ConsolePackages {
 func (d *Owner) Attach(host protocol.PackageHost) { d.host = host }
 
 func (d *Owner) BindPackageIndex(index *protocol.PackageIndex) {
-	d.mu.Lock()
-	d.index = index
-	cache := d.cache
-	d.mu.Unlock()
-	cache.invalidateViews()
+	d.cache.mu.Lock()
+	d.cache.index = index
+	d.cache.mu.Unlock()
+	d.cache.invalidateViews()
 }
 
-func (d *Owner) BoundIndex() *protocol.PackageIndex { d.mu.Lock(); defer d.mu.Unlock(); return d.index }
+// The package source is host configuration shared by all read images.
+func (d *Owner) BoundIndex() *protocol.PackageIndex {
+	d.cache.mu.Lock()
+	defer d.cache.mu.Unlock()
+	return d.cache.index
+}
 
 func (d *Owner) SnapshotState() protocol.PackageState {
 	d.mu.Lock()
@@ -489,9 +491,7 @@ func (d *Owner) packagesOf() map[string]*protocol.InstalledPackage {
 }
 
 func (d *Owner) packageIndex() (*protocol.PackageIndex, error) {
-	d.mu.Lock()
-	bound := d.index
-	d.mu.Unlock()
+	bound := d.BoundIndex()
 	if bound.Directory == "" {
 		return d.sourceIndex(bound)
 	}
@@ -1003,9 +1003,7 @@ func (d *Owner) packageViewArtifactsHealthy() bool {
 }
 
 func (d *Owner) PackageViews() []protocol.PackageView {
-	d.mu.Lock()
-	bound := d.index
-	d.mu.Unlock()
+	bound := d.BoundIndex()
 	var (
 		index    *protocol.PackageIndex
 		dirStamp string
@@ -1190,9 +1188,7 @@ func (d *Owner) Contributions() []protocol.Contribution {
 }
 
 func (d *Owner) resolveIndexForLookup() (*protocol.PackageIndex, string, *protocol.PackageIndex, error) {
-	d.mu.Lock()
-	bound := d.index
-	d.mu.Unlock()
+	bound := d.BoundIndex()
 	if bound.Directory == "" {
 		idx, err := d.sourceIndex(bound)
 		return bound, "", idx, err
@@ -1338,4 +1334,12 @@ func (d *Owner) ReviewViews(id, version string) ([]protocol.PackageView, *protoc
 
 func (d *Owner) PreparationCandidate(b platform.PackageBlueprint, complete func([]platform.ReleaseAsset) ([]platform.ReleaseAsset, error), code []platform.ReleaseAsset) (protocol.ReleaseCandidate, error) {
 	return candidateCached(d.cache, d.resolver, b, complete, code)
+}
+
+func ChangesDefinitions(schema string) bool {
+	switch schema {
+	case SchemaPackageInstall, SchemaPackageUpgrade, SchemaPackageRollback, SchemaPackageDowngrade:
+		return true
+	}
+	return false
 }

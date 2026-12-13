@@ -251,6 +251,8 @@ func (b *Build) buildManifestPages() []platform.Page {
 	}
 }
 
+func (*Build) ManifestID() string { return ID }
+
 func (b *Build) Manifest() platform.Manifest {
 	catalog := b.authority.Catalog()
 	if b.installationCatalog != nil {
@@ -261,7 +263,7 @@ func (b *Build) Manifest() platform.Manifest {
 	if pages == nil {
 		pages = b.buildManifestPages()
 	}
-	return platform.Manifest{ID: ID, Title: platform.BuiltinManifestTitle(ID), Version: ValueDefinitionVersion, Sequences: sequences, Actions: catalog, Entities: entities, Roles: roles, Settings: b.settings(), Jobs: buildManifestJobs, Provides: provisions, Consumes: b.consumedProtocols(consumes), Reads: slices.Concat(reads, dataowner.OptionReads), ReadInputs: dataowner.OptionReadInputs, ReadSources: readSources, Queries: b.queries.Declarations(), Functions: b.functions.Declarations(), Operations: b.functions.OperationDeclarations(), Pages: pages, Languages: languages, Subscribes: []string{ontology.SchemaPublish}}
+	return platform.Manifest{ID: b.ManifestID(), Title: platform.BuiltinManifestTitle(ID), Version: ValueDefinitionVersion, Sequences: sequences, Actions: catalog, Entities: entities, Roles: roles, Settings: b.settings(), Jobs: buildManifestJobs, Provides: provisions, Consumes: b.consumedProtocols(consumes), Reads: slices.Concat(reads, dataowner.OptionReads), ReadInputs: dataowner.OptionReadInputs, ReadSources: readSources, Queries: b.queries.Declarations(), Functions: b.functions.Declarations(), Operations: b.functions.OperationDeclarations(), Pages: pages, Languages: languages, Subscribes: []string{ontology.SchemaPublish}}
 }
 
 func (b *Build) Interested(names []string, e platform.Event) bool {

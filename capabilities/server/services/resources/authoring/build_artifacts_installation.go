@@ -82,7 +82,9 @@ func (b *Build) ApplyAssetInstallation(plan protocol.AssetInstallation, ctx prot
 	}
 	if ctx.Private {
 		saved := b.authority
-		b.installationCatalog = platform.NewCatalog(b.Manifest().Actions.All()...)
+		if b.installationCatalog == nil {
+			b.installationCatalog = platform.NewCatalog(b.authority.Catalog().All()...)
+		}
 		b.authority = b.authorities("private-release", ID, b.installationCatalog)
 		defer func() { b.authority = saved }()
 	}

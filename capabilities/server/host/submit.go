@@ -13,6 +13,7 @@ import (
 	"platformserver/services/actions"
 	automation "platformserver/services/automate/runtime"
 	dataowner "platformserver/services/data"
+	"platformserver/services/devops/packages"
 	releaseowner "platformserver/services/devops/releases"
 	build "platformserver/services/resources/authoring"
 	"platformserver/services/resources/monitoring"
@@ -63,6 +64,9 @@ func (t *Tenant) submit(ctx context.Context, m platform.Member, s *pb.Submission
 		if handled {
 			return record, refusal, nil
 		}
+	}
+	if packages.ChangesDefinitions(s.GetSchema().GetName()) {
+		defer t.work.Pause(wakeWork)()
 	}
 	result, refusal := decideOnImage(t, ctx, holder, func(t *Tenant) (diagnosedSubmission, *platform.Error) {
 		return t.prepareSubmission(m, s, now, opts)
@@ -186,38 +190,38 @@ func (t *Tenant) acceptWithPrior(a platform.Service, m platform.Member, s *pb.Su
 		Claims: func(record *pb.ChangeRecord, source *runtimekernel.ClaimSet) error {
 			_, err := t.Claims.Prepare(t.ID, s.GetTarget().GetType(), s.GetTarget().GetId(), record.GetChangeId(), source)
 			return err
-		}}, a.Manifest().ID, s, record, refusal, binding, opts.source, now)
+		}}, protocol.ServiceID(a), s, record, refusal, binding, opts.source, now)
 	if err != nil {
 		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "This action cannot produce a bounded accepted result")
 	}
-	entry := runtimekernel.AcceptedEntry(a.Manifest().ID, m, raw, now, nil)
+	entry := runtimekernel.AcceptedEntry(protocol.ServiceID(a), m, raw, now, nil)
 	if t.preparedResult != nil {
 		*t.preparedResult = preparedAccepted{entry: entry, key: s.GetIdempotencyKey(), hash: hash, issues: draft.InputIssues[refusal],
 			uploads: t.preparedResult.uploads, optimistic: t.preparedResult.optimistic}
 		if live := t.readOrigin; refusal == nil && record != nil && opts.source == nil && opts.schemaRefusal == nil && t.preparedResult.optimistic != nil {
 			t.preparedResult.optimistic.Rebase = func() (Entry, *pb.ChangeRecord, string) {
-				liveApp := live.App(a.Manifest().ID)
+				liveApp := live.App(protocol.ServiceID(a))
 				if liveApp == nil || !monitoring.KnownNoQuota(live.Monitoring) && live.checkHardQuota(s, now, opts.stagedDelta) != nil {
 					return Entry{}, nil, "state"
 				}
 				draft.tenant = live
 				return draft.Rebase(runtimekernel.RebaseInput{Sequence: &live.Sequence, LiveStore: live.Projection, LiveAuthority: liveApp.Authority(), Sources: draft.sources(),
-					App: a.Manifest().ID, Member: m, Submission: s, OldReceipt: record, Binding: binding, SubmittedAt: now})
+					App: protocol.ServiceID(a), Member: m, Submission: s, OldReceipt: record, Binding: binding, SubmittedAt: now})
 			}
 		}
 		return record, refusal
 	}
-	return t.commitSubmission(a, m, entry, s.GetIdempotencyKey(), hash, record, refusal)
+	return t.commitSubmission(a, m, entry, s.GetIdempotencyKey(), hash, record, refusal, nil)
 }
-func (t *Tenant) commitSubmission(a platform.Service, m platform.Member, entry Entry, key, hash string, record *pb.ChangeRecord, refusal *platform.Error) (*pb.ChangeRecord, *platform.Error) {
+func (t *Tenant) commitSubmission(a platform.Service, m platform.Member, entry Entry, key, hash string, record *pb.ChangeRecord, refusal *platform.Error, prepared *runtimekernel.PreparedBatch) (*pb.ChangeRecord, *platform.Error) {
 	entry.Audit = runtimekernel.SubmittedAudit(m.ID, a, record, refusal, entry.At)
 	committed, err := t.acceptResult(entry, key, hash)
 	if err != nil {
 		return nil, runtimekernel.CommitRefusal(err)
 	}
-	return t.finishCommittedResult(a, m, hash, committed)
+	return t.finishCommittedResult(a, m, hash, committed, prepared)
 }
-func (t *Tenant) finishCommittedResult(a platform.Service, m platform.Member, hash string, committed []byte) (record *pb.ChangeRecord, refusal *platform.Error) {
+func (t *Tenant) finishCommittedResult(a platform.Service, m platform.Member, hash string, committed []byte, prepared *runtimekernel.PreparedBatch) (record *pb.ChangeRecord, refusal *platform.Error) {
 	defer func() {
 		if failure := recover(); failure != nil {
 			t.quarantine(fmt.Errorf("apply committed result: %v", failure))
@@ -225,7 +229,9 @@ func (t *Tenant) finishCommittedResult(a platform.Service, m platform.Member, ha
 			refusal = &platform.Error{Code: pb.ErrorCode_ERROR_CODE_CONFLICT}
 		}
 	}()
-	return t.FinishCommitted(t.readContext(), a, m, hash, committed, runtimekernel.CommittedResult{Settlement: t.settlement(), App: t.App, Batch: t.batchApply(), Record: t.recordApply(), Publish: t.publishAccepted})
+	h := t.committedResult(t.settlement())
+	h.Prepared = prepared
+	return t.FinishCommitted(t.readContext(), a, m, hash, committed, h)
 }
 func decideAcceptedAs(a platform.Service, draft *stagedDecision, m platform.Member, s *pb.Submission, now time.Time, automation bool) (record *pb.ChangeRecord, refusal *platform.Error) {
 	defer func() {
@@ -241,7 +247,7 @@ func decideAcceptedAs(a platform.Service, draft *stagedDecision, m platform.Memb
 		draft.tenant.App(protocol.WorkApp) != nil {
 		record, refusal = draft.approvals().Submit(a, m, s, now)
 	} else {
-		caller := platform.NewCaller(draft, m, a.Manifest().ID, false, automation)
+		caller := platform.NewCaller(draft, m, protocol.ServiceID(a), false, automation)
 		if source := draft.sourceProjection; source != nil {
 			caller = caller.WithSourceProjection(source.Restore)
 		}
@@ -263,7 +269,7 @@ func (t *Tenant) finishPreparedSubmission(m platform.Member, decision preparedAc
 	if len(decision.entry.Body) == 0 {
 		return record, refusal
 	}
-	return t.commitSubmission(t.App(decision.entry.App), m, decision.entry, decision.key, decision.hash, record, refusal)
+	return t.commitSubmission(t.App(decision.entry.App), m, decision.entry, decision.key, decision.hash, record, refusal, decision.batch)
 }
 func (t *Tenant) submitBackground(m platform.Member, s *pb.Submission, now time.Time) (*pb.ChangeRecord, *platform.Error) {
 	return decideOnImage(t, context.Background(), "submit:background", func(t *Tenant) (*pb.ChangeRecord, *platform.Error) {
@@ -276,7 +282,8 @@ func (t *Tenant) submitBackground(m platform.Member, s *pb.Submission, now time.
 		return t.finishPreparedSubmission(m, decision, record, refusal)
 	})
 }
-func (t *Tenant) batchApply() runtimekernel.BatchApply {
+func (t *Tenant) batchApply() runtimekernel.BatchApply { return t.batchApplyTo(t) }
+func (t *Tenant) batchApplyTo(target *Tenant) runtimekernel.BatchApply {
 	h := runtimekernel.BatchApply{App: t.App, OwnerLedger: runtimekernel.LedgerOf(t.App), CheckBindings: build.CheckRunApplicationBindings, DefinitionType: protocol.AppType,
 		Claims: t.Claims.BatchPrepare(t.ID),
 		Rows: func(draft *records.Store, result acceptedformat.Batch) error {
@@ -292,7 +299,7 @@ func (t *Tenant) batchApply() runtimekernel.BatchApply {
 				if err != nil {
 					return nil, nil, err
 				}
-				return installation.Projection, func() error { return t.installReleaseDefinitions(installation, definitions) }, nil
+				return installation.Projection, func() error { return target.installReleaseDefinitions(installation, definitions) }, nil
 			},
 			Publication: t.installPublicationLinkConstraint}.Install,
 		Installed: t.Claims.BatchInstalled(t.ID),
@@ -307,7 +314,7 @@ func (t *Tenant) batchState() runtimekernel.BatchState {
 func (t *Tenant) installReleaseDefinitions(installed *Tenant, definitions []platform.ReleaseInstallation) error {
 	t.setDefinitions(installed.definitions)
 	t.owner = maps.Clone(installed.owner)
-	registry, err := t.assetRegistryLocked()
+	registry, err := PublicationResolver().NewAssetRegistry(t.assetOwners(t.OwnerActive)...)
 	if err != nil {
 		return err
 	}
@@ -399,7 +406,7 @@ func decideAcceptedInput(a platform.AcceptedInputApp, draft *stagedDecision, m p
 			unsupported = true
 		}
 	}()
-	answer, refusal = draft.inputApp(a, platform.NewCaller(draft, m, a.Manifest().ID, false, false),
+	answer, refusal = draft.inputApp(a, platform.NewCaller(draft, m, protocol.ServiceID(a), false, false),
 		name, slices.Clone(body), at)
 	return answer, refusal, false
 }

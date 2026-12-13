@@ -4,7 +4,9 @@ import (
 	"context"
 	"maps"
 	runtimekernel "platformserver/kernel"
+	persistence "platformserver/kernel/store"
 	"platformserver/platform"
+	"platformserver/services/devops/packages"
 	build "platformserver/services/resources/authoring"
 	"platformserver/services/resources/monitoring"
 	"slices"
@@ -15,6 +17,7 @@ import (
 )
 
 type preparedAccepted struct {
+	batch      *runtimekernel.PreparedBatch
 	entry      Entry
 	key        string
 	hash       string
@@ -35,12 +38,20 @@ func decideOnImage[T any](t *Tenant, ctx context.Context, holder string, prepare
 			} else if image := t.readImage.Load(); image != nil && maps.Equal(image.state.disabledOwners, t.disabledOwners) {
 				scope.readScope.definitions = image.state.readScope.definitions.HitsOnly()
 			}
-			return prepare(scope)
+			result, refusal := prepare(scope)
+			if state != t && refusal == nil && len(decision.entry.Body) > 0 {
+				if packages.ChangesDefinitions(strings.TrimPrefix(holder, "submit ")) {
+					decision.batch = scope.PrepareInstallation(&decision.entry, scope.batchApplyTo(t))
+				} else if holder == "work" {
+					persistence.PrepareAppend(scope.Log(), &decision.entry)
+				}
+			}
+			return result, refusal
 		}, true)
 		return
 	}
 	attempts := 0
-	if holder == "import" || holder == "work" || holder == "submit build.object.publish" || holder == "submit build.release.publish" {
+	if holder == "submit build.object.publish" || holder == "submit build.release.publish" {
 		attempts = 1
 	}
 	return runtimekernel.ImageDecision[T, preparedAccepted]{
@@ -53,7 +64,7 @@ func decideOnImage[T any](t *Tenant, ctx context.Context, holder string, prepare
 		Unavailable: func() bool { return t.recordReadRefusal() != nil || t.businessStopped() },
 		Load: func() (func() (T, preparedAccepted, *platform.Error, error), func(preparedAccepted) string) {
 			image := t.readImage.Load()
-			if image == nil || strings.HasPrefix(holder, "submit platform.package.") {
+			if image == nil {
 				return nil, nil
 			}
 			return func() (T, preparedAccepted, *platform.Error, error) { return attempt(image.state) },
@@ -64,6 +75,9 @@ func decideOnImage[T any](t *Tenant, ctx context.Context, holder string, prepare
 					t.Projection.Lock()
 					current, resources := t.ImageVersionLocked(t.bindings.Epoch()), t.Projection.LiveVersion(build.ResourceType)
 					t.Projection.Unlock()
+					if decision.batch != nil {
+						return image.version.Conflict(current, false)
+					}
 					return decision.optimistic.Settle(image.version, current, holder == "work", image.resources != resources, decision.entry.App, decision.key, &t.Commits, len(decision.entry.Body) > 0)
 				}
 		},

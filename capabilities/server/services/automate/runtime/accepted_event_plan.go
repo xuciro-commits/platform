@@ -6,12 +6,18 @@ import (
 	"slices"
 )
 
+type Subscription struct {
+	App   string
+	Names []string
+}
+
 type AcceptedEventPlanner struct {
-	Routed    func(platform.Event) []string
-	Effects   func(e platform.Event, names []string) ([]platform.Effect, *platform.Error)
-	Apps      func() []platform.Service
-	Listeners []string
-	Listener  func(id string) platform.Listener
+	Routed        func(platform.Event) []string
+	Effects       func(e platform.Event, names []string) ([]platform.Effect, *platform.Error)
+	Subscriptions []Subscription
+	Active        func(string) bool
+	Listeners     []string
+	Listener      func(id string) platform.Listener
 }
 
 func (p AcceptedEventPlanner) Plan(e platform.Event) (protocol.AcceptedEventPlan, *platform.Error) {
@@ -21,9 +27,9 @@ func (p AcceptedEventPlanner) Plan(e platform.Event) (protocol.AcceptedEventPlan
 		return protocol.AcceptedEventPlan{}, refusal
 	}
 	plan := protocol.AcceptedEventPlan{App: e.App, Changed: slices.Clone(e.Changed), Names: names, Effects: effects}
-	for _, a := range p.Apps() {
-		if slices.ContainsFunc(a.Manifest().Subscribes, func(x string) bool { return slices.Contains(names, x) }) {
-			plan.Subscribers = append(plan.Subscribers, a.Manifest().ID)
+	for _, a := range p.Subscriptions {
+		if p.Active(a.App) && slices.ContainsFunc(a.Names, func(x string) bool { return slices.Contains(names, x) }) {
+			plan.Subscribers = append(plan.Subscribers, a.App)
 		}
 	}
 	for _, id := range p.Listeners {

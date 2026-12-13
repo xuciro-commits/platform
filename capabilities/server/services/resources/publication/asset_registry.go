@@ -400,6 +400,10 @@ func (r *AssetRegistry) ApplyInstallation(plan protocol.AssetInstallation, conte
 	if err := r.checkInstallationImage(plan); err != nil {
 		return err
 	}
+	return r.applyDecoded(plan, context)
+}
+
+func (r *AssetRegistry) applyDecoded(plan protocol.AssetInstallation, context protocol.AssetApplyContext) error {
 	owner, _ := r.Owner(plan.Ref)
 	if context.Validate {
 		if err := owner.ValidateAssetInstallation(protocol.AssetInstallation{Ref: plan.Ref, Schema: plan.Schema, Record: plan.Record, Image: bytes.Clone(plan.Image)}); err != nil {
@@ -408,4 +412,15 @@ func (r *AssetRegistry) ApplyInstallation(plan protocol.AssetInstallation, conte
 	}
 	plan.Image = bytes.Clone(plan.Image)
 	return owner.ApplyAssetInstallation(plan, context)
+}
+
+func (r *AssetRegistry) ApplyReleaseInstallation(app string, installation platform.ReleaseInstallation) error {
+	plan, err := r.DecodeAssetInstallation(app, installation.Schema, installation.Image)
+	if err != nil {
+		return err
+	}
+	if installation.Ref != nil && (*installation.Ref != plan.Ref || installation.Record != plan.Record) {
+		return fmt.Errorf("release installation identity differs")
+	}
+	return r.applyDecoded(plan, protocol.AssetApplyContext{})
 }

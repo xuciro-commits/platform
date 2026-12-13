@@ -37,9 +37,9 @@ func (t *Tenant) guarded(stage string, run func() error) (err error) {
 }
 
 func (t *Tenant) recoverSnapshot(state []byte, seq int64) error {
-	return t.guarded(fmt.Sprintf("restore snapshot %d", seq), func() error { return t.Restore(state) })
+	return t.guarded(fmt.Sprintf("restore snapshot %d", seq), func() error { return t.snapshots().RestoreUnpublished(&t.Sequence, state) })
 }
 
 func (t *Tenant) recoverEntries(entries []Entry) error {
-	return t.guarded("replay", func() error { return t.Replay(entries) })
+	return t.guarded("replay", func() error { return t.ReplayUnpublished(entries, t.replayHooks()) })
 }

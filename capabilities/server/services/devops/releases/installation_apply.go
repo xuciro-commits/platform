@@ -1,18 +1,18 @@
 package releases
 
 import (
-	"platformserver/kernel/protocol"
 	"platformserver/platform"
+	build "platformserver/services/resources/authoring"
 	"platformserver/services/resources/publication"
 )
 
 func ApplyInstallations(registry *publication.AssetRegistry, installations []platform.ReleaseInstallation) error {
 	for _, installation := range installations {
-		plan, err := InstallationPlan(registry, installation)
-		if err != nil {
-			return err
+		app := build.ID
+		if installation.Ref != nil {
+			app = installation.Ref.App
 		}
-		if err := registry.ApplyInstallation(plan, protocol.AssetApplyContext{}); err != nil {
+		if err := registry.ApplyReleaseInstallation(app, installation); err != nil {
 			return err
 		}
 	}

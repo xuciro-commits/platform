@@ -190,12 +190,16 @@ type ResourceBootstrap struct {
 	Tenant      string
 	Definitions []platform.Definition
 	Drafts      func(match func(typ string) bool) []DraftRecord
-	Exists      func(rid string) bool
 	Snapshot    func() ([]protocol.Application, []protocol.Resource)
 	Submit      func(*pb.Submission) error
 }
 
 func (h ResourceBootstrap) Initialize() error {
+	apps, resources := h.Snapshot()
+	existing := make(map[string]bool, len(resources))
+	for _, resource := range resources {
+		existing[resource.ID] = true
+	}
 	directory := map[string]protocol.Resource{}
 	for _, draft := range h.Drafts(BranchDraftType) {
 		raw, _ := json.Marshal(draft.Value)
@@ -235,7 +239,7 @@ func (h ResourceBootstrap) Initialize() error {
 		directory[rid] = protocol.Resource{Record: platform.Record{ID: rid}, Ref: ref, Type: draft.Type, Draft: draft.ID, Title: meta.Title, Variant: variant, Project: project, State: state, Version: meta.Revision}
 	}
 	for id := range directory {
-		if h.Exists(id) {
+		if existing[id] {
 			delete(directory, id)
 		}
 	}
@@ -244,7 +248,7 @@ func (h ResourceBootstrap) Initialize() error {
 			continue
 		}
 		rid := protocol.ResourceID(h.Tenant, definition.Ref)
-		if _, exists := directory[rid]; exists || h.Exists(rid) {
+		if _, exists := directory[rid]; exists || existing[rid] {
 			continue
 		}
 		directory[rid] = protocol.Resource{Record: platform.Record{ID: rid}, Ref: definition.Ref, Title: definition.Ref.Name, Project: WorkspaceProject, State: "active", Version: 1, ManagedBy: "platform"}
@@ -262,8 +266,8 @@ func (h ResourceBootstrap) Initialize() error {
 		if err := h.Submit(submission); err != nil {
 			return err
 		}
+		apps, resources = h.Snapshot()
 	}
-	apps, resources := h.Snapshot()
 	assignments := LegacyProjectAssignments(apps, resources)
 	if len(assignments) == 0 {
 		return nil

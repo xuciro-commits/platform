@@ -170,6 +170,7 @@ func (m *memoRing[K, V]) store(k K, v V, cap int) {
 }
 
 type ownerCache struct {
+	index      *protocol.PackageIndex
 	mu         sync.Mutex
 	viewsKey   string
 	views      []protocol.PackageView
@@ -179,7 +180,7 @@ type ownerCache struct {
 	contracts  memoRing[string, []string]
 }
 
-func newOwnerCache() *ownerCache { return &ownerCache{} }
+func newOwnerCache() *ownerCache { return &ownerCache{index: &protocol.PackageIndex{}} }
 
 func cloneReleaseAssets(in []platform.ReleaseAsset) []platform.ReleaseAsset {
 	out := make([]platform.ReleaseAsset, len(in))

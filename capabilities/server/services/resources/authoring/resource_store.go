@@ -95,12 +95,6 @@ func StoreBootstrap(tenant string, definitions []platform.Definition, store *rec
 			}
 			return out
 		},
-		Exists: func(rid string) bool {
-			store.Lock()
-			defer store.Unlock()
-			existing := store.Type(ResourceType)
-			return existing != nil && existing.Rows().Get(rid) != nil
-		},
 		Snapshot: func() (apps []protocol.Application, resources []protocol.Resource) {
 			store.Lock()
 			defer store.Unlock()

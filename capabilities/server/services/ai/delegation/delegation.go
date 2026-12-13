@@ -133,10 +133,12 @@ func (a *Service) Fork(authority platform.Authority) (platform.Service, error) {
 	return &Service{tenant: a.tenant, host: a.host, authority: authority, authorities: a.authorities, lastRun: a.lastRun}, nil
 }
 
+func (*Service) ManifestID() string { return runtimeprotocol.AgentApp }
+
 func (a *Service) Manifest() platform.Manifest {
 	return platform.Manifest{
 		Languages: languages,
-		ID:        runtimeprotocol.AgentApp,
+		ID:        a.ManifestID(),
 		Title:     platform.BuiltinManifestTitle(runtimeprotocol.AgentApp),
 		Version:   "1",
 		Actions:   a.authority.Catalog(),

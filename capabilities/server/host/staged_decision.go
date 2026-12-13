@@ -71,7 +71,7 @@ func (d *stagedDecision) Decide(c platform.Caller, app platform.Service, s *pb.S
 
 func (d *stagedDecision) decideAppFrom(c platform.Caller, app platform.Service, s *pb.Submission, at time.Time, view *Tenant, release string, retained ...[]platform.ReleaseAsset) (*pb.ChangeRecord, *platform.Error) {
 	r, err, ok := d.DecideApp(c, app, s, at, func() (*platform.DecisionDefinition, error) {
-		return view.decisionDefinition(app.Manifest().ID, s, release, retained...)
+		return view.decisionDefinition(runtimeprotocol.ServiceID(app), s, release, retained...)
 	})
 	if !ok {
 		unsupportedStagedEffect()

@@ -55,7 +55,7 @@ func (h hostView) ValidateInstallDependents(c platform.Caller, e platform.Record
 		engine = platform.NativeRules{}
 	}
 	return ontology.InstallDependents{
-		App: h.app.Manifest().ID, Entity: e, Actions: actions, GeneratedPage: generatedPage, Engine: engine, CheckReferenceChanges: !c.Replaying,
+		App: runtimeprotocol.ServiceID(h.app), Entity: e, Actions: actions, GeneratedPage: generatedPage, Engine: engine, CheckReferenceChanges: !c.Replaying,
 		Definitions: h.t.definitions, Bindings: h.t.bindings.All(), ProjectPage: pageowner.Safety, ApplicationPage: pageowner.ApplicationPage, QueryReferences: pageowner.QueryReferences,
 		Provisions: func(provider string) []platform.Provision { return h.t.App(provider).Manifest().Provides },
 		Begin: func() ontology.InstallDraft {
@@ -182,7 +182,7 @@ func (h hostView) InstallPage(c platform.Caller, p platform.Page) error {
 	return h.t.installPage(h.app, p, true, c.Rules())
 }
 func (h hostView) ValidateInstallPage(p platform.Page) error {
-	_, _, err := h.t.pageBindings().CheckInstall(p, h.app.Manifest().ID, true)
+	_, _, err := h.t.pageBindings().CheckInstall(p, runtimeprotocol.ServiceID(h.app), true)
 	return err
 }
 func (h hostView) InstallApplication(c platform.Caller, a platform.Application) error {
@@ -211,7 +211,7 @@ func (h hostView) Interfaces() []platform.Interface {
 }
 func (h hostView) BindInterfaceQuery(q platform.NamedQuery, drafts ...platform.RecordTypeInfo) (platform.NamedQuery, error) {
 	for _, info := range drafts {
-		if info.App != h.app.Manifest().ID {
+		if info.App != runtimeprotocol.ServiceID(h.app) {
 			return q, fmt.Errorf("interface query draft belongs to another owner")
 		}
 	}

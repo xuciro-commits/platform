@@ -9,6 +9,7 @@ import (
 	"platformserver/hostroles"
 	runtimekernel "platformserver/kernel"
 	"platformserver/platform"
+	automation "platformserver/services/automate/runtime"
 	trialowner "platformserver/services/devops/trials"
 	build "platformserver/services/resources/authoring"
 )
@@ -26,24 +27,29 @@ type tenantPorts struct {
 	Files    platform.FileStore
 }
 type ownerSet struct {
-	apps         []platform.Service
-	ids          []string
-	appIndex     map[string]int
-	owner        map[string]string
-	states       map[string]platform.AcceptedStateApp
-	inputs       map[string]platform.AcceptedInputApp
-	assets       map[string]protocol.AssetLifecycleOwner
-	answerers    map[string]platform.Answerer
-	builders     map[string]build.ConstructionDrafts
-	operations   map[string]runtimekernel.OperationOwner
-	simulations  trialowner.SimulationOwners
-	capabilities hostroles.Capabilities
+	apps          []platform.Service
+	subscriptions []automation.Subscription
+	ids           []string
+	appIndex      map[string]int
+	owner         map[string]string
+	states        map[string]platform.AcceptedStateApp
+	inputs        map[string]platform.AcceptedInputApp
+	assets        map[string]protocol.AssetLifecycleOwner
+	answerers     map[string]platform.Answerer
+	builders      map[string]build.ConstructionDrafts
+	operations    map[string]runtimekernel.OperationOwner
+	simulations   trialowner.SimulationOwners
+	capabilities  hostroles.Capabilities
 }
 
 func newOwnerSet(apps []platform.Service) (ownerSet, error) {
 	s := ownerSet{ids: make([]string, len(apps)), appIndex: map[string]int{}, owner: map[string]string{}}
 	for i, app := range apps {
-		id := app.Manifest().ID
+		m := app.Manifest()
+		id := m.ID
+		if len(m.Subscribes) > 0 {
+			s.subscriptions = append(s.subscriptions, automation.Subscription{App: id, Names: m.Subscribes})
+		}
 		if _, exists := s.appIndex[id]; exists || id == "" {
 			return ownerSet{}, fmt.Errorf("owner identity %q is empty or repeated", id)
 		}
@@ -63,7 +69,7 @@ func (s *ownerSet) place(apps []platform.Service) {
 
 func (s ownerSet) with(apps []platform.Service) ownerSet { return s.withOwners(apps, true) }
 func (s ownerSet) withOwners(apps []platform.Service, clone bool) ownerSet {
-	out := ownerSet{ids: s.ids, appIndex: s.appIndex, owner: s.owner}
+	out := ownerSet{subscriptions: s.subscriptions, ids: s.ids, appIndex: s.appIndex, owner: s.owner}
 	if clone {
 		out.owner = maps.Clone(s.owner)
 	}
