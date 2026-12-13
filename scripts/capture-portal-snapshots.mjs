@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = join(root, "frontend/public/media/snapshots");
-const baseURL = process.env.PLATFORM_SNAPSHOT_URL ?? ["http:", "", "127.0.0.1:8500"].join("/");
+const baseURL = process.env.PLATFORM_SNAPSHOT_URL ?? ["http:", "", "127.0.0.1:8495"].join("/");
 
 const targets = [
   { id: "portal-home", path: "/welcome", selector: "main" },

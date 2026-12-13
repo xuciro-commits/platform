@@ -201,6 +201,11 @@ export function SignIn() {
               <HStack gap={2} vAlign="center">
                 <Icon icon={CubeIcon} />
                 <Link href="/welcome" isStandalone color="primary" weight="bold">{t("Platform")}</Link>
+                <StackItem size="fill" />
+                <HStack gap={3} vAlign="center">
+                  <Link href="/welcome" isStandalone type="supporting" color="secondary">{t("Website")}</Link>
+                  <Link href="/docs" isStandalone type="supporting" color="secondary">{t("Docs")}</Link>
+                </HStack>
               </HStack>
               <StackItem size="fill">
                 <Center axis="vertical" height="100%">

@@ -107,7 +107,7 @@ frontend-host:
 	@GO="$(GO)" $(TIMED) frontend-host $(PACKAGE_INPUTS_LAZY) node scripts/trunk-postgres.mjs --host
 
 frontend-dev:
-	$(PNPM) --dir frontend dev
+	PLATFORM_HOST="${PLATFORM_HOST:-http://127.0.0.1:18511}" $(PNPM) --dir frontend dev
 
 lite:
 	@GO="$(GO)" PNPM="$(PNPM)" LITE_HOST="$(LITE_HOST)" $(TIMED) lite deploy/local/lite.sh

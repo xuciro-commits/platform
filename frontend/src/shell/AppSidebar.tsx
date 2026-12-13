@@ -27,6 +27,7 @@ import {
   CubeIcon,
   FolderIcon,
   FolderOpenIcon,
+  GlobeAltIcon,
   IdentificationIcon,
   LifebuoyIcon,
   MapIcon,
@@ -470,6 +471,18 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
             resolveOpenKey={resolveOpenKey}
             setAccordionItem={setAccordionItem}
           />
+        )}
+
+        {app.id === "portal" && (
+          <>
+            <Divider />
+            <SideNavSection title={t("Public endpoints")}>
+              <VStack gap={0.5}>
+                <SideNavItem size="sm" label={t("Open public site")} icon={GlobeAltIcon} href="/welcome" />
+                <SideNavItem size="sm" label={t("Open public docs")} icon={BookOpenIcon} href="/docs" />
+              </VStack>
+            </SideNavSection>
+          </>
         )}
 
         {object && listPath && orderedSaved.length > 0 && (

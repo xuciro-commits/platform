@@ -895,5 +895,9 @@
   "Kestrel Intelligent Equipment": "凯斯智能装备",
   "$1,840,000": "¥1,840,000",
   "$975,000": "¥975,000",
-  "$1,385,000": "¥1,385,000"
+  "$1,385,000": "¥1,385,000",
+  "Website": "官网",
+  "Public endpoints": "公开访问入口",
+  "Open public site": "查看公开官网",
+  "Open public docs": "查看公开知识库"
 }
