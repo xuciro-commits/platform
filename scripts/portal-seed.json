@@ -2808,12 +2808,12 @@
           "title": "Portal & Knowledge Base",
           "titlezh": "官网与知识库",
           "asset": "AST-PKG-portal",
-          "eyebrow": "v0.1.1",
+          "eyebrow": "v0.2.0",
           "body": "Public product website, interactive capability showcase, visual asset library, inquiry intake, and unified internal/external knowledge base.",
           "bodyzh": "集公开产品官网、交互式能力体验、双模视觉素材库、官网咨询留资与内外一体化知识库于一体的门户应用包。",
           "ctaprimarylabel": "Download package",
           "ctaprimarylabelzh": "下载产品包",
-          "ctaprimaryhref": "https://github.com/xuciro-commits/platform-packages/releases/download/portal/v0.1.1/portal.json",
+          "ctaprimaryhref": "https://github.com/xuciro-commits/platform-packages/releases/download/portal/v0.2.0/portal.json",
           "ctasecondarylabel": "All packages",
           "ctasecondarylabelzh": "全部产品包",
           "ctasecondaryhref": "/site/solutions"
@@ -3659,7 +3659,7 @@
           "href": "/site/package-portal",
           "asset": "AST-PKG-portal",
           "badge": "application",
-          "value": "0.1.1",
+          "value": "0.2.0",
           "sourceref": "globe-alt"
         },
         {
