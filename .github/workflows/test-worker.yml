@@ -44,11 +44,11 @@ jobs:
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
       - name: Test routing
         run: node --test scripts/runner-routing.test.mjs
-      - name: Setup Go (GitHub-hosted only)
-        if: runner.environment != 'self-hosted'
+      - name: Set up the repository Go version
         uses: actions/setup-go@v5
         with:
           go-version-file: capabilities/server/go.mod
+          cache: ${{ runner.environment != 'self-hosted' }}
           cache-dependency-path: |
             capabilities/server/go.sum
             capabilities/voice/go.sum

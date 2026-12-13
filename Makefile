@@ -16,6 +16,7 @@ PACKAGE_INPUTS := node "$(CURDIR)/scripts/package-fixtures.mjs" --
 PACKAGE_INPUTS_LAZY := node "$(CURDIR)/scripts/package-fixtures.mjs" --lazy --
 PACKAGE_INPUTS_FOR_RUN = $(if $(strip $(RUN)),$(PACKAGE_INPUTS_LAZY),$(PACKAGE_INPUTS))
 export GOPROXY
+export GOTOOLCHAIN ?= auto
 
 # Daily development needs crash recovery, not unbounded PITR archives.
 PLATFORM_WAL_ARCHIVE_MODE ?= off

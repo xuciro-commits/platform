@@ -1,6 +1,6 @@
 # 本地运行
 
-需要 Go 1.27.1、Node.js ≥ 22.18.0、pnpm 12.5.1、Python 3；完整环境需要 Docker。
+需要 Go 1.27.5、Node.js ≥ 22.18.0、pnpm 12.5.1、Python 3；完整环境需要 Docker。
 
 ```bash
 make setup
