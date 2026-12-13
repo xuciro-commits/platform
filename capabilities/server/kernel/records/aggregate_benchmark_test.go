@@ -19,7 +19,7 @@ func BenchmarkRecordsAggregate10k(b *testing.B) {
 		item.ID = strconv.Itoa(10000 + i)
 		rows[i] = reflect.ValueOf(item).Elem()
 	}
-	et := &Type{info: platform.RecordTypeInfo{Fields: []platform.FieldInfo{{Name: "label", Type: "text", Index: []int{1}}, {Name: "amount", Type: "integer", Index: []int{2}}}}}
+	et := &Type{info: &platform.RecordTypeInfo{Fields: []platform.FieldInfo{{Name: "label", Type: "text", Index: []int{1}}, {Name: "amount", Type: "integer", Index: []int{2}}}}}
 	s := NewStore()
 	for _, tc := range []struct {
 		name string

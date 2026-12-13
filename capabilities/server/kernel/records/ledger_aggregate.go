@@ -73,7 +73,7 @@ func (s *Store) AggregateLedgerPeriod(et *Type, q AggregateQuery, rows []reflect
 	}
 	var projected [4][]reflect.Value
 	for _, v := range rows {
-		period, err := s.LedgerPeriodFor(et.info, v, from, to)
+		period, err := s.LedgerPeriodFor(et.Info(), v, from, to)
 		if err != nil {
 			return invalid(err)
 		}

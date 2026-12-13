@@ -50,7 +50,7 @@ type Type struct {
 	ledgerReady        bool
 	store              *Store
 	indexes            DerivedIndexes
-	info               platform.RecordTypeInfo
+	info               *platform.RecordTypeInfo
 	rows               Rows
 	fullImage          bool
 	knowledge          bool
@@ -62,7 +62,7 @@ type Type struct {
 
 func NewStore() *Store {
 	s := &Store{rules: platform.NativeRules{}, types: map[string]*Type{}, byGo: map[reflect.Type]*Type{}}
-	s.current = NewCurrentScope(func(typ string) platform.RecordTypeInfo { return s.types[typ].info })
+	s.current = NewCurrentScope(func(typ string) platform.RecordTypeInfo { return s.types[typ].Info() })
 	return s
 }
 
@@ -74,7 +74,7 @@ func (s *Store) ForkRecords() *Store {
 
 func (s *Store) ForkReadOnly() *Store {
 	draft := &Store{rules: s.rules, liveVersions: s.liveVersions, contents: s.contents, uniqueLinks: s.uniqueLinks, archiveLinks: s.archiveLinks, parent: s, generation: s.generation, baseGeneration: s.generation, mutation: s.mutation, types: make(map[string]*Type, len(s.types)), byGo: make(map[reflect.Type]*Type, len(s.byGo)), recentChanges: s.recentChanges, reads: s.reads}
-	draft.current = s.current.Fork(func(typ string) platform.RecordTypeInfo { return s.types[typ].info })
+	draft.current = s.current.Fork(func(typ string) platform.RecordTypeInfo { return s.types[typ].Info() })
 	for typ, et := range s.types {
 		copied := &Type{store: draft, ledgerPlan: et.ledgerPlan, ledgerImage: et.ledgerImage, ledgerReady: et.ledgerReady, indexes: et.indexes, info: et.info, knowledge: et.knowledge, rows: et.rows.WithReads(typ, s.reads), fullImage: et.fullImage, retainedProjection: et.retainedProjection, narrowed: et.narrowed, formats: et.formats, authMeta: et.authMeta}
 		if copied.rows.Sourced() {
@@ -90,14 +90,18 @@ func (s *Store) ForkRecordsLocked() *Store {
 	s.PrepareUniqueIndexes()
 	draft := &Store{rules: s.rules, liveVersions: maps.Clone(s.liveVersions), contents: maps.Clone(s.contents), uniqueLinks: maps.Clone(s.uniqueLinks), archiveLinks: maps.Clone(s.archiveLinks), parent: s, generation: s.generation, baseGeneration: s.generation, mutation: s.mutation, types: make(map[string]*Type, len(s.types)),
 		byGo: make(map[reflect.Type]*Type, len(s.byGo)), writes: map[string]bool{},
-		dirty: s.dirty, recentChanges: s.recentChanges.Fork(), reads: s.reads}
-	draft.current = s.current.Fork(func(typ string) platform.RecordTypeInfo { return draft.types[typ].info })
+		dirty: s.dirty, recentChanges: s.recentChanges, reads: s.reads}
+	draft.current = s.current.Fork(func(typ string) platform.RecordTypeInfo { return draft.types[typ].Info() })
+	copies := make([]Type, len(s.types))
+	metadata := make([]atomic.Pointer[TypeAuthMeta], len(s.types))
 	for typ, et := range s.types {
-		authMeta := &atomic.Pointer[TypeAuthMeta]{}
+		i := len(draft.types)
+		authMeta := &metadata[i]
 		if et.authMeta != nil {
 			authMeta.Store(et.authMeta.Load())
 		}
-		copied := &Type{store: draft, ledgerPlan: et.ledgerPlan, ledgerImage: et.ledgerImage, ledgerReady: et.ledgerReady, indexes: et.indexes.Fork(), info: et.info, knowledge: et.knowledge, rows: et.rows.WithReads(typ, s.reads), fullImage: s.parent != nil && et.fullImage, retainedProjection: et.retainedProjection, narrowed: et.narrowed, formats: et.formats, authMeta: authMeta}
+		copied := &copies[i]
+		*copied = Type{store: draft, ledgerPlan: et.ledgerPlan, ledgerImage: et.ledgerImage, ledgerReady: et.ledgerReady, indexes: et.indexes.Fork(), info: et.info, knowledge: et.knowledge, rows: et.rows.WithReads(typ, s.reads), fullImage: s.parent != nil && et.fullImage, retainedProjection: et.retainedProjection, narrowed: et.narrowed, formats: et.formats, authMeta: authMeta}
 		if copied.rows.Sourced() {
 			copied.rows = copied.rows.Rebind(draft.current.Source(typ, nil))
 		}
@@ -294,7 +298,7 @@ func (et *Type) SetRow(id string, value *Row) error {
 			return fmt.Errorf("ledger facts are immutable")
 		}
 	}
-	et.indexes.ReplaceReferences(et.info, et.rows, id, value)
+	et.indexes.ReplaceReferences(et.Info(), et.rows, id, value)
 	et.rows.Set(id, value)
 	if et.store != nil {
 		et.store.changed(et.info.Type)
@@ -304,7 +308,7 @@ func (et *Type) SetRow(id string, value *Row) error {
 }
 
 func (et *Type) IndexImage() IndexImage {
-	return IndexImage{Info: et.info, Rows: et.rows.WithReads(et.info.Type, storeReads(et.store)), Indexes: &et.indexes, RetainedProjection: et.retainedProjection, Reads: storeReads(et.store), Current: func() *CurrentScope { return et.store.current }}
+	return IndexImage{Info: et.Info(), Rows: et.rows.WithReads(et.info.Type, storeReads(et.store)), Indexes: &et.indexes, RetainedProjection: et.retainedProjection, Reads: storeReads(et.store), Current: func() *CurrentScope { return et.store.current }}
 }
 
 func (s *Store) IndexImage(typ string) (IndexImage, bool) {
@@ -347,7 +351,7 @@ func (s *Store) UniqueKeys(typ, id string) map[string]string {
 		if rule.Kind != "unique" {
 			continue
 		}
-		key, err := UniqueKey(s.IndexImage, et.info, rule, r.Value)
+		key, err := UniqueKey(s.IndexImage, et.Info(), rule, r.Value)
 		if err == nil && key != "" {
 			keys[rule.Name] = key
 		}
@@ -365,7 +369,7 @@ func (s *Store) UniqueChanges() map[string]map[string]string {
 				if rule.Kind != "unique" {
 					continue
 				}
-				for child := range ScopeDependents(s.IndexImage, et.info, rule, typ, id).All() {
+				for child := range ScopeDependents(s.IndexImage, et.Info(), rule, typ, id).All() {
 					affected.Set(et.info.Type+"/"+child, true)
 				}
 			}
@@ -463,7 +467,7 @@ func (s *Store) Install(info platform.RecordTypeInfo) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", info.Type, err)
 	}
-	et := &Type{store: s, info: info, rows: Rows{}.WithReads(info.Type, s.reads), knowledge: KnowledgeBearing(info), formats: formats, authMeta: &atomic.Pointer[TypeAuthMeta]{}}
+	et := &Type{store: s, info: &info, rows: Rows{}.WithReads(info.Type, s.reads), knowledge: KnowledgeBearing(info), formats: formats, authMeta: &atomic.Pointer[TypeAuthMeta]{}}
 	if before := s.types[info.Type]; before != nil {
 		if (before.info.Ledger != nil) != (info.Ledger != nil) && before.rows.Len() > 0 {
 			return fmt.Errorf("cannot change ledger identity after facts exist")
@@ -484,7 +488,7 @@ func (s *Store) Install(info platform.RecordTypeInfo) error {
 		if rows.Sourced() && s.current.Backend() != nil && !before.retainedProjection {
 			rows = rows.Rebind(s.current.Source(info.Type, &info))
 		}
-		entries := make([]Entry[*Row], 0, rows.Len())
+		entries := make([]Entry[*Row], 0, rows.Stored())
 		for id, r := range rows.All() {
 			raw, err := r.Image()
 			if err != nil {
@@ -558,7 +562,7 @@ func (s *Store) InheritDecision(base *Store) {
 	s.mutation++
 }
 func (s *Store) Restored()                     { s.generation++; s.mutation++ }
-func (et *Type) Info() platform.RecordTypeInfo { return et.info }
+func (et *Type) Info() platform.RecordTypeInfo { return *et.info }
 func (et *Type) Rows() Rows {
 	rows := et.rows.WithReads(et.info.Type, storeReads(et.store))
 	if !et.narrowed {
@@ -569,7 +573,7 @@ func (et *Type) Rows() Rows {
 func (et *Type) Knowledge() bool          { return et.knowledge }
 func (et *Type) RetainedProjection() bool { return et.retainedProjection }
 func NewTypeView(info platform.RecordTypeInfo, rows Rows, retained bool) *Type {
-	return &Type{info: info, rows: rows, retainedProjection: retained}
+	return &Type{info: &info, rows: rows, retainedProjection: retained}
 }
 
 func (s *Store) ReplaceReadType(info platform.RecordTypeInfo, rows Rows, retained bool) *Type {
@@ -579,7 +583,7 @@ func (s *Store) ReplaceReadType(info platform.RecordTypeInfo, rows Rows, retaine
 		delete(s.byGo, old.info.Go)
 	}
 	formats, _ := CompileFormats(info, s.rules)
-	et := &Type{store: s, info: info, rows: rows.WithReads(info.Type, s.reads), knowledge: knowledge, retainedProjection: retained, narrowed: true, formats: formats, authMeta: &atomic.Pointer[TypeAuthMeta]{}}
+	et := &Type{store: s, info: &info, rows: rows.WithReads(info.Type, s.reads), knowledge: knowledge, retainedProjection: retained, narrowed: true, formats: formats, authMeta: &atomic.Pointer[TypeAuthMeta]{}}
 	s.types[info.Type], s.byGo[info.Go] = et, et
 	s.mutation++
 	return et

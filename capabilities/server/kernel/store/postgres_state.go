@@ -560,14 +560,14 @@ func stateCurrent(ctx context.Context, db stateQueries, tenant, typ, id string) 
 }
 
 func stateCurrents(ctx context.Context, db stateQueries, tenant, typ string, ids []string, snapshot *int64) (map[string]StateCurrent, error) {
-	table, where := "runtime_records", "tenant=$1 and type=$2 and id=any($3::text[])"
+	table, where := "runtime_records", "tenant=$1 and type=$2 and id=wanted.key"
 	args := []any{tenant, typ, ids}
 	if snapshot != nil {
 		table = "runtime_snapshot_records"
 		where += " and snapshot_seq=$4"
 		args = append(args, *snapshot)
 	}
-	rows, err := db.Query(ctx, `select id,image,history_count,history_head,seq from `+table+` where `+where, args...)
+	rows, err := db.Query(ctx, `select r.* from unnest($3::text[]) as wanted(key) cross join lateral (select id,image,history_count,history_head,seq from `+table+` where `+where+` limit 1) r`, args...)
 	if err != nil {
 		return nil, err
 	}

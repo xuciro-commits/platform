@@ -591,7 +591,7 @@ func (et *Type) AuthMeta(compute func(platform.RecordTypeInfo) TypeAuthMeta) Typ
 			return *m
 		}
 	}
-	m := compute(et.info)
+	m := compute(et.Info())
 	if et.authMeta != nil {
 		et.authMeta.Store(&m)
 	}

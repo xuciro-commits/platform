@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"platformserver/kernel"
 	"platformserver/kernel/protocol"
 	"platformserver/services/objects"
 	controlowner "platformserver/services/security/control"
@@ -29,44 +30,35 @@ func (t *Tenant) Import(m platform.Member, typ string, data []byte, preview bool
 	if err != nil {
 		return nil, err
 	}
+	info := view.Info()
 	if !preview {
-		return t.importBatches(m, view.Info(), parsed, now)
+		rows, err := t.importBatches(m, info, parsed.Groups(128), now)
+		if len(rows) > 0 {
+			t.notifySoftQuota(now)
+		}
+		return rows, err
 	}
-	return t.importRows(m, view.Info(), parsed, now, func(s *pb.Submission) (*pb.ChangeRecord, *platform.Error, []platform.FieldIssue) {
-		return t.probeDiagnosed(m, s, now)
-	}), nil
+	return parsed.Preview(func(group objects.ImportGroup) ([]protocol.ImportRow, *platform.Error) {
+		return recordRead(t, context.Background(), func(t *Tenant) ([]protocol.ImportRow, *platform.Error) {
+			if err := t.Projection.Current().PrefetchSubmissions(info.App, typ, group.IDs, group.Keys); err != nil {
+				return nil, kernel.CommitRefusal(err)
+			}
+			return t.importRows(m, info, group.ImportFile, now, func(s *pb.Submission) (*pb.ChangeRecord, *platform.Error, []platform.FieldIssue) {
+				app := t.App(t.owner["action:"+s.GetSchema().GetName()])
+				if app == nil {
+					return nil, unknown(), nil
+				}
+				draft := t.newStagedDecision()
+				draft.ProbeOnly = true
+				_, refusal := decideAcceptedAs(app, draft, m, s, now, false)
+				return nil, refusal, t.readableFieldIssues(m, draft.InputIssues[refusal], now)
+			}), nil
+		})
+	})
 }
 
 func (t *Tenant) importRows(m platform.Member, info platform.RecordTypeInfo, parsed objects.ImportFile, now time.Time, submit func(*pb.Submission) (*pb.ChangeRecord, *platform.Error, []platform.FieldIssue)) []protocol.ImportRow {
-	return objects.Importer{Tenant: t.ID, Member: m.ID, Submit: submit,
-		Verb: func(key, id string) string {
-			verb, _ := recordRead(t, context.Background(), func(t *Tenant) (string, *platform.Error) {
-				app := t.App(info.App)
-				if app == nil {
-					return ".create", nil
-				}
-				ledger := app.Authority()
-				if ledger.AcceptedFor(t.ID, key) == nil && (ledger.AcceptedFor(t.ID, key+":edit") != nil || t.readable(m, info.Type+"/"+id, now)) {
-					return ".edit", nil
-				}
-				return ".create", nil
-			})
-			return verb
-		}}.Rows(info, parsed)
-}
-
-func (t *Tenant) probeDiagnosed(m platform.Member, s *pb.Submission, now time.Time) (*pb.ChangeRecord, *platform.Error, []platform.FieldIssue) {
-	issues, refusal := recordRead(t, context.Background(), func(t *Tenant) ([]platform.FieldIssue, *platform.Error) {
-		app := t.App(t.owner["action:"+s.GetSchema().GetName()])
-		if app == nil {
-			return nil, unknown()
-		}
-		draft := t.newStagedDecision()
-		draft.ProbeOnly = true
-		_, refusal := decideAcceptedAs(app, draft, m, s, now, false)
-		return t.readableFieldIssues(m, draft.InputIssues[refusal], now), refusal
-	})
-	return nil, refusal, issues
+	return objects.Importer{Tenant: t.ID, Member: m.ID, Submit: submit, Owner: t.App(info.App), Readable: func(id string) bool { return t.readable(m, info.Type+"/"+id, now) }}.Rows(info, parsed)
 }
 
 func (t *Tenant) exportRead(m platform.Member, typ string, q platform.Query, now time.Time) ([]byte, *platform.Error) {

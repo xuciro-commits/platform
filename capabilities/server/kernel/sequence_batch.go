@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
 	"platformserver/kernel/acceptedformat"
 	"platformserver/kernel/records"
+	persistence "platformserver/kernel/store"
 	"platformserver/platform"
 
 	"google.golang.org/protobuf/encoding/protojson"
@@ -33,13 +35,24 @@ type PreparedBatch struct {
 	Result     acceptedformat.Batch
 	Records    *records.Store
 	ledgers    map[string]platform.Authority
-	changes    map[string]*pb.ChangeRecord
+	receipts   []*pb.ChangeRecord
 	key        string
 	saveAnswer bool
 	raw        []byte
 	install    func() error
 }
 
+func (s *Sequence) PrepareInstallation(entry *persistence.Entry, h BatchApply) *PreparedBatch {
+	raw := persistence.PrepareAppend(s.Log(), entry)
+	if len(raw) == 0 {
+		return nil
+	}
+	batch, err := s.PrepareBatch(h.App(entry.App).Authority(), raw, h)
+	if err != nil {
+		return nil
+	}
+	return batch
+}
 func (s *Sequence) PrepareBatch(l platform.Authority, raw []byte, h BatchApply) (*PreparedBatch, error) {
 	result, receipt, err := acceptedformat.DecodeBatch(raw)
 	if err != nil {
@@ -77,7 +90,8 @@ func (s *Sequence) prepareDecodedBatch(l platform.Authority, raw []byte, result 
 	}
 	ledgers := map[string]platform.Authority{}
 	changes := map[string]*pb.ChangeRecord{}
-	for _, decision := range result.Decisions {
+	receipts := make([]*pb.ChangeRecord, len(result.Decisions))
+	for i, decision := range result.Decisions {
 		ra := h.App(decision.Event.App)
 		if ra == nil {
 			return nil, fmt.Errorf("record batch needs missing authority %s", decision.Event.App)
@@ -88,10 +102,14 @@ func (s *Sequence) prepareDecodedBatch(l platform.Authority, raw []byte, result 
 				return nil, fmt.Errorf("record batch needs missing subscriber %s", subscriber)
 			}
 		}
-		r := new(pb.ChangeRecord)
-		if err := protojson.Unmarshal(decision.Receipt, r); err != nil {
-			return nil, err
+		r := receipt
+		if !bytes.Equal(decision.Receipt, result.Receipt) {
+			r = new(pb.ChangeRecord)
+			if err := protojson.Unmarshal(decision.Receipt, r); err != nil {
+				return nil, err
+			}
 		}
+		receipts[i] = r
 		if _, refused := s.Committed.Refusal(decision.Event.App + "/" + r.GetSubmission().GetIdempotencyKey()); refused {
 			return nil, fmt.Errorf("record batch reused a refused child key")
 		}
@@ -114,7 +132,7 @@ func (s *Sequence) prepareDecodedBatch(l platform.Authority, raw []byte, result 
 			decision.Publication.Schema != decision.Event.Names[0] {
 			return nil, fmt.Errorf("record batch has an invalid publication")
 		}
-		r := changes[decision.Event.App+"/"+acceptedformat.ReceiptID(decision.Receipt)]
+		r := receipts[i]
 		if r == nil {
 			return nil, fmt.Errorf("publication has no receipt")
 		}
@@ -157,19 +175,19 @@ func (s *Sequence) prepareDecodedBatch(l platform.Authority, raw []byte, result 
 	for app, ledger := range ledgers {
 		checks[app] = ledger.ForkAcceptedChanges()
 	}
-	for _, decision := range result.Decisions {
-		r := changes[decision.Event.App+"/"+acceptedformat.ReceiptID(decision.Receipt)]
+	for i, decision := range result.Decisions {
+		r := receipts[i]
 		if changed, err := checks[decision.Event.App].ApplyAccepted(r); err != nil || !changed {
 			return nil, fmt.Errorf("record batch ledger validation: %v (new=%t)", err, changed)
 		}
 	}
-	return &PreparedBatch{saveAnswer: result.HasSavedAnswer(sub), Result: result, Records: draft, ledgers: ledgers, changes: changes, key: key, raw: raw, install: install}, nil
+	return &PreparedBatch{saveAnswer: result.HasSavedAnswer(sub), Result: result, Records: draft, ledgers: ledgers, receipts: receipts, key: key, raw: raw, install: install}, nil
 }
 
 func (s *Sequence) PromoteBatch(prepared *PreparedBatch, h BatchApply) (bool, error) {
 	result, key := prepared.Result, prepared.key
-	for _, decision := range result.Decisions {
-		r := prepared.changes[decision.Event.App+"/"+acceptedformat.ReceiptID(decision.Receipt)]
+	for i, decision := range result.Decisions {
+		r := prepared.receipts[i]
 		if changed, err := prepared.ledgers[decision.Event.App].ApplyAcceptedChange(r); err != nil || !changed {
 			return false, fmt.Errorf("record batch ledger application: %v (new=%t)", err, changed)
 		}
@@ -178,8 +196,8 @@ func (s *Sequence) PromoteBatch(prepared *PreparedBatch, h BatchApply) (bool, er
 	delta := CommitDelta{Barrier: barrier}
 	if barrier == "" {
 		keys := []string{key}
-		for _, decision := range result.Decisions {
-			if r := prepared.changes[decision.Event.App+"/"+acceptedformat.ReceiptID(decision.Receipt)]; r != nil {
+		for i, decision := range result.Decisions {
+			if r := prepared.receipts[i]; r != nil {
 				k := decision.Event.App + "/" + r.GetSubmission().GetIdempotencyKey()
 				if !slices.Contains(keys, k) {
 					keys = append(keys, k)
@@ -215,8 +233,8 @@ func (s *Sequence) PromoteBatch(prepared *PreparedBatch, h BatchApply) (bool, er
 	if err := h.Settle(result); err != nil {
 		return false, err
 	}
-	for _, child := range result.Decisions {
-		s.Committed.SaveDecisionDefinition(child.Event.App, acceptedformat.ReceiptID(child.Receipt), child.Definition)
+	for i, child := range result.Decisions {
+		s.Committed.SaveDecisionDefinition(child.Event.App, prepared.receipts[i].GetChangeId(), child.Definition)
 	}
 	if result.SchemaVersion != nil {
 		_, request, _ := strings.Cut(key, "/")

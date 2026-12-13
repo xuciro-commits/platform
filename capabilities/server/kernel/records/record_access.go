@@ -561,6 +561,17 @@ func (s *CurrentScope) Open(ctx context.Context) (persistence.StateReadView, err
 	return view, nil
 }
 
+func (s *CurrentScope) PrefetchSubmissions(app, typ string, ids, keys []string) error {
+	view := s.view
+	if s.lazy != nil {
+		var err error
+		view, err = s.lazy.ensure()
+		if err != nil {
+			return err
+		}
+	}
+	return persistence.PrefetchSubmissions(s.Context(), view, s.tenant, app, typ, ids, keys)
+}
 func (s *CurrentScope) EnsureOpen() error {
 	if s.lazy == nil {
 		return nil

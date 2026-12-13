@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"google.golang.org/protobuf/proto"
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
-	"platformserver/kernel/protocol"
 	persistence "platformserver/kernel/store"
 )
 
@@ -16,9 +15,7 @@ type AcceptedStateReader interface {
 }
 
 func StoredJSONEqual(a, b json.RawMessage) bool {
-	x, e := protocol.CanonicalDigest(a)
-	y, f := protocol.CanonicalDigest(b)
-	return e == nil && f == nil && x == y
+	return persistence.StoredJSONEqual(a, b)
 }
 
 type ChangeArchive struct {

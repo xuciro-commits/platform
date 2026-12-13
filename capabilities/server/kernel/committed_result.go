@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 )
 
 type CommittedResult struct {
+	Prepared *PreparedBatch
 	Settlement
 	App     func(string) platform.Service
 	Batch   BatchApply
@@ -32,7 +34,7 @@ func (s *Sequence) FinishCommitted(ctx context.Context, a platform.Service, m pl
 	}
 	if envelope.Kind == "refusal" {
 		saved, sub, err := acceptedformat.DecodeRefusal(committed)
-		if err != nil || saved.App != a.Manifest().ID || saved.Tenant != s.ID ||
+		if err != nil || saved.App != protocol.ServiceID(a) || saved.Tenant != s.ID ||
 			saved.RequestHash != hash || sub.GetPrincipalId() != m.ID {
 			h.Quarantine(fmt.Errorf("committed refusal differs from the accepted request: %v", err))
 			return nil, conflict
@@ -48,12 +50,22 @@ func (s *Sequence) FinishCommitted(ctx context.Context, a platform.Service, m pl
 	if envelope.Kind == "record-batch" {
 		saved, receipt, err := acceptedformat.DecodeBatch(committed)
 		sub, subErr := acceptedformat.BatchSubmission(saved, receipt)
-		if err != nil || saved.App != a.Manifest().ID || saved.Tenant != s.ID ||
+		if err != nil || saved.App != protocol.ServiceID(a) || saved.Tenant != s.ID ||
 			saved.RequestHash != hash || subErr != nil || sub.GetPrincipalId() != m.ID {
 			h.Quarantine(fmt.Errorf("committed batch differs from the accepted request: %v", err))
 			return nil, conflict
 		}
-		applied, err := s.applyDecodedBatch(a.Authority(), committed, saved, receipt, h.Batch)
+		var applied bool
+		if prepared := h.Prepared; prepared != nil && bytes.Equal(committed, prepared.raw) {
+			if err = prepared.Records.Anchor(s.Projection); err == nil {
+				for app := range prepared.ledgers {
+					prepared.ledgers[app] = h.App(app).Authority()
+				}
+				applied, err = s.PromoteBatch(prepared, h.Batch)
+			}
+		} else {
+			applied, err = s.applyDecodedBatch(a.Authority(), committed, saved, receipt, h.Batch)
+		}
 		if err != nil {
 			h.Quarantine(fmt.Errorf("committed record batch could not be applied: %w", err))
 			return nil, conflict
@@ -74,7 +86,7 @@ func (s *Sequence) FinishCommitted(ctx context.Context, a platform.Service, m pl
 		return receipt, nil
 	}
 	saved, receipt, err := acceptedformat.DecodeRecord(committed)
-	if err != nil || saved.App != a.Manifest().ID || saved.Tenant != s.ID ||
+	if err != nil || saved.App != protocol.ServiceID(a) || saved.Tenant != s.ID ||
 		saved.RequestHash != hash || receipt.GetSubmission().GetPrincipalId() != m.ID {
 		h.Quarantine(fmt.Errorf("committed result differs from the accepted request: %v", err))
 		return nil, conflict
@@ -102,7 +114,7 @@ func (s *Sequence) FinishCommitted(ctx context.Context, a platform.Service, m pl
 			s.AuditLog.Remember(Submitted(m.ID, a, receipt.GetSubmission(), saved.At))
 		}
 		span.AddEvent("events.publish")
-		h.Publish(platform.Event{App: a.Manifest().ID, Record: receipt, Changed: saved.Event.Changed}, saved.Event)
+		h.Publish(platform.Event{App: protocol.ServiceID(a), Record: receipt, Changed: saved.Event.Changed}, saved.Event)
 		h.ChangedOwner(saved.App)
 	}
 	h.Enqueue(saved.At)
@@ -128,7 +140,7 @@ func (s *Sequence) ReplayPrior(a platform.Service, sub *pb.Submission, binding *
 		if !same {
 			return nil, "", &platform.Error{Code: pb.ErrorCode_ERROR_CODE_IDEMPOTENCY_CONFLICT}, true
 		}
-		saved, bound := s.Committed.SchemaVersion(a.Manifest().ID + "/" + sub.GetIdempotencyKey())
+		saved, bound := s.Committed.SchemaVersion(protocol.ServiceID(a) + "/" + sub.GetIdempotencyKey())
 		if bound != (binding != nil) || binding != nil && saved != *binding {
 			return nil, "", &platform.Error{Code: pb.ErrorCode_ERROR_CODE_IDEMPOTENCY_CONFLICT}, true
 		}
@@ -200,6 +212,6 @@ func SubmittedAudit(member string, a platform.Service, record *pb.ChangeRecord, 
 }
 
 func Submitted(member string, a platform.Service, s *pb.Submission, at time.Time) protocol.AuditEntry {
-	return protocol.AuditEntry{ID: "submit:" + a.Manifest().ID + ":" + s.GetIdempotencyKey(), At: at, Member: member, App: a.Manifest().ID, Action: s.GetSchema().GetName(),
+	return protocol.AuditEntry{ID: "submit:" + protocol.ServiceID(a) + ":" + s.GetIdempotencyKey(), At: at, Member: member, App: protocol.ServiceID(a), Action: s.GetSchema().GetName(),
 		Target: s.GetTarget().GetType() + "/" + s.GetTarget().GetId()}
 }

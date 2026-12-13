@@ -405,6 +405,15 @@ func (h TenantSnapshots[Job, Endpoint]) captureWithApps(q *Sequence, position fu
 }
 
 func (h TenantSnapshots[Job, Endpoint]) Restore(q *Sequence, raw json.RawMessage) error {
+	return h.restore(q, raw, true)
+}
+
+// RestoreUnpublished requires an isolated recovery target or the live tenant lane.
+func (h TenantSnapshots[Job, Endpoint]) RestoreUnpublished(q *Sequence, raw json.RawMessage) error {
+	return h.restore(q, raw, false)
+}
+
+func (h TenantSnapshots[Job, Endpoint]) restore(q *Sequence, raw json.RawMessage, published bool) error {
 	var s TenantImage[Job, Endpoint]
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return err
@@ -421,8 +430,10 @@ func (h TenantSnapshots[Job, Endpoint]) Restore(q *Sequence, raw json.RawMessage
 			return err
 		}
 	}
-	q.Lane.Lock()
-	defer q.Lane.Unlock()
+	if published {
+		q.Lane.Lock()
+		defer q.Lane.Unlock()
+	}
 	h.Invalidate()
 	if s.Checkpoint != nil {
 		q.SnapshotPosition = s.Checkpoint.Position

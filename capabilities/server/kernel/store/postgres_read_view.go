@@ -24,6 +24,7 @@ const (
 
 type postgresStateRead struct {
 	mu              sync.Mutex
+	journal         *Postgres
 	conn            *pgxpool.Conn
 	ctx             context.Context
 	tenant          string
@@ -34,6 +35,8 @@ type postgresStateRead struct {
 	values          map[[2]string]json.RawMessage
 	changes         map[[4]string][][]byte
 	firstCandidates map[string][]string
+	absent          map[string]bool
+	empty           map[string]bool
 	totals          *windowTotals
 }
 
@@ -50,7 +53,7 @@ func (j *Postgres) beginStateRead(ctx context.Context, tenant string, expected i
 	if err != nil {
 		return nil, err
 	}
-	v := &postgresStateRead{conn: conn, ctx: ctx, tenant: tenant, totals: &j.totals}
+	v := &postgresStateRead{journal: j, conn: conn, ctx: ctx, tenant: tenant, totals: &j.totals}
 	var batch pgx.Batch
 	batch.Queue(`begin isolation level repeatable read read only`)
 	batch.Queue(`select seq from runtime_tenants where tenant=$1`, tenant)
@@ -192,6 +195,9 @@ func (v *postgresStateRead) cacheWindowRecords(typ string, result *StateWindowRe
 
 func (v *postgresStateRead) StateWindow(ctx context.Context, tenant, typ string, window StateWindow) (StateWindowResult, error) {
 	return readState(v, ctx, tenant, func(db stateQueries) (StateWindowResult, error) {
+		if v.empty[typ] {
+			return StateWindowResult{}, nil
+		}
 		include := window.Limit > 0 && window.Limit <= pointReadMemory
 		unfiltered := window.Filter == nil && window.Visibility == nil
 		key := windowTotalKey{tenant: tenant, typ: typ, archived: window.Archived}
@@ -212,6 +218,18 @@ func (v *postgresStateRead) StateWindow(ctx context.Context, tenant, typ string,
 			if unfiltered && total < 0 {
 				v.totals.remember(key, v.position, result.Total)
 			}
+			if result.Total == 0 && len(v.empty) < firstPageMemory {
+				if _, known := v.empty[typ]; !known {
+					var empty bool
+					if err := db.QueryRow(ctx, "select (select id from runtime_records where tenant=$1 and type=$2 order by id limit 1) is null", tenant, typ).Scan(&empty); err != nil {
+						return StateWindowResult{}, err
+					}
+					if v.empty == nil {
+						v.empty = map[string]bool{}
+					}
+					v.empty[typ] = empty
+				}
+			}
 			v.cacheWindowRecords(typ, &result)
 		}
 		return result, err
@@ -230,6 +248,9 @@ func (v *postgresStateRead) StateHistory(ctx context.Context, tenant, typ, id st
 }
 func (v *postgresStateRead) StateChanges(ctx context.Context, tenant, app, key, id string, through int) ([][]byte, error) {
 	return readState(v, ctx, tenant, func(db stateQueries) ([][]byte, error) {
+		if key != "" && v.absent[app+"/"+key] {
+			return nil, nil
+		}
 		if key != "" || id != "" {
 			ck := [4]string{app, key, id, fmt.Sprint(through)}
 			if cached, ok := v.changes[ck]; ok {
@@ -251,6 +272,9 @@ func (v *postgresStateRead) StateValue(ctx context.Context, tenant, owner, key s
 	return readState(v, ctx, tenant, func(db stateQueries) (json.RawMessage, error) {
 		if through >= 0 && through != v.position {
 			return nil, fmt.Errorf("owner-value position %d differs from read view %d", through, v.position)
+		}
+		if (owner == "answer" || owner == "refusal") && v.absent[key] {
+			return nil, nil
 		}
 		vk := [2]string{owner, key}
 		if cached, ok := v.values[vk]; ok {
@@ -279,9 +303,14 @@ func (v *postgresStateRead) StateCandidates(ctx context.Context, tenant, typ str
 		if applied != v.position {
 			return nil, fmt.Errorf("candidate position %d differs from read view %d", applied, v.position)
 		}
-		cacheable := len(filters) == 0 && after == "" && limit == 256
+		cacheable := after == "" && limit == 256
+		cacheKey := typ
+		if cacheable && len(filters) != 0 {
+			b, _ := json.Marshal(filters)
+			cacheKey += "\x00" + string(b)
+		}
 		if cacheable {
-			if cached, ok := v.firstCandidates[typ]; ok {
+			if cached, ok := v.firstCandidates[cacheKey]; ok {
 				return slices.Clone(cached), nil
 			}
 		}
@@ -290,7 +319,7 @@ func (v *postgresStateRead) StateCandidates(ctx context.Context, tenant, typ str
 			if v.firstCandidates == nil {
 				v.firstCandidates = map[string][]string{}
 			}
-			v.firstCandidates[typ] = slices.Clone(ids)
+			v.firstCandidates[cacheKey] = slices.Clone(ids)
 		}
 		return ids, err
 	})

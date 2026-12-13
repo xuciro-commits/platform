@@ -92,7 +92,7 @@ func (d *Decision) RunProbe(rt platform.Runtime, c platform.Caller, decide func(
 }
 
 func (d *Decision) PrivateApp(app platform.Service, bind func(platform.Service)) (platform.Service, bool) {
-	id := app.Manifest().ID
+	id := protocol.ServiceID(app)
 	if existing := d.PrivateApps[id]; existing != nil {
 		return existing, true
 	}
@@ -117,7 +117,7 @@ func (d *Decision) PrivateApp(app platform.Service, bind func(platform.Service))
 	if err == nil {
 		fork, err = app.Fork(app.Authority())
 	}
-	if err != nil || fork == nil || fork.Manifest().ID != id || fork.Authority() != app.Authority() {
+	if err != nil || fork == nil || protocol.ServiceID(fork) != id || fork.Authority() != app.Authority() {
 		return nil, false
 	}
 	if d.PrivateApps == nil {
@@ -173,7 +173,7 @@ func (d *Decision) StageObservers(h ObserverHooks) (*platform.Error, bool) {
 			default:
 				return nil, false
 			}
-			id := app.Manifest().ID
+			id := protocol.ServiceID(app)
 			raw, err := owner.PlanObserved(h.Caller(id), e, h.Events(e))
 			if err != nil || owner.ValidateObserved(raw) != nil {
 				return &platform.Error{Code: pb.ErrorCode_ERROR_CODE_CONFLICT}, true
@@ -272,7 +272,7 @@ func (d *Decision) DecideApp(c platform.Caller, app platform.Service, s *pb.Subm
 	if app.Authority() == nil {
 		return nil, nil, false
 	}
-	id := app.Manifest().ID
+	id := protocol.ServiceID(app)
 	if d.Receiving[app.Authority()] {
 		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "The decision cannot re-enter its held owner"), true
 	}

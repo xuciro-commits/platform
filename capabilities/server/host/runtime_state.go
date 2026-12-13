@@ -46,7 +46,7 @@ func OpenJournal(ctx context.Context, url string) (persistence.StorageBundle, er
 	if err != nil {
 		return persistence.StorageBundle{}, err
 	}
-	j.Delta = storageDelta
+	j.Delta, j.ConcurrentDelta = storageDelta, true
 	return persistence.PostgresBundle(j), nil
 }
 

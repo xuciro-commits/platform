@@ -113,6 +113,36 @@ func TestInvariantK1K2ImportBatchMixedRowsRollbackAndRetry(t *testing.T) {
 			if total() != 3 || live.quarantined() {
 				t.Fatal("tenant not writable after retry")
 			}
+			// The last row depends on the first group and must survive an
+			// interrupted second commit without replaying the accepted prefix.
+			if mode == "postgres" {
+				var next strings.Builder
+				next.WriteString("id,note\n")
+				for i := range 256 {
+					fmt.Fprintf(&next, "next-%03d,first\n", i)
+				}
+				next.WriteString("next-000,last\n")
+				before := position()
+				live.AcceptResults = func(batch []persistence.AcceptedAppend) ([][]byte, error) {
+					if position() != before {
+						return nil, errors.New("interrupt after first group")
+					}
+					return commit(batch)
+				}
+				if _, err := live.Import(member, typ, []byte(next.String()), false, invariantClock); err == nil || position() != before+128 || total() != 131 {
+					t.Fatalf("interrupted import position %d, total %d: %v", position()-before, total(), err)
+				}
+				live.AcceptResults = commit
+				result, err := live.Import(member, typ, []byte(next.String()), false, invariantClock)
+				if err != nil || len(result) != 257 || position() != before+257 || total() != 259 {
+					t.Fatalf("resume: rows=%d position=%d total=%d refusal=%v", len(result), position()-before, total(), err)
+				}
+				last, err := live.RecordOf(ctx, member, typ, "next-000", invariantClock)
+				if err != nil || !strings.Contains(string(platform.Raw(last.Record)), `"note":"last"`) {
+					t.Fatalf("cross-group edit lost: %v", err)
+				}
+			}
+
 		})
 	}
 }

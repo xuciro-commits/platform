@@ -78,7 +78,7 @@ func (et *Type) ensureLedger() error {
 	if et.ledgerReady {
 		return nil
 	}
-	plan, err := compileLedgerPlan(et.info, et.store.rules)
+	plan, err := compileLedgerPlan(et.Info(), et.store.rules)
 	if err != nil {
 		return err
 	}
@@ -209,7 +209,7 @@ func (et *Type) writeLedgerBalance(b ledgerBalancePlan, keys []json.RawMessage, 
 		}
 	}
 	row := &Row{Value: v}
-	et.indexes.ReplaceReferences(et.info, et.rows, id, row)
+	et.indexes.ReplaceReferences(et.Info(), et.rows, id, row)
 	et.rows.Set(id, row)
 	et.store.changed(et.info.Type)
 	et.store.LiveTouched(et.info.Type)

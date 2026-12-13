@@ -22,11 +22,11 @@ func (s *Store) Find(et *Type, q platform.Query, visible func(reflect.Value) boo
 	if err := q.CheckSet(); err != nil {
 		return nil, 0, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
 	}
-	order, err := CompileOrder(et.info, q.Sort)
+	order, err := CompileOrder(et.Info(), q.Sort)
 	if err != nil {
 		return nil, 0, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
 	}
-	plan, err := CompileSet(et.info, platform.RecordSetPredicate{Domain: q.Domain, Search: q.Search, Set: q.Set}, s.rules)
+	plan, err := CompileSet(et.Info(), platform.RecordSetPredicate{Domain: q.Domain, Search: q.Search, Set: q.Set}, s.rules)
 	if err != nil {
 		return nil, 0, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
 	}
@@ -72,7 +72,7 @@ func (s *Store) FindPlan(et *Type, plan Plan, visible func(reflect.Value) bool, 
 
 func (s *Store) FindWindow(et *Type, plan Plan, vis Visibility, order SortOrder, offset, limit int) ([]reflect.Value, int, int) {
 	if limit > 0 {
-		if sortSpec, desc, sortOK := order.StateSort(et.info); sortOK {
+		if sortSpec, desc, sortOK := order.StateSort(et.Info()); sortOK {
 			if visPred, winOK := s.canUseStateWindow(et, plan, vis); winOK && !s.smallIndexedCandidate(et, plan) {
 				s.reads.ScanType(et.info.Type)
 				result, err := s.current.View().StateWindow(s.current.Context(), s.current.Tenant(), et.info.Type, persistence.StateWindow{
@@ -147,7 +147,7 @@ func (s *Store) VisitMatching(et *Type, q platform.Query, visible func(reflect.V
 	if err := q.CheckSet(); err != nil {
 		return &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
 	}
-	plan, err := CompileSet(et.info, platform.RecordSetPredicate{Domain: q.Domain, Search: q.Search, Set: q.Set}, s.rules)
+	plan, err := CompileSet(et.Info(), platform.RecordSetPredicate{Domain: q.Domain, Search: q.Search, Set: q.Set}, s.rules)
 	if err != nil {
 		return &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
 	}
@@ -860,7 +860,7 @@ func (s *Store) EffectivePredicate(et *Type, q platform.Query) (func(reflect.Val
 	if q.BusinessTime == nil || q.BusinessTime.At == "" {
 		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Business time must be captured before reading versioned data")
 	}
-	info := s.types[et.info.Type].info
+	info := s.types[et.info.Type].Info()
 	field, _ := info.Field(v.ValidFrom)
 	if _, err := ruleprotocol.EffectiveAt(field.Type, q.BusinessTime.At, "", q.BusinessTime.At); err != nil {
 		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())

@@ -2,7 +2,6 @@ package host
 
 import (
 	"context"
-	"fmt"
 	"platformserver/kernel"
 	"platformserver/kernel/protocol"
 	persistence "platformserver/kernel/store"
@@ -16,65 +15,65 @@ import (
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
 )
 
-const importBatchRows = 128
-
-type preparedImport struct {
-	rows  []protocol.ImportRow
-	batch []persistence.AcceptedAppend
-}
-
-func (t *Tenant) importBatches(m platform.Member, info platform.RecordTypeInfo, file objects.ImportFile, now time.Time) ([]protocol.ImportRow, *platform.Error) {
-	rows := make([]protocol.ImportRow, 0, len(file.Lines))
-	for start := 0; start < len(file.Lines); start += importBatchRows {
-		group := objects.ImportFile{File: file.File, Lines: file.Lines[start:min(start+importBatchRows, len(file.Lines))]}
-		result, refusal := decideOnImage(t, context.Background(), "import",
-			func(scope *Tenant) (preparedImport, *platform.Error) { return scope.prepareImport(m, info, group, now) },
-			func(t *Tenant, _ preparedAccepted, value preparedImport, refusal *platform.Error) (preparedImport, *platform.Error) {
-				if refusal == nil && len(value.batch) != 0 {
-					refusal = t.settleImport(m, value.batch, now)
-				}
-				return value, refusal
-			})
-		if refusal != nil {
-			return nil, refusal
+func (t *Tenant) importBatches(m platform.Member, info platform.RecordTypeInfo, groups []objects.ImportGroup, now time.Time) ([]protocol.ImportRow, *platform.Error) {
+	prepare := func(scope *Tenant, g objects.ImportGroup) (kernel.ImportBatch, *platform.Error) {
+		if err := scope.Projection.Current().PrefetchSubmissions(info.App, info.Type, g.IDs, g.Keys); err != nil {
+			return kernel.ImportBatch{}, kernel.CommitRefusal(err)
 		}
-		rows = append(rows, result.rows...)
+		return scope.prepareImport(m, info, g.ImportFile, now)
 	}
-	if len(rows) > 0 {
-		t.notifySoftQuota(now)
+	commit := func(g objects.ImportGroup, value kernel.ImportBatch) *platform.Error {
+		return t.SettleAcceptedBatch(t.readContext(), t.apps, m, value.Items, now, t.committedResult(t.settlement()), t.quarantined, info, g.IDs, g.Keys)
 	}
-	return rows, nil
+	return kernel.ImportStream[objects.ImportGroup]{Sequence: &t.Sequence, Commit: commit, MissingUpload: t.uploads.Unavailable, Unavailable: func() bool { return t.businessStopped() || t.recordReadRefusal() != nil },
+		Bindings: t.bindings.Epoch,
+		Prepare: func(part []objects.ImportGroup, send func(kernel.ImageVersion, kernel.ImportBatch) bool) {
+			image := t.readImage.Load()
+			if image == nil || !monitoring.KnownNoQuota(t.Monitoring) {
+				return
+			}
+			readImageState(t, image.state, context.Background(), func(scope *Tenant) (bool, *platform.Error) {
+				for _, group := range part {
+					scope.preparedResult = &preparedAccepted{}
+					batch, err := prepare(scope, group)
+					batch.Uploads = scope.preparedResult.uploads
+					if err != nil || !send(image.version, batch) {
+						break
+					}
+				}
+				return true, nil
+			}, true)
+		},
+		Single: func(g objects.ImportGroup) (kernel.ImportBatch, *platform.Error) {
+			return decideOnImage(t, context.Background(), "import", func(scope *Tenant) (kernel.ImportBatch, *platform.Error) { return prepare(scope, g) }, func(_ *Tenant, _ preparedAccepted, value kernel.ImportBatch, err *platform.Error) (kernel.ImportBatch, *platform.Error) {
+				if err == nil {
+					err = commit(g, value)
+				}
+				return value, err
+			})
+		}}.Run(groups)
 }
 
-func (t *Tenant) retainImportChanges(retain bool) {
-	for _, app := range t.apps {
-		app.Authority().RetainAcceptedChanges(retain)
-	}
+func (t *Tenant) committedResult(settlement kernel.Settlement) kernel.CommittedResult {
+	return kernel.CommittedResult{Settlement: settlement, App: t.App, Batch: t.batchApply(), Record: t.recordApply(), Publish: t.publishAccepted}
 }
 
-func (t *Tenant) finishImportResult(m platform.Member, item persistence.AcceptedAppend, raw []byte, settlement kernel.Settlement) (*pb.ChangeRecord, *platform.Error) {
-	return t.FinishCommitted(t.readContext(), t.App(item.Entry.App), m, item.Hash, raw, kernel.CommittedResult{
-		Settlement: settlement, App: t.App, Batch: t.batchApply(), Record: t.recordApply(), Publish: t.publishAccepted,
-	})
-}
-
-func (scope *Tenant) prepareImport(m platform.Member, info platform.RecordTypeInfo, file objects.ImportFile, now time.Time) (out preparedImport, refusal *platform.Error) {
+func (scope *Tenant) prepareImport(m platform.Member, info platform.RecordTypeInfo, file objects.ImportFile, now time.Time) (out kernel.ImportBatch, refusal *platform.Error) {
 	if err := scope.Admits(m); err != nil {
 		return out, err
 	}
-	scope.readScope.definitions = releaseowner.NewDefinitionPlanCache(scope.definitionsFingerprint(), scope.Projection.LiveVersion(build.ResourceType))
+	if scope.readScope.definitions == nil {
+		scope.readScope.definitions = releaseowner.NewDefinitionPlanCache(scope.definitionsFingerprint(), scope.Projection.LiveVersion(build.ResourceType))
+	}
 	scope.AuditLog.SetSink(nil, scope.readOrigin.AuditLog.ReadPersonal)
-	scope.retainImportChanges(true)
+
 	outer := scope.preparedResult
 	defer func() { scope.preparedResult = outer }()
 	var fault error
-	stage := kernel.Settlement{
-		Quarantine: func(err error) { fault = err }, Applied: func() {},
-		Enqueue: scope.enqueue, ChangedOwner: func(string) {}, OperationsChanged: func(...string) {},
-	}
+	stage := kernel.StageImport(scope.apps, scope.enqueue, &fault)
 	var stagedDelta monitoring.StagedQuotaDelta
 	hasQuota := monitoring.CachedQuota(scope.readOrigin.Monitoring, scope.usagePosition(), scope.Projection) != nil
-	out.rows = scope.importRows(m, info, file, now, func(sub *pb.Submission) (*pb.ChangeRecord, *platform.Error, []platform.FieldIssue) {
+	out.Rows = scope.importRows(m, info, file, now, func(sub *pb.Submission) (*pb.ChangeRecord, *platform.Error, []platform.FieldIssue) {
 		if fault != nil {
 			return nil, kernel.CommitRefusal(fault), nil
 		}
@@ -86,40 +85,19 @@ func (scope *Tenant) prepareImport(m platform.Member, info platform.RecordTypeIn
 			return answer.record, rejected, answer.issues
 		}
 		outer.uploads = append(outer.uploads, decision.uploads...)
+		decision.entry.Audit = kernel.SubmittedAudit(m.ID, scope.App(decision.entry.App), answer.record, rejected, now)
 		item := persistence.AcceptedAppend{Entry: decision.entry, Key: decision.key, Hash: decision.hash}
 		if hasQuota {
 			stagedDelta.ObserveEntry(item.Entry.App, item.Entry.Body, item.Entry.At, now, scope.Projection)
 		}
-		result, rejected := scope.finishImportResult(m, item, item.Entry.Body, stage)
+		result, rejected := scope.FinishCommitted(scope.readContext(), scope.App(item.Entry.App), m, item.Hash, item.Entry.Body, scope.committedResult(stage))
 		if fault == nil {
-			out.batch = append(out.batch, item)
+			out.Items = append(out.Items, item)
 		}
 		return result, rejected, answer.issues
 	})
 	if fault != nil {
-		return preparedImport{}, kernel.CommitRefusal(fault)
+		return kernel.ImportBatch{}, kernel.CommitRefusal(fault)
 	}
 	return out, scope.recordReadRefusal()
-}
-
-func (t *Tenant) settleImport(m platform.Member, batch []persistence.AcceptedAppend, now time.Time) (refusal *platform.Error) {
-	durable := false
-	defer func() {
-		if p := recover(); p != nil {
-			err := fmt.Errorf("import batch: %v", p)
-			if durable {
-				t.quarantine(err)
-			}
-			refusal = kernel.CommitRefusal(err)
-		}
-	}()
-	if err := t.Sequence.SettleAcceptedBatch(batch, now, t.settlement(),
-		func() { durable = true; t.retainImportChanges(true) },
-		func() { t.retainImportChanges(false) },
-		func(item persistence.AcceptedAppend, raw []byte, settle kernel.Settlement) {
-			t.finishImportResult(m, item, raw, settle)
-		}, t.quarantined); err != nil {
-		return kernel.CommitRefusal(err)
-	}
-	return nil
 }

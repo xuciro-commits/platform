@@ -429,3 +429,12 @@ func ApplicationRoles(hosted func(string) platform.Service, app string) []string
 	slices.Sort(roles)
 	return roles
 }
+
+// ServiceID avoids materializing a service's entire record catalog for its name.
+func ServiceID(app platform.Service) string {
+	switch a := app.(type) {
+	case interface{ ManifestID() string }:
+		return a.ManifestID()
+	}
+	return app.Manifest().ID
+}

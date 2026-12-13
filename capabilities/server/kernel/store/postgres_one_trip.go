@@ -182,14 +182,13 @@ func (j *Postgres) appendInOneTrip(ctx context.Context, tenant string, seq int64
 	if j.Delta == nil {
 		return nil, nil, false, nil
 	}
-	body, ok := jsonbText(e.Body)
-	if !ok {
-		return nil, nil, false, nil
+	var err error
+	if e.plan == nil {
+		if !j.prepareAppend(&e) {
+			return nil, nil, false, nil
+		}
 	}
-	delta, err := j.Delta(body)
-	if err != nil {
-		return nil, nil, false, nil
-	}
+	body, delta := e.plan.body, e.plan.delta
 	if len(delta.Replacements) > 0 {
 		return nil, &delta, false, nil
 	}
@@ -344,6 +343,10 @@ func (j *Postgres) queueAcceptedTail(queue func(string, ...any) error, tenant st
 	if err := queue(`update runtime_tenants set seq=$2 where tenant=$1`, tenant, seq); err != nil {
 		return false, err
 	}
+	return queueAudit(queue, tenant, e)
+}
+
+func queueAudit(queue func(string, ...any) error, tenant string, e Entry) (bool, error) {
 	if e.Audit == nil {
 		return false, nil
 	}

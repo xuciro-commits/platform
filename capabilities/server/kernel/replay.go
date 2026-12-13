@@ -39,6 +39,11 @@ type ReplayHooks struct {
 func (s *Sequence) ReplayEntries(entries []persistence.Entry, h ReplayHooks) error {
 	s.Lane.Lock()
 	defer s.Lane.Unlock()
+	return s.ReplayUnpublished(entries, h)
+}
+
+// ReplayUnpublished requires an isolated recovery target or the live tenant lane.
+func (s *Sequence) ReplayUnpublished(entries []persistence.Entry, h ReplayHooks) error {
 	h.Invalidate()
 	defer h.Pin(nil)
 	upgraded := make([]persistence.Entry, len(entries))

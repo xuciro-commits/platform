@@ -23,7 +23,42 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+type appendPlan struct {
+	source [32]byte
+	body   []byte
+	delta  StateDelta
+}
+
+// PrepareAppend computes the SQL projection before entering the tenant lane.
+// Only an exact match with PostgreSQL's returned bytes can reuse the plan.
+func PrepareAppend(store Store, e *Entry) []byte {
+	switch j := store.(type) {
+	case *Postgres:
+		if j.prepareAppend(e) {
+			return bytes.Clone(e.plan.body)
+		}
+		return nil
+	}
+	return e.Body
+}
+func (j *Postgres) prepareAppend(e *Entry) bool {
+	if j.Delta == nil {
+		return false
+	}
+	body, ok := jsonbText(e.Body)
+	if !ok {
+		return false
+	}
+	delta, err := j.Delta(body)
+	if err != nil {
+		return false
+	}
+	e.plan = &appendPlan{source: sha256.Sum256(e.Body), body: body, delta: delta}
+	return true
+}
+
 type Entry struct {
+	plan      *appendPlan
 	App       string               `json:"app"`
 	Kind      string               `json:"kind"`
 	Principal json.RawMessage      `json:"principal"`
@@ -41,15 +76,16 @@ func SameTime(result, entry time.Time) bool {
 }
 
 type Postgres struct {
-	Delta    func([]byte) (StateDelta, error)
-	identify Identify
-	mu       sync.Mutex
-	pool     *pgxpool.Pool
-	readPool *pgxpool.Pool
-	next     map[string]int64
-	locks    map[string]*sync.Mutex
-	tips     map[string]*tenantTips
-	totals   windowTotals
+	Delta           func([]byte) (StateDelta, error)
+	ConcurrentDelta bool
+	identify        Identify
+	mu              sync.Mutex
+	pool            *pgxpool.Pool
+	readPool        *pgxpool.Pool
+	next            map[string]int64
+	locks           map[string]*sync.Mutex
+	tips            map[string]*tenantTips
+	totals          windowTotals
 
 	committedInOneTrip atomic.Int64
 	lastAnalyzeNano    atomic.Int64
@@ -144,7 +180,18 @@ var schema = []string{
 }
 
 func OpenPostgres(ctx context.Context, url string, identify Identify) (*Postgres, error) {
-	pool, err := pgxpool.New(ctx, url)
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, err
+	}
+	// Large accepted images are compressed twice (journal and runtime answer).
+	// Prefer the server's faster codec only when the operator left the default.
+	cfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+		_, err := conn.Exec(ctx, `select set_config(name,'lz4',false) from pg_settings
+ where name='default_toast_compression' and source='default' and 'lz4'=any(enumvals)`)
+		return err
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -452,6 +499,9 @@ func (j *Postgres) AppendAccepted(ctx context.Context, tenant string, e Entry, k
 		}
 		return nil, fmt.Errorf("journal: append to %s before reading its entries", tenant)
 	}
+	if e.plan != nil && sha256.Sum256(e.Body) != e.plan.source {
+		e.plan = nil
+	}
 	write, preplanned, done, oneTripErr := j.appendInOneTrip(ctx, tenant, seq, e, identity.Scope, key, hash, read)
 	if done {
 		return write, oneTripErr
@@ -578,9 +628,15 @@ func (j *Postgres) AppendAccepted(ctx context.Context, tenant string, e Entry, k
 			return nil, fmt.Errorf("tenant %s has no state delta owner", tenant)
 		}
 		span.AddEvent("storage.delta")
-		delta, deltaErr := j.Delta(saved)
-		if deltaErr != nil {
-			return nil, deltaErr
+		var delta StateDelta
+		if e.plan != nil && bytes.Equal(saved, e.plan.body) {
+			delta = e.plan.delta
+		} else {
+			var deltaErr error
+			delta, deltaErr = j.Delta(saved)
+			if deltaErr != nil {
+				return nil, deltaErr
+			}
 		}
 		committedDelta = &delta
 		span.AddEvent("storage.write_state")

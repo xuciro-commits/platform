@@ -14,8 +14,51 @@ import (
 type Importer struct {
 	Tenant, Member string
 	Submit         func(*pb.Submission) (*pb.ChangeRecord, *platform.Error, []platform.FieldIssue)
-	Verb           func(key, id string) string
+	Owner          platform.Service
+	Readable       func(string) bool
 }
+
+type ImportGroup struct {
+	ImportFile
+	IDs, Keys []string
+}
+
+func (parsed ImportFile) Groups(size int) []ImportGroup {
+	var groups []ImportGroup
+	for lines := range slices.Chunk(parsed.Lines, size) {
+		group := ImportFile{File: parsed.File, Lines: lines}
+		ids, keys := group.keys()
+		groups = append(groups, ImportGroup{group, ids, keys})
+	}
+	return groups
+}
+
+func (parsed ImportFile) Preview(run func(ImportGroup) ([]protocol.ImportRow, *platform.Error)) ([]protocol.ImportRow, *platform.Error) {
+	rows := make([]protocol.ImportRow, 0, len(parsed.Lines))
+	for _, group := range parsed.Groups(512) {
+		result, err := run(group)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, result...)
+	}
+	return rows, nil
+}
+
+func (parsed ImportFile) keys() (ids, keys []string) {
+	for _, line := range parsed.Lines {
+		if line.Issue != nil || line.Outcome != "" {
+			continue
+		}
+		if line.ID != "" {
+			ids = append(ids, line.ID)
+		}
+		key := parsed.key(line.Row)
+		keys = append(keys, key, key+":edit")
+	}
+	return
+}
+func (parsed ImportFile) key(row int) string { return fmt.Sprintf("import:%s:%d", parsed.File, row) }
 
 func (i Importer) Rows(info platform.RecordTypeInfo, parsed ImportFile) []protocol.ImportRow {
 	editable := slices.Contains(info.Standard, info.Type+".edit")
@@ -42,14 +85,14 @@ func (i Importer) Rows(info platform.RecordTypeInfo, parsed ImportFile) []protoc
 				}
 				return err
 			}
-			key := fmt.Sprintf("import:%s:%d", parsed.File, r.Row)
+			key := parsed.key(r.Row)
 			if r.ID == "" && info.Naming == "" {
 				sum := sha256.Sum256([]byte(i.Tenant + "/" + info.Type + "/" + key))
 				r.ID = hex.EncodeToString(sum[:16])
 			}
 			verb := ".create"
 			if r.ID != "" && editable {
-				verb = i.Verb(key, r.ID)
+				verb = i.verb(key, r.ID)
 			}
 			requestKey := key
 			if verb == ".edit" {
@@ -70,4 +113,14 @@ func (i Importer) Rows(info platform.RecordTypeInfo, parsed ImportFile) []protoc
 		out = append(out, r)
 	}
 	return out
+}
+
+func (i Importer) verb(key, id string) string {
+	if i.Owner != nil {
+		ledger := i.Owner.Authority()
+		if ledger.AcceptedFor(i.Tenant, key) == nil && (ledger.AcceptedFor(i.Tenant, key+":edit") != nil || i.Readable(id)) {
+			return ".edit"
+		}
+	}
+	return ".create"
 }

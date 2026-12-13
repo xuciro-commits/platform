@@ -41,7 +41,7 @@ func (s *Store) Declare(a platform.Service) error {
 		if err != nil {
 			return fmt.Errorf("entity %s: %w", e.Type, err)
 		}
-		et := &Type{store: s, info: info, rows: Rows{}.WithReads(e.Type, s.reads), knowledge: KnowledgeBearing(info), formats: formats, authMeta: &atomic.Pointer[TypeAuthMeta]{}}
+		et := &Type{store: s, info: &info, rows: Rows{}.WithReads(e.Type, s.reads), knowledge: KnowledgeBearing(info), formats: formats, authMeta: &atomic.Pointer[TypeAuthMeta]{}}
 		s.types[e.Type], s.byGo[info.Go] = et, et
 		s.changed(e.Type)
 		s.generation++
@@ -83,7 +83,7 @@ func (s *Store) Put(c platform.Caller, r *pb.ChangeRecord, entity any) *platform
 		return &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
 	}
 	v := Copy(et.info.Go, entity)
-	platform.ApplyFieldAliases(et.info, v)
+	platform.ApplyFieldAliases(et.Info(), v)
 	EmptyLists(v)
 	rec := Header(v)
 	if rec.ID == "" {
@@ -104,7 +104,7 @@ func (s *Store) Put(c platform.Caller, r *pb.ChangeRecord, entity any) *platform
 			return err
 		}
 	}
-	next, refusal := Write(et.info, r, prev, v)
+	next, refusal := Write(et.Info(), r, prev, v)
 	if refusal != nil {
 		return refusal
 	}
@@ -186,7 +186,7 @@ func (s *Store) Check(c platform.Caller, entity any, now time.Time) *platform.Er
 		return &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
 	}
 	v := Copy(et.info.Go, entity)
-	platform.ApplyFieldAliases(et.info, v)
+	platform.ApplyFieldAliases(et.Info(), v)
 	if err := et.CheckLedgerRow(v, et.rows.Get(Header(v).ID)); err != nil {
 		return platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, err.Error())
 	}
@@ -197,7 +197,7 @@ func (s *Store) Check(c platform.Caller, entity any, now time.Time) *platform.Er
 	if err := CheckEnterpriseReferences(c.Enterprise(), c.Replaying, et.info.Fields, v, previous, now); err != nil {
 		return err
 	}
-	issues, refusal := CheckFields(et.info, entity, v, previous, c.Replaying, s, c.ResolveValueType, s.rules)
+	issues, refusal := CheckFields(et.Info(), entity, v, previous, c.Replaying, s, c.ResolveValueType, s.rules)
 	if len(issues) > 0 {
 		return c.RefuseFields(issues)
 	}

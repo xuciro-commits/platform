@@ -202,7 +202,7 @@ func (s *Store) RebaseOnto(live *Store, priors map[string]*Row) {
 	s.parent = base
 	s.baseGeneration = baseGen
 	s.reads = nil
-	s.current = base.current.Fork(func(typ string) EntityInfo { return s.types[typ].info })
+	s.current = base.current.Fork(func(typ string) EntityInfo { return s.types[typ].Info() })
 	for typ, et := range s.types {
 		et.rows = et.rows.WithReads(typ, nil)
 		if et.rows.Sourced() {
