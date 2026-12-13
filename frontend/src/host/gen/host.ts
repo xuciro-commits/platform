@@ -4469,6 +4469,19 @@ export type ObservationSegment = {
   until: string;
 };
 
+export type ObservationStreamFrame = {
+  kind: "snapshot" | "sample" | "gap";
+  ref: AssetRef;
+  object: AssetRef;
+  record: string;
+  device?: string;
+  status: "ok" | "uncertain" | "gap" | "bad" | "stale" | "unbound";
+  containment?: "inside" | "outside" | "uncertain";
+  at: string;
+  sample?: ObservationSample;
+  reason?: string;
+};
+
 export type ObservationSubjectBinding = {
   object: AssetRef;
   subjectField: string;

@@ -3222,5 +3222,7 @@
   "Telemetry sample event timestamp exceeds arrival timestamp without untrusted clock flag": "遥测事件时间超前于接收时间且未标注不可信时钟",
   "Telemetry sample quality must be good, bad, uncertain or stale": "遥测采样质量须为 good、bad、uncertain 或 stale",
   "Choose a declared observation source": "请选择已声明的观测源",
-  "Observation source uses an external adapter rather than built-in telemetry storage": "该观测源绑定外部存储适配器，不接受内建环形遥测写入"
+  "Observation source uses an external adapter rather than built-in telemetry storage": "该观测源绑定外部存储适配器，不接受内建环形遥测写入",
+  "Observation stream requires built-in telemetry storage": "实时观测流需要绑定内建环形观测存储",
+  "Choose a declared observation source and 1 to 64 record identifiers": "请选择已声明的观测源及 1 至 64 个记录标识"
 }

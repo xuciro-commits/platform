@@ -27,6 +27,9 @@ func (h *Host) routesIntegration(rt *routes) {
 	rt.handle(transport.Route{Pattern: "POST /v1/observations/{app}/{name}/samples", Summary: "Ingest bounded high-frequency telemetry samples into the built-in memory ring without writing raw points to the tenant journal", Body: dataowner.ObservationIngestRequest{}, Answer: dataowner.ObservationIngestAnswer{}}, observationRoute(func(r *http.Request, m platform.Member, t *Tenant, ref platform.AssetRef, request dataowner.ObservationIngestRequest) (dataowner.ObservationIngestAnswer, *platform.Error) {
 		return t.IngestObservationSamples(r.Context(), m, ref, request, h.Now())
 	}, 512<<10))
+	rt.handle(transport.Route{Pattern: "GET /v1/observations/stream", Summary: "Server-sent events: authorized out-of-lane telemetry snapshots, live samples and signal gap transitions", Query: []transport.Param{{Name: "app", Description: "observation owner"}, {Name: "name", Description: "observation name"}, {Name: "records", Description: "comma-separated record IDs (1-64)"}}, Answer: dataowner.ObservationStreamFrame{}}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
+		t.StreamObservations(w, r, m, h.Now)
+	})
 	rt.recordRead(transport.Route{Pattern: "GET /v1/schedules", Summary: "Independent pipeline schedules visible to the caller, with their next due time and last build", Answer: []dataowner.PipelineSchedule{}}, transport.Answering(func(_ *http.Request, m platform.Member, t *Tenant) ([]dataowner.PipelineSchedule, *platform.Error) {
 		now := h.Now()
 		page, refusal := t.objectOwner(t.Projection).SelectionFrom(t.Projection, m, platform.ScheduleType, platform.Query{Sort: []string{"id"}}, now)

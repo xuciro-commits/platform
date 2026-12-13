@@ -231,6 +231,7 @@
 | K83 | 公开留资受控接受与延迟投递：`POST /v1/public/portal/inquiries` 遵守幂等（K2）写入 `portal.inquiry`；绑定 `lead.intake/1` 查重转线索并回写多态溯源，未绑定保留原单据，重放不重发 |
 | K84 | 时态设备换绑与双时态观测截止：`SubjectBinding` 严格按事件时间 `sample.At` 切分 `[validFrom, validUntil)` 有效窗口，阻断迟到包错挂新主体、重叠绑定（409）与不可信超前时钟；`KnownAt` 确定性重现当时已知（Audit）与事后完整（Postmortem）事实 |
 | K85 | 有界空间位姿、围栏不确定性与内建零日志观测环：`ValueKind: "pose"` 在精度圆跨围栏边界或坐标系失配时显式产出 `unknown: "uncertain"` 阻断盲目自动裁决；内建内存环形存储（`https://telemetry.platform.internal`）高频写入零字节落入内核日志且超界诚实报告覆盖截断 |
+| K86 | 车道外只读鉴权实时观测流：`GET /v1/observations/stream` 经只读映像完成 D5 行／字段／标记与 `SubjectBinding` 校验后全程运行于 `Lane` 之外，推送首帧快照、按动态换绑有效期路由的实时样本及超 `MaxGapSeconds` 自动断流 `gap` |
 
 ## 易错点
 
