@@ -1,4 +1,7 @@
-import { Badge } from "@astryxdesign/core/Badge";
+import { Collapsible } from "@astryxdesign/core/Collapsible";
+import { useMediaQuery } from "@astryxdesign/core/hooks";
+import { Skeleton } from "@astryxdesign/core/Skeleton";
+import { createMarkdownHeadingLinks } from "@astryxdesign/core/Markdown/plugins";
 import { Button } from "@astryxdesign/core/Button";
 import { ClickableCard } from "@astryxdesign/core/ClickableCard";
 import { CodeBlock } from "@astryxdesign/core/CodeBlock";
@@ -14,7 +17,7 @@ import { Outline, useOutlineFromMarkdown } from "@astryxdesign/core/Outline";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { borderVars, colorVars, radiusVars } from "@astryxdesign/core/theme/tokens.stylex";
+import { borderVars, colorVars, radiusVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
 import {
   ArrowDownTrayIcon,
   ArrowUpRightIcon,
@@ -37,29 +40,30 @@ import { PublicShell } from "./PublicShell";
 const styles = stylex.create({
   docsGrid: {
     display: "grid",
-    gridTemplateColumns: "232px minmax(0, 1fr) 204px",
-    gap: 36,
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr)",
+      "@media (min-width: 800px)": "14rem minmax(0, 1fr)",
+      "@media (min-width: 1120px)": "14rem minmax(0, 1fr) 12rem",
+    },
+    gap: spacingVars["--spacing-8"],
     width: "100%",
     alignItems: "start",
   },
   sidebar: {
-    borderInlineEndWidth: borderVars["--border-width"],
-    borderInlineEndStyle: "solid",
-    borderInlineEndColor: colorVars["--color-border"],
-    paddingInlineEnd: 20,
     position: "sticky",
-    top: 24,
+    top: spacingVars["--spacing-6"],
+    maxHeight: "calc(100dvh - 8rem)",
+    overflowY: "auto",
   },
-  toc: {
-    borderInlineStartWidth: borderVars["--border-width"],
-    borderInlineStartStyle: "solid",
-    borderInlineStartColor: colorVars["--color-border"],
-    paddingInlineStart: 20,
-    position: "sticky",
-    top: 24,
+  article: {
+    maxWidth: "76ch",
+    width: "100%",
+    marginInline: "auto",
+    minWidth: 0,
   },
+  wide: { width: "100%", minWidth: 0 },
   treeChild: {
-    paddingInlineStart: 12,
+    paddingInlineStart: spacingVars["--spacing-3"],
   },
   treeRow: {
     width: "100%",
@@ -70,19 +74,14 @@ const styles = stylex.create({
     borderRadius: radiusVars["--radius-element"],
     backgroundColor: colorVars["--color-background-muted"],
   },
-  articleHeader: {
-    maxWidth: 760,
-    width: "100%",
-  },
-  articleHeaderWide: {
-    width: "100%",
-  },
   prevNextWrap: {
     borderBlockStartWidth: borderVars["--border-width"],
     borderBlockStartStyle: "solid",
     borderBlockStartColor: colorVars["--color-border"],
   },
 });
+
+const plugins = [createMarkdownHeadingLinks({ headingIdPrefix: "article" })];
 
 type ReadingLayout = "standard" | "wide" | "compact";
 type RenderMode = "rendered" | "markdown";
@@ -106,17 +105,6 @@ function flattenArticles(spaces: PublicPortalDocSpaceView[]): PublicPortalDocTre
   };
   for (const sp of spaces) walk(sp.articles);
   return flat;
-}
-
-function countTreeNodes(nodes: PublicPortalDocTreeItem[]): number {
-  let total = 0;
-  for (const node of nodes) {
-    total += 1;
-    if (node.children && node.children.length > 0) {
-      total += countTreeNodes(node.children);
-    }
-  }
-  return total;
 }
 
 function filterTreeNodes(nodes: PublicPortalDocTreeItem[], q: string): PublicPortalDocTreeItem[] {
@@ -214,7 +202,9 @@ export function PublicDocsPage({ space = "", slug = "" }: { space?: string; slug
   const articleState = usePublicArticle(activeSpace, activeSlug, locale);
 
   const articleBody = articleState.status === "ready" ? articleState.data.body : "";
-  const outlineItems = useOutlineFromMarkdown(articleBody);
+  const outlineItems = useOutlineFromMarkdown(articleBody, { plugins });
+  const mobile = useMediaQuery("(max-width: 799px)");
+  const rails = useMediaQuery("(min-width: 1120px)");
 
   const fullMarkdownSource = useMemo(() => {
     if (articleState.status !== "ready") return "";
@@ -242,6 +232,11 @@ export function PublicDocsPage({ space = "", slug = "" }: { space?: string; slug
       document.title = `${siteState.data.title} - ${t("Docs")}`;
     }
   }, [articleState, siteState]);
+
+  useEffect(() => {
+    setRenderMode("rendered");
+    setCopied(false);
+  }, [activeSpace, activeSlug]);
 
   const handleLayoutChange = (next: string) => {
     if (next === "standard" || next === "wide" || next === "compact") {
@@ -272,7 +267,7 @@ export function PublicDocsPage({ space = "", slug = "" }: { space?: string; slug
   }
 
   if (siteState.status === "loading" || docsState.status === "loading") {
-    return null;
+    return <Skeleton height={96} />;
   }
 
   const spaces = docsState.status === "ready" ? docsState.data.spaces : [];
@@ -280,16 +275,115 @@ export function PublicDocsPage({ space = "", slug = "" }: { space?: string; slug
   const filteredSpaces = spaces
     .map((sp) => ({
       ...sp,
-      totalCount: countTreeNodes(sp.articles),
       articles: filterTreeNodes(sp.articles, filterQuery),
     }))
     .filter((sp) => sp.articles.length > 0);
 
-  const markdownContentWidth = readingLayout === "wide" ? "100%" : readingLayout === "compact" ? 760 : 680;
-  const markdownDensity = readingLayout === "compact" ? "compact" : "default";
+  const navigation = (
+    <VStack gap={4} xstyle={mobile ? undefined : styles.sidebar}>
+      <TextInput
+        isLabelHidden
+        label={t("Filter docs")}
+        value={treeFilter}
+        onChange={setTreeFilter}
+        placeholder={t("Filter docs")}
+        size="sm"
+      />
+      {filteredSpaces.length === 0 ? (
+        <Text type="supporting" color="secondary">{t("No matching articles")}</Text>
+      ) : (
+        <VStack gap={5} width="100%">
+          {filteredSpaces.map((sp) => (
+            <VStack key={sp.id} gap={1.5} width="100%">
+              <HStack gap={2} vAlign="center" paddingInline={2}>
+                <Text type="supporting" weight="bold" color="secondary">
+                  {sp.title}
+                </Text>
+              </HStack>
+              <DocTreeBranch
+                nodes={sp.articles}
+                activeSpace={activeSpace}
+                activeSlug={activeSlug}
+              />
+            </VStack>
+          ))}
+        </VStack>
+      )}
+    </VStack>
+
+  );
+  const options = articleState.status === "ready" && (
+    <VStack gap={3} hAlign="start">
+      <SegmentedControl
+        label={t("Article format")}
+        value={renderMode}
+        onChange={(next) => {
+          if (next === "rendered" || next === "markdown") setRenderMode(next);
+        }}
+        size="sm"
+      >
+        <SegmentedControlItem value="rendered" label={t("Reading view")} />
+        <SegmentedControlItem value="markdown" label={t("Markdown")} />
+      </SegmentedControl>
+      {renderMode === "rendered" ? (
+        <SegmentedControl
+          label={t("Typography layout")}
+          value={readingLayout}
+          onChange={handleLayoutChange}
+          size="sm"
+        >
+          <SegmentedControlItem value="standard" label={t("Standard")} />
+          <SegmentedControlItem value="wide" label={t("Wide")} />
+          <SegmentedControlItem value="compact" label={t("Compact")} />
+        </SegmentedControl>
+      ) : null}
+      <Button
+        label={copied ? t("Copied") : t("Copy Markdown")}
+        variant="secondary"
+        size="sm"
+        icon={<Icon icon={copied ? CheckIcon : ClipboardDocumentIcon} size="sm" />}
+        onClick={handleCopyMarkdown}
+      />
+      {articleState.data.pdfUrl ? (
+        <Button
+          label={t("Download PDF")}
+          variant="secondary"
+          size="sm"
+          icon={<Icon icon={ArrowDownTrayIcon} size="sm" />}
+          href={articleState.data.pdfUrl}
+        />
+      ) : null}
+    </VStack>
+  );
+  const outline = renderMode === "rendered" && outlineItems.length > 0 && (
+    <VStack gap={3}>
+      {rails && <Text type="body" weight="semibold">{t("On this page")}</Text>}
+      <Outline items={outlineItems} density="compact" />
+    </VStack>
+  );
+  const resources = articleState.status === "ready" && (
+      <VStack gap={1.5} width="100%">
+        <Text type="supporting" weight="bold" color="secondary">{t("For AI & tools")}</Text>
+        <Link
+          href={`/docs/${encodeURIComponent(articleState.data.spaceSlug)}/${encodeURIComponent(articleState.data.slug)}.md`}
+          isStandalone
+        >
+          <HStack gap={1} vAlign="center">
+            <Text type="supporting" color="secondary">{t("Open raw .md")}</Text>
+            <Icon icon={ArrowUpRightIcon} size="sm" color="secondary" />
+          </HStack>
+        </Link>
+        <Link href="/llms.txt" isStandalone>
+          <HStack gap={1} vAlign="center">
+            <Text type="supporting" color="secondary">{t("Full /llms.txt index")}</Text>
+            <Icon icon={ArrowUpRightIcon} size="sm" color="secondary" />
+          </HStack>
+        </Link>
+      </VStack>
+  );
 
   return (
-    <PublicShell site={siteState.data} maxWidth={1280}>
+    <PublicShell site={siteState.data} maxWidth={1280} docs>
       {spaces.length === 0 ? (
         <EmptyState
           headingLevel={1}
@@ -299,109 +393,28 @@ export function PublicDocsPage({ space = "", slug = "" }: { space?: string; slug
         />
       ) : (
         <VStack xstyle={styles.docsGrid}>
-          <VStack gap={4} xstyle={styles.sidebar}>
-            <TextInput
-              label={t("Filter docs")}
-              value={treeFilter}
-              onChange={setTreeFilter}
-              placeholder={t("Filter docs")}
-              size="sm"
-            />
-            {filteredSpaces.length === 0 ? (
-              <Text type="supporting" color="secondary">{t("No matching articles")}</Text>
-            ) : (
-              <VStack gap={5} width="100%">
-                {filteredSpaces.map((sp) => (
-                  <VStack key={sp.id} gap={1.5} width="100%">
-                    <HStack gap={2} vAlign="center" paddingInline={2}>
-                      <Text type="supporting" weight="bold" color="secondary">
-                        {sp.title}
-                      </Text>
-                      <StackItem size="fill" />
-                      <Text type="supporting" color="secondary" hasTabularNumbers>
-                        {String(sp.totalCount)}
-                      </Text>
-                    </HStack>
-                    <DocTreeBranch
-                      nodes={sp.articles}
-                      activeSpace={activeSpace}
-                      activeSlug={activeSlug}
-                    />
-                  </VStack>
-                ))}
-              </VStack>
-            )}
-          </VStack>
-
-          <VStack gap={6} width="100%">
+          {mobile ? (
+            <Collapsible defaultIsOpen={false} trigger={<Text type="body" weight="semibold">{t("Docs")}</Text>}>
+              <VStack paddingBlock={4}>{navigation}</VStack>
+            </Collapsible>
+          ) : navigation}
+          <VStack gap={6} xstyle={readingLayout === "wide" ? styles.wide : styles.article}>
             {articleState.status === "ready" ? (
               <>
-                <VStack
-                  gap={3}
-                  xstyle={readingLayout === "wide" ? styles.articleHeaderWide : styles.articleHeader}
-                >
-                  <HStack gap={2} vAlign="center" wrap="wrap" width="100%">
-                    <Badge variant="neutral" label={articleState.data.spaceTitle} />
-                    {articleState.data.readingMinutes ? (
-                      <Text type="supporting" color="secondary">
-                        {t("{min} min read").replace("{min}", String(articleState.data.readingMinutes))}
-                      </Text>
-                    ) : null}
-                    <Text type="supporting" color="secondary">
-                      {dateText(articleState.data.updatedAt)}
-                    </Text>
+                <VStack gap={3}>
+                  <HStack gap={2} vAlign="center" wrap="wrap">
+                    <Text type="supporting" weight="semibold">{articleState.data.spaceTitle}</Text>
+                    {articleState.data.readingMinutes && <Text type="supporting">
+                      {t("{min} min read").replace("{min}", String(articleState.data.readingMinutes))}
+                    </Text>}
                     <StackItem size="fill" />
-                    <HStack gap={2} vAlign="center" wrap="wrap">
-                      <SegmentedControl
-                        label={t("Article format")}
-                        value={renderMode}
-                        onChange={(next) => {
-                          if (next === "rendered" || next === "markdown") setRenderMode(next);
-                        }}
-                        size="sm"
-                      >
-                        <SegmentedControlItem value="rendered" label={t("Reading view")} />
-                        <SegmentedControlItem value="markdown" label={t("Markdown")} />
-                      </SegmentedControl>
-                      {renderMode === "rendered" ? (
-                        <SegmentedControl
-                          label={t("Typography layout")}
-                          value={readingLayout}
-                          onChange={handleLayoutChange}
-                          size="sm"
-                        >
-                          <SegmentedControlItem value="standard" label={t("Standard")} />
-                          <SegmentedControlItem value="wide" label={t("Wide")} />
-                          <SegmentedControlItem value="compact" label={t("Compact")} />
-                        </SegmentedControl>
-                      ) : null}
-                      <Button
-                        label={copied ? t("Copied") : t("Copy Markdown")}
-                        variant="secondary"
-                        size="sm"
-                        icon={<Icon icon={copied ? CheckIcon : ClipboardDocumentIcon} size="sm" />}
-                        onClick={handleCopyMarkdown}
-                      />
-                      {articleState.data.pdfUrl ? (
-                        <Button
-                          label={t("Download PDF")}
-                          variant="secondary"
-                          size="sm"
-                          icon={<Icon icon={ArrowDownTrayIcon} size="sm" />}
-                          href={articleState.data.pdfUrl}
-                        />
-                      ) : null}
-                    </HStack>
+                    {!rails && <Collapsible defaultIsOpen={false} trigger={<Text type="supporting">{t("Article format")}</Text>}>{options}</Collapsible>}
                   </HStack>
-
-                  <Heading level={1}>{articleState.data.title}</Heading>
-                  {articleState.data.summary ? (
-                    <Text type="body" color="secondary">{articleState.data.summary}</Text>
-                  ) : null}
+                  <Heading level={1} type="display-3" weight="semibold">{articleState.data.title}</Heading>
+                  {articleState.data.summary && <Text type="large" color="secondary">{articleState.data.summary}</Text>}
                 </VStack>
-
+                {!rails && outline && <Collapsible defaultIsOpen={false} trigger={<Text type="body">{t("On this page")}</Text>}>{outline}</Collapsible>}
                 <Divider />
-
                 {renderMode === "markdown" ? (
                   <CodeBlock
                     code={fullMarkdownSource}
@@ -415,13 +428,15 @@ export function PublicDocsPage({ space = "", slug = "" }: { space?: string; slug
                   />
                 ) : (
                   <Markdown
-                    contentWidth={markdownContentWidth}
-                    density={markdownDensity}
+                    id="article" plugins={plugins} contentWidth="100%"
+                    density={readingLayout === "compact" ? "compact" : "default"}
                   >
                     {articleState.data.body}
                   </Markdown>
                 )}
 
+                <Text type="supporting">{t("Last updated: {date}").replace("{date}", dateText(articleState.data.updatedAt))}</Text>
+                {!rails && resources}
                 {prevItem || nextItem ? (
                   <VStack paddingBlockStart={5} width="100%" xstyle={styles.prevNextWrap}>
                     <Grid columns={2} gap={3} width="100%">
@@ -453,7 +468,7 @@ export function PublicDocsPage({ space = "", slug = "" }: { space?: string; slug
                   </VStack>
                 ) : null}
               </>
-            ) : articleState.status === "loading" ? null : (
+            ) : articleState.status === "loading" ? <Skeleton height={160} /> : (
               <EmptyState
                 headingLevel={2}
                 title={t("Article not found")}
@@ -462,35 +477,13 @@ export function PublicDocsPage({ space = "", slug = "" }: { space?: string; slug
             )}
           </VStack>
 
-          <VStack gap={4} xstyle={styles.toc}>
-            {renderMode === "rendered" && outlineItems.length > 0 ? (
-              <VStack gap={2} width="100%">
-                <Text type="supporting" weight="bold" color="secondary">{t("On this page")}</Text>
-                <Outline items={outlineItems} density="compact" />
-              </VStack>
-            ) : null}
-
-            {articleState.status === "ready" ? (
-              <VStack gap={1.5} width="100%">
-                <Text type="supporting" weight="bold" color="secondary">{t("For AI & tools")}</Text>
-                <Link
-                  href={`/docs/${encodeURIComponent(articleState.data.spaceSlug)}/${encodeURIComponent(articleState.data.slug)}.md`}
-                  isStandalone
-                >
-                  <HStack gap={1} vAlign="center">
-                    <Text type="supporting" color="secondary">{t("Open raw .md")}</Text>
-                    <Icon icon={ArrowUpRightIcon} size="sm" color="secondary" />
-                  </HStack>
-                </Link>
-                <Link href="/llms.txt" isStandalone>
-                  <HStack gap={1} vAlign="center">
-                    <Text type="supporting" color="secondary">{t("Full /llms.txt index")}</Text>
-                    <Icon icon={ArrowUpRightIcon} size="sm" color="secondary" />
-                  </HStack>
-                </Link>
-              </VStack>
-            ) : null}
-          </VStack>
+          {rails && articleState.status === "ready" && (
+            <VStack gap={6} xstyle={styles.sidebar}>
+              {outline}
+              {options}
+              {resources}
+            </VStack>
+          )}
         </VStack>
       )}
     </PublicShell>

@@ -11,7 +11,7 @@ import { Tab, TabList } from "@astryxdesign/core/TabList";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import { useToast } from "@astryxdesign/core/Toast";
 import { CheckIcon, ClipboardDocumentIcon } from "@heroicons/react/24/outline";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { type Api, reasonOf, renderRecordPdf, useDocumentRenderBound, useRead } from "../host";
 import { t } from "../i18n";
 import { originOf, usePath, useSearch } from "../router";
@@ -39,6 +39,9 @@ import { ProjectAccessPanel } from "./rebac/ProjectAccessDialog";
 import { RequestAccessButton } from "./rebac/RequestAccessDialog";
 import { type Instances, Transitions } from "./Transitions";
 import { plain } from "./values";
+
+const ArticleBlocks = lazy(() => import("./ArticleBlocks").then(module => ({ default: module.ArticleBlocks })));
+const PageBlocks = lazy(() => import("./PageBlocks").then(module => ({ default: module.PageBlocks })));
 
 type Stamp = { by?: string; at?: string };
 type Kept = { id: string; revision: number; created: Stamp; changed: Stamp; archived?: boolean };
@@ -218,10 +221,14 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
     [described.entity.sets, entities],
   );
   const inlineTypes = useMemo(() => new Set(inlineSets.map((entry) => entry.type.type)), [inlineSets]);
+  const blockSet = inlineSets.find(({ type }) => type.fields.some(field => field.name === "sectionkind" && field.type === "choice"));
+  const article = detail.entity.fields.find(field => field.knowledge && field.type === "longtext" && !restricted.has(field.name));
+  const canCompose = editAllowed && !kept?.archived && (!detail.lifecycle || ["draft", "withdrawn"].includes(String(values[detail.lifecycle.field])));
   const isProjectRecord = described.type === "build.app";
   const visiblePanels = panels.filter((panel) => !panel.when || panel.when(values));
   const tabs = [
     { value: "details", label: "Details" },
+    ...(blockSet || article ? [{ value: "blocks", label: article ? "Read article" : "Page blocks" }] : []),
     ...(definition ? [{ value: "preview", label: "Preview" }] : []),
     ...visiblePanels.map((panel) => ({ value: panel.value, label: panel.label })),
     ...(isProjectRecord ? [{ value: "access", label: "Access" }] : []),
@@ -374,6 +381,14 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
           )}
           {kept && (
             <VStack key={tab} xstyle={motionStyles.tabEnter}>
+              {tab === "blocks" && (
+                <Suspense fallback={<Loading />}>
+                  {blockSet && <PageBlocks parent={detail.type} id={id} slug={String(values.slug)} set={blockSet.set}
+                    siteType={detail.field("site")?.ref} siteId={String(values.site || "")}
+                    child={describe(blockSet.type, catalog)} editable={canCompose} />}
+                  {article && <ArticleBlocks key={id} field={article} described={detail} editor={editor} id={id} listPath={listPath} editable={canCompose} />}
+                </Suspense>
+              )}
               {tab === "details" && (
                 <VStack gap={6}>
                   {editor.stale && <VStack xstyle={motionStyles.bannerEnter}><Banner status="info" title={t("This record has new changes")} /></VStack>}
@@ -429,7 +444,7 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
         </LayoutContent>
       }
       end={
-        kept && !narrow && tab !== "preview" ? (
+        kept && !narrow && tab !== "preview" && tab !== "blocks" ? (
           <LayoutPanel width={340} padding={gutter} role="complementary" hasDivider>
             <Rail described={body} editor={editor} kept={kept} refs={refs} people={people} restricted={restricted} collaboration={collaboration} />
           </LayoutPanel>

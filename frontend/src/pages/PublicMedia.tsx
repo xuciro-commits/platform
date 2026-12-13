@@ -17,30 +17,9 @@ const styles = stylex.create({
     borderColor: colorVars["--color-border"],
     backgroundColor: colorVars["--color-background-muted"],
   },
-  frameless: {
-    width: "100%",
-    overflow: "hidden",
-    borderRadius: radiusVars["--radius-element"],
-    backgroundColor: colorVars["--color-background-muted"],
-  },
-  ratio16x9: {
-    aspectRatio: "16 / 9",
-  },
-  ratio16x10: {
-    aspectRatio: "16 / 10",
-  },
-  ratio4x3: {
-    aspectRatio: "4 / 3",
-  },
-  ratio21x9: {
-    aspectRatio: "21 / 9",
-  },
-  cover: (src: string) => ({
-    backgroundImage: "url(" + JSON.stringify(src) + ")",
-    backgroundPosition: "center",
-    backgroundSize: "cover",
-    backgroundRepeat: "no-repeat",
-  }),
+  photo: { aspectRatio: "4 / 3" },
+  screenshot: { aspectRatio: "69 / 40" },
+  diagram: { aspectRatio: "16 / 9" },
   contain: (src: string) => ({
     backgroundImage: "url(" + JSON.stringify(src) + ")",
     backgroundPosition: "center",
@@ -64,26 +43,7 @@ export function resolveMediaUrl(media: PublicPortalMediaRef | undefined, isDark:
   return media.url || (isDark ? media.darkUrl : media.lightUrl) || media.lightUrl || media.darkUrl || "";
 }
 
-function pickRatioStyle(ratio: number) {
-  if (ratio >= 2.1) return styles.ratio21x9;
-  if (ratio >= 1.7) return styles.ratio16x9;
-  if (ratio >= 1.5) return styles.ratio16x10;
-  return styles.ratio4x3;
-}
-
-export function PublicMedia({
-  media,
-  ratio = 16 / 9,
-  fit = "cover",
-  frameless = false,
-  hideCaption = false,
-}: {
-  media?: PublicPortalMediaRef;
-  ratio?: number;
-  fit?: "cover" | "contain";
-  frameless?: boolean;
-  hideCaption?: boolean;
-}) {
+export function PublicMedia({ media, hideCaption = false }: { media?: PublicPortalMediaRef; hideCaption?: boolean }) {
   const isDark = useIsDark();
   const locale = useLocale();
   const src = resolveMediaUrl(media, isDark, locale);
@@ -96,16 +56,12 @@ export function PublicMedia({
         role="img"
         aria-label={media?.alt || media?.caption || ""}
         xstyle={[
-          frameless ? styles.frameless : styles.framed,
-          pickRatioStyle(ratio),
-          fit === "contain" ? styles.contain(src) : styles.cover(src),
+          styles.framed,
+          media?.track === "snapshot" ? styles.screenshot : media?.track === "photo" ? styles.photo : styles.diagram,
+          styles.contain(src),
         ]}
       />
-      {!hideCaption && media?.caption ? (
-        <Text type="supporting" color="secondary">
-          {media.caption}
-        </Text>
-      ) : null}
+      {!hideCaption && media?.caption && <Text type="supporting">{media.caption}</Text>}
     </VStack>
   );
 }

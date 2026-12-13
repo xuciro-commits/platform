@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
-import { signIn, submit } from "./support";
+import { expectRevision, signIn, submit } from "./support";
 
 test.describe.serial("declarative public portal and same-origin knowledge base", () => {
-  test("portal: public landing, live four-mode runtime sandbox, bilingual switch, and miosa-style direct markdown docs", async ({ page }) => {
+  test("portal: public landing, live four-mode runtime sandbox, bilingual switch, and linked Markdown docs", async ({ page }) => {
     await page.goto("/welcome");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
@@ -10,7 +10,7 @@ test.describe.serial("declarative public portal and same-origin knowledge base",
     const transitionBtn = page.getByRole("button", { name: /^→ / }).first();
     await expect(transitionBtn).toBeVisible();
     await transitionBtn.click();
-    await expect(page.getByText("rev 5")).toBeVisible();
+    await expect(page.getByText(/Revision 2|修订 2/)).toBeVisible();
 
     await page.getByRole("radio", { name: /YAML & MCP|YAML 与 MCP 工具/ }).click();
     await expect(page.getByText("revenue_opportunity_markwon")).toBeVisible();
@@ -18,6 +18,11 @@ test.describe.serial("declarative public portal and same-origin knowledge base",
     await page.getByRole("button", { name: /Switch language|切换语言/ }).click();
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
+    await page.goto("/site/solutions");
+    await page.getByRole("textbox", { name: /Search packages|搜索产品包/ }).fill("crm");
+    await page.getByRole("link", { name: /CRM|客户关系/ }).first().click();
+    await expect(page).toHaveURL(/\/site\/package-crm$/);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(/CRM|客户关系/);
     await page.goto("/site/architecture");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
@@ -38,6 +43,41 @@ test.describe.serial("declarative public portal and same-origin knowledge base",
     expect(llmsText).toContain("/docs/architecture/single-lane-kernel.md");
     expect(llmsText).not.toContain("pitr-emergency-drill-runbook");
     expect(llmsText).not.toContain("stage12-quantity-unit-algebra");
+  });
+
+  test("portal: visual blocks persist through record actions and stay private in drafts", async ({ page }) => {
+    await signIn(page);
+    await submit(page, "portal.page.create", "portal.page", "PAGE-DRAFT", { site: "SITE-MAIN", slug: "preview", title: "Preview" }, 0);
+    await page.goto("/ontology/objects/portal.page/PAGE-DRAFT/blocks");
+    await page.getByRole("button", { name: /Add block|添加区块/ }).click();
+    const body = page.getByRole("textbox", { name: /Lead prose|导语正文/ });
+    await body.fill("Private preview");
+    await body.blur();
+    await expect.poll(async () => page.evaluate(async () => {
+      const session = JSON.parse(sessionStorage.getItem("platform:session")!);
+      const answer = await fetch("/v1/record-sets/portal.page/PAGE-DRAFT/sections", {
+        headers: { Authorization: "Bearer " + session.token, "Platform-Tenant": session.tenant },
+      });
+      return (await answer.json()).records[0]?.revision;
+    })).toBe(2);
+    await page.reload();
+    await expect(page.getByText("Private preview", { exact: true })).toBeVisible();
+    expect((await page.request.get("/v1/public/portal/pages/preview")).status()).toBe(404);
+
+    await submit(page, "portal.article.create", "portal.article", "DOC-DRAFT", {
+      docspace: "DSP-INTERNAL", slug: "guide", title: "Guide", visibility: "internal", body: "## Overview\n\nExample",
+    }, 0);
+    await page.goto("/ontology/objects/portal.article/DOC-DRAFT/blocks");
+    await page.getByRole("button", { name: /^(Edit blocks|编辑区块)$/ }).click();
+    await page.getByRole("button", { name: /Add block|添加区块/ }).click();
+    await expectRevision(page, 2);
+    const block = page.getByRole("textbox", { name: /Block content|区块内容/ });
+    await block.fill("Private article");
+    await block.blur();
+    await expectRevision(page, 3);
+    await page.reload();
+    await expect(page.getByText("Private article", { exact: true })).toBeVisible();
+    expect((await page.request.get("/v1/public/portal/docs/sre-internal/guide")).status()).toBe(404);
   });
 
   test("portal: K81/K82 isolation hides internal and in-review drafts until non-author activation and evicts on withdrawal", async ({ page }) => {

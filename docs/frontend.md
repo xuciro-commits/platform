@@ -183,10 +183,14 @@ export default recordList({
 | `SettingsPage` | 设置页：左列各应用，右边按设置的类型出控件，失焦、回车或切换即提交；窄屏先列表后详情 | 官方 `settings-sidebar`，行取自 `SettingsRows`（个人设置对话框共用） |
 | `PublicShell` | 公开表面外壳：居中顶栏、⌘K 公开检索、语言与亮暗切换、登录态感知主按钮与可选内联 `/webchat` 副驾抽屉 | 官方 `shell-top-nav` |
 | `PublicPortalPage` | 公开营销与专题页：消费 `PublicPageProjection`，按序渲染区块并承接首屏快照水合 | 官方 `centered-hero` 与 `PublicShell` |
-| `PublicSections` | 区块分发器：将 `sectionkind` 映射至 9 种标准表现，不含样式代码 | `centered-hero`、`side-gallery`、`table-comparison`、`library`、`contact-form` |
-| `PublicLiveSandbox` | 公开实时沙盒：复用只读 `ObjectPreview`，用已发布类型描述与种子行在内存演示列表、看板与记录交互，不写宿主 | `ObjectPreview`、`describe` |
-| `PublicDocsPage` | 公开文档中心：左树筛选与短标题目录、中区无边框 `<Markdown>` 直渲（含阅读视图／源码切换、标准／宽屏／紧凑排版切换、一键复制 Markdown 与 PDF 下载）、右页内大纲（`Outline`） | 官方 `documentation`、`Markdown`、`Outline`、`SegmentedControl` |
-| `PublicMedia` | 公开视觉资产解析器：在 `AspectRatio` 全幅容器内按语言与亮暗自动切换 `anatomy`（自包含双模 SVG）、`snapshot`（中英亮暗四象限 `.avif`）与 `photo`（`1px` 细线静止无投影） | 官方 `AspectRatio` 与主题令牌 |
+| `PublicSections` | 由区块类型选择首屏、特性、产品包目录、代码、演示、问答、咨询与 Markdown。工作区预览与公开页共用组件 | `centered-hero`、`documentation-technical` |
+| `PageBlocks`、`ArticleBlocks` | 由反向区块集或知识长文本字段提供记录页签。编辑复用字段控件与提交队列，文章以 Markdown 保存 | `RecordPage`、`ParameterInput`、`Markdown` |
+| `PublicLiveSandbox` | 阶段、示例行与代码来自区块，预览中的状态变更只在本页生效 | `Grid`、`SegmentedControl` |
+| `PublicDocsPage` | 桌面为左树、中间文章与右侧大纲，窄屏折叠目录。Markdown 与大纲共用标题锚点插件 | `documentation-technical`、`Outline` |
+| `PublicMedia` | 按语言与亮暗选择图解、截图和静态封面 | `Card` 与主题令牌 |
+
+用 `node scripts/portal-catalog.mjs ../platform-packages/catalog-appearance.json` 从包目录和同版本锁文件生成市场、独立页与封面。结果随门户夹具初始化，不覆盖既有租户记录。
+公开主题修改后在 `frontend/` 运行 `pnpm exec astryx theme build src/pages/publicTheme.ts`。
 
 入口形状建在表现上：`recordList`（一类记录）、`resourceList`（一类资源的目录）、
 `objectBrowser`（所有已发布的业务类型）、`listPage`（任意读取路径）、`treeList`（层级）、`canvasPage`（任意读取路径画成节点图）、`dashboardPage`、`settingsPage`（按应用分组的设置）。

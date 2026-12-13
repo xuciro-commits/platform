@@ -1,34 +1,14 @@
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
-import { Heading } from "@astryxdesign/core/Heading";
-import { HStack, VStack } from "@astryxdesign/core/Layout";
-import { Text } from "@astryxdesign/core/Text";
-import { borderVars, colorVars } from "@astryxdesign/core/theme/tokens.stylex";
-import * as stylex from "@stylexjs/stylex";
+import { VStack } from "@astryxdesign/core/Layout";
+import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { useEffect } from "react";
 import { usePublicPage, usePublicSite } from "../host";
 import { t, useLocale } from "../i18n";
 import { LandingPage } from "../shell/LandingPage";
 import { SignIn } from "../shell/SignIn";
-import { PublicMedia } from "./PublicMedia";
 import { PublicSectionBlock } from "./PublicSections";
 import { PublicShell } from "./PublicShell";
-
-const styles = stylex.create({
-  heroHead: {
-    maxWidth: 760,
-    width: "100%",
-  },
-  chapterRow: {
-    width: "100%",
-    borderBlockEndWidth: borderVars["--border-width"],
-    borderBlockEndStyle: "solid",
-    borderBlockEndColor: colorVars["--color-border"],
-  },
-  chapterLast: {
-    width: "100%",
-  },
-});
 
 export function PublicPortalPage({
   slug = "",
@@ -67,7 +47,7 @@ export function PublicPortalPage({
   }
 
   if (siteState.status === "loading") {
-    return null;
+    return <Skeleton height={56} />;
   }
 
   if (pageState.status === "missing" || pageState.status === "error") {
@@ -76,7 +56,7 @@ export function PublicPortalPage({
       if (fallbackToLanding) return <LandingPage />;
     }
     return (
-      <PublicShell site={siteState.data} framed>
+      <PublicShell site={siteState.data}>
         <VStack padding={10} width="100%">
           <EmptyState
             headingLevel={1}
@@ -90,54 +70,20 @@ export function PublicPortalPage({
   }
 
   if (pageState.status === "loading") {
-    return <PublicShell site={siteState.data} framed>{null}</PublicShell>;
+    return <PublicShell site={siteState.data}><Skeleton height={240} /></PublicShell>;
   }
 
   const page = pageState.data;
-  const hasHeroSection = page.sections.some((sec) => sec.kind === "hero");
-
+  const site = siteState.data;
+  const blocks = page.sections ?? [];
   return (
-    <PublicShell site={siteState.data} framed>
-      <VStack width="100%">
-        {!hasHeroSection ? (
-          <VStack padding={8} gap={6} width="100%" xstyle={styles.chapterRow}>
-            <VStack gap={3} xstyle={styles.heroHead}>
-              <Heading level={1} type="display-2" textWrap="balance">
-                {page.title}
-              </Heading>
-              {page.summary ? (
-                <Text type="body" color="secondary" textWrap="balance">
-                  {page.summary}
-                </Text>
-              ) : null}
-            </VStack>
-            {page.ctaPrimaryLabel || page.ctaSecondaryLabel ? (
-              <HStack gap={3} wrap="wrap">
-                {page.ctaPrimaryLabel ? (
-                  <Button label={page.ctaPrimaryLabel} variant="primary" size="lg" href={page.ctaPrimaryHref || "/signup"} />
-                ) : null}
-                {page.ctaSecondaryLabel ? (
-                  <Button label={page.ctaSecondaryLabel} variant="secondary" size="lg" href={page.ctaSecondaryHref || "/docs"} />
-                ) : null}
-              </HStack>
-            ) : null}
-            <PublicMedia media={page.heroAsset} />
-          </VStack>
-        ) : null}
-
-        {page.sections.map((section, idx) => (
-          <VStack
-            key={section.id}
-            width="100%"
-            xstyle={idx < page.sections.length - 1 ? styles.chapterRow : styles.chapterLast}
-          >
-            <PublicSectionBlock
-              section={section}
-              pageSlug={page.slug}
-              chapterIndex={idx + 1}
-            />
-          </VStack>
-        ))}
+    <PublicShell site={siteState.data}>
+      <VStack width="100%" gap={10}>
+        {!blocks.some(block => block.kind === "hero") && (
+          <PublicSectionBlock pageSlug={page.slug}
+            section={{ ...page, id: page.pageId, rowPosition: 0, kind: "hero", body: page.summary, media: page.heroAsset }} />
+        )}
+        {blocks.map(section => <PublicSectionBlock key={section.id} brand={page.slug === site.defaultPage ? site.title : undefined} section={section} pageSlug={page.slug} />)}
       </VStack>
     </PublicShell>
   );

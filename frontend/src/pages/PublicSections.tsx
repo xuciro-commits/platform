@@ -1,86 +1,45 @@
+import { ArrowRightIcon, CubeIcon } from "@heroicons/react/24/outline";
+import { Icon } from "@astryxdesign/core/Icon";
+import { Link } from "@astryxdesign/core/Link";
+import { Markdown } from "@astryxdesign/core/Markdown";
+import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { CodeBlock } from "@astryxdesign/core/CodeBlock";
 import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Heading } from "@astryxdesign/core/Heading";
-import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
-import { Markdown } from "@astryxdesign/core/Markdown";
-import { Section } from "@astryxdesign/core/Section";
-import { StatusDot } from "@astryxdesign/core/StatusDot";
+import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { Token } from "@astryxdesign/core/Token";
-import { borderVars, colorVars, radiusVars } from "@astryxdesign/core/theme/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
-import {
-  type PublicPortalSectionView,
-  submitPublicInquiry,
-} from "../host";
+import { type PublicPortalSectionItem, type PublicPortalSectionView, submitPublicInquiry } from "../host";
 import { t, useLocale } from "../i18n";
-import {
-  PublicAgentPulse,
-  PublicArchitectureTabs,
-  PublicComparisonMatrix,
-} from "./PublicArchitectureShowcase";
-import { PublicBentoGrid, PublicOutcomeLedger } from "./PublicBentoShowcase";
-import { PublicHeroStage } from "./PublicHeroStage";
+import { iconOf } from "./icons";
+import { kindLabel } from "./PackageCard";
 import { PublicLiveSandbox } from "./PublicLiveSandbox";
 import { PublicMedia } from "./PublicMedia";
 
 const styles = stylex.create({
-  sectionHead: {
-    maxWidth: 720,
-    width: "100%",
+  wordmark: {
+    color: "var(--color-brand)",
+    fontSize: "clamp(calc(var(--font-size-4xl) * 1.7), 9vw, calc(var(--text-display-1-size) * 3))",
+    lineHeight: 1,
+    letterSpacing: "-0.065em",
   },
-  hairlineFrame: {
-    width: "100%",
-    borderRadius: radiusVars["--radius-container"],
-    borderWidth: borderVars["--border-width"],
-    borderStyle: "solid",
-    borderColor: colorVars["--color-border"],
-    backgroundColor: colorVars["--color-background-surface"],
-    overflow: "hidden",
-  },
-  tierDivider: {
-    borderInlineEndWidth: borderVars["--border-width"],
-    borderInlineEndStyle: "solid",
-    borderInlineEndColor: colorVars["--color-border"],
-  },
-  tierFeatured: {
-    backgroundColor: colorVars["--color-background-muted"],
-  },
-  faqList: {
-    width: "100%",
-    borderBlockStartWidth: borderVars["--border-width"],
-    borderBlockStartStyle: "solid",
-    borderBlockStartColor: colorVars["--color-border"],
-  },
-  faqRow: {
-    width: "100%",
-    borderBlockEndWidth: borderVars["--border-width"],
-    borderBlockEndStyle: "solid",
-    borderBlockEndColor: colorVars["--color-border"],
-  },
-  ctaSplit: {
+  buttons: { width: "100%", maxWidth: "45ch", marginInline: "auto" },
+  artwork: { maxWidth: "44ch", width: "100%" },
+  title: { maxWidth: "26ch" },
+  lead: { maxWidth: "60ch" },
+  block: { width: "100%", minWidth: 0 },
+  grid: {
     display: "grid",
-    gridTemplateColumns: "minmax(0, 5fr) minmax(0, 7fr)",
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 18rem), 1fr))",
     width: "100%",
-  },
-  ctaLeft: {
-    backgroundColor: colorVars["--color-background-muted"],
-    borderInlineEndWidth: borderVars["--border-width"],
-    borderInlineEndStyle: "solid",
-    borderInlineEndColor: colorVars["--color-border"],
   },
 });
-
-function formatChapter(n?: number): string {
-  if (!n || n <= 0) return "01";
-  return n < 10 ? `0${n}` : String(n);
-}
 
 function InquiryForm({ pageSlug }: { pageSlug: string }) {
   const locale = useLocale();
@@ -99,7 +58,7 @@ function InquiryForm({ pageSlug }: { pageSlug: string }) {
     }
     setBusy(true);
     setError("");
-    const idempotencyKey = `${pageSlug}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const idempotencyKey = crypto.randomUUID();
     void submitPublicInquiry(
       {
         pageSlug,
@@ -150,275 +109,109 @@ function InquiryForm({ pageSlug }: { pageSlug: string }) {
           isDisabled={busy}
           onClick={handleSubmit}
         />
-        <Text type="supporting" color="secondary">
-          {t("Direct response from product engineers within 1 business day.")}
-        </Text>
       </HStack>
     </VStack>
   );
 }
 
-function SectionHeading({
-  section,
-  chapterIndex,
-  centered = false,
-}: {
-  section: PublicPortalSectionView;
-  chapterIndex?: number;
-  centered?: boolean;
-}) {
+function Features({ items, catalog }: { items: PublicPortalSectionItem[]; catalog: boolean }) {
+  const [filter, setFilter] = useState("");
+  const query = filter.trim().toLowerCase();
+  const visible = items.filter(item => !query || [item.title, item.description, item.href, item.badge && kindLabel(item.badge)]
+    .some(value => value?.toLowerCase().includes(query)));
   return (
-    <VStack gap={2} hAlign={centered ? "center" : "start"} xstyle={styles.sectionHead}>
-      {section.eyebrow ? (
-        <HStack gap={2} vAlign="center">
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {formatChapter(chapterIndex)}
-          </Text>
-          <Text type="supporting" color="secondary">·</Text>
-          <Text type="supporting" weight="semibold" color="secondary">
-            {section.eyebrow}
-          </Text>
-        </HStack>
-      ) : null}
-      {section.title ? (
-        <Heading level={2} justify={centered ? "center" : "start"} textWrap="balance">
-          {section.title}
-        </Heading>
-      ) : null}
-      {section.body ? (
-        <Text type="body" color="secondary" justify={centered ? "center" : "start"}>
-          {section.body}
-        </Text>
-      ) : null}
+    <VStack gap={6} width="100%">
+      {catalog && <TextInput label={t("Search packages")} isLabelHidden placeholder={t("Search packages")} value={filter} onChange={setFilter} />}
+      {!visible.length && query && <Text type="body" color="secondary">{t("No matching results")}</Text>}
+      <VStack gap={8} xstyle={styles.grid}>
+        {visible.map(item => (
+          <VStack key={item.id} gap={3} xstyle={styles.block}>
+            <PublicMedia media={item.media} />
+            <HStack gap={2} vAlign="center">
+              <Icon icon={iconOf(item.sourceRef, CubeIcon)} />
+              {catalog && item.badge && <Text type="supporting">{kindLabel(item.badge)}</Text>}
+              {item.value && <Text type="supporting">{catalog ? "v" : ""}{item.value}</Text>}
+            </HStack>
+            {item.href ? (
+              <Link href={item.href} isStandalone>
+                <HStack gap={2} vAlign="center">
+                  <Heading level={3}>{item.title}</Heading>
+                  <Icon icon={ArrowRightIcon} size="sm" />
+                </HStack>
+              </Link>
+            ) : <Heading level={3}>{item.title}</Heading>}
+            {item.description && <Text type="body" color="secondary" textWrap="pretty">{item.description}</Text>}
+            {item.code && <CodeBlock code={item.code} language={item.language} isWrapped />}
+            {item.col2 && <Text type="body">{item.col2}</Text>}
+            {item.col3 && <Text type="body">{item.col3}</Text>}
+            {item.author && <Text type="supporting">{item.author} {item.role}</Text>}
+          </VStack>
+        ))}
+      </VStack>
     </VStack>
   );
 }
 
-export function PublicSectionBlock({
-  section,
-  pageSlug,
-  chapterIndex,
-}: {
+export function PublicSectionBlock({ section, pageSlug, brand, preview = false }: {
   section: PublicPortalSectionView;
   pageSlug: string;
-  chapterIndex?: number;
+  brand?: string;
+  preview?: boolean;
 }) {
-  const items = section.items ?? [];
+  const small = useMediaQuery("(max-width: 760px)");
+  const { kind, title, eyebrow, body, items = [], media, code } = section;
+  const actions = (section.ctaPrimaryLabel || section.ctaSecondaryLabel) && (
+    <Grid columns={section.ctaPrimaryLabel && section.ctaSecondaryLabel ? 2 : 1} gap={3} xstyle={styles.buttons}>
+      {section.ctaPrimaryLabel && <Button label={section.ctaPrimaryLabel} variant="primary" size="lg"
+        href={preview ? undefined : section.ctaPrimaryHref} endContent={<Icon icon={ArrowRightIcon} size="sm" color="inherit" />} />}
+      {section.ctaSecondaryLabel && <Button label={section.ctaSecondaryLabel} variant="secondary" size="lg" href={preview ? undefined : section.ctaSecondaryHref} />}
+    </Grid>
+  );
+  if (kind === "hero") return (
+    <VStack gap={10} hAlign="center" paddingBlock={small ? 4 : 8} xstyle={styles.block}>
+      <VStack gap={6} hAlign="center">
+        {brand && <Text type="display-1" weight="bold" justify="center" xstyle={styles.wordmark}>{brand}</Text>}
+        <VStack gap={3} hAlign="center">
+          {eyebrow && <Text type="body" color="secondary">{eyebrow}</Text>}
+          <Heading level={1} type={small ? "display-3" : "display-1"} weight={brand ? "medium" : "semibold"} justify="center" textWrap="balance" xstyle={styles.title}>{title}</Heading>
+          {body && <Text type="large" color="secondary" justify="center" textWrap="balance" xstyle={styles.lead}>{body}</Text>}
+        </VStack>
+        {actions}
+      </VStack>
+      {media && <VStack xstyle={media.track === "photo" ? styles.artwork : styles.block}>
+        <PublicMedia media={media} hideCaption />
+      </VStack>}
+    </VStack>
+  );
 
-  switch (section.kind) {
-    case "hero":
-      return (
-        <Section variant="transparent" padding={0}>
-          <PublicHeroStage section={section} pageSlug={pageSlug} />
-        </Section>
-      );
-
-    case "feature_grid":
-      return (
-        <Section variant="transparent" padding={0}>
-          <VStack paddingBlock={10} paddingInline={8} gap={6} width="100%">
-            <SectionHeading section={section} chapterIndex={chapterIndex} />
-            <PublicBentoGrid items={items} />
-          </VStack>
-        </Section>
-      );
-
-    case "comparison":
-      return (
-        <Section variant="transparent" padding={0}>
-          <VStack paddingBlock={10} paddingInline={8} gap={6} width="100%">
-            <SectionHeading section={section} chapterIndex={chapterIndex} />
-            <PublicComparisonMatrix section={section} />
-          </VStack>
-        </Section>
-      );
-
-    case "architecture":
-    case "code_showcase":
-      return (
-        <Section variant="transparent" padding={0}>
-          <VStack paddingBlock={10} paddingInline={8} gap={6} width="100%">
-            <SectionHeading section={section} chapterIndex={chapterIndex} />
-            <PublicArchitectureTabs section={section} />
-          </VStack>
-        </Section>
-      );
-
-    case "agent_pulse":
-      return (
-        <Section variant="transparent" padding={0}>
-          <VStack paddingBlock={10} paddingInline={8} gap={6} width="100%">
-            <SectionHeading section={section} chapterIndex={chapterIndex} />
-            <PublicAgentPulse section={section} />
-          </VStack>
-        </Section>
-      );
-
-    case "live_sandbox":
-      return (
-        <Section variant="transparent" padding={0}>
-          <VStack paddingBlock={10} paddingInline={8} gap={6} width="100%">
-            <SectionHeading section={section} chapterIndex={chapterIndex} />
-            <PublicLiveSandbox
-              sandboxType={section.sandboxType}
-              columns={section.sandboxColumns}
-              rows={section.sandboxRows}
-            />
-          </VStack>
-        </Section>
-      );
-
-    case "pricing":
-      return (
-        <Section variant="transparent" padding={0}>
-          <VStack paddingBlock={10} paddingInline={8} gap={6} width="100%">
-            <SectionHeading section={section} chapterIndex={chapterIndex} />
-            <VStack xstyle={styles.hairlineFrame}>
-              <Grid columns={Math.max(1, Math.min(3, items.length || 3))} gap={0} width="100%">
-                {items.map((item, idx) => (
-                  <VStack
-                    key={item.id ?? idx}
-                    padding={6}
-                    gap={4}
-                    height="100%"
-                    xstyle={[
-                      idx < items.length - 1 ? styles.tierDivider : null,
-                      idx === 1 ? styles.tierFeatured : null,
-                    ]}
-                  >
-                    <HStack gap={2} vAlign="center" wrap="wrap">
-                      <Text type="supporting" color="secondary" hasTabularNumbers>
-                        {formatChapter(idx + 1)}
-                      </Text>
-                      <StackItem size="fill" />
-                      {item.badge ? (
-                        <Token label={item.badge} color={idx === 1 ? "blue" : "gray"} size="sm" />
-                      ) : null}
-                    </HStack>
-                    <Heading level={3}>{item.title}</Heading>
-                    {item.value ? <Heading level={2}>{item.value}</Heading> : null}
-                    {item.description ? <Text type="body" color="secondary">{item.description}</Text> : null}
-                    {item.col2 ? <Text type="supporting" color="secondary">{item.col2}</Text> : null}
-                    <StackItem size="fill" />
-                    {item.href ? (
-                      <HStack paddingBlockStart={2}>
-                        <Button
-                          label={item.col3 || t("Get started")}
-                          variant={idx === 1 ? "primary" : "secondary"}
-                          href={item.href}
-                        />
-                      </HStack>
-                    ) : null}
-                  </VStack>
-                ))}
-              </Grid>
-            </VStack>
-          </VStack>
-        </Section>
-      );
-
-    case "faq":
-      return (
-        <Section variant="transparent" padding={0}>
-          <VStack paddingBlock={10} paddingInline={8} gap={6} width="100%">
-            <SectionHeading section={section} chapterIndex={chapterIndex} />
-            <VStack xstyle={styles.faqList}>
-              {items.map((item, idx) => (
-                <VStack key={item.id ?? idx} paddingBlock={4} xstyle={styles.faqRow}>
-                  <Collapsible trigger={<Text type="body" weight="semibold">{item.title}</Text>}>
-                    <VStack gap={2} paddingBlockStart={3}>
-                      <Text type="body" color="secondary">{item.description || ""}</Text>
-                    </VStack>
-                  </Collapsible>
-                </VStack>
-              ))}
-            </VStack>
-          </VStack>
-        </Section>
-      );
-
-    case "testimonial":
-      return (
-        <Section variant="transparent" padding={0}>
-          <VStack paddingBlock={10} paddingInline={8} gap={6} width="100%">
-            <SectionHeading section={section} chapterIndex={chapterIndex} />
-            <PublicOutcomeLedger items={items} />
-          </VStack>
-        </Section>
-      );
-
-    case "cta_band":
-      return (
-        <Section variant="transparent" padding={0}>
-          <VStack paddingBlock={10} paddingInline={8} width="100%">
-            <VStack xstyle={styles.hairlineFrame}>
-              <VStack xstyle={styles.ctaSplit}>
-                <VStack padding={6} gap={5} xstyle={styles.ctaLeft}>
-                  <SectionHeading section={section} chapterIndex={chapterIndex} />
-                  <VStack gap={3}>
-                    <HStack gap={2} vAlign="center">
-                      <StatusDot variant="success" label={t("Identical capabilities")} />
-                      <Text type="supporting">{t("100% identical modules across cloud and private servers")}</Text>
-                    </HStack>
-                    <HStack gap={2} vAlign="center">
-                      <StatusDot variant="success" label={t("Data ownership")} />
-                      <Text type="supporting">{t("Full workspace export and PostgreSQL portability anytime")}</Text>
-                    </HStack>
-                    <HStack gap={2} vAlign="center">
-                      <StatusDot variant="success" label={t("Private AI ready")} />
-                      <Text type="supporting">{t("Supports local on-premise LLMs with zero outbound data")}</Text>
-                    </HStack>
-                  </VStack>
-                  <StackItem size="fill" />
-                  {section.ctaPrimaryLabel || section.ctaSecondaryLabel ? (
-                    <HStack gap={3} wrap="wrap">
-                      {section.ctaPrimaryLabel ? (
-                        <Button
-                          label={section.ctaPrimaryLabel}
-                          variant="primary"
-                          href={section.ctaPrimaryHref || "/signup"}
-                        />
-                      ) : null}
-                      {section.ctaSecondaryLabel ? (
-                        <Button
-                          label={section.ctaSecondaryLabel}
-                          variant="secondary"
-                          href={section.ctaSecondaryHref || "/docs"}
-                        />
-                      ) : null}
-                    </HStack>
-                  ) : null}
-                </VStack>
-
-                <VStack padding={6}>
-                  <InquiryForm pageSlug={pageSlug} />
-                </VStack>
-              </VStack>
-            </VStack>
-          </VStack>
-        </Section>
-      );
-
-    default:
-      return (
-        <Section variant="transparent" padding={0}>
-          <VStack paddingBlock={10} paddingInline={8} gap={4} width="100%">
-            <SectionHeading section={section} chapterIndex={chapterIndex} />
-            {section.body ? <Markdown>{section.body}</Markdown> : null}
-            {section.code ? (
-              <CodeBlock
-                code={section.code}
-                language={section.codeLanguage || "yaml"}
-                title={section.codeTitle}
-                isWrapped
-                hasCopyButton
-                width="100%"
-                size="sm"
-              />
-            ) : null}
-            <PublicMedia media={section.media} />
-          </VStack>
-        </Section>
-      );
-  }
+  const heading = (
+    <VStack gap={3} xstyle={styles.lead}>
+      {eyebrow && <Text type="supporting">{eyebrow}</Text>}
+      {title && <Heading level={2} type="display-3" weight="semibold" textWrap="balance">{title}</Heading>}
+      {body && (kind === "markdown" ? <Markdown>{body}</Markdown> : <Text type="large" color="secondary">{body}</Text>)}
+    </VStack>
+  );
+  if (kind === "cta_band") return (
+    <Grid columns={small ? 1 : 2} gap={8} width="100%">
+      <VStack gap={6} hAlign="start">{heading}{actions}</VStack>
+      {preview ? <Heading level={3}>{t("Request a demo or talk to us")}</Heading> : <InquiryForm pageSlug={pageSlug} />}
+    </Grid>
+  );
+  return (
+    <VStack gap={6} paddingBlock={4} xstyle={kind === "markdown" ? styles.lead : styles.block}>
+      {heading}
+      <PublicMedia media={media} />
+      {kind === "live_sandbox" ? <PublicLiveSandbox section={section} /> : (
+        <>
+          {code && <CodeBlock code={code} language={section.codeLanguage} title={section.codeTitle} isWrapped hasCopyButton />}
+          {kind === "faq" ? items.map(item => (
+            <Collapsible key={item.id} trigger={<Text type="large" weight="medium">{item.title}</Text>}>
+              <VStack paddingBlock={3}><Text type="body" color="secondary">{item.description}</Text></VStack>
+            </Collapsible>
+          )) : items.length > 0 && <Features items={items} catalog={kind === "catalog"} />}
+          {actions}
+        </>
+      )}
+    </VStack>
+  );
 }
