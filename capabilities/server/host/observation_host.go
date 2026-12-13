@@ -27,17 +27,20 @@ func (t *Tenant) observationSources() dataowner.Observations {
 			return authorizationRefusal(t.authorizeNative(caller(m, app), permission, kind, roles, true, authorizationDetails{At: at}))
 		},
 		AuthorizeRead: func(m platform.Member, app string, q platform.AuthzRequest, at time.Time) (bool, *platform.Error) {
-			decision := t.authorizeFrom(t.Projection, caller(m, app), q, at, false)
-			return len(decision.Withheld) > 0, authorizationRefusal(decision)
+			d := t.authorizeFrom(t.Projection, caller(m, app), q, at, false)
+			return len(d.Withheld) > 0, authorizationRefusal(d)
 		},
 		ReadRecord: func(m platform.Member, app, typ, id string, at time.Time) (json.RawMessage, *platform.Error) {
 			return t.objectOwner(t.Projection).ReadRecordFrom(t.Projection, caller(m, app), typ, id, at)
 		},
+		QueryRecords: func(m platform.Member, typ string, q platform.Query, at time.Time) ([]any, *platform.Error) {
+			page, err := t.objectOwner(t.Projection).SelectionFrom(t.Projection, m, typ, q, at)
+			return page.Records, err
+		},
 		ObservationConnections: func() ([]dataowner.Connection, int, *platform.Error) {
 			return platform.Find[dataowner.Connection](t.automation(build.ID, false), platform.Query{Limit: 500})
 		},
-		DataOwner:        t.DataOwner,
-		CredentialHeader: t.CredentialHeader,
+		DataOwner: t.DataOwner, CredentialHeader: t.CredentialHeader,
 		ActionSchemaVersion: func(ref platform.AssetRef) (platform.SchemaVersion, error) {
 			owner := t.App(ref.App)
 			if owner == nil {

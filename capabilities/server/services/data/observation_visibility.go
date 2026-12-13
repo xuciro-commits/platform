@@ -7,8 +7,27 @@ func ProjectObservation(declaration *platform.ObservationDefinition, entities ma
 	if !found {
 		return nil, false
 	}
-	if _, found := info.Field(declaration.DeviceField); !found {
+	if declaration.DeviceField == "" && declaration.SubjectBinding == nil {
 		return nil, false
+	}
+	if declaration.DeviceField != "" {
+		if _, found := info.Field(declaration.DeviceField); !found {
+			return nil, false
+		}
+	}
+	if b := declaration.SubjectBinding; b != nil {
+		bindingInfo, found := entities[b.Object.Name]
+		if !found {
+			return nil, false
+		}
+		for _, f := range []string{b.SubjectField, b.DeviceField, b.ValidFromField, b.ValidUntilField} {
+			if f == "" {
+				continue
+			}
+			if _, found := bindingInfo.Field(f); !found {
+				return nil, false
+			}
+		}
 	}
 	visible := *declaration
 	if visible.Decision != nil {

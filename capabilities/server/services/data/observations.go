@@ -85,7 +85,7 @@ func (o *Owner) observationDefinition(record Observation) (platform.ObservationD
 	}
 	return platform.ObservationDefinition{Name: record.Name, Title: record.Title, Description: record.Description,
 		Connection: platform.AssetRef{App: App, Kind: platform.AssetConnection, Name: connection}, Object: platform.AssetRef{App: object.App, Kind: platform.AssetObject, Name: record.Object},
-		DeviceField: record.DeviceField, Signal: record.Signal, Unit: record.Unit, Path: record.Path, WindowSeconds: record.WindowSeconds,
+		DeviceField: record.DeviceField, SubjectBinding: record.SubjectBinding, Signal: record.Signal, Unit: record.Unit, Path: record.Path, WindowSeconds: record.WindowSeconds,
 		ExpectedRetentionSeconds: record.ExpectedRetentionSeconds, ExpectedGranularitySeconds: record.ExpectedGranularitySeconds,
 		Roles: slices.Clone(record.Roles), Scheduled: record.Scheduled, RequireComplete: record.RequireComplete, Decision: record.Decision, Intervals: record.Intervals}, nil
 }
@@ -189,29 +189,30 @@ const ObservationType = "build.observation"
 
 type Observation struct {
 	platform.Record
-	Name                       string                         `json:"name" field:"required,search" source:"record"`
-	Title                      string                         `json:"title" field:"required,search" source:"record"`
-	Description                string                         `json:"description,omitempty" type:"longtext"`
-	Connection                 string                         `json:"connection" field:"required" ref:"build.connection" source:"record"`
-	Object                     string                         `json:"object" field:"required"`
-	DeviceField                string                         `json:"deviceField" field:"required" title:"Device field" help:"Device identity field"`
-	Signal                     string                         `json:"signal" field:"required"`
-	Unit                       string                         `json:"unit" field:"required"`
-	Path                       string                         `json:"path" field:"required" help:"Relative adapter path on the logical connection"`
-	WindowSeconds              int                            `json:"windowSeconds" field:"required" title:"Window (seconds)" help:"Decision window in seconds"`
-	ExpectedRetentionSeconds   int                            `json:"expectedRetentionSeconds" field:"required" title:"Retention (seconds)" help:"Expected external retention in seconds"`
-	ExpectedGranularitySeconds int                            `json:"expectedGranularitySeconds" field:"required" title:"Granularity (seconds)" help:"Expected external granularity in seconds"`
-	Roles                      []string                       `json:"roles" field:"required"`
-	Scheduled                  bool                           `json:"scheduled,omitempty" title:"Scheduled evaluation" help:"Evaluate completed windows"`
-	RequireComplete            bool                           `json:"requireComplete,omitempty" title:"Complete windows" help:"Require complete, good-quality windows"`
-	Decision                   *platform.ObservationDecision  `json:"decision,omitempty" type:"json"`
-	Intervals                  *platform.ObservationIntervals `json:"intervals,omitempty" type:"json" title:"State intervals" help:"State interval analysis"`
-	State                      string                         `json:"state" field:"readonly" choices:"draft,published,retired"`
-	Publisher                  string                         `json:"publisher,omitempty" field:"readonly" source:"record"`
-	PublisherScopes            string                         `json:"publisherScopes" field:"readonly" type:"json" title:"Publisher scopes"`
-	DefinitionVersion          int                            `json:"definitionVersion,omitempty" field:"readonly" title:"Version"`
-	Published                  string                         `json:"published,omitempty" field:"readonly,internal" type:"longtext" title:"Installed" help:"What is installed" source:"record"`
-	Versions                   []string                       `json:"definitionVersions,omitempty" field:"readonly" type:"json" title:"Published versions"`
+	Name                       string                              `json:"name" field:"required,search" source:"record"`
+	Title                      string                              `json:"title" field:"required,search" source:"record"`
+	Description                string                              `json:"description,omitempty" type:"longtext"`
+	Connection                 string                              `json:"connection" field:"required" ref:"build.connection" source:"record"`
+	Object                     string                              `json:"object" field:"required"`
+	DeviceField                string                              `json:"deviceField,omitempty" title:"Device field" help:"Device identity field"`
+	SubjectBinding             *platform.ObservationSubjectBinding `json:"subjectBinding,omitempty" type:"json" title:"Subject binding" help:"Temporal device-to-subject binding"`
+	Signal                     string                              `json:"signal" field:"required"`
+	Unit                       string                              `json:"unit" field:"required"`
+	Path                       string                              `json:"path" field:"required" help:"Relative adapter path on the logical connection"`
+	WindowSeconds              int                                 `json:"windowSeconds" field:"required" title:"Window (seconds)" help:"Decision window in seconds"`
+	ExpectedRetentionSeconds   int                                 `json:"expectedRetentionSeconds" field:"required" title:"Retention (seconds)" help:"Expected external retention in seconds"`
+	ExpectedGranularitySeconds int                                 `json:"expectedGranularitySeconds" field:"required" title:"Granularity (seconds)" help:"Expected external granularity in seconds"`
+	Roles                      []string                            `json:"roles" field:"required"`
+	Scheduled                  bool                                `json:"scheduled,omitempty" title:"Scheduled evaluation" help:"Evaluate completed windows"`
+	RequireComplete            bool                                `json:"requireComplete,omitempty" title:"Complete windows" help:"Require complete, good-quality windows"`
+	Decision                   *platform.ObservationDecision       `json:"decision,omitempty" type:"json"`
+	Intervals                  *platform.ObservationIntervals      `json:"intervals,omitempty" type:"json" title:"State intervals" help:"State interval analysis"`
+	State                      string                              `json:"state" field:"readonly" choices:"draft,published,retired"`
+	Publisher                  string                              `json:"publisher,omitempty" field:"readonly" source:"record"`
+	PublisherScopes            string                              `json:"publisherScopes" field:"readonly" type:"json" title:"Publisher scopes"`
+	DefinitionVersion          int                                 `json:"definitionVersion,omitempty" field:"readonly" title:"Version"`
+	Published                  string                              `json:"published,omitempty" field:"readonly,internal" type:"longtext" title:"Installed" help:"What is installed" source:"record"`
+	Versions                   []string                            `json:"definitionVersions,omitempty" field:"readonly" type:"json" title:"Published versions"`
 }
 
 type EnterpriseTarget struct {

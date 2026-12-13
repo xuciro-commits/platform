@@ -29,7 +29,11 @@ func (t *Tenant) readTransport() dataowner.Transport {
 			if refusal := authorizationRefusal(t.authorizeNative(caller, definition.Name, "read", definition.Roles, true, authorizationDetails{At: at})); refusal != nil {
 				return false, refusal
 			}
-			permission := t.authorizeFrom(t.Projection, caller, platform.AuthzRequest{Principal: member.ID, Tenant: t.ID, Kind: "read", Type: typ, Record: id, Fields: []string{definition.DeviceField}}, at, false)
+			var fields []string
+			if definition.DeviceField != "" {
+				fields = []string{definition.DeviceField}
+			}
+			permission := t.authorizeFrom(t.Projection, caller, platform.AuthzRequest{Principal: member.ID, Tenant: t.ID, Kind: "read", Type: typ, Record: id, Fields: fields}, at, false)
 			if refusal := authorizationRefusal(permission); refusal != nil {
 				return false, refusal
 			}

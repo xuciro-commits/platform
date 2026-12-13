@@ -29,9 +29,34 @@ func CheckObservationDefinition(def platform.ObservationDefinition, lookup func(
 	if !found || entity.App != def.Object.App {
 		return fmt.Errorf("observation object must retain its original owner")
 	}
-	device, found := entity.Field(def.DeviceField)
-	if !found || !slices.Contains([]string{"text", "choice", "reference"}, device.Type) {
-		return fmt.Errorf("observation device field must be readable scalar text or reference")
+	if def.DeviceField != "" {
+		device, found := entity.Field(def.DeviceField)
+		if !found || !slices.Contains([]string{"text", "choice", "reference"}, device.Type) {
+			return fmt.Errorf("observation device field must be readable scalar text or reference")
+		}
+	}
+	if b := def.SubjectBinding; b != nil {
+		bindingEntity, found := lookup(b.Object.Name)
+		if !found || bindingEntity.App != b.Object.App {
+			return fmt.Errorf("observation subject binding object must retain its original owner")
+		}
+		subjField, okSubj := bindingEntity.Field(b.SubjectField)
+		devField, okDev := bindingEntity.Field(b.DeviceField)
+		fromField, okFrom := bindingEntity.Field(b.ValidFromField)
+		if !okSubj || !slices.Contains([]string{"text", "choice", "reference"}, subjField.Type) || (subjField.Type == "reference" && subjField.Ref != "" && subjField.Ref != def.Object.Name) {
+			return fmt.Errorf("observation subject binding needs a scalar or matching reference subject field")
+		}
+		if !okDev || !slices.Contains([]string{"text", "choice", "reference"}, devField.Type) {
+			return fmt.Errorf("observation subject binding device field must be readable scalar text or reference")
+		}
+		if !okFrom || fromField.Type != "datetime" {
+			return fmt.Errorf("observation subject binding validFrom field must be a datetime")
+		}
+		if b.ValidUntilField != "" {
+			if untilField, okUntil := bindingEntity.Field(b.ValidUntilField); !okUntil || untilField.Type != "datetime" {
+				return fmt.Errorf("observation subject binding validUntil field must be a datetime")
+			}
+		}
 	}
 	schema, err := ObservationRuleSchema(def, entity)
 	if err != nil {

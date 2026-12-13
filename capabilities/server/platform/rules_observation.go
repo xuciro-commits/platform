@@ -52,28 +52,44 @@ type ObservationCoverage struct {
 	Stale          int64     `json:"stale"`
 }
 
-const ObservationMaxWindowSeconds = 366 * 24 * 60 * 60
+type ObservationSubjectBinding struct {
+	Object          AssetRef `json:"object"`
+	SubjectField    string   `json:"subjectField"`
+	DeviceField     string   `json:"deviceField"`
+	ValidFromField  string   `json:"validFromField"`
+	ValidUntilField string   `json:"validUntilField,omitempty"`
+}
 
-const ObservationMaxPoints = 5000
+type ObservationSegment struct {
+	Device string    `json:"device"`
+	Since  time.Time `json:"since"`
+	Until  time.Time `json:"until"`
+}
+
+const (
+	ObservationMaxWindowSeconds = 366 * 24 * 60 * 60
+	ObservationMaxPoints        = 5000
+)
 
 type ObservationDefinition struct {
-	Name                       string                `json:"name"`
-	Title                      string                `json:"title"`
-	Description                string                `json:"description,omitempty"`
-	Connection                 AssetRef              `json:"connection"`
-	Object                     AssetRef              `json:"object"`
-	DeviceField                string                `json:"deviceField"`
-	Signal                     string                `json:"signal"`
-	Unit                       string                `json:"unit"`
-	Path                       string                `json:"path"`
-	WindowSeconds              int                   `json:"windowSeconds"`
-	ExpectedRetentionSeconds   int                   `json:"expectedRetentionSeconds"`
-	ExpectedGranularitySeconds int                   `json:"expectedGranularitySeconds"`
-	Roles                      []string              `json:"roles"`
-	Scheduled                  bool                  `json:"scheduled,omitempty"`
-	RequireComplete            bool                  `json:"requireComplete,omitempty"`
-	Decision                   *ObservationDecision  `json:"decision,omitempty"`
-	Intervals                  *ObservationIntervals `json:"intervals,omitempty"`
+	Name                       string                     `json:"name"`
+	Title                      string                     `json:"title"`
+	Description                string                     `json:"description,omitempty"`
+	Connection                 AssetRef                   `json:"connection"`
+	Object                     AssetRef                   `json:"object"`
+	DeviceField                string                     `json:"deviceField,omitempty"`
+	SubjectBinding             *ObservationSubjectBinding `json:"subjectBinding,omitempty"`
+	Signal                     string                     `json:"signal"`
+	Unit                       string                     `json:"unit"`
+	Path                       string                     `json:"path"`
+	WindowSeconds              int                        `json:"windowSeconds"`
+	ExpectedRetentionSeconds   int                        `json:"expectedRetentionSeconds"`
+	ExpectedGranularitySeconds int                        `json:"expectedGranularitySeconds"`
+	Roles                      []string                   `json:"roles"`
+	Scheduled                  bool                       `json:"scheduled,omitempty"`
+	RequireComplete            bool                       `json:"requireComplete,omitempty"`
+	Decision                   *ObservationDecision       `json:"decision,omitempty"`
+	Intervals                  *ObservationIntervals      `json:"intervals,omitempty"`
 }
 
 type ObservationDecision struct {
@@ -96,6 +112,8 @@ type ObservationResult struct {
 	Object    AssetRef                   `json:"object"`
 	Record    string                     `json:"record"`
 	Device    string                     `json:"device"`
+	Segments  []ObservationSegment       `json:"segments,omitempty"`
+	KnownAt   *time.Time                 `json:"knownAt,omitempty"`
 	Signal    string                     `json:"signal"`
 	Window    ObservationWindow          `json:"window"`
 	Points    []ObservationPoint         `json:"points,omitempty"`
@@ -116,9 +134,27 @@ func (d *ObservationDecision) UnmarshalJSON(raw []byte) error {
 	return strictTxn(raw, (*plain)(d))
 }
 
+func (b *ObservationSubjectBinding) UnmarshalJSON(raw []byte) error {
+	type plain ObservationSubjectBinding
+	return strictTxn(raw, (*plain)(b))
+}
+
+func (b ObservationSubjectBinding) Check() error {
+	if b.Object.Check() != nil || b.Object.Kind != AssetObject || !functionFieldName.MatchString(b.SubjectField) || !functionFieldName.MatchString(b.DeviceField) || !functionFieldName.MatchString(b.ValidFromField) || (b.ValidUntilField != "" && (!functionFieldName.MatchString(b.ValidUntilField) || b.ValidUntilField == b.ValidFromField)) {
+		return fmt.Errorf("observation subject binding needs a binding object and distinct subject, device and validity fields")
+	}
+	return nil
+}
+
 func (d ObservationDefinition) Check(engines ...RuleEngine) error {
-	if !functionName.MatchString(d.Name) || strings.TrimSpace(d.Title) == "" || len(d.Title) > 256 || len(d.Description) > 4096 || d.Connection.Check() != nil || d.Connection.Kind != AssetConnection || d.Object.Check() != nil || d.Object.Kind != AssetObject || !functionFieldName.MatchString(d.DeviceField) || strings.TrimSpace(d.Signal) == "" || len(d.Signal) > 128 || strings.TrimSpace(d.Unit) == "" || len(d.Unit) > 64 || d.WindowSeconds < 1 || d.WindowSeconds > ObservationMaxWindowSeconds || d.ExpectedRetentionSeconds < d.WindowSeconds || d.ExpectedRetentionSeconds > 10*ObservationMaxWindowSeconds || d.ExpectedGranularitySeconds < 1 || d.ExpectedGranularitySeconds > d.WindowSeconds || len(d.Roles) == 0 || len(d.Roles) > 64 {
+	hasDevice := d.DeviceField != "" && functionFieldName.MatchString(d.DeviceField)
+	if !functionName.MatchString(d.Name) || strings.TrimSpace(d.Title) == "" || len(d.Title) > 256 || len(d.Description) > 4096 || d.Connection.Check() != nil || d.Connection.Kind != AssetConnection || d.Object.Check() != nil || d.Object.Kind != AssetObject || (d.DeviceField != "" && !hasDevice) || (!hasDevice && d.SubjectBinding == nil) || strings.TrimSpace(d.Signal) == "" || len(d.Signal) > 128 || strings.TrimSpace(d.Unit) == "" || len(d.Unit) > 64 || d.WindowSeconds < 1 || d.WindowSeconds > ObservationMaxWindowSeconds || d.ExpectedRetentionSeconds < d.WindowSeconds || d.ExpectedRetentionSeconds > 10*ObservationMaxWindowSeconds || d.ExpectedGranularitySeconds < 1 || d.ExpectedGranularitySeconds > d.WindowSeconds || len(d.Roles) == 0 || len(d.Roles) > 64 {
 		return fmt.Errorf("observation needs a logical connection, object/device field, signal/unit, bounded window/retention/granularity and roles")
+	}
+	if d.SubjectBinding != nil {
+		if err := d.SubjectBinding.Check(); err != nil {
+			return err
+		}
 	}
 	path, err := url.Parse(d.Path)
 	if err != nil || !strings.HasPrefix(d.Path, "/") || strings.HasPrefix(d.Path, "//") || strings.ContainsAny(d.Path, "\\\r\n") || strings.Contains(strings.ToLower(d.Path), "%2f") || strings.Contains(strings.ToLower(d.Path), "%5c") || path.IsAbs() || path.Host != "" || path.User != nil || path.RawQuery != "" || path.Fragment != "" || len(d.Path) > 1024 {
@@ -128,9 +164,6 @@ func (d ObservationDefinition) Check(engines ...RuleEngine) error {
 		if part == "." || part == ".." {
 			return fmt.Errorf("observation adapter path cannot traverse outside its relative endpoint")
 		}
-	}
-	if strings.ContainsAny(path.Path, "\\\r\n") {
-		return fmt.Errorf("observation adapter path contains an invalid separator")
 	}
 	for i, role := range d.Roles {
 		if role == "" || slices.Contains(d.Roles[:i], role) {

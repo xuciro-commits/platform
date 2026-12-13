@@ -88,7 +88,10 @@ func VisibleObservationEvidence(evidence *platform.ObservationDecisionEvidence, 
 	if !valid || typ != def.Object.Name {
 		return nil
 	}
-	fields := []string{def.DeviceField}
+	var fields []string
+	if def.DeviceField != "" {
+		fields = append(fields, def.DeviceField)
+	}
 	if def.Decision != nil {
 		fields = append(fields, ObservationDecisionFields(*def.Decision)...)
 	}

@@ -17,11 +17,14 @@
 
 ## 本轮队列
 
-阶段 12 四波垂直交付（`K77–K80`、`stage12-gate.spec.ts`）已全部收口；后续特性按 [plan](plan.md) 门槛与真实场景触发排期，触及 `host/` 或 `platform/` 时在同一提交内下沉等价胶水代码，严守 `boundaries.json` 零例外、零行业词汇入核、`Lane` 持锁 ≤ 200 ms 与 `K1` 确定性重放。
+阶段 12 四波垂直交付（`K77–K80`、`stage12-gate.spec.ts`）已收口；当前推进**阶段 13：物理感知、证据与业务数字孪生 · M0**，触及 `host/` 或 `platform/` 时同步下沉等价胶水代码，严守零例外、零行业词、`Lane` 持锁 ≤ 200 ms 与零遥测入核日志。
+
+1. **W2 有界空间位姿 `pose`、围栏不确定性与内建观测环（`K85`）**：支持 `ValueKind: "pose"` 与围栏包含判定（精度圆跨边界产出 `unknown: "uncertain"` 阻断盲目自动确认），在 `services/data` 提供零日志有界环形存储。
+2. **W3 车道外只读鉴权实时观测流（`K86`）**：新增 `GET /v1/observations/stream` SSE 订阅，首帧快照、实时样本与超 `MaxGapSeconds` 断流 `gap` 推送全程运行在 `Lane` 之外并遵守 D5 与换绑窗口。
+3. **W4 2D 矢量平面视图 `PlanView.tsx` 与空宿主四组对抗验收（`stage13-gate.spec.ts`）**：新增 `frontend/src/host/observations.ts` 与 `PlanView.tsx`（6 种诚实认知态 + 双时态栏），跑通 `make trunk SPEC=stage13-gate`。
 
 ### P3 随使用场景排期
 
-- 物理感知与业务数字孪生（M0）：时态设备绑定 `SubjectBinding`、`KnownAt` 双时态观测读取、有界 `pose` 围栏不确定性区间、`GET /v1/observations/stream` 只读鉴权流与 2D `PlanView`，以“一车、一月台、一次指派、一次到位确认”四组对抗用例验收。
 - 高速导入与规模双层循环：万行导入冲刺 ≥ 2,000 行/秒（≤ 20 秒），`1k vs 100k` 行防退化比 ≤ 1.5x。
 - 语音网关与真机设备运行时：随首个公网电话客户验收 TLS、SRTP、NAT、多中继，后续推进自研 `Platform Mobile` 设备能力通道。
 - 客户选定商业供应商后按连接器契约验收适配；其余重型微件（散点图、迷你图、`RelationCanvas`、字段溯源、构建仿真工作台）按缺失的用户操作触发。

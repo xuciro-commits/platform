@@ -579,7 +579,7 @@ func (o *Owner) integrationConfiguration(asset platform.ReleaseAsset) (any, erro
 		if err != nil {
 			return nil, err
 		}
-		record = Observation{Name: d.Name, Title: d.Title, Description: d.Description, Connection: conn, Object: d.Object.Name, DeviceField: d.DeviceField, Signal: d.Signal, Unit: d.Unit, Path: d.Path, WindowSeconds: d.WindowSeconds, ExpectedRetentionSeconds: d.ExpectedRetentionSeconds, ExpectedGranularitySeconds: d.ExpectedGranularitySeconds, Roles: slices.Clone(d.Roles), Scheduled: d.Scheduled, RequireComplete: d.RequireComplete, Decision: d.Decision, Intervals: d.Intervals}
+		record = Observation{Name: d.Name, Title: d.Title, Description: d.Description, Connection: conn, Object: d.Object.Name, DeviceField: d.DeviceField, SubjectBinding: d.SubjectBinding, Signal: d.Signal, Unit: d.Unit, Path: d.Path, WindowSeconds: d.WindowSeconds, ExpectedRetentionSeconds: d.ExpectedRetentionSeconds, ExpectedGranularitySeconds: d.ExpectedGranularitySeconds, Roles: slices.Clone(d.Roles), Scheduled: d.Scheduled, RequireComplete: d.RequireComplete, Decision: d.Decision, Intervals: d.Intervals}
 	case platform.AssetMatching:
 		var d MatchingDefinition
 		if err := ValueDecodeIntegration(asset.Body, &d); err != nil {

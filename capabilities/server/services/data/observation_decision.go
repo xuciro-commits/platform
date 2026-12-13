@@ -142,7 +142,11 @@ func (d ObservationDecision) Commit(m platform.Member, ref platform.AssetRef, q 
 	decision := plan.Info.Definition.Decision
 	submission := &pb.Submission{TenantId: d.Tenant, PrincipalId: m.ID, Authority: decision.Action.App, IdempotencyKey: key, CorrelationId: identity,
 		Target: &pb.EntityRef{Type: plan.Entity.Type, Id: q.Record}, Schema: &pb.SchemaRef{Name: decision.Action.Name, Version: 1}, ExpectedRevision: &source.Revision, Payload: payload}
-	evidence := &platform.ObservationDecisionEvidence{Key: key, Definition: platform.AssetBinding{Ref: ref, SourceVersion: plan.Info.Version}, Record: plan.Entity.Type + "/" + q.Record, Device: plan.Device, Signal: plan.Info.Definition.Signal, Window: o.Result.Window, Intervals: o.Result.Intervals}
+	device := o.Result.Device
+	if device == "" {
+		device = plan.Device
+	}
+	evidence := &platform.ObservationDecisionEvidence{Key: key, Definition: platform.AssetBinding{Ref: ref, SourceVersion: plan.Info.Version}, Record: plan.Entity.Type + "/" + q.Record, Device: device, Signal: plan.Info.Definition.Signal, Window: o.Result.Window, Intervals: o.Result.Intervals}
 	answer.Receipt, refusal = d.Accept(m, submission, evidence, now)
 	return answer, refusal
 }

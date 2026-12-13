@@ -4290,7 +4290,8 @@ export type ObservationDefinition = {
   description?: string;
   connection: AssetRef;
   object: AssetRef;
-  deviceField: string;
+  deviceField?: string;
+  subjectBinding?: ObservationSubjectBinding;
   signal: string;
   unit: string;
   path: string;
@@ -4388,6 +4389,7 @@ export type ObservationRead = {
   record: string;
   since: string;
   until: string;
+  knownAt?: string;
   mode: string;
   limit?: number;
 };
@@ -4398,6 +4400,8 @@ export type ObservationResult = {
   object: AssetRef;
   record: string;
   device: string;
+  segments?: ObservationSegment[];
+  knownAt?: string;
   signal: string;
   window: WindowSummary;
   points?: ObservationPoint[];
@@ -4427,6 +4431,20 @@ export type ObservationSampleSource = {
   generation: string;
   sequence?: string;
   clock?: string;
+};
+
+export type ObservationSegment = {
+  device: string;
+  since: string;
+  until: string;
+};
+
+export type ObservationSubjectBinding = {
+  object: AssetRef;
+  subjectField: string;
+  deviceField: string;
+  validFromField: string;
+  validUntilField?: string;
 };
 
 export type ObservationSummary = {
