@@ -1,7 +1,6 @@
 package packages
 
 import (
-	"bytes"
 	"encoding/json"
 	"platformserver/kernel/protocol"
 
@@ -215,7 +214,7 @@ type reviewedObjectField struct {
 	Type     string          `json:"type"`
 	Required bool            `json:"required"`
 	Ref      string          `json:"ref"`
-	Choices  json.RawMessage `json:"choices"`
+	Choices  any             `json:"choices"`
 	Title    json.RawMessage `json:"title"`
 }
 
@@ -254,7 +253,7 @@ func diffObjectFields(object string, beforeRaw, afterRaw json.RawMessage, checkU
 			out = append(out, item)
 			continue
 		}
-		if prev.Type != field.Type || prev.Required != field.Required || prev.Ref != field.Ref || !bytes.Equal(prev.Choices, field.Choices) {
+		if prev.Type != field.Type || prev.Required != field.Required || prev.Ref != field.Ref || !reflect.DeepEqual(prev.Choices, field.Choices) {
 			item := protocol.PackageFieldChange{Name: field.Name, Change: "changed", Before: prev.Type, After: field.Type}
 			if checkUpgrade {
 				item.Incompatible = true
@@ -267,8 +266,8 @@ func diffObjectFields(object string, beforeRaw, afterRaw json.RawMessage, checkU
 			out = append(out, item)
 			continue
 		}
-		if !bytes.Equal(prev.Title, field.Title) {
-			out = append(out, protocol.PackageFieldChange{Name: field.Name, Change: "relabeled", Before: fieldTitle(prev.Title), After: fieldTitle(field.Title)})
+		if before, after := fieldTitle(prev.Title), fieldTitle(field.Title); before != after {
+			out = append(out, protocol.PackageFieldChange{Name: field.Name, Change: "relabeled", Before: before, After: after})
 		}
 	}
 	for _, prev := range oldDoc.Fields {
