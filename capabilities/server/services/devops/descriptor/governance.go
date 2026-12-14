@@ -67,8 +67,22 @@ func CheckGovernance(packages []platform.PackageDescriptor, kinds map[string]str
 		}
 		pkgKind := kinds[p.ID]
 		detailTargets := map[string]bool{}
+		appPages := map[string]bool{}
+		hasDeclaredPages := false
 		pkgParsed := map[string]governanceObject{}
 		for _, asset := range p.Blueprint.Assets {
+			if asset.Ref.Kind == platform.AssetApp {
+				var app struct {
+					Pages []string `json:"pages"`
+				}
+				if json.Unmarshal(asset.Body, &app) == nil && len(app.Pages) > 0 {
+					hasDeclaredPages = true
+					for _, pg := range app.Pages {
+						appPages[pg] = true
+					}
+				}
+				continue
+			}
 			if asset.Ref.Kind != platform.AssetObject {
 				continue
 			}
@@ -85,13 +99,21 @@ func CheckGovernance(packages []platform.PackageDescriptor, kinds map[string]str
 		}
 		parsedObjects[p.ID] = pkgParsed
 		for fullName, obj := range pkgParsed {
+			hasIdx := false
+			for _, f := range obj.Fields {
+				if f.Name == "idx" && f.Type == "integer" {
+					hasIdx = true
+					break
+				}
+			}
+			isDetail := detailTargets[fullName] && (hasIdx || !hasDeclaredPages || !appPages[fullName])
 			objects[fullName] = objectMeta{
 				pkgID:    p.ID,
 				pkgKind:  pkgKind,
 				bareName: obj.Name,
 				exported: obj.Export,
 				extends:  obj.Extends,
-				isDetail: detailTargets[fullName],
+				isDetail: isDetail,
 			}
 		}
 	}

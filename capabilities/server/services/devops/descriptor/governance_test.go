@@ -19,7 +19,7 @@ func testDescriptor(id, ns, surface string, requires []string, contracts bool, o
 	} else {
 		appRef := platform.AssetRef{App: "build", Kind: platform.AssetApp, Name: ns}
 		roots = append(roots, appRef)
-		appBody := map[string]any{"name": ns, "title": id}
+		appBody := map[string]any{"name": ns, "title": id, "pages": []string{ns + ".anchor", ns + ".contact"}}
 		if surface != "" {
 			appBody["surface"] = surface
 		}
@@ -46,7 +46,14 @@ func TestDescriptorGovernanceExportAndIsolation(t *testing.T) {
 		{
 			"name":   "anchor",
 			"export": true,
-			"sets":   []map[string]any{{"name": "lines", "direction": "inverse", "object": "mdcore.line"}},
+			"sets": []map[string]any{
+				{"name": "lines", "direction": "inverse", "object": "mdcore.line"},
+				{"name": "contacts", "direction": "inverse", "object": "mdcore.contact"},
+			},
+		},
+		{
+			"name":   "contact",
+			"export": true,
 		},
 		{
 			"name":   "line",
