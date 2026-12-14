@@ -1,10 +1,25 @@
-# Platform
+# Xirang · 息壤
 
-一个业务应用平台：声明业务对象，就得到能用的应用；行业知识做成能安装、能升级的产品包。
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+
+息壤（Xirang）是一个全源码开放的企业业务应用平台：声明业务对象，就得到能用的应用；行业知识做成能安装、能升级的产品包。
 
 - 内核的模型向 Palantir Foundry 看齐：业务对象，动作是唯一的写入，处处受治理，每次改变都可追溯。
 - 应用框架的体验要胜出 Frappe：声明一个类型，就得到现代的列表、看板、记录页、录入、权限与接口，不写前端代码。
 - 行业应用不进平台代码：制造、酒店、供热这些行业的概念，只在产品包里用对象与动作表达，经市场安装与升级。
+
+## 开源与许可 / Open source & license
+
+息壤的全部自有源码统一采用 [Apache License 2.0](LICENSE)（SPDX: `Apache-2.0`）。开放范围包括内核、后端宿主、前端、业务模型与运行时、SDK、协议、CLI、开发工具、部署脚本，以及[官方自研产品包](https://github.com/xuciro-commits/platform-packages)。
+
+- 个人与企业均可免费使用、商用、自托管、修改、集成、再分发与销售衍生产品，无企业规模、用户数或业务量限制。
+- 不区分功能受限的社区版与付费企业版，不以付费许可证解锁自有核心功能；不要求公开合法的闭源衍生作品。
+- 使用与分发须遵守 Apache-2.0，包括适用的版权、许可、修改声明、NOTICE 及专利条款。第三方代码、素材和数据保留各自的许可及归属；Apache-2.0 不额外授予息壤品牌或商标使用权。
+- 官方云服务、实施、技术支持、运维和其他增值服务可以独立收费，但不限制依法使用开源软件的权利。
+
+All Xirang-owned source code is licensed under Apache-2.0, including the core, backend, frontend, runtime, SDKs, protocols, developer tools, deployment scripts and official first-party packages. Individuals and organizations may use it commercially, self-host, modify, redistribute and sell derivative products without size or usage limits, subject to the license. No source-disclosure requirement or paid feature unlock is imposed by Xirang. Third-party materials retain their own terms; trademarks are not licensed beyond the Apache-2.0 terms. Optional hosting and services may be paid.
+
+**开放土壤，允许万物生长。 / Open the soil. Let everything grow.**
 
 ## 现在到哪一步
 
