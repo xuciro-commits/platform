@@ -816,6 +816,9 @@ func check(dir string) (built, error) {
 			}
 		}
 	}
+	if err := checkPackageGovernance(dir, b, previous); err != nil {
+		return b, err
+	}
 	if current, err := os.ReadFile(filepath.Join(dir, lockFile)); err != nil || string(current) != b.lock.text() {
 		return b, fmt.Errorf("%s: %s is stale; run make packages", dir, lockFile)
 	}
