@@ -9,11 +9,11 @@ web
 ## Users
 
 - **Enterprise business operators, industrial engineers, and team managers** across SMEs and mid-to-large manufacturing and service organizations who work in the workspace daily managing operations across ERP, MES, WMS, CRM, finance, support, and master data.
-- **Independent package developers, system integrators, and tenant builders** who model domain types, lifecycles, WASM/service capabilities, governed data migrations, and specialized industrial views as versioned packages without modifying Platform core code.
+- **Independent package developers, system integrators, and tenant builders** who model domain types, lifecycles, WASM/service capabilities, governed data migrations, and specialized industrial views as versioned packages without modifying Xirang core code.
 
 ## Product Purpose
 
-Platform (also referred to as **EIDOS**) is an evolutionary, metadata-driven enterprise runtime environment guided by **"converged kernel, stable boundaries, open periphery"**. It provides a minimal, unbypassable authority kernel for facts, consistency, exact numeric semantics, permissions, and auditability, while opening expression (declarative pages + sandboxed custom industrial views), computation (Expr rules + WASM/connectors/managed services), and data consumption (transactional + governed analytical SQL/columnar projections).
+**Xirang** (**息壤**, developed by **Zhuhai Xinger Technology Co., Ltd.** / **珠海形而科技有限公司**, short **Xinger**) is an open-source (Apache-2.0), evolutionary, metadata-driven enterprise runtime environment guided by **"converged kernel, stable boundaries, open periphery"**. It provides a minimal, unbypassable authority kernel for facts, consistency, exact numeric semantics, permissions, and auditability, while opening expression (declarative pages + sandboxed custom industrial views), computation (Expr rules + WASM/connectors/managed services), and data consumption (transactional + governed analytical SQL/columnar projections).
 
 ## Positioning
 
@@ -35,13 +35,16 @@ Platform (also referred to as **EIDOS**) is an evolutionary, metadata-driven ent
 
 ## Brand Commitments
 
-- **Official names**: **Platform** and **EIDOS**.
+- **Three-tier brand separation**:
+  - **Company (Legal & Corporate Entity)**: **珠海形而科技有限公司** / **Zhuhai Xinger Technology Co., Ltd.** (short: **形而科技** / **Xinger**). Owns legal identity, unified social credit code / tax ID, business scope, IP/trademarks, contracts, and multiple product lines.
+  - **Product (Enterprise Runtime Platform)**: **息壤** / **Xirang** (replacing working engineering names `Platform` / `EIDOS` across user-facing surfaces while keeping internal protocol/wire identifiers such as `platform.*`, `Platform-Tenant`, and `PLATFORM_HOST` stable). Tagline: *开放土壤，允许万物生长。 / Open the soil. Let everything grow.*
+  - **Tenant Workspace & Customer Zero (`xinger`)**: Customer workspaces display their own enterprise identity; Zhuhai Xinger Technology operates as Customer Zero on Xirang, managing its legal entity, tax ID, business scope, licenses, and IP/trademarks via `corporate` (`surface: master-data`) and its multi-brand portals (`Xinger` corporate + `Xirang` product) via `portal`.
 - **Bilingual voice**: Clear, concise, direct operational copy in English and Simplified Chinese without mixing locales or exposing raw internal IDs/UUIDs as headings.
 - **Default design system**: Built-in workspace views use Astryx (`@astryxdesign/core`), `@astryxdesign/theme-neutral`, and Heroicons outline (`@heroicons/react`), per `docs/frontend.md` and `docs/design.md`.
 
 ## Evidence on Hand
 
-- **Official package catalog** (`xuciro-commits/platform-packages`, 24 packages on `v0.6.0` baseline): 14 applications (`crm`, `sales`, `purchasing`, `inventory`, `quality`, `manufacturing`, `accounting`, `hr-core`, `assets`, `projects`, `helpdesk`, `erp-settings`, `portal`, `phone`), 6 capability contracts (`stock-contract`, `gl-contract`, `plan-contract`, `lead-contract`, `messaging-contract`, `call`), and 4 master-data packages (`geo`, `party`, `uom`, `item-master`).
+- **Official package catalog** (`xuciro-commits/platform-packages`, 25 packages on `v0.6.0` baseline): 14 applications (`crm`, `sales`, `purchasing`, `inventory`, `quality`, `manufacturing`, `accounting`, `hr-core`, `assets`, `projects`, `helpdesk`, `erp-settings`, `portal`, `phone`), 6 capability contracts (`stock-contract`, `gl-contract`, `plan-contract`, `lead-contract`, `messaging-contract`, `call`), and 5 master-data packages (`corporate`, `geo`, `party`, `uom`, `item-master`).
 - **Absences (do not fabricate)**: No external paying customer testimonials, production customer logos, or published pricing exist yet; never invent them.
 
 ## Product Principles

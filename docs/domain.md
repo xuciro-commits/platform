@@ -238,7 +238,8 @@
 外部转换工具（官方包库 `scripts/frappe-read.mjs`）只读来源结构定义生成草稿（不执行代码，行为以动作与函数重建；精确业务小数转 `decimal`，测量浮点转 `float`）：
 - 仅转换 GPLv3 来源（ERPNext、HRMS）并保留原许可与来源清单置于独立包仓，不转换 AGPLv3 来源；只借业务概念的洁净室重设计以 Apache-2.0 发布，平台源码零复制且交付转换包前须经负责人法律确认。
 
-- 公开门户包 `portal` 只声明对象、动作与译文（不含 HTML/CSS/脚本），避开保留动词（`activate`/`withdraw`/`submitreview`）；公开激活须非作者审阅，`anatomy`/`snapshot` 须双模/四象限附件，被引用资产拒归档。
+- 本企业法人主体与品牌门户按层解耦：主数据包 `corporate`（`surface: master-data`）管理法定注册名、统一社会信用代码、经营范围变更、开票账户（`confidential`/`restricted` 标记）、证照与商标软著台账。
+- 公开门户包 `portal` 管理多品牌资产与官网并向下引用 `corporate`，只声明对象、动作与译文（零 HTML/CSS/脚本），避开保留动词（`activate`/`withdraw`/`submitreview`），公开激活须非作者审阅，被引用资产拒归档。
 - `portal.article` 经 `knowledge: true` 同源接入 `services/ai/retrieval`：内部按 D5 读，匿名与 `/webchat` 施加 `PublicScope`；留资经 `lead.intake/1` 转 `crm`，正式 PDF 复用 `document.render/1`（K77）。
 
 ## 数据

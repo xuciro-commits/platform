@@ -27,10 +27,10 @@
   - 改动：`Comparable()` 对 `integer`、`decimal`、`money`、`quantity` 实现精确全序比较与有理数交叉相乘，严禁转 `float64`。
   - 投影与传输：`sql_projection.go` 将 `integer` 直读为 `int64`、`decimal` 与 `money` 数值列映射为 PostgreSQL `numeric`，仅 `float` 映射 `double precision`；列表下推与导入导出保持精确字面量。
   - 验收：新增 `TestInvariantK87NumericSemanticsExactnessAcrossEvalComparePushdownAndProjection`（内存 + PostgreSQL 严格一致）。
-- [ ] **1.3 格式纪元 `FormatEpoch 1 → 2` 步进迁移与 24 个官方包核验**
+- [ ] **1.3 格式纪元 `FormatEpoch 1 → 2` 步进迁移与 25 个官方包核验**
   - 位置：`capabilities/server/kernel/store/{postgres.go,migration_1_2.go,migration_1_2_test.go,backup.go,workspace_archive.go}`、官方包契约核对。
   - 改动：若精确十进制规范化表示改变历史接受条目或快照表达，推进 `FormatEpoch = 2` 并实现 `Migrations[1]` 无损确定性转换（含工作区导出包跨纪元导入升级）；对阶段 13 位姿/传感器近似字段按语义审阅区分 `float` 与 `decimal`。
-  - 验收：`make check`（`check-epoch` 核验 1 个注册迁移及真实纪元 1 条目升级测试）、`make packages` 24 包全绿、`make test-pg RUN='K1|K78|K79|K87'` 通过。
+  - 验收：`make check`（`check-epoch` 核验 1 个注册迁移及真实纪元 1 条目升级测试）、`make packages` 官方包全绿、`make test-pg RUN='K1|K78|K79|K87'` 通过。
 
 ### 第 2 波（P1）：产品包受治理业务迁移机制
 

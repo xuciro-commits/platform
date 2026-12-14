@@ -29,7 +29,7 @@ help:
 	if [ -t 1 ] && [ -z "$${NO_COLOR:-}" ]; then \
 	  B=$$'\''\033[1m'\''; C=$$'\''\033[36m'\''; D=$$'\''\033[2m'\''; Y=$$'\''\033[33m'\''; R=$$'\''\033[0m'\''; \
 	else B=""; C=""; D=""; Y=""; R=""; fi; \
-	printf "\n%sEIDOS · Platform 常用命令面板%s  %s(输入 make <命令> 执行)%s\n\n" "$$B" "$$R" "$$D" "$$R"; \
+	printf "\n%s息壤 · Xirang 常用命令面板%s  %s(输入 make <命令> 执行)%s\n\n" "$$B" "$$R" "$$D" "$$R"; \
 	printf "%s日常启动%s\n" "$$B" "$$R"; \
 	printf "  %s%-18s%s %s\n" "$$C" "local" "$$R" "启动完整热更新环境（新前端 :8495 + 宿主 :18495）"; \
 	printf "  %s%-18s%s %s\n" "$$C" "frontend-host" "$$R" "启动 PostgreSQL 夹具宿主（:18511，自带示例 CRM 数据）"; \
@@ -149,7 +149,7 @@ check:
 	@$(TIMED) check $(MAKE) --no-print-directory _check
 
 _check:
-	@printf '\n\033[1mEIDOS · 后端与仓库全检\033[0m\n'
+	@printf '\n\033[1m息壤 · 后端与仓库全检\033[0m\n'
 	@$(STEP) "[1/8]" "Go 编译、vet 与代码格式" 'cd capabilities/server && $(TIMED) "Server Go 编译" $(GO) build ./... && $(if $(filter 1,$(CHECK_CROSS)),$(TIMED) "Windows 交叉编译" env CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build ./cmd/platform-server ./cmd/pkg && ,)$(TIMED) "Server go vet" $(GO) vet ./... && test -z "$$(gofmt -l .)" && cd ../voice && $(TIMED) "Voice Go 编译" $(GO) build ./... && $(TIMED) "Voice go vet" $(GO) vet ./... && test -z "$$(gofmt -l .)"'
 	@$(STEP) "[2/8]" "模块边界与代码形状棘轮" 'node scripts/check-boundaries.mjs'
 	@$(STEP) "[3/8]" "远程包输入及验收包校验" 'node scripts/package-fixtures.mjs --check'
@@ -174,7 +174,7 @@ check-frontend:
 	@$(TIMED) check-frontend $(MAKE) --no-print-directory _check-frontend
 
 _check-frontend:
-	@printf '\n\033[1mEIDOS · 新前端检查与构建\033[0m\n'
+	@printf '\n\033[1m息壤 · 前端检查与构建\033[0m\n'
 	@$(STEP) "[1/2]" "前端规范、翻译与行数门禁" 'node scripts/check-frontend.mjs'
 	@$(STEP) "[2/2]" "TypeScript 类型检查与 Vite 构建" 'cd frontend && $(PNPM) build'
 	@printf '\033[32m✓ 新前端检查全部通过\033[0m\n\n'

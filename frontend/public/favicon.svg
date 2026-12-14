@@ -1,6 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Platform">
-  <rect x="8" y="8" width="52" height="52" rx="12" fill="#2D72D2"/>
-  <rect x="68" y="8" width="52" height="52" rx="12" fill="#2D72D2"/>
-  <rect x="8" y="68" width="52" height="52" rx="12" fill="#2D72D2"/>
-  <rect x="68" y="68" width="52" height="52" rx="12" fill="#2D72D2"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Xirang">
+  <rect width="128" height="128" rx="32" fill="#18181B"/>
+  <rect x="2" y="2" width="124" height="124" rx="30" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="4" fill="none"/>
+  <rect x="28" y="28" width="32" height="32" rx="8" fill="#FAFAFA"/>
+  <rect x="68" y="28" width="32" height="32" rx="8" fill="#FAFAFA" fill-opacity="0.45"/>
+  <rect x="28" y="68" width="32" height="32" rx="8" fill="#FAFAFA" fill-opacity="0.45"/>
+  <rect x="68" y="68" width="32" height="32" rx="8" fill="#FAFAFA"/>
 </svg>

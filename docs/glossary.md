@@ -194,6 +194,10 @@
 | Draft | 草稿 | 已保存、尚未发布的定义 | domain |
 | Publish | 发布 | 把已保存的定义冻结并激活，业务用户此后才用到 | domain |
 | Product pack | 产品包 | 产品在仓库里的作者态源与生成的制品；口语里也指产品 | domain |
+| Xirang | 息壤 | 全源码开放的企业业务应用平台正式产品品牌（协议与代码内兼容标识保留 `platform`） | intent |
+| Xinger | 形而科技 | 研发与运营息壤的公司法人主体（全称珠海形而科技有限公司），亦为自托管零号客户租户 | intent |
+| Corporate entity | 法人主体 | 本企业或集团成员公司的工商注册身份、税号、经营范围、开票账户与资质产权主数据 | domain |
+| Brand identity | 品牌识别 | 法人主体旗下的公司或产品品牌视觉规范、标准文案与传播资产，与法人注册身份解耦 | domain |
 | Flagship pack | 旗舰包 | 第一个只用平台工具搭成、交给第一个客户的行业产品包 | plan |
 | Public surface | 公开表面 | 未登录访客与搜索引擎可读的只读门户与受控留资入口，与工作区四类页面隔离 | ux |
 | Section | 区块 | 公开页面下的有序明细行，按固定 `sectionkind` 映射 Astryx 标准表现，不含样式代码 | frontend |

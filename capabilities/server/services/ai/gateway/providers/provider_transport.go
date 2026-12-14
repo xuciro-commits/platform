@@ -43,7 +43,7 @@ func (c Client) Send(ctx context.Context, pv platform.AIProvider, method, path s
 		req.Header.Set("Authorization", "Bearer "+string(key))
 	}
 	if pv.Vendor == "openrouter" {
-		req.Header.Set("X-Title", "Platform")
+		req.Header.Set("X-Title", "Xirang")
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {

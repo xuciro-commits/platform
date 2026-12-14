@@ -161,13 +161,13 @@ export function AppRail({
       );
   const groups = middle.map(of).filter((links) => links.length);
   const logo = (
-    <Tip label={t("Platform")}>
+    <Tip label={t("Xirang")}>
       <IconButton
-        label={t("Platform")}
+        label={t("Xirang")}
         variant="ghost"
         href="/home/overview"
         onClick={onExpand}
-        icon={<EntityAvatar src="/media/logo.svg" name={t("Platform")} size="sm" shape="rounded" />}
+        icon={<EntityAvatar src="/media/logo.svg" name={t("Xirang")} size="sm" shape="rounded" />}
       />
     </Tip>
   );

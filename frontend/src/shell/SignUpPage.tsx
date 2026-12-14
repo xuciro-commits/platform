@@ -98,7 +98,7 @@ export function SignUpPage({ mode: fixedMode }: { mode?: "signup" | "signin" }) 
         <VStack gap={5} hAlign="stretch">
           <HStack gap={2} vAlign="center">
             <Icon icon={CubeIcon} />
-            <Link href="/welcome" isStandalone color="primary" weight="bold">{t("Platform")}</Link>
+            <Link href="/welcome" isStandalone color="primary" weight="bold">{t("Xirang")}</Link>
           </HStack>
           {inviteToken && invitePreview.status === "ready" && (
             <Banner
@@ -140,7 +140,7 @@ export function SignUpPage({ mode: fixedMode }: { mode?: "signup" | "signin" }) 
               <Divider />
               <VStack hAlign="center">
                 <Text type="supporting" color="secondary">
-                  {mode === "signin" ? t("New to Platform?") : t("Already have an account?")}{" "}
+                  {mode === "signin" ? t("New to Xirang?") : t("Already have an account?")}{" "}
                   <Link href={toggleHref} type="supporting">
                     {mode === "signin" ? t("Create account") : t("Sign in")}
                   </Link>

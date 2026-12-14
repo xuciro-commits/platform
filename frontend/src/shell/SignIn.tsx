@@ -200,7 +200,7 @@ export function SignIn() {
             <VStack gap={5} height="100%" hAlign="stretch">
               <HStack gap={2} vAlign="center">
                 <Icon icon={CubeIcon} />
-                <Link href="/welcome" isStandalone color="primary" weight="bold">{t("Platform")}</Link>
+                <Link href="/welcome" isStandalone color="primary" weight="bold">{t("Xirang")}</Link>
                 <StackItem size="fill" />
                 <HStack gap={3} vAlign="center">
                   <Link href="/welcome" isStandalone type="supporting" color="secondary">{t("Website")}</Link>
@@ -213,7 +213,7 @@ export function SignIn() {
                     <VStack gap={1}>
                       <Text type="display-1" as="h1">{t("Welcome back")}</Text>
                       <Text type="body" color="secondary" size="sm">
-                        {sign?.issuer || sign?.localAuth ? t("Sign in to your Platform workspace") : t("Choose how to continue")}
+                        {sign?.issuer || sign?.localAuth ? t("Sign in to your Xirang workspace") : t("Choose how to continue")}
                       </Text>
                     </VStack>
                     {options.status === "loading" && <Skeleton height={44} />}
@@ -238,7 +238,7 @@ export function SignIn() {
                     )}
                     {sign?.localAuth && (
                       <Text type="supporting" color="secondary">
-                        {t("New to Platform?")}{" "}
+                        {t("New to Xirang?")}{" "}
                         <Link href="/signup" type="supporting">{t("Create account")}</Link>
                       </Text>
                     )}

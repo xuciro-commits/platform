@@ -101,7 +101,7 @@ export function LandingPage() {
               <HStack paddingBlock={4} paddingInline={6} vAlign="center" xstyle={styles.masthead}>
                 <HStack gap={2} vAlign="center">
                   <Icon icon={CubeIcon} />
-                  <Text type="body" weight="bold">{t("Platform")}</Text>
+                  <Text type="body" weight="bold">{t("Xirang")}</Text>
                 </HStack>
                 <StackItem size="fill" />
                 {session ? (
@@ -147,7 +147,7 @@ export function LandingPage() {
                   variant="transparent"
                   padding={0}
                   role="img"
-                  aria-label={t("Platform commercial workspace preview")}
+                  aria-label={t("Xirang commercial workspace preview")}
                   xstyle={styles.stageFrame(heroSrc)}
                 />
               </VStack>

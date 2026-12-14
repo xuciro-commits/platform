@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// EIDOS · Platform 能力覆盖率、协议闭环与孤儿代码常态化体检脚本
+// 息壤 · Xirang 能力覆盖率、协议闭环与孤儿代码常态化体检脚本
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, relative, resolve } from "node:path";
@@ -426,7 +426,7 @@ if (asJson) {
   process.exit(0);
 }
 
-console.log(`\nEIDOS · Platform 能力覆盖率与孤儿代码体检报告`);
+console.log(`\n息壤 · Xirang 能力覆盖率与孤儿代码体检报告`);
 console.log(`========================================================================`);
 console.log(`宿主底座版本 (PlatformVersion) : v${hostPlatformVersion}`);
 console.log(`业务包仓库锁 (platform.lock)   : ${pinnedPlatformLock} (${pkgRepo || "未找到本地包仓"})`);

@@ -563,7 +563,7 @@ func loadWebFS(fsys fs.FS) *WebFiles {
 	if index, ok := files.files["/index.html"]; ok {
 		files.index = index
 	} else {
-		files.index = webAsset{body: []byte("<!doctype html><title>Platform</title><p>The workspace is not built."), mediaType: "text/html; charset=utf-8"}
+		files.index = webAsset{body: []byte("<!doctype html><title>Xirang</title><p>The workspace is not built."), mediaType: "text/html; charset=utf-8"}
 		files.index.etag = `"index"`
 	}
 	return files
@@ -607,7 +607,7 @@ func LoadWeb(dir string) *WebFiles {
 	if index, ok := files.files["/index.html"]; ok {
 		files.index = index
 	} else {
-		files.index = webAsset{body: []byte("<!doctype html><title>Platform</title><p>The workspace is not built."), mediaType: "text/html; charset=utf-8"}
+		files.index = webAsset{body: []byte("<!doctype html><title>Xirang</title><p>The workspace is not built."), mediaType: "text/html; charset=utf-8"}
 		files.index.etag = `"index"`
 	}
 	return files

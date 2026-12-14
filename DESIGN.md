@@ -1,5 +1,5 @@
 ---
-name: Platform (EIDOS)
+name: Xirang (息壤)
 description: Calm, high-density, metadata-driven enterprise workspace built on Astryx Neutral tokens.
 colors:
   ink-accent: "#1b1b1b"
@@ -103,13 +103,13 @@ components:
     padding: "16px"
 ---
 
-# Design System: Platform (EIDOS)
+# Design System: Xirang (息壤)
 
 ## Overview
 
 **Creative North Star: "The Quiet Instrument"**
 
-Platform (EIDOS) is an eight-hour-a-day enterprise work instrument, not a showcase. Its visual philosophy distills to three principles from `docs/design.md`: **quiet** (neutral canvas, zero ornament, letting data and a single primary action lead), **dense** (enough rows and fields on one screen without pagination fatigue, held together by alignment and rhythm rather than crowding), and **exact** (every pixel comes from `@astryxdesign/core` and `@astryxdesign/theme-neutral` tokens via StyleX, with zero hardcoded values).
+Xirang (息壤, by Zhuhai Xinger Technology / 珠海形而科技) is an eight-hour-a-day enterprise work instrument, not a showcase. Its visual philosophy distills to three principles from `docs/design.md`: **quiet** (neutral canvas, zero ornament, letting data and a single primary action lead), **dense** (enough rows and fields on one screen without pagination fatigue, held together by alignment and rhythm rather than crowding), and **exact** (every pixel comes from `@astryxdesign/core` and `@astryxdesign/theme-neutral` tokens via StyleX, with zero hardcoded values).
 
 The interface draws from the calm speed of Linear, the tabular clarity of Stripe's dashboard, and the list-plus-record workflow of Frappe CRM. It explicitly rejects gray-boxed legacy ERPs, nested card-in-card admin templates, decorative gradients, and rainbow KPI walls. Only the sign-in screen and future public marketing pages may adopt a showcase register; every workspace screen operates under this system.
 

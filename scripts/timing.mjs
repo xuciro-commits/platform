@@ -80,7 +80,7 @@ async function main(args) {
       const rows = readFileSync(process.env.PLATFORM_TIMING_FILE, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line));
       const total = performance.now() - started;
       const stages = rows.slice(0, -1).sort((a, b) => b.ms - a.ms);
-      process.stderr.write("\n" + color("1", "EIDOS · 耗时排行") + "（包含嵌套与并发阶段，不直接相加）\n");
+      process.stderr.write("\n" + color("1", "息壤 · 耗时排行") + "（包含嵌套与并发阶段，不直接相加）\n");
       const max = stages[0]?.ms || 1;
       for (const row of stages.slice(0, 15)) {
         const bar = "█".repeat(Math.max(1, Math.round(row.ms / max * 24)));
