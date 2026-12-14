@@ -289,7 +289,7 @@ function usePublicResource<T>(
   initial: T | undefined,
 ): PublicLoadState<T> {
   const [state, setState] = useState<PublicLoadState<T>>(() =>
-    initial !== undefined ? { status: "ready", data: initial } : { status: "loading" },
+    initial !== undefined ? { status: "ready", data: initial } : path ? { status: "loading" } : { status: "missing" },
   );
 
   useEffect(() => {
@@ -299,6 +299,8 @@ function usePublicResource<T>(
     }
     if (initial !== undefined) {
       setState({ status: "ready", data: initial });
+    } else {
+      setState({ status: "loading" });
     }
     const controller = new AbortController();
     void fetchPublic<T>(path, lang, controller.signal).then((res) => {

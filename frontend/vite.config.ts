@@ -2,6 +2,7 @@ import stylex from "@stylexjs/unplugin";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv, normalizePath, type Plugin } from "vite";
 import { begin } from "../scripts/timing.mjs";
+import { livePublicAssets } from "../scripts/vite-public.mjs";
 
 function acyclicSource(): Plugin {
   let sourceRoot = "";
@@ -58,7 +59,7 @@ export default defineConfig(({ mode }) => {
     },
   };
   return {
-    plugins: [stylex.vite(), react(), acyclicSource(), ...(started ? [startup] : [])],
+    plugins: [livePublicAssets() as Plugin, stylex.vite(), react(), acyclicSource(), ...(started ? [startup] : [])],
     clearScreen: false,
     cacheDir: `node_modules/.vite/${mode}${portSuffix}`,
     server: {

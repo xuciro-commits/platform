@@ -123,11 +123,11 @@ export function Shell() {
   const navItem = found ? navApp.sections.flatMap(sectionItems).find((entry) => pathOf(navApp, entry) === pathOf(app, item)) : undefined;
   const object = item.object ?? (app.id === "ontology" && item.id === "objects" ? decodeURIComponent(segments[3] ?? "") : "");
   const listPath = app.id === "ontology" && item.id === "objects" ? `/ontology/objects/${encodeURIComponent(object)}` : item.object ? `/${app.id}/${item.id}` : undefined;
-  if (path === "/welcome" || path === "/site" || segments[1] === "site") {
-    const slug = segments[1] === "site" ? decodeURIComponent(segments[2] ?? "") : "";
+  if (path === "/welcome" || path === "/site" || segments[1] === "welcome" || segments[1] === "site") {
+    const slug = segments[1] === "welcome" || segments[1] === "site" ? decodeURIComponent(segments[2] ?? "") : "";
     return (
       <ErrorBoundary resetKey={path}>
-        <Suspense fallback={null}><PublicPortalPage slug={slug} fallbackToLanding={path === "/welcome" || !slug} /></Suspense>
+        <Suspense fallback={null}><PublicPortalPage slug={slug} fallbackToLanding={!slug} /></Suspense>
       </ErrorBoundary>
     );
   }

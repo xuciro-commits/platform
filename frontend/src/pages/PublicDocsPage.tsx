@@ -261,7 +261,7 @@ export function PublicDocsPage({ space = "", slug = "" }: { space?: string; slug
         headingLevel={1}
         title={t("Documentation is not published")}
         description={t("Activate a portal site and public documentation space to browse articles.")}
-        actions={<Button label={t("Back to home")} variant="primary" href="/" />}
+        actions={<Button label={t("Back to home")} variant="primary" href="/welcome" />}
       />
     );
   }
@@ -389,7 +389,7 @@ export function PublicDocsPage({ space = "", slug = "" }: { space?: string; slug
           headingLevel={1}
           title={t("No published articles yet")}
           description={t("Published public articles will appear here automatically.")}
-          actions={<Button label={t("Back to home")} variant="primary" href="/" />}
+          actions={<Button label={t("Back to home")} variant="primary" href="/welcome" />}
         />
       ) : (
         <VStack xstyle={styles.docsGrid}>

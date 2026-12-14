@@ -53,8 +53,8 @@ const styles = stylex.create({
 });
 
 function isNavActive(currentPath: string, href: string): boolean {
-  if (href === "/" || href === "/site/home") {
-    return currentPath === "/" || currentPath === "/welcome" || currentPath === "/site" || currentPath === "/site/home";
+  if (href === "/" || href === "/welcome" || href === "/site/home") {
+    return currentPath === "/" || currentPath === "/welcome" || currentPath === "/site" || currentPath === "/site/home" || currentPath === "/welcome/home";
   }
   return currentPath === href || currentPath.startsWith(href + "/");
 }
@@ -154,7 +154,7 @@ export function PublicShell({
             <LayoutHeader padding={0}>
               <VStack paddingInline={4} paddingBlock={2} xstyle={!docs && styles.cover}>
                 <HStack gap={small ? 2 : 5} vAlign="center" width="100%">
-                  <Link href="/" isStandalone>
+                  <Link href="/welcome" isStandalone>
                     <HStack gap={2} vAlign="center" xstyle={styles.brand}>
                       <Icon icon={CubeIcon} color="inherit" />
                       <Text type="large" color="inherit" weight="bold" maxLines={1}>{site.title}</Text>

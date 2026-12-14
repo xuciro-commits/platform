@@ -62,7 +62,7 @@ export function PublicPortalPage({
             headingLevel={1}
             title={t("This page does not exist")}
             description={t("The address may be mistyped, or the page was moved or removed.")}
-            actions={<Button label={t("Back to home")} variant="primary" href="/" />}
+            actions={<Button label={t("Back to home")} variant="primary" href="/welcome" />}
           />
         </VStack>
       </PublicShell>
