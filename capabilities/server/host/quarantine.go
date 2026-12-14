@@ -14,14 +14,12 @@ func (t *Tenant) quarantine(err error) {
 		t.changed()
 	}
 }
-
 func (t *Tenant) quarantined() bool {
 	if source := t.readOrigin; source != nil {
 		return source.quarantined()
 	}
 	return t.Fault.Load() != nil
 }
-
 func (t *Tenant) guarded(stage string, run func() error) (err error) {
 	defer func() {
 		if failure := recover(); failure != nil {
@@ -33,25 +31,12 @@ func (t *Tenant) guarded(stage string, run func() error) (err error) {
 		t.quarantine(fmt.Errorf("%s: %w", stage, err))
 		return err
 	}
+	t.publishReadImage()
 	return nil
 }
-
 func (t *Tenant) recoverSnapshot(state []byte, seq int64) error {
-	return t.guarded(fmt.Sprintf("restore snapshot %d", seq), func() error {
-		if err := t.snapshots().RestoreUnpublished(&t.Sequence, state); err != nil {
-			return err
-		}
-		t.publishReadImage()
-		return nil
-	})
+	return t.guarded(fmt.Sprintf("restore snapshot %d", seq), func() error { return t.snapshots().RestoreUnpublished(&t.Sequence, state) })
 }
-
 func (t *Tenant) recoverEntries(entries []Entry) error {
-	return t.guarded("replay", func() error {
-		if err := t.ReplayUnpublished(entries, t.replayHooks()); err != nil {
-			return err
-		}
-		t.publishReadImage()
-		return nil
-	})
+	return t.guarded("replay", func() error { return t.ReplayUnpublished(entries, t.replayHooks()) })
 }

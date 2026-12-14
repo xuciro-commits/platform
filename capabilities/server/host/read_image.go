@@ -41,14 +41,10 @@ func (t *Tenant) endLane() {
 		trace.SpanFromContext(t.readContext()).AddEvent("lane.release")
 		t.readScope = nil
 	}()
-	if !t.publishReadImage() {
-		return
-	}
-	if t.change.Flush() {
+	if t.publishReadImage() && t.change.Flush() {
 		wakeWork()
 	}
 }
-
 func (t *Tenant) publishReadImage() bool {
 	if t.readError() != nil || t.quarantined() {
 		return false
