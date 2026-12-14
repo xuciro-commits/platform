@@ -41,8 +41,17 @@ func (t *Tenant) endLane() {
 		trace.SpanFromContext(t.readContext()).AddEvent("lane.release")
 		t.readScope = nil
 	}()
-	if t.readError() != nil || t.quarantined() {
+	if !t.publishReadImage() {
 		return
+	}
+	if t.change.Flush() {
+		wakeWork()
+	}
+}
+
+func (t *Tenant) publishReadImage() bool {
+	if t.readError() != nil || t.quarantined() {
+		return false
 	}
 	operations := t.change.Operations()
 	t.Projection.Lock()
@@ -50,14 +59,14 @@ func (t *Tenant) endLane() {
 	resources := t.Projection.LiveVersion(build.ResourceType)
 	t.Projection.Unlock()
 	if prev := t.readImage.Load(); prev != nil && prev.version == version && prev.operations == operations {
-		return
+		return false
 	}
 	trace.SpanFromContext(t.readContext()).AddEvent("image.publish")
 	state, err := t.forkReadState(context.Background())
 	if err != nil {
 		monitoring.CountReadImage(context.Background(), t.ID, "unpublished")
 		log.Printf("tenant %s: publish read image: %v", t.ID, err)
-		return
+		return false
 	}
 	state.readScope.definitions = releaseowner.NewDefinitionPlanCache(version.Definitions, resources)
 	if previous := t.readImage.Load(); previous != nil && previous.version.Definitions == version.Definitions && previous.resources == resources && maps.Equal(previous.state.disabledOwners, state.disabledOwners) {
@@ -67,9 +76,7 @@ func (t *Tenant) endLane() {
 	if previous := t.readImage.Swap(image); previous != nil {
 		close(previous.next)
 	}
-	if t.change.Flush() {
-		wakeWork()
-	}
+	return true
 }
 
 func readImageState[T any](t *Tenant, state *Tenant, ctx context.Context, read func(*Tenant) (T, *platform.Error), decision bool) (value T, refusal *platform.Error, failure error) {
@@ -142,7 +149,7 @@ func (t *Tenant) forkReadOwners(ctx context.Context, cloneOwners bool) (*Tenant,
 		view.Projection = t.Projection.ForkReadOnly()
 	}
 	view.Projection.Current().Detach()
-	view.tenantPorts, view.Files, view.index = t.tenantPorts, t.files(), t.index
+	view.tenantPorts, view.Files, view.index = view.readOrigin.tenantPorts, view.readOrigin.files(), view.readOrigin.index
 	view.DefinitionEpoch.Store(t.DefinitionEpoch.Load())
 	if t.RuntimePosition != nil {
 		view.SnapshotPosition = t.RuntimePosition()
