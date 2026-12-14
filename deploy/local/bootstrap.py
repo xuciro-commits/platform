@@ -115,7 +115,7 @@ def bootstrap(root=None, check=False):
         'PLATFORM_S3_SECRET_KEY': secrets.token_hex(32), 'PLATFORM_CREDENTIAL_KEY': secrets.token_hex(32),
         'PLATFORM_PERSONAL_TOKEN_KEY': secrets.token_hex(32), 'PG_PORT': '5433', 'IDP_PORT': '8480', 'FILES_PORT': '9000',
     }
-    client = {'id': 'platform-web', 'name': 'Platform', 'enabled': True, 'confidential': False,
+    client = {'id': 'platform-web', 'name': 'Xirang', 'enabled': True, 'confidential': False,
               'redirect_uris': [public_url + '/'], 'post_logout_redirect_uris': [public_url + '/'], 'allowed_origins': [public_url],
               'access_token_alg': 'EdDSA', 'id_token_alg': 'EdDSA', 'auth_code_lifetime': 60, 'access_token_lifetime': 900,
               'scopes': ['openid', 'email', 'profile'], 'default_scopes': ['openid', 'email', 'profile'],

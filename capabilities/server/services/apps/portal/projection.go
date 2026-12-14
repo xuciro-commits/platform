@@ -463,7 +463,7 @@ func Build(tenantID, lang string, rawStore *records.Store) *Compiled {
 		TenantID:        tenantID,
 		SiteID:          activeSite.id,
 		HostDomain:      strVal(activeSite.values, "hostdomain"),
-		Title:           cmp.Or(strLang(activeSite.values, lang, "title", "name"), "Platform"),
+		Title:           cmp.Or(strLang(activeSite.values, lang, "title", "name"), "Xirang"),
 		Tagline:         strLang(activeSite.values, lang, "tagline", "summary"),
 		Announcement:    strLang(activeSite.values, lang, "announcement"),
 		AnnouncementURL: strVal(activeSite.values, "announcementhref", "announcementurl"),

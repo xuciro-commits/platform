@@ -179,8 +179,8 @@ func (a *Accounts) RequestCode(rawEmail, ip string, now time.Time, deliver func(
 	if minutes < 1 {
 		minutes = 1
 	}
-	subject := "Your Platform verification code"
-	text := fmt.Sprintf("Your Platform verification code is %s.\n\nThis code expires in %d minutes and can be used once.", code, minutes)
+	subject := "Your Xirang verification code"
+	text := fmt.Sprintf("Your Xirang verification code is %s.\n\nThis code expires in %d minutes and can be used once.", code, minutes)
 	if deliver != nil {
 		if err := deliver(email, subject, text, msgID); err != nil {
 			return protocol.EmailCodeAnswer{}, 0, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "Verification email could not be sent.")

@@ -39,7 +39,7 @@ source deploy/local/.env && docker compose --env-file deploy/local/.env -f deplo
 ## 注册与邀请
 
 完整部署可显式设置 `PLATFORM_IDENTITY_OPEN_REGISTRATION=true`（Rauthy 注册入口）与 `PLATFORM_SELF_SERVICE=1`（用户自助创建工作区），默认关闭；不修改 bootstrap 生成的私有配置。重启相关服务后生效。
-Rauthy 的验证邮件通过部署环境的 `SMTP_URL`（主机名）、`SMTP_PORT`、`SMTP_USERNAME`、`SMTP_PASSWORD`、`SMTP_FROM` 配置；Platform 邀请使用 `PLATFORM_IDENTITY_SMTP_URL`（如 `smtp://user@mail.example.com:587`）、`PLATFORM_IDENTITY_SMTP_FROM`（裸邮箱）、`PLATFORM_IDENTITY_SMTP_PASSWORD`。邀请链接采用 `PLATFORM_PUBLIC_URL`。不把密码放进 URL 或仓库。仅隔离测试可启用 `SMTP_DANGER_INSECURE=true` 与 `PLATFORM_IDENTITY_SMTP_ALLOW_PRIVATE=1`。
+Rauthy 的验证邮件通过部署环境的 `SMTP_URL`（主机名）、`SMTP_PORT`、`SMTP_USERNAME`、`SMTP_PASSWORD`、`SMTP_FROM` 配置；息壤邀请使用 `PLATFORM_IDENTITY_SMTP_URL`（如 `smtp://user@mail.example.com:587`）、`PLATFORM_IDENTITY_SMTP_FROM`（裸邮箱）、`PLATFORM_IDENTITY_SMTP_PASSWORD`。邀请链接采用 `PLATFORM_PUBLIC_URL`。不把密码放进 URL 或仓库。仅隔离测试可启用 `SMTP_DANGER_INSECURE=true` 与 `PLATFORM_IDENTITY_SMTP_ALLOW_PRIVATE=1`。
 已有工作区从切换器进入 Workspaces，零工作区用户登录后直接进入该页；受邀者用对应已验证邮箱登录并接受。未配置投递通道不代表邮件已送达；管理员可重发邀请或撤回。自助开通当前不含起步包自动安装及失败后的持久化恢复。
 
 ## 身份与入驻

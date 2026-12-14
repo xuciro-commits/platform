@@ -74,6 +74,6 @@ func configureStandalone(deployment *platformserver.Deployment, admin *string) {
 		}
 	}
 	if !deployment.NewKey && deployment.Mint == "" {
-		log.Printf("Platform standalone ready: open http://%s (data: %s)", deployment.Addr, deployment.Data)
+		log.Printf("Xirang standalone ready: open http://%s (data: %s)", deployment.Addr, deployment.Data)
 	}
 }

@@ -99,18 +99,18 @@ def native_listeners(state=None, table=None):
     for kind, port in ports(state):
         child = next((item for item in state.get('children', []) if item['kind'] == kind), {})
         if not _matches(child, table) or table[child['pid']][0] != state['pid']:
-            raise RuntimeError(f'Platform {kind} 不属于当前本地监督进程。')
+            raise RuntimeError(f'Xirang {kind} 不属于当前本地监督进程。')
         listeners = _listeners(port)
         if not listeners:
             waiting = True
         elif len(listeners) != 1 or not _descends(next(iter(listeners)), child['pid'], table):
-            raise RuntimeError(f'端口 {port} 由其他进程占用（PID {sorted(listeners)}），不是当前 Platform {kind}。')
+            raise RuntimeError(f'端口 {port} 由其他进程占用（PID {sorted(listeners)}），不是当前 Xirang {kind}。')
         else:
             bound[kind] = next(iter(listeners))
     for kind, binary, socket in [('worker', 'wasm-worker', 'worker.sock'), ('builder', 'code-builder', 'builder.sock')]:
         child = next((item for item in state.get('children', []) if item['kind'] == kind), {})
         if not _matches(child, table) or table[child['pid']][0] != state['pid']:
-            raise RuntimeError(f'Platform {kind} 不属于当前本地监督进程。')
+            raise RuntimeError(f'Xirang {kind} 不属于当前本地监督进程。')
         result = subprocess.run([str(COMPUTE / binary), '-check', '-socket=' + str(COMPUTE / socket)],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if result.returncode != 0:
@@ -262,7 +262,7 @@ def local():
     if alive(read_state()) and ready() and public_url(read_state()) == config['PLATFORM_PUBLIC_URL'].rstrip('/'):
         write_state({**read_state(), 'mode': 'native'})
         apply_identity()
-        print('本地热更新已运行：Platform ' + config['PLATFORM_PUBLIC_URL'])
+        print('本地热更新已运行：Xirang ' + config['PLATFORM_PUBLIC_URL'])
         return
     air = os.environ.get('AIR') or shutil.which('air')
     if not air or not os.access(air, os.X_OK):
@@ -286,7 +286,7 @@ def local():
             state = read_state()
             if state.get('pid') == supervisor.pid and state.get('status') == 'ready' and ready(state):
                 apply_identity()
-                print('本地热更新已就绪：Platform ' + config['PLATFORM_PUBLIC_URL'])
+                print('本地热更新已就绪：Xirang ' + config['PLATFORM_PUBLIC_URL'])
                 print('Go 自动编译重启，前端 HMR；日志：.build/dev/；切回容器：make docker')
                 return
             if time.monotonic() >= deadline:

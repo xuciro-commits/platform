@@ -34,7 +34,7 @@ fi
 
 cat <<EOF
 
-Platform · lightweight / 轻量持久化
+Xirang · lightweight / 轻量持久化
   Workspace / 工作台: http://$bind:$port
   Data / 数据目录:    $data_dir
   Sign in with the workspace's signed role cards / 使用工作台签名角色卡登录。

@@ -171,7 +171,7 @@ An achromatic neutral palette where pure ink serves as the primary accent and ch
 
 ## Layout
 
-Platform enforces a single site-wide horizontal gutter (`24px` on desktop, `16px` on compact viewports `<= 768px` or touch tablets `<= 1024px`) shared by `PageTitle`, filter bars, table row dividers, and record body sections. Switching pages in the sidebar never shifts the top-left coordinate of the `H1` title.
+Xirang enforces a single site-wide horizontal gutter (`24px` on desktop, `16px` on compact viewports `<= 768px` or touch tablets `<= 1024px`) shared by `PageTitle`, filter bars, table row dividers, and record body sections. Switching pages in the sidebar never shifts the top-left coordinate of the `H1` title.
 
 Every screen conforms to one of three structural skeletons:
 1. **Full-Width List**: `AppShell` rail + collapsible `SideNav` + full-bleed `LayoutHeader` (title + `FilterBar` / `PowerSearch` + layout switcher for Table/Board/Calendar/Gantt) + windowed `Table` or view canvas, with optional right-hand `ListDetail` peek panel on desktop (`Drawer` on compact screens).

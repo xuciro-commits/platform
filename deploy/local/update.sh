@@ -52,7 +52,7 @@ while True:
     except OSError:
         pass
     if time.monotonic() >= deadline:
-        raise SystemExit('Platform or same-origin identity service did not become healthy')
+        raise SystemExit('Xirang or same-origin identity service did not become healthy')
     time.sleep(2)
 if mode == 'docker':
     environment.apply_identity()

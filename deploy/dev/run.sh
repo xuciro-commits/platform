@@ -7,7 +7,7 @@ source deploy/local/.env
 set +a
 port=18495
 if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
-  echo "Platform API port $port is occupied; stop its owning host first." >&2
+  echo "Xirang API port $port is occupied; stop its owning host first." >&2
   exit 1
 fi
 if [[ -n ${PLATFORM_DEV_LIGHT:-} ]]; then
