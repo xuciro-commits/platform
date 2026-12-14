@@ -100,6 +100,7 @@ type built struct {
 	assets       int
 	listing      *protocol.PackageListing
 	descriptor   platform.PackageDescriptor
+	previous     *platform.PackageDescriptor
 }
 
 type resource struct {
@@ -755,7 +756,7 @@ func build(dir string, previous *platform.PackageDescriptor) (built, error) {
 	if err := packagedesc.Validate(descriptor, resolver.WithDependencies); err != nil {
 		return built{}, err
 	}
-	return built{id: id, version: version, title: descriptor.Title, description: descriptor.Description, artifact: artifact, artifactName: artifactName, lock: next, assets: len(assets), listing: listing, descriptor: descriptor}, nil
+	return built{id: id, version: version, title: descriptor.Title, description: descriptor.Description, artifact: artifact, artifactName: artifactName, lock: next, assets: len(assets), listing: listing, descriptor: descriptor, previous: previous}, nil
 }
 
 func snapshot(dir string) (*platform.PackageDescriptor, []byte, error) {

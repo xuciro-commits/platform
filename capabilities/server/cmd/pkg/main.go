@@ -156,11 +156,13 @@ func run(args []string, out io.Writer) error {
 
 func packageKinds(builds []built) (map[string]string, error) {
 	descriptors := make([]platform.PackageDescriptor, 0, len(builds))
+	baselines := make(map[string]*platform.PackageDescriptor, len(builds))
 	for _, b := range builds {
 		descriptors = append(descriptors, b.descriptor)
+		baselines[b.id] = b.previous
 	}
 	kinds := packagedesc.PackageKinds(descriptors)
-	return kinds, packagedesc.CheckKinds(descriptors, kinds)
+	return kinds, packagedesc.CheckGovernance(descriptors, kinds, baselines)
 }
 
 func artifactURL(template string, b built) string {
