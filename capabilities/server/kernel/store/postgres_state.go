@@ -3,6 +3,8 @@ package store
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -284,7 +286,13 @@ func (j *Postgres) compareState(ctx context.Context, tx pgx.Tx, tenant string, p
 			return fmt.Errorf("tenant %s receipt differs: %s/%s", tenant, c.App, c.ID)
 		}
 	}
+	legacyProjected := map[string]bool{}
 	for _, v := range d.Values {
+		if rest, ok := strings.CutPrefix(v.Owner, "app-state:"); ok {
+			if idx := strings.IndexByte(rest, ':'); idx > 0 && legacyProjected[rest[:idx]] {
+				continue
+			}
+		}
 		var saved []byte
 		var queryEqual bool
 		wantQuery := stateValueQueryJSON(v.Image)
@@ -292,10 +300,29 @@ func (j *Postgres) compareState(ctx context.Context, tx pgx.Tx, tenant string, p
 			return err
 		}
 		if !queryEqual || !sameJSON(saved, v.Image) {
+			if v.Owner == "app-state" && matchesLegacyProjectedState(saved, v.Image) {
+				legacyProjected[v.Key] = true
+				continue
+			}
 			return fmt.Errorf("tenant %s owner state differs: %s/%s", tenant, v.Owner, v.Key)
 		}
 	}
 	return j.compareUnique(ctx, tx, tenant, position, d.Unique)
+}
+
+func matchesLegacyProjectedState(saved, expected []byte) bool {
+	if !bytes.Contains(expected, []byte(`"projection"`)) {
+		return false
+	}
+	var hdr struct {
+		Projection int    `json:"projection"`
+		Digest     string `json:"digest"`
+	}
+	if json.Unmarshal(expected, &hdr) != nil || hdr.Projection != 1 || hdr.Digest == "" {
+		return false
+	}
+	sum := sha256.Sum256(saved)
+	return hex.EncodeToString(sum[:]) == hdr.Digest
 }
 
 func sameJSON(a, b []byte) bool {
@@ -506,7 +533,9 @@ func (j *Postgres) writeStateInternal(ctx context.Context, tx stateTx, tenant st
 		if err := queue(`insert into runtime_values (tenant,owner,key,image,query,seq) values ($1,$2,$3,$4,$5::jsonb,$6) on conflict(tenant,owner,key) do update set image=excluded.image,query=excluded.query,seq=excluded.seq`, tenant, v.Owner, v.Key, []byte(v.Image), stateValueQueryJSON(v.Image), position); err != nil {
 			return nil, nil, err
 		}
-		recordValueTip(v.Owner, v.Key, v.Image, false)
+		if !strings.HasPrefix(v.Owner, "app-state:") {
+			recordValueTip(v.Owner, v.Key, v.Image, false)
+		}
 	}
 	if len(d.ValueUpdates) > 0 {
 		if err := flush(); err != nil {

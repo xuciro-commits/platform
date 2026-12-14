@@ -466,3 +466,27 @@ type AcceptedStateDeltaOwner interface {
 	CurrentAcceptedStateDigest() (string, error)
 	AcceptedStateChange(before string) (json.RawMessage, bool, error)
 }
+
+type StateProjectionValue struct {
+	Owner string
+	Key   string
+	Image json.RawMessage
+}
+
+type StateProjectionOwner interface {
+	StorageStateValues() ([]StateProjectionValue, error)
+}
+
+func StateProjectionDigest(raw json.RawMessage) (string, bool) {
+	if !bytes.Contains(raw, []byte(`"projection"`)) {
+		return "", false
+	}
+	var hdr struct {
+		Projection int    `json:"projection"`
+		Digest     string `json:"digest"`
+	}
+	if json.Unmarshal(raw, &hdr) != nil || hdr.Projection != 1 || hdr.Digest == "" {
+		return "", false
+	}
+	return hdr.Digest, true
+}

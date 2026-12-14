@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 
+	"platformserver/kernel/protocol"
 	"platformserver/kernel/records"
 	persistence "platformserver/kernel/store"
 	"platformserver/platform"
@@ -167,6 +168,16 @@ func (s *Sequence) VerifyRuntimeTail(ctx context.Context, j persistence.Journals
 		owner := states(app)
 		if owner == nil {
 			return fmt.Errorf("tenant %s: restored owner %s is absent", s.ID, app)
+		}
+		if wantDigest, ok := protocol.StateProjectionDigest(expected); ok {
+			gotDigest, err := currentOwnerDigest(owner)
+			if err != nil {
+				return err
+			}
+			if gotDigest != wantDigest {
+				return fmt.Errorf("tenant %s: restored owner differs: %s", s.ID, app)
+			}
+			continue
 		}
 		actual, err := owner.AcceptedState()
 		if err != nil {

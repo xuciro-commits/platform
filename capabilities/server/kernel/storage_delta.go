@@ -17,7 +17,7 @@ import (
 )
 
 type UsageApplier func(json.RawMessage, platform.AIUsage) (json.RawMessage, error)
-type StateDeltaResolver func(app string, image json.RawMessage) (func(json.RawMessage) (json.RawMessage, error), bool, error)
+type StateDeltaResolver func(app string, image json.RawMessage) ([]protocol.StateProjectionValue, func(json.RawMessage) (json.RawMessage, error), bool, error)
 
 func StorageDelta(raw []byte, applyUsage UsageApplier, readCandidate func(string, []byte) (protocol.ReleaseCandidate, error), resolveState StateDeltaResolver) (persistence.StateDelta, error) {
 	b := storageDeltaBuilder{applyUsage: applyUsage, readCandidate: readCandidate, resolveState: resolveState, records: map[string]persistence.StateRecord{}, changes: map[string]persistence.StateChange{}, values: map[string]persistence.StateValue{}, unique: map[string]persistence.StateUnique{}}
@@ -272,19 +272,24 @@ func (b *storageDeltaBuilder) plan(plan acceptedformat.ChangePlan) error {
 	}
 	for _, state := range plan.States {
 		if b.resolveState != nil {
-			applyFn, ok, err := b.resolveState(state.App, state.Image)
+			values, applyFn, ok, err := b.resolveState(state.App, state.Image)
 			if err != nil {
 				return err
 			}
 			if ok {
-				if v, hasBase := b.values["app-state/"+state.App]; hasBase {
-					next, applyErr := applyFn(v.Image)
-					if applyErr != nil {
-						return applyErr
+				for _, v := range values {
+					b.value(v.Owner, v.Key, v.Image)
+				}
+				if applyFn != nil {
+					if v, hasBase := b.values["app-state/"+state.App]; hasBase {
+						next, applyErr := applyFn(v.Image)
+						if applyErr != nil {
+							return applyErr
+						}
+						b.values["app-state/"+state.App] = persistence.StateValue{Owner: "app-state", Key: state.App, Image: next}
+					} else {
+						b.valueUpdates = append(b.valueUpdates, persistence.StateValueUpdate{Owner: "app-state", Key: state.App, Apply: applyFn})
 					}
-					b.values["app-state/"+state.App] = persistence.StateValue{Owner: "app-state", Key: state.App, Image: next}
-				} else {
-					b.valueUpdates = append(b.valueUpdates, persistence.StateValueUpdate{Owner: "app-state", Key: state.App, Apply: applyFn})
 				}
 				continue
 			}

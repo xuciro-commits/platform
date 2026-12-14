@@ -51,7 +51,7 @@ func OpenJournal(ctx context.Context, url string) (persistence.StorageBundle, er
 }
 
 func storageDelta(raw []byte) (persistence.StateDelta, error) {
-	return runtimekernel.StorageDelta(raw, aistate.ApplyUsageState, PublicationResolver().ReadCandidate, controlowner.ResolveAcceptedStateDelta)
+	return runtimekernel.StorageDelta(raw, aistate.ApplyUsageState, PublicationResolver().ReadCandidate, controlowner.ResolveAcceptedStateProjection)
 }
 
 func OpenFileJournal(dir string) (persistence.StorageBundle, error) {

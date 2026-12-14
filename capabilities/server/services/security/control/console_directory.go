@@ -1212,6 +1212,216 @@ func applyConsoleStateDeltaBytes(prior json.RawMessage, delta consoleStateDelta)
 	return canonical, nil
 }
 
+const (
+	consoleProjectionMemberOwner  = "app-state:platform:member"
+	consoleProjectionSubjectOwner = "app-state:platform:subject"
+	consoleProjectionProfileOwner = "app-state:platform:profile"
+)
+
+type consoleProjectionHeader struct {
+	Access     *consoleNonDirectoryState `json:"access,omitempty"`
+	Digest     string                    `json:"digest"`
+	Projection int                       `json:"projection"`
+}
+
+func canonicalJSONValue(v any) (json.RawMessage, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	return runtimeprotocol.AppendCanonicalJSON(make([]byte, 0, len(raw)), raw)
+}
+
+func nonDirectoryFromConsoleState(s consoleState) *consoleNonDirectoryState {
+	ac := &consoleNonDirectoryState{
+		Credentials: s.Credentials, Projects: s.Projects,
+		Packages: s.Packages, PackageSources: s.PackageSources, PackageLibraries: s.PackageLibraries, FlowClosures: s.FlowClosures,
+		Markings: s.Markings, Roles: s.Roles, Policies: s.Policies, Teams: s.Teams,
+	}
+	if len(s.Tokens) > 0 {
+		ac.Tokens = s.Tokens
+	}
+	if len(s.InviteLinks) > 0 {
+		ac.InviteLinks = s.InviteLinks
+	}
+	if len(s.AccessRequests) > 0 {
+		ac.AccessRequests = s.AccessRequests
+	}
+	return ac
+}
+
+func (d *Console) nonDirectoryStateLocked() *consoleNonDirectoryState {
+	policies, packages := d.ConsolePolicies.SnapshotState(), d.ConsolePackages.SnapshotState()
+	ac := &consoleNonDirectoryState{
+		Credentials: d.Credentials.SnapshotState(), Projects: policies.Projects,
+		Packages: packages.Packages, PackageSources: packages.Sources, PackageLibraries: packages.Libraries, FlowClosures: packages.FlowClosures,
+		Markings: policies.Markings, Roles: policies.Roles, Policies: policies.Policies, Teams: policies.Teams,
+	}
+	if len(d.tokens) > 0 {
+		ac.Tokens = cloneTokensMap(d.tokens)
+	}
+	if len(d.inviteLinks) > 0 {
+		ac.InviteLinks = cloneInviteLinksMap(d.inviteLinks)
+	}
+	if len(d.accessRequests) > 0 {
+		ac.AccessRequests = cloneAccessRequestsMap(d.accessRequests)
+	}
+	return ac
+}
+
+func (d *Console) StorageStateValues() ([]runtimeprotocol.StateProjectionValue, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	digest, err := d.computeAcceptedDigestLocked()
+	if err != nil {
+		return nil, err
+	}
+	headerRaw, err := canonicalJSONValue(consoleProjectionHeader{
+		Access:     d.nonDirectoryStateLocked(),
+		Digest:     digest,
+		Projection: 1,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]runtimeprotocol.StateProjectionValue, 0, 1+d.members.Len()+d.subjects.Len()+d.profiles.Len())
+	out = append(out, runtimeprotocol.StateProjectionValue{Owner: "app-state", Key: PlatformApp, Image: headerRaw})
+	for id, m := range d.members.All() {
+		raw, err := canonicalJSONValue(m)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, runtimeprotocol.StateProjectionValue{Owner: consoleProjectionMemberOwner, Key: id, Image: raw})
+	}
+	for s, id := range d.subjects.All() {
+		raw, err := canonicalJSONValue(id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, runtimeprotocol.StateProjectionValue{Owner: consoleProjectionSubjectOwner, Key: s, Image: raw})
+	}
+	for id, p := range d.profiles.All() {
+		raw, err := canonicalJSONValue(p)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, runtimeprotocol.StateProjectionValue{Owner: consoleProjectionProfileOwner, Key: id, Image: raw})
+	}
+	return out, nil
+}
+
+func parseProjectionHeader(raw json.RawMessage) (consoleProjectionHeader, bool) {
+	if !bytes.Contains(raw, []byte(`"projection"`)) {
+		return consoleProjectionHeader{}, false
+	}
+	var hdr consoleProjectionHeader
+	if json.Unmarshal(raw, &hdr) != nil || hdr.Projection != 1 || hdr.Digest == "" {
+		return consoleProjectionHeader{}, false
+	}
+	return hdr, true
+}
+
+func applyConsoleProjectionHeader(prior json.RawMessage, delta consoleStateDelta) (json.RawMessage, error) {
+	hdr, ok := parseProjectionHeader(prior)
+	if !ok {
+		return applyConsoleStateDeltaBytes(prior, delta)
+	}
+	if hdr.Digest != delta.Before {
+		return nil, errInvalidConsoleState("accepted console delta predecessor differs")
+	}
+	hdr.Digest = delta.After
+	if delta.Access != nil {
+		hdr.Access = delta.Access
+	}
+	if hdr.Access == nil {
+		hdr.Access = &consoleNonDirectoryState{}
+	}
+	return canonicalJSONValue(hdr)
+}
+
+func ResolveAcceptedStateProjection(app string, image json.RawMessage) ([]runtimeprotocol.StateProjectionValue, func(json.RawMessage) (json.RawMessage, error), bool, error) {
+	if app != PlatformApp {
+		return nil, nil, false, nil
+	}
+	delta, isDelta, err := parseConsoleStateDelta(image)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	if isDelta {
+		values := make([]runtimeprotocol.StateProjectionValue, 0, len(delta.Members)+len(delta.RemovedSubjects)+len(delta.Subjects)+len(delta.Profiles))
+		for id, m := range delta.Members {
+			raw, err := canonicalJSONValue(m)
+			if err != nil {
+				return nil, nil, false, err
+			}
+			values = append(values, runtimeprotocol.StateProjectionValue{Owner: consoleProjectionMemberOwner, Key: id, Image: raw})
+		}
+		for _, s := range delta.RemovedSubjects {
+			values = append(values, runtimeprotocol.StateProjectionValue{Owner: consoleProjectionSubjectOwner, Key: s, Image: json.RawMessage("null")})
+		}
+		for s, id := range delta.Subjects {
+			raw, err := canonicalJSONValue(id)
+			if err != nil {
+				return nil, nil, false, err
+			}
+			values = append(values, runtimeprotocol.StateProjectionValue{Owner: consoleProjectionSubjectOwner, Key: s, Image: raw})
+		}
+		for id, p := range delta.Profiles {
+			raw, err := canonicalJSONValue(p)
+			if err != nil {
+				return nil, nil, false, err
+			}
+			values = append(values, runtimeprotocol.StateProjectionValue{Owner: consoleProjectionProfileOwner, Key: id, Image: raw})
+		}
+		return values, func(prior json.RawMessage) (json.RawMessage, error) {
+			return applyConsoleProjectionHeader(prior, delta)
+		}, true, nil
+	}
+	var state consoleState
+	if err := json.Unmarshal(image, &state); err != nil {
+		return nil, nil, false, err
+	}
+	if state.Members == nil || state.Subjects == nil {
+		return nil, nil, false, nil
+	}
+	digest, err := runtimeprotocol.CanonicalDigest(image)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	headerRaw, err := canonicalJSONValue(consoleProjectionHeader{
+		Access:     nonDirectoryFromConsoleState(state),
+		Digest:     digest,
+		Projection: 1,
+	})
+	if err != nil {
+		return nil, nil, false, err
+	}
+	values := make([]runtimeprotocol.StateProjectionValue, 0, 1+len(state.Members)+len(state.Subjects)+len(state.Profiles))
+	values = append(values, runtimeprotocol.StateProjectionValue{Owner: "app-state", Key: PlatformApp, Image: headerRaw})
+	for id, m := range state.Members {
+		raw, err := canonicalJSONValue(m)
+		if err != nil {
+			return nil, nil, false, err
+		}
+		values = append(values, runtimeprotocol.StateProjectionValue{Owner: consoleProjectionMemberOwner, Key: id, Image: raw})
+	}
+	for s, id := range state.Subjects {
+		raw, err := canonicalJSONValue(id)
+		if err != nil {
+			return nil, nil, false, err
+		}
+		values = append(values, runtimeprotocol.StateProjectionValue{Owner: consoleProjectionSubjectOwner, Key: s, Image: raw})
+	}
+	for id, p := range state.Profiles {
+		raw, err := canonicalJSONValue(p)
+		if err != nil {
+			return nil, nil, false, err
+		}
+		values = append(values, runtimeprotocol.StateProjectionValue{Owner: consoleProjectionProfileOwner, Key: id, Image: raw})
+	}
+	return values, nil, true, nil
+}
+
 func ResolveAcceptedStateDelta(app string, image json.RawMessage) (func(json.RawMessage) (json.RawMessage, error), bool, error) {
 	if app != PlatformApp {
 		return nil, false, nil

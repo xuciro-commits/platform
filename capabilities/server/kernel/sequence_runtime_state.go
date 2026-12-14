@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"google.golang.org/protobuf/proto"
+	"platformserver/kernel/protocol"
 	"platformserver/kernel/records"
 	persistence "platformserver/kernel/store"
 	"platformserver/platform"
@@ -148,6 +149,17 @@ func (s *Sequence) RuntimeStateDelta(o RuntimeOwners) (persistence.StateDelta, e
 	}
 	for _, a := range o.Apps {
 		if owner := o.States(a.Manifest().ID); owner != nil {
+			switch proj := owner.(type) {
+			case protocol.StateProjectionOwner:
+				values, err := proj.StorageStateValues()
+				if err != nil {
+					return persistence.StateDelta{}, err
+				}
+				for _, v := range values {
+					d.Values = append(d.Values, persistence.StateValue{Owner: v.Owner, Key: v.Key, Image: v.Image})
+				}
+				continue
+			}
 			raw, err := owner.AcceptedState()
 			if err != nil {
 				return persistence.StateDelta{}, err

@@ -277,3 +277,97 @@ func TestPostgresMemberAdd5000Latency(t *testing.T) {
 		t.Fatalf("member.add at 5000 members missed P2 target: P50=%.2fms (want <=60ms), throughput=%.2f ops/s (want >=50 ops/s)", p50, rps)
 	}
 }
+
+func TestPostgresMemberAddScales1kTo10k(t *testing.T) {
+	dbURL := os.Getenv("PLATFORM_BENCH_DATABASE")
+	if dbURL == "" {
+		t.Skip("requires PLATFORM_BENCH_DATABASE")
+	}
+	ctx := t.Context()
+	journal, err := OpenJournal(ctx, dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer journal.Close()
+
+	measure := func(size int) (p50ms float64, allocs float64, headerBytes int) {
+		tenantID := fmt.Sprintf("member-scale-%d-%d", size, time.Now().UnixNano())
+		seats, tokens := memberBenchSeats(size)
+		live := newInvariantTenantSetup(t, tenantID, nil, seats...)
+		if _, err := journal.Entries(ctx, live.ID, 0); err != nil {
+			t.Fatal(err)
+		}
+		if err := live.MigrateRuntimeState(ctx, journal.Journals, nil, live.runtimeOwners()); err != nil {
+			t.Fatal(err)
+		}
+		live.AttachJournal(context.Background(), journal.Journals)
+		handler := NewHost(Tokens(tokens), live.Tenant).Handler()
+
+		submit := func(i int) time.Duration {
+			body, _ := json.Marshal(map[string]any{
+				"tenantId":         tenantID,
+				"principalId":      "loadadmin",
+				"authority":        controlowner.PlatformApp,
+				"target":           map[string]any{"type": controlowner.MemberType, "id": fmt.Sprintf("scale%d", i)},
+				"schema":           map[string]any{"name": controlowner.SchemaAdd, "version": 1},
+				"expectedRevision": 0,
+				"idempotencyKey":   fmt.Sprintf("scale-add-%d-%d", size, i),
+				"payload":          platform.Raw(map[string]any{"subject": fmt.Sprintf("user:scale%d-%d@example.test", size, i)}),
+			})
+			started := time.Now()
+			req := httptest.NewRequest(http.MethodPost, "/v1/submissions", bytes.NewReader(body))
+			req.Header.Set("Authorization", "Bearer loadadmin")
+			req.Header.Set(TenantHeader, tenantID)
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			elapsed := time.Since(started)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("size=%d #%d status=%d body=%s", size, i, rec.Code, rec.Body.String())
+			}
+			var ans SubmissionAnswer
+			if err := json.Unmarshal(rec.Body.Bytes(), &ans); err != nil || ans.Record == nil || ans.Error != nil {
+				t.Fatalf("size=%d #%d failed: err=%v body=%s", size, i, err, rec.Body.String())
+			}
+			return elapsed
+		}
+
+		next := 0
+		for range 5 {
+			submit(next)
+			next++
+		}
+		const n = 20
+		durs := make([]float64, 0, n)
+		var totalAllocs float64
+		for range n {
+			var d time.Duration
+			a := testing.AllocsPerRun(1, func() {
+				idx := next
+				next++
+				d = submit(idx)
+			})
+			totalAllocs += a
+			durs = append(durs, float64(d.Microseconds())/1000.0)
+		}
+		slices.Sort(durs)
+		rawHeader, err := journal.StateValue(ctx, live.ID, "app-state", controlowner.PlatformApp, -1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return durs[len(durs)/2], totalAllocs / float64(n), len(rawHeader)
+	}
+
+	p50_1k, allocs_1k, hdr1k := measure(1000)
+	p50_10k, allocs_10k, hdr10k := measure(10000)
+	timeRatio := p50_10k / p50_1k
+	allocRatio := allocs_10k / allocs_1k
+	t.Logf("PG member.add 1k: P50=%.2fms allocs=%.0f header=%dB | 10k: P50=%.2fms allocs=%.0f header=%dB | ratios: time=%.2fx allocs=%.2fx",
+		p50_1k, allocs_1k, hdr1k, p50_10k, allocs_10k, hdr10k, timeRatio, allocRatio)
+	if hdr10k > 4096 {
+		t.Fatalf("projected header grew to %dB at 10k members (want <= 4096B)", hdr10k)
+	}
+	if timeRatio > 1.5 || allocRatio > 1.5 {
+		t.Fatalf("PG member.add 10k/1k scaling exceeded 1.5x: time=%.2fx allocs=%.2fx", timeRatio, allocRatio)
+	}
+}
