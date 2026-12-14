@@ -24,8 +24,8 @@ import (
 
 func TestInvariantK57DelegationAutoloop(t *testing.T) {
 	agentowner.UseTokenKey([]byte("invariant-delegation-signing-key"))
-	if persistence.FormatEpoch != 1 {
-		t.Fatalf("storage format epoch changed: got %d want 1", persistence.FormatEpoch)
+	if persistence.FormatEpoch < persistence.FrozenEpoch {
+		t.Fatalf("storage format epoch %d below frozen floor %d", persistence.FormatEpoch, persistence.FrozenEpoch)
 	}
 	seats := []runtimeprotocol.Seat{
 		{Subjects: []string{"admin"}, Member: platform.Member{ID: "admin", Roles: map[string]string{"platform": "admin", runtimeprotocol.AgentApp: runtimeprotocol.AgentAdmin}}},

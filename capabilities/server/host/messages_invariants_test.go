@@ -91,8 +91,8 @@ func submitWorkAs(t *testing.T, live *invariantTenant, who, schema, typ, id stri
 }
 
 func TestInvariantK66ChannelVisibilityAndArchiveReadOnly(t *testing.T) {
-	if persistence.FormatEpoch != 1 {
-		t.Fatalf("format epoch changed: %d", persistence.FormatEpoch)
+	if persistence.FormatEpoch < persistence.FrozenEpoch {
+		t.Fatalf("format epoch %d below frozen floor %d", persistence.FormatEpoch, persistence.FrozenEpoch)
 	}
 	live, handler := newMessagesTestTenant(t, "invariant-k66-channels")
 

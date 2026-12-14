@@ -162,7 +162,12 @@
 | Submission | 提交 | 请求一次权威写入的协议消息 | architecture |
 | Decision | 决定 | 服务对一次提交算出的待提交结果（编辑、意图或拒绝），带基准位置 | architecture |
 | Accepted result | 接受结果 | 权威写入的唯一形式 | architecture |
-| Format epoch | 格式纪元 | 宿主保证逐字节可读的存储格式代际；纪元之前的格式不读取 | architecture |
+| Format epoch | 格式纪元 | 宿主当前写入的存储格式代际；自 `FrozenEpoch = 1` 起的旧纪元经注册迁移按步升级读入 | architecture |
+| Float | 浮点数 | IEEE-754 近似数值类型，仅用于传感器测量与科学近似计算，不用于精确十进制业务与账本 | domain |
+| Authority domain | 权威域 | 共享原子一致提交边界的一组对象与账本；跨包关联读取不等于跨权威域同步写依赖 | architecture |
+| Package migration | 业务迁移 | 产品包升级声明的字段转换、状态映射与在途任务处置，经审阅作为接受结果落盘 | domain |
+| Custom view | 专业视图 | 产品包交付的沙箱隔离工业交互视图，经统一界面运行时读取授权数据与提交动作 | frontend |
+| Analytical projection | 分析投影 | 由接受结果单向派生的强类型 SQL 或列式只读存储，保留血缘、精确数值与标记裁剪 | architecture |
 | Self-hosting | 自举 | 行业应用与内置应用都只用平台自己的工具构建，并经市场安装 | intent |
 | System product | 系统产品包 | 随宿主预装、交付内置应用的产品 | plan |
 | Lane | 车道 | 每个租户唯一的提交序列锁，可取消、按到达排队 | architecture |

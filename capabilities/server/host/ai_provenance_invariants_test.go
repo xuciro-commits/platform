@@ -26,8 +26,8 @@ func TestInvariantK54AIProvenanceSourceSlot(t *testing.T) {
 	live := newInvariantTenantWithApps(t, "invariant-k54-prov", apps("invariant-k54-prov"), seats...)
 	_, handler := observationHost(live.Tenant)
 
-	if persistence.FormatEpoch != 1 {
-		t.Fatalf("storage format epoch changed: got %d want 1", persistence.FormatEpoch)
+	if persistence.FormatEpoch < persistence.FrozenEpoch {
+		t.Fatalf("storage format epoch %d below frozen floor %d", persistence.FormatEpoch, persistence.FrozenEpoch)
 	}
 
 	const typ = "invariantproject.ticket"

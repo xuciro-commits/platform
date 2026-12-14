@@ -381,8 +381,8 @@ func TestPostgresListPushdown10kDateSortWithRowACL(t *testing.T) {
 	if dbURL == "" {
 		t.Skip("requires PLATFORM_BENCH_DATABASE")
 	}
-	if persistence.FormatEpoch != 1 {
-		t.Fatalf("format epoch changed: got %d, want 1", persistence.FormatEpoch)
+	if persistence.FormatEpoch < persistence.FrozenEpoch {
+		t.Fatalf("format epoch %d below frozen floor %d", persistence.FormatEpoch, persistence.FrozenEpoch)
 	}
 	ctx := t.Context()
 	tenantID := fmt.Sprintf("pushdown10k-%d", time.Now().UnixNano())

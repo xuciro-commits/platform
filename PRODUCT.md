@@ -8,47 +8,46 @@ web
 
 ## Users
 
-- **Enterprise business operators and team managers** across SMEs and mid-to-large manufacturing and service organizations who work in the workspace daily (up to eight hours a day) managing records across CRM, customer support, HR, master data, and operations.
-- **Tenant administrators and application builders** who model object types, lifecycles, workflows, roles, and install or upgrade declarative industry packages for their workspace.
+- **Enterprise business operators, industrial engineers, and team managers** across SMEs and mid-to-large manufacturing and service organizations who work in the workspace daily managing operations across ERP, MES, WMS, CRM, finance, support, and master data.
+- **Independent package developers, system integrators, and tenant builders** who model domain types, lifecycles, WASM/service capabilities, governed data migrations, and specialized industrial views as versioned packages without modifying Platform core code.
 
 ## Product Purpose
 
-Platform (also referred to as **EIDOS**) is a single metadata-driven enterprise application platform. It eliminates per-entity bespoke frontend pages by generating lists, boards, calendars, Gantt timelines, record views, dashboards, and forms directly from host-declared types and action contracts. Success means business teams can adopt and adapt industry applications rapidly with full governance, while builders modify shared views or contracts once so every object type benefits automatically.
+Platform (also referred to as **EIDOS**) is an evolutionary, metadata-driven enterprise runtime environment guided by **"converged kernel, stable boundaries, open periphery"**. It provides a minimal, unbypassable authority kernel for facts, consistency, exact numeric semantics, permissions, and auditability, while opening expression (declarative pages + sandboxed custom industrial views), computation (Expr rules + WASM/connectors/managed services), and data consumption (transactional + governed analytical SQL/columnar projections).
 
 ## Positioning
 
-- **Schema-driven single frontend**: One unified web client (`frontend/`) renders all built-in and installed applications directly from host type descriptors (`/v1/entities`) and action catalogs (`/v1/actions`) without per-type UI code.
-- **Governed mutations by construction**: Every write passes through typed, rule-checked actions (`POST /v1/submissions`) with idempotency keys, field- and row-level RBAC, multi-level approvals (including org-unit manager resolution), and an immutable audit trail.
-- **Immutable declarative packages**: Industry capabilities ship as declarative JSON packages (zero server-side package code execution) with SHA-256 verification, optional demo seed data and one-click demo clearing, and safe upgrade/retire lifecycles that retain business records and history.
+- **Unified UI runtime with open professional views**: One web runtime (`frontend/`) auto-generates standard lists, boards, calendars, Gantt timelines, 2D spatial plans, dashboards, and forms from host contracts using Astryx by default, while allowing packages to mount sandboxed custom views (e.g., AGV maps, routing editors, APS canvases) over the same governed read/action/stream APIs.
+- **Exact numeric & governed mutations by construction**: Every write (including package data migrations) passes through typed actions (`POST /v1/submissions`) with exact numeric semantics (`integer`, `decimal`, `float`, `money`, `quantity`), field/row RBAC and markings, approvals, and deterministic fact replay across versioned format epochs.
+- **Evolvable declarative & extensible packages**: Industry products ship as SHA-256 verified versioned packages (`platform-packages` and third-party ecosystems) with explicit authority boundaries, governed schema/state/in-flight business migrations, and clean separation between platform capabilities and commercial product lines.
 
 ## Operating Context
 
-- Desktop-first web workspace (`frontend/`, React + TypeScript + Vite) with responsive support for narrow viewports and bilingual English / Simplified Chinese (`zh-CN`) switching stored per member profile.
-- Live incremental updates via a single tenant SSE stream (`/v1/changes`) with scoped cache invalidation and background-tab catch-up.
-- Multi-tenant host supporting local fixture development (`make frontend-host`, `http://localhost:8496`) and full identity-integrated local deployment (`make local`, `http://localhost:8495`), alongside Playwright E2E trunk suites (`frontend/e2e/`).
+- Desktop-first web workspace (`frontend/`, React + TypeScript + Vite) with narrow-viewport responsiveness and bilingual English / Simplified Chinese (`zh-CN`) per member profile.
+- Live incremental updates via `/v1/changes` SSE and out-of-lane authorized telemetry streams (`/v1/observations/stream`).
+- Single Go binary + PostgreSQL deployment supporting SaaS and on-premise hosting, local fixture dev (`make frontend-host` + `:8496`), full local stack (`make local` on `:8495`), and Playwright PostgreSQL trunk verification.
 
 ## Capabilities and Constraints
 
-- **Confirmed capabilities**: Generic list/table (with filtering, sorting, grouping, saved views, batch actions, inline cell editing, CSV/Excel import and CSV export), Kanban board, calendar, Gantt chart with dependency lines, tree table, slide-over record peek drawer, full record detail with activity/links/files/comments, application dashboards, package marketplace/review/installation wizard, and one-click package demo data clearing.
-- **Technical constraints**: All network reads and writes go exclusively through `frontend/src/host/`; UI components come strictly from `@astryxdesign/core` using the `@astryxdesign/theme-neutral` theme and StyleX tokens (no raw `<div>`/`<span>`, `className`, inline styles, or hardcoded hex/px values); every visible string in source is English wrapped in `t()` with Simplified Chinese entries in `frontend/src/i18n.ts` / `frontend/src/i18n-values.json`; static and build gates are enforced via `make check-frontend`.
-- **Undecided product facts**: Commercial pricing, licensing tiers, and public marketing website strategy are not yet decided.
+- **Confirmed capabilities**: Generic list/table, Kanban, calendar, Gantt, tree table, 2D spatial `PlanView`, record peek & detail, dashboards, omnichannel messaging & AI copilot/delegation (`/mcp`, `ask` questions, batch solver proposals), A4 managed PDF rendering (`document.render/1`), public portal & knowledge base, and marketplace lifecycle management.
+- **Technical constraints**: All network reads and writes go exclusively through `frontend/src/host/`; built-in UI surfaces use `@astryxdesign/core` (`@astryxdesign/theme-neutral` and StyleX tokens); governed custom views run inside isolated view sandboxes bound to `src/host/` contracts; all visible built-in strings use `t()` with `zh-CN` translations; static gates run via `make check` and `make check-frontend`.
+- **Undecided product facts**: Commercial pricing tiers and flagship paying industrial customer selection remain owner decisions.
 
 ## Brand Commitments
 
 - **Official names**: **Platform** and **EIDOS**.
-- **Bilingual voice**: Clear, concise, direct operational copy in both English and Simplified Chinese without mixing languages in the same locale or exposing raw internal IDs, keys, or UUIDs as headings.
-- **Binding system constraints**: UI components are restricted to Astryx (`@astryxdesign/core`), theme to `@astryxdesign/theme-neutral`, and icons to Heroicons outline (`@heroicons/react`), per `docs/frontend.md` and `docs/design.md`.
+- **Bilingual voice**: Clear, concise, direct operational copy in English and Simplified Chinese without mixing locales or exposing raw internal IDs/UUIDs as headings.
+- **Default design system**: Built-in workspace views use Astryx (`@astryxdesign/core`), `@astryxdesign/theme-neutral`, and Heroicons outline (`@heroicons/react`), per `docs/frontend.md` and `docs/design.md`.
 
 ## Evidence on Hand
 
-- **Official package catalog** (`xuciro-commits/platform-packages`): `crm` (`0.2.1`), `helpdesk` (`0.1.1`), `hr-core` (`0.1.0`), `party` (`0.1.0`), and `uom` (`0.1.0`), with out-of-the-box demo seed data (`seed.yaml`) and verified `try.yaml` scenarios.
-- **Local demo environments**: Fixture host (`make frontend-host` + `frontend` dev server on `http://localhost:8496`) and full local stack (`make local` on `http://localhost:8495`).
-- **Absences (do not fabricate)**: No external customer testimonials, named production customer logos, third-party benchmarks, or published pricing exist yet; future work must not invent them.
+- **Official package catalog** (`xuciro-commits/platform-packages`, 24 packages on `v0.6.0` baseline): 14 applications (`crm`, `sales`, `purchasing`, `inventory`, `quality`, `manufacturing`, `accounting`, `hr-core`, `assets`, `projects`, `helpdesk`, `erp-settings`, `portal`, `phone`), 6 capability contracts (`stock-contract`, `gl-contract`, `plan-contract`, `lead-contract`, `messaging-contract`, `call`), and 4 master-data packages (`geo`, `party`, `uom`, `item-master`).
+- **Absences (do not fabricate)**: No external paying customer testimonials, production customer logos, or published pricing exist yet; never invent them.
 
 ## Product Principles
 
-1. **Generate from types, never hand-craft per entity**: Improve shared views, fields, and contracts so every object type and installed package inherits the capability automatically.
-2. **Operate with calm precision**: Treat the workspace as an eight-hour daily work tool where data, alignment, and one clear primary action come first.
-3. **Governance without friction**: Enforce roles, rules, approvals, and audit trails at the platform boundary while surfacing clear, actionable reasons in place when an action is refused.
-4. **Safe, reversible package adoption**: Let teams explore installed packages immediately with fictional demo data and clear it in one click without risking real settings, reference data, or user-created records.
-5. **Bilingual and verifiable by default**: Ship every interface in complete English and Simplified Chinese, backed by automated static checks and Playwright trunk verification.
+1. **Unify laws, open implementations**: Freeze business semantics, exact numerics, authority submission, and governance while keeping storage projections, compute engines, and specialized views evolvable.
+2. **Operate with calm precision**: Treat the workspace as an eight-hour daily operational tool where exact numbers, alignment, and one clear primary action come first.
+3. **Governance without friction**: Enforce roles, markings, approvals, and audit trails at the single kernel boundary with clear, actionable refusal reasons.
+4. **Evolvable package lifecycle**: Support both zero-risk demo exploration and governed Day-2 business schema/workflow migrations without stranding customer data.
+5. **Bilingual and verifiable by default**: Ship complete English and Simplified Chinese interfaces backed by deterministic invariants and PostgreSQL trunk verification.

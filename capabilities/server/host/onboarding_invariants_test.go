@@ -553,8 +553,8 @@ func TestInvariantOnboardingCreateWorkspaceIdempotentChain(t *testing.T) {
 }
 
 func TestInvariantOnboardingInviteByEmailAndLinkRevokeExpiry(t *testing.T) {
-	if persistence.FormatEpoch != 1 {
-		t.Fatalf("format epoch changed: got %d want 1", persistence.FormatEpoch)
+	if persistence.FormatEpoch < persistence.FrozenEpoch {
+		t.Fatalf("format epoch %d below frozen floor %d", persistence.FormatEpoch, persistence.FrozenEpoch)
 	}
 	now := invariantClock
 	workDir := t.TempDir()
