@@ -57,6 +57,14 @@ func HistoryDigest(entries []Entry) (string, error) {
 	return protocol.CanonicalDigest(items)
 }
 
+func isHexSHA256(s string) bool {
+	if len(s) != sha256.Size*2 {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
+}
+
 func validWorkspaceArtifactKey(tenant, key string) bool {
 	prefix := "packages/" + tenant + "/"
 	return strings.HasPrefix(key, prefix) && len(key) > len(prefix) && !strings.Contains(key, "..") && !strings.Contains(key, "\\")
@@ -189,14 +197,14 @@ func DecodeWorkspaceArchive(raw []byte, identify Identify) (protocol.WorkspaceAr
 	if manifest.Format != WorkspaceArchiveFormat {
 		return empty, nil, nil, fmt.Errorf("workspace archive manifest format %q differs from %s", manifest.Format, WorkspaceArchiveFormat)
 	}
-	if manifest.Epoch != FormatEpoch {
-		return empty, nil, nil, fmt.Errorf("workspace archive format epoch %d differs from %d", manifest.Epoch, FormatEpoch)
+	if manifest.Epoch < FrozenEpoch || manifest.Epoch > FormatEpoch {
+		return empty, nil, nil, fmt.Errorf("workspace archive format epoch %d is outside the epochs %d..%d this host reads", manifest.Epoch, FrozenEpoch, FormatEpoch)
 	}
 	if !manifest.CredentialsExcluded {
 		return empty, nil, nil, fmt.Errorf("workspace archive must exclude credentials")
 	}
-	if manifest.RecordsDigest == "" || manifest.HistoryDigest == "" || manifest.BalancesDigest == "" {
-		return empty, nil, nil, fmt.Errorf("workspace archive manifest lacks records, history or balances digest")
+	if !isHexSHA256(manifest.RecordsDigest) || !isHexSHA256(manifest.HistoryDigest) || !isHexSHA256(manifest.BalancesDigest) {
+		return empty, nil, nil, fmt.Errorf("workspace archive manifest lacks valid records, history or balances sha256 digest")
 	}
 	if manifest.EntryCount != len(env.Entries) {
 		return empty, nil, nil, fmt.Errorf("workspace archive entry count %d differs from manifest %d", len(env.Entries), manifest.EntryCount)
@@ -225,6 +233,13 @@ func DecodeWorkspaceArchive(raw []byte, identify Identify) (protocol.WorkspaceAr
 	}
 	normalized := make([]Entry, len(env.Entries))
 	for i, e := range env.Entries {
+		if e.Epoch < FormatEpoch {
+			upgraded, upErr := Upgrade(e)
+			if upErr != nil {
+				return empty, nil, nil, fmt.Errorf("entry %d: %w", i+1, upErr)
+			}
+			e = upgraded
+		}
 		e.At = e.At.UTC()
 		normalized[i] = e
 	}
@@ -298,20 +313,22 @@ func RunWorkspaceImport(ctx context.Context, raw []byte, identify Identify, forb
 	if err != nil {
 		return protocol.ImportWorkspaceAnswer{}, err
 	}
-	if !strings.EqualFold(gotRec, manifest.RecordsDigest) {
-		return protocol.ImportWorkspaceAnswer{}, fmt.Errorf("workspace archive records digest mismatch")
-	}
-	if !strings.EqualFold(gotHist, manifest.HistoryDigest) {
-		return protocol.ImportWorkspaceAnswer{}, fmt.Errorf("workspace archive history digest mismatch")
-	}
-	if !strings.EqualFold(gotBal, manifest.BalancesDigest) {
-		return protocol.ImportWorkspaceAnswer{}, fmt.Errorf("workspace archive balances digest mismatch")
+	if manifest.Epoch == FormatEpoch {
+		if !strings.EqualFold(gotRec, manifest.RecordsDigest) {
+			return protocol.ImportWorkspaceAnswer{}, fmt.Errorf("workspace archive records digest mismatch")
+		}
+		if !strings.EqualFold(gotHist, manifest.HistoryDigest) {
+			return protocol.ImportWorkspaceAnswer{}, fmt.Errorf("workspace archive history digest mismatch")
+		}
+		if !strings.EqualFold(gotBal, manifest.BalancesDigest) {
+			return protocol.ImportWorkspaceAnswer{}, fmt.Errorf("workspace archive balances digest mismatch")
+		}
 	}
 	liveName, liveRec, liveBal, err := h.PersistAndOpen(ctx, spec, entries, blobs)
 	if err != nil {
 		return protocol.ImportWorkspaceAnswer{}, err
 	}
-	if !strings.EqualFold(liveRec, manifest.RecordsDigest) || !strings.EqualFold(liveBal, manifest.BalancesDigest) {
+	if !strings.EqualFold(liveRec, gotRec) || !strings.EqualFold(liveBal, gotBal) {
 		return protocol.ImportWorkspaceAnswer{}, fmt.Errorf("restored workspace digest verification failed")
 	}
 	if err := h.CommitSpec(spec.ID); err != nil {

@@ -69,7 +69,7 @@ type Entry struct {
 	Audit     *protocol.AuditEntry `json:"-"`
 }
 
-const FormatEpoch = 1
+const FormatEpoch = 2
 
 func SameTime(result, entry time.Time) bool {
 	return result.Equal(entry) || result.Truncate(time.Microsecond).Equal(entry)

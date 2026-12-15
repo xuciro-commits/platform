@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/big"
 	"slices"
 	"strconv"
@@ -158,6 +159,22 @@ func normalizeTelemetryValue(def platform.ObservationDefinition, quality string,
 			return "", nil, valueKind, fmt.Errorf("telemetry choice sample must be a non-empty scalar string")
 		}
 		return text, text, "choice", nil
+	case "float":
+		var text string
+		switch v := rawValue.(type) {
+		case string:
+			text = strings.TrimSpace(v)
+		case float64, int, int64, json.Number:
+			text = strings.TrimSpace(string(encoded))
+		default:
+			return "", nil, valueKind, fmt.Errorf("telemetry float sample must be a finite number")
+		}
+		f, err := strconv.ParseFloat(text, 64)
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			return "", nil, valueKind, fmt.Errorf("telemetry float sample must be a finite number")
+		}
+		formatted := strconv.FormatFloat(f, 'g', -1, 64)
+		return formatted, f, "float", nil
 	default:
 		var text string
 		switch v := rawValue.(type) {

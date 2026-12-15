@@ -12,16 +12,7 @@
 
 ## 当前队列：阶段 14 分波细目
 
-按依赖与风险由内向外分五波推进；第 1 波为最高优先级（P0 · 立即处理）。
-
-### 第 1 波（P0）：数值体系全链路矫正与 `FormatEpoch 1 → 2` 升维
-
-目标：根除 `decimal` 编译为 `float64` 及 `Comparable()` / `sql_projection` 借道浮点数的精度隐患，确立五类数值语义（`integer` / `decimal` / `float` / `money` / `quantity`）。
-
-- [ ] **1.3 格式纪元 `FormatEpoch 1 → 2` 步进迁移与 25 个官方包核验**
-  - 位置：`capabilities/server/kernel/store/{postgres.go,migration_1_2.go,migration_1_2_test.go,backup.go,workspace_archive.go}`、官方包契约核对。
-  - 改动：若精确十进制规范化表示改变历史接受条目或快照表达，推进 `FormatEpoch = 2` 并实现 `Migrations[1]` 无损确定性转换（含工作区导出包跨纪元导入升级）；对阶段 13 位姿/传感器近似字段按语义审阅区分 `float` 与 `decimal`。
-  - 验收：`make check`（`check-epoch` 核验 1 个注册迁移及真实纪元 1 条目升级测试）、`make packages` 官方包全绿、`make test-pg RUN='K1|K78|K79|K87'` 通过。
+按依赖与风险由内向外推进（第 1 波五类精确数值体系与 `FormatEpoch 1 → 2` 升维已收口）：
 
 ### 第 2 波（P1）：产品包受治理业务迁移机制
 

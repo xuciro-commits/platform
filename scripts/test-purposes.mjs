@@ -298,6 +298,7 @@ DecimalExactAdditionAndTaxChain|精确十进制类型覆盖0.1+0.2=0.3、多步�
 DecimalTotalOrderAndPropertyAlgebra|精确十进制零分配全序比较与有理数一致且满足加法乘法交换律结合律分配律
 DecimalAndFloatSplitWithLargeIntegersAndCanonicalJSON|精确十进制与float近似浮点类型分流、超2^53大整数无损落盘、JSON规范化与账本拒绝浮点度量
 K87NumericSemanticsExactnessAcrossEvalComparePushdownAndProjection|五类数值在求值、全序比较、有理数交叉相乘、PostgreSQL窗口下推、SQL精确列投影与CSV导入导出中零浮点失真
+Migration1To2UpgradesEpoch1EntriesBackupsArchivesAndPostgresRuntime|格式纪元1至2确定性迁移兼容旧版租户备份、工作区归档跨纪元校验升级与PostgreSQL派生运行时自动重建
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };

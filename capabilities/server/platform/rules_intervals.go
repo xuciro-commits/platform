@@ -37,7 +37,7 @@ type ObservationFence struct {
 }
 
 type ObservationIntervals struct {
-	ValueKind       string            `json:"valueKind" enum:"decimal,choice,boolean,pose"`
+	ValueKind       string            `json:"valueKind" enum:"decimal,float,choice,boolean,pose"`
 	Fence           *ObservationFence `json:"fence,omitempty"`
 	When            Expr              `json:"when"`
 	MaxGapSeconds   int               `json:"maxGapSeconds"`
@@ -151,7 +151,7 @@ func (d *ObservationIntervals) UnmarshalJSON(raw []byte) error {
 }
 
 func (d ObservationIntervals) Check(windowSeconds int, engines ...RuleEngine) error {
-	if !slices.Contains([]string{"decimal", "choice", "boolean", "pose"}, d.ValueKind) || d.When.Kind != "boolean" || d.MaxGapSeconds < 1 || d.MaxGapSeconds > windowSeconds || !slices.Contains([]string{"reject", "correct"}, d.LatePolicy) || d.LatenessSeconds < 0 || d.LatenessSeconds > windowSeconds || d.LatePolicy == "reject" && d.LatenessSeconds != 0 || d.MaxIntervals < 1 || d.MaxIntervals > ObservationMaxIntervals {
+	if !slices.Contains([]string{"decimal", "float", "choice", "boolean", "pose"}, d.ValueKind) || d.When.Kind != "boolean" || d.MaxGapSeconds < 1 || d.MaxGapSeconds > windowSeconds || !slices.Contains([]string{"reject", "correct"}, d.LatePolicy) || d.LatenessSeconds < 0 || d.LatenessSeconds > windowSeconds || d.LatePolicy == "reject" && d.LatenessSeconds != 0 || d.MaxIntervals < 1 || d.MaxIntervals > ObservationMaxIntervals {
 		return fmt.Errorf("state intervals need a typed condition, bounded gap/results and explicit late-data policy")
 	}
 	if d.ValueKind == "pose" {

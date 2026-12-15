@@ -36,6 +36,31 @@ func init() {
 	stateSchema = append(stateSchema, valueSelectionSchema...)
 	stateSchema = append(stateSchema, workMessagesSchema...)
 	stateSchema = append(stateSchema, `alter table runtime_tenants add column if not exists format integer not null default 1`)
+	stateSchema = append(stateSchema, `alter table runtime_tenants add column if not exists epoch integer not null default 1`)
+}
+
+func purgeDerivedRuntimeState(ctx context.Context, tx pgx.Tx, tenant string) error {
+	for _, table := range []string{
+		"runtime_snapshot_records",
+		"runtime_snapshot_unique",
+		"runtime_snapshot_values",
+		"runtime_snapshot_changes",
+		"runtime_snapshot_meta",
+		"runtime_work_messages",
+		"runtime_unique",
+		"runtime_unique_formats",
+		"runtime_results",
+		"runtime_values",
+		"runtime_changes",
+		"runtime_history",
+		"runtime_records",
+		"runtime_tenants",
+	} {
+		if _, err := tx.Exec(ctx, `delete from `+table+` where tenant=$1`, tenant); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (j *Postgres) InitializeState(ctx context.Context, tenant string, position int64, delta StateDelta) error {
@@ -55,8 +80,15 @@ func (j *Postgres) InitializeState(ctx context.Context, tenant string, position 
 		return fmt.Errorf("tenant %s changed during state migration: %d/%d", tenant, latest, position)
 	}
 	var saved int64
+	var savedEpoch int
 	inserted := false
-	err = tx.QueryRow(ctx, `select seq from runtime_tenants where tenant=$1 for update`, tenant).Scan(&saved)
+	err = tx.QueryRow(ctx, `select seq, epoch from runtime_tenants where tenant=$1 for update`, tenant).Scan(&saved, &savedEpoch)
+	if err == nil && savedEpoch != FormatEpoch {
+		if err = purgeDerivedRuntimeState(ctx, tx, tenant); err != nil {
+			return err
+		}
+		err = pgx.ErrNoRows
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		inserted = true
 		if err = j.writeState(ctx, tx, tenant, position, delta); err != nil {
@@ -66,7 +98,7 @@ func (j *Postgres) InitializeState(ctx context.Context, tenant string, position 
    select tenant,app,`+acceptedScopeSQL+`,coalesce(body->>'key',body#>>'{submission,idempotencyKey}',body#>>'{receipt,submission,idempotencyKey}'),body->>'requestHash',seq,convert_to(body::text,'UTF8') from journal where tenant=$1 and kind='accepted-result'`, tenant); err != nil {
 			return err
 		}
-		if _, err = tx.Exec(ctx, `insert into runtime_tenants (tenant,seq,format) values ($1,$2,3)`, tenant, position); err != nil {
+		if _, err = tx.Exec(ctx, `insert into runtime_tenants (tenant,seq,format,epoch) values ($1,$2,3,$3)`, tenant, position, FormatEpoch); err != nil {
 			return err
 		}
 	} else if err != nil {
@@ -96,20 +128,21 @@ func (j *Postgres) InitializeState(ctx context.Context, tenant string, position 
 }
 
 func requireStateFormat(ctx context.Context, tx pgx.Tx, tenant string) error {
-	var format int
-	if err := tx.QueryRow(ctx, `select format from runtime_tenants where tenant=$1`, tenant).Scan(&format); err != nil {
+	var format, epoch int
+	if err := tx.QueryRow(ctx, `select format, epoch from runtime_tenants where tenant=$1`, tenant).Scan(&format, &epoch); err != nil {
 		return err
 	}
-	if format != 3 {
-		return fmt.Errorf("tenant %s has SQL state format %d; this host reads format 3", tenant, format)
+	if format != 3 || epoch != FormatEpoch {
+		return fmt.Errorf("tenant %s has SQL state format %d/epoch %d; this host reads format 3/epoch %d", tenant, format, epoch, FormatEpoch)
 	}
 	return nil
 }
 
 func (j *Postgres) StatePosition(ctx context.Context, tenant string) (int64, bool, error) {
 	var position int64
-	err := j.pool.QueryRow(ctx, `select seq from runtime_tenants where tenant=$1`, tenant).Scan(&position)
-	if errors.Is(err, pgx.ErrNoRows) {
+	var epoch int
+	err := j.pool.QueryRow(ctx, `select seq, epoch from runtime_tenants where tenant=$1`, tenant).Scan(&position, &epoch)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && epoch != FormatEpoch) {
 		return 0, false, nil
 	}
 	return position, err == nil, err

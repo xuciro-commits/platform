@@ -68,6 +68,11 @@ func validateTenantBackup(target string, identify Identify, payload TenantBackup
 		if len(e.Principal) == 0 || !json.Valid(e.Principal) || len(e.Body) == 0 || !json.Valid(e.Body) {
 			return nil, fmt.Errorf("entry %d has invalid JSON", seq)
 		}
+		if e.Epoch < FormatEpoch {
+			if _, err := Upgrade(e); err != nil {
+				return nil, fmt.Errorf("entry %d: %w", seq, err)
+			}
+		}
 		id, err := identify(e.Body)
 		if err != nil || id.Tenant != target || id.App != e.App || id.Key == "" || id.Hash == "" {
 			return nil, fmt.Errorf("entry %d identity differs from tenant %s: %v", seq, target, err)
@@ -99,7 +104,7 @@ func validateTenantBackup(target string, identify Identify, payload TenantBackup
 		if len(header.Runtime) > 0 && string(header.Runtime) != "null" {
 			return nil, fmt.Errorf("backup snapshot must be portable, not a SQL runtime checkpoint")
 		}
-		if header.Checkpoint != nil && (header.Checkpoint.Epoch != FormatEpoch || header.Checkpoint.Tenant != target || header.Checkpoint.Position != snap.Seq) {
+		if header.Checkpoint != nil && (header.Checkpoint.Epoch < FrozenEpoch || header.Checkpoint.Epoch > FormatEpoch || header.Checkpoint.Epoch != payload.Epoch || header.Checkpoint.Tenant != target || header.Checkpoint.Position != snap.Seq) {
 			return nil, fmt.Errorf("backup snapshot checkpoint header differs from tenant, epoch or position")
 		}
 	}
@@ -286,7 +291,7 @@ func (j *Postgres) ImportTenantBackup(ctx context.Context, tenant string, raw []
 			return 0, err
 		}
 	}
-	if snap := payload.Snapshot; snap != nil {
+	if snap := payload.Snapshot; snap != nil && payload.Epoch == FormatEpoch {
 		packed, err := packSnapshot(snap.State)
 		if err != nil {
 			return 0, err
@@ -366,7 +371,7 @@ func (j *File) ImportTenantBackup(_ context.Context, tenant string, raw []byte) 
 	if err := j.file.Sync(); err != nil {
 		return 0, err
 	}
-	if snap := payload.Snapshot; snap != nil {
+	if snap := payload.Snapshot; snap != nil && payload.Epoch == FormatEpoch {
 		if err := j.SaveSnapshot(context.Background(), tenant, snap.Seq, snap.Code, snap.State); err != nil {
 			return 0, err
 		}

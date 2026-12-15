@@ -872,6 +872,10 @@ func expandObservation(body *object, types map[string]map[string]exprField, at s
 		if when, ok := iv.get("when"); ok {
 			valKind := "decimal"
 			switch text(iv, "valueKind") {
+			case "float":
+				valKind = "float"
+			case "choice":
+				valKind = "choice"
 			case "boolean":
 				valKind = "boolean"
 			case "text":

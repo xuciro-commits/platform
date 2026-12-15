@@ -455,6 +455,37 @@ func TestInvariantK87NumericSemanticsExactnessAcrossEvalComparePushdownAndProjec
 		}
 	}
 
+	// Verify cross-epoch host replay (Epoch 1 entries -> FormatEpoch 2 host) and Stage 13 float sensor intervals.
+	epoch1Entries := slices.Clone(live.entries)
+	for i := range epoch1Entries {
+		epoch1Entries[i].Epoch = 1
+	}
+	replayedFromEpoch1 := live.restore(t, epoch1Entries)
+	if !reflect.DeepEqual(live.recordImage(t), replayedFromEpoch1.recordImage(t)) {
+		t.Fatal("cross-epoch replay from Epoch 1 entries diverged on Epoch 2 host")
+	}
+	floatPolicy := platform.ObservationIntervals{
+		ValueKind:     "float",
+		When:          platform.Expr{Op: ">", Kind: "boolean", Args: []platform.Expr{platform.ExprReference("float", "sample.value"), {Kind: "float", Lit: &platform.ExprLiteral{Value: json.RawMessage("0.2")}}}},
+		MaxGapSeconds: 30,
+		LatePolicy:    "reject",
+		MaxIntervals:  16,
+	}
+	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	floatRes, err := protocol.AnalyzeObservationIntervals(floatPolicy, platform.ObservationIntervalInput{
+		Since:    t0,
+		Until:    t0.Add(20 * time.Second),
+		Revision: "ring-1",
+		Points: []platform.ObservationStatePoint{
+			{At: t0, ReceivedAt: t0, Quality: "good", Value: "1.25e-1"},
+			{At: t0.Add(10 * time.Second), ReceivedAt: t0.Add(10 * time.Second), Quality: "good", Value: "3.75e-1"},
+		},
+		Coverage: &platform.ObservationCoverage{AvailableSince: t0, CompleteUntil: t0.Add(20 * time.Second), Good: 2},
+	}, t0.Add(30*time.Second))
+	if err != nil || !floatRes.Ready || len(floatRes.Intervals) != 1 || !floatRes.Intervals[0].Since.Equal(t0.Add(10*time.Second)) {
+		t.Fatalf("AnalyzeObservationIntervals(float) = %+v, err=%v", floatRes, err)
+	}
+
 	// 3. When PostgreSQL is configured, verify SQL StateWindow pushdown AND SQLProjection column types & legacy column upgrade.
 	dbURL := os.Getenv("PLATFORM_BENCH_DATABASE")
 	if dbURL == "" {

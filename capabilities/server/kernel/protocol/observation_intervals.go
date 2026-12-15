@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -110,6 +111,13 @@ func intervalPointValue(kind, value string, engines ...platform.RuleEngine) (pla
 		}
 	}
 	var literal any = value
+	if kind == "float" {
+		f, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			return platform.ExprValue{}, fmt.Errorf("state observation float values must be finite numbers")
+		}
+		literal = f
+	}
 	if kind == "boolean" {
 		if value != "true" && value != "false" {
 			return platform.ExprValue{}, fmt.Errorf("state observation boolean values must be true or false")

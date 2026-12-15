@@ -4375,7 +4375,7 @@ export type ObservationIntervalResult = {
 };
 
 export type ObservationIntervals = {
-  valueKind: "decimal" | "choice" | "boolean" | "pose";
+  valueKind: "decimal" | "float" | "choice" | "boolean" | "pose";
   fence?: ObservationFence;
   when: Expr;
   maxGapSeconds: number;

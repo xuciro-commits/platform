@@ -51,7 +51,7 @@ func TestInvariantK1TenantBackupExportImportAndRejections(t *testing.T) {
 		sum := sha256.Sum256(payloadBytes)
 		digest := hex.EncodeToString(sum[:])
 		if corruptChecksum {
-			payloadBytes = bytes.Replace(payloadBytes, []byte(`"epoch":1`), []byte(`"epoch":99`), 1)
+			payloadBytes = bytes.Replace(payloadBytes, []byte(fmt.Sprintf(`"epoch":%d`, persistence.FormatEpoch)), []byte(`"epoch":99`), 1)
 		}
 		envBytes, err := json.Marshal(persistence.TenantBackupEnvelope{
 			Format:  persistence.TenantBackupFormat,

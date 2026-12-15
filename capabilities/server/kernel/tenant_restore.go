@@ -74,8 +74,10 @@ func (r TenantRestore) Run(ctx context.Context) error {
 				seq, state, ok, err = j.Snapshot(ctx, r.ID, key)
 			}
 		}
+		legacyCodeFallback := false
 		if err == nil && !ok && key != r.Code {
 			seq, state, ok, err = j.Snapshot(ctx, r.ID, r.Code)
+			legacyCodeFallback = ok
 		}
 		if err != nil {
 			if errors.Is(err, persistence.ErrTenantSnapshot) {
@@ -85,10 +87,15 @@ func (r TenantRestore) Run(ctx context.Context) error {
 			return fmt.Errorf("snapshot %s: %w", r.ID, err)
 		}
 		if ok && (!stateActive || seq <= statePosition) {
-			if err := compatibility.Check(r.ID, state, seq, r.Build()); err != nil {
-				quarantine(err)
-				return nil
+			if checkErr := compatibility.Check(r.ID, state, seq, r.Build()); checkErr != nil {
+				if !legacyCodeFallback {
+					quarantine(checkErr)
+					return nil
+				}
+				ok = false
 			}
+		}
+		if ok && (!stateActive || seq <= statePosition) {
 			runtime, runtimeErr := ReadCheckpoint(state)
 			if runtimeErr != nil {
 				r.Quarantine(runtimeErr)
