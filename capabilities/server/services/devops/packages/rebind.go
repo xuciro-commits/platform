@@ -118,6 +118,9 @@ func Rebind(p platform.PackageDescriptor, namespace string) (platform.PackageDes
 	if err := json.Unmarshal(raw, &blueprint); err != nil {
 		return p, err
 	}
+	if p.AuthorityDomain == from {
+		p.AuthorityDomain = namespace
+	}
 	p.Blueprint = &blueprint
 	return p, nil
 }
@@ -148,7 +151,7 @@ func (r rebinding) value(key string, v any) any {
 		if key == "module" || key == "digest" {
 			return x
 		}
-		if x == r.from && (key == "namespace" || key == "name" || key == "app") {
+		if x == r.from && (key == "namespace" || key == "name" || key == "app" || key == "authorityDomain") {
 			return r.to
 		}
 		if trimmed := strings.TrimSpace(x); strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {

@@ -98,6 +98,9 @@ func checkRefusalDeclarations(ctx TransactionContext, object Object, action Acti
 			if !ok || info.App != ctx.App || platform.OwnerOfType(record.Target.Type) != ctx.App {
 				return fmt.Errorf("refusal record must belong to its transaction authority")
 			}
+			if targetDomain := AuthorityDomainOf(record.Target.Type, info); targetDomain != object.EffectiveAuthorityDomain() {
+				return fmt.Errorf("refusal record %s belongs to authority domain %q, not %q", record.Target.Type, targetDomain, object.EffectiveAuthorityDomain())
+			}
 			if !ctx.Saved(record.Target.Type) {
 				return fmt.Errorf("refusal record needs a saved builder object with explicit transaction numbering")
 			}
@@ -206,7 +209,7 @@ func checkRefusalCycles(object Object) error {
 	return nil
 }
 
-func checkTxnIntervals(ctx TransactionContext, step platform.TxnStep, scope platform.RuleReadSpec, lookup func(string) (platform.RecordTypeInfo, bool)) error {
+func checkTxnIntervals(ctx TransactionContext, subjectDomain string, step platform.TxnStep, scope platform.RuleReadSpec, lookup func(string) (platform.RecordTypeInfo, bool)) error {
 	p := step.Intervals
 	if p == nil || (platform.AssetRef{App: ctx.App, Kind: platform.AssetObservation, Name: p.Source}).Check() != nil || !publication.ValidName(p.Set) || step.Target != (platform.TxnRef{}) {
 		return fmt.Errorf("Interval projection needs its logical source and original collection")
@@ -226,8 +229,8 @@ func checkTxnIntervals(ctx TransactionContext, step platform.TxnStep, scope plat
 		return fmt.Errorf("Interval projection needs a complete ordered collection of another owned object")
 	}
 	output, found := lookup(collection.Object)
-	if !found || output.App != ctx.App {
-		return fmt.Errorf("Interval projection output must belong to its authority")
+	if !found || output.App != ctx.App || (subjectDomain != "" && AuthorityDomainOf(collection.Object, output) != subjectDomain) {
+		return fmt.Errorf("Interval projection output must belong to its authority domain")
 	}
 	fields := IntervalFields(p.Fields)
 	if len(fields) != 11 {
@@ -249,7 +252,7 @@ func checkTxnIntervals(ctx TransactionContext, step platform.TxnStep, scope plat
 	return nil
 }
 
-func checkTypedTxnStep(ctx TransactionContext, step platform.TxnStep, scope platform.RuleReadSpec, lookup func(string) (platform.RecordTypeInfo, bool), engines ...platform.RuleEngine) error {
+func checkTypedTxnStep(ctx TransactionContext, subjectDomain string, step platform.TxnStep, scope platform.RuleReadSpec, lookup func(string) (platform.RecordTypeInfo, bool), engines ...platform.RuleEngine) error {
 	check := func(expr *platform.Expr, kinds ...string) error {
 		if expr == nil {
 			return nil
@@ -279,9 +282,9 @@ func checkTypedTxnStep(ctx TransactionContext, step platform.TxnStep, scope plat
 	}
 	switch step.Kind {
 	case "intervals":
-		return checkTxnIntervals(ctx, step, scope, lookup)
+		return checkTxnIntervals(ctx, subjectDomain, step, scope, lookup)
 	case "propagate":
-		return checkTxnPropagate(ctx, step, scope, lookup, engines...)
+		return checkTxnPropagate(ctx, subjectDomain, step, scope, lookup, engines...)
 	case "post":
 		p := step.Post
 		if p == nil || step.Target.ID != "" || step.Target.Via != "" {
@@ -300,6 +303,9 @@ func checkTypedTxnStep(ctx TransactionContext, step platform.TxnStep, scope plat
 			if !found || info.App != ctx.App || platform.OwnerOfType(info.Type) != ctx.App || info.Ledger == nil {
 				return fmt.Errorf("Ledger group reversal requires an owned ledger object")
 			}
+			if targetDomain := AuthorityDomainOf(step.Target.Type, info); subjectDomain != "" && targetDomain != subjectDomain {
+				return fmt.Errorf("Ledger group reversal cannot cross authority domain %q -> %q", subjectDomain, targetDomain)
+			}
 			if step.Target.Type != scope.Object && !ctx.Saved(step.Target.Type) {
 				return fmt.Errorf("Ledger group reversal needs a saved ledger object")
 			}
@@ -310,7 +316,7 @@ func checkTypedTxnStep(ctx TransactionContext, step platform.TxnStep, scope plat
 			return nil
 		}
 		if len(p.Legs) > 0 {
-			return checkDoubleEntryPostStep(ctx, step, scope, lookup, check, engines...)
+			return checkDoubleEntryPostStep(ctx, subjectDomain, step, scope, lookup, check, engines...)
 		}
 		if p.On != nil || len(p.Conserve) > 0 {
 			return fmt.Errorf("Single-leg post steps cannot declare double-entry date or conservation fields")
@@ -318,6 +324,9 @@ func checkTypedTxnStep(ctx TransactionContext, step platform.TxnStep, scope plat
 		info, found := lookup(step.Target.Type)
 		if !found || info.App != ctx.App || len(p.Match) == 0 {
 			return fmt.Errorf("Post steps need their owner's balance object and declared match fields")
+		}
+		if targetDomain := AuthorityDomainOf(step.Target.Type, info); subjectDomain != "" && targetDomain != subjectDomain {
+			return fmt.Errorf("Post step target %s belongs to authority domain %q, not %q; collaborate through a versioned capability contract (request.deferred)", step.Target.Type, targetDomain, subjectDomain)
 		}
 		field, found := info.Field(p.Field)
 		if !found || !slices.Contains([]string{"integer", "decimal", "money", "quantity"}, field.Type) || field.ReadOnly {
@@ -432,7 +441,7 @@ func isLedgerBalanceMeasure(info platform.RecordTypeInfo, name string) bool {
 	return false
 }
 
-func checkDoubleEntryPostStep(ctx TransactionContext, step platform.TxnStep, scope platform.RuleReadSpec, lookup func(string) (platform.RecordTypeInfo, bool), check func(*platform.Expr, ...string) error, engines ...platform.RuleEngine) error {
+func checkDoubleEntryPostStep(ctx TransactionContext, subjectDomain string, step platform.TxnStep, scope platform.RuleReadSpec, lookup func(string) (platform.RecordTypeInfo, bool), check func(*platform.Expr, ...string) error, engines ...platform.RuleEngine) error {
 	p := step.Post
 	if len(p.Legs) < 2 || len(p.Match) > 0 || p.Field != "" || p.Amount.Kind != "" || p.Subtract || p.Floor {
 		return fmt.Errorf("Double-entry post steps require at least two legs and no single-balance fields")
@@ -474,6 +483,9 @@ func checkDoubleEntryPostStep(ctx TransactionContext, step platform.TxnStep, sco
 		info, found := lookup(targetType)
 		if !found || info.App != ctx.App || platform.OwnerOfType(info.Type) != ctx.App || info.Ledger == nil {
 			return fmt.Errorf("Double-entry post legs require an owned ledger object")
+		}
+		if targetDomain := AuthorityDomainOf(targetType, info); subjectDomain != "" && targetDomain != subjectDomain {
+			return fmt.Errorf("Double-entry post leg target %s belongs to authority domain %q, not %q", targetType, targetDomain, subjectDomain)
 		}
 		if targetType != scope.Object && !ctx.Saved(targetType) {
 			return fmt.Errorf("Double-entry post needs a saved ledger object")

@@ -305,6 +305,9 @@ K88PackageBusinessMigrationTransformsRecordsStatesAndInFlightWork|产品包业�
 K89SandboxedCustomViewArtifactCSPAndAuthorizedRuntimeBridge|受隔离专业视图内容寻址摘要锁定、严格CSP沙箱响应头、命名空间重绑授权发现与退役即时回收
 CustomViewDescriptorValidationAndDigestLock|描述符级专业视图契约校验摘要锁定、挂载表面、读写白名单闭合与画布菜单引用
 PkgCheckBundlesDigestLockedCustomViewsAndRoundTripsSplit|pkg编译器打包摘要锁定专业视图模块、校验多语言词条与读写动作声明并支持拆包无损往返
+OntologyAuthorityDomainAllowsCrossReadsAndBlocksCrossAuthorityWrites|本体权威域放行跨权威引用读取、实时派生、成对extends基座创建与延迟契约请求并拦截跨权威同步事务写入与反向存储公式聚合
+PackageAuthorityDomainStaticWriteGuardAndGovernance|描述符级权威域静态守卫拦截伪造与冲突权威域、跨权威同步事务写、跨权威直接流程动作及专业视图跨权威写动作
+PkgCheckEnforcesAuthorityDomainAndRoundTripsSplit|pkg编译器编译并拆包往返显式authorityDomain声明且在编译期静态拦截跨权威同步写与权威域伪造
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };

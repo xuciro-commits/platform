@@ -18,9 +18,6 @@
 
 目标：消除包生态对单锁/单表的隐式耦合，夯实百万行级分析消费基础。
 
-- [ ] **4.1 权威域显式声明与跨权威同步写依赖静态守卫**
-  - 位置：`capabilities/server/cmd/pkg/`、`capabilities/server/services/ontology/`。
-  - 改动：明确包与对象的交易权威域归属；放行跨包本体关联读取与 `live` 派生读取，指名拦截未经版本化能力契约（`request.deferred` / 事实回传）的跨权威域同步事务写耦合。
 - [ ] **4.2 受治理分析投影位点持久化、精确列与容量基准（`K90`）**
   - 位置：`capabilities/server/kernel/records/sql_projection.go`、`capabilities/server/kernel/store/`。
   - 改动：为 `sql_projection` 增加持久化消费位点、崩溃后续传与一键全量重建，确保受保护标记列与历史敏感值严格剥离、精确 `numeric` 列与权威账本汇总零误差；执行百万行级记录与高冲突写入容量测试，摸清真实单 `Lane` 与投影吞吐边界。

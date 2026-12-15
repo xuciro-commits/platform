@@ -22,6 +22,9 @@ func CheckReservedActionNames(o Object) error {
 }
 
 func CheckProcess(o Object, app, objectType, builderRole, userRole, functionCallType string, lookup func(string) (platform.RecordTypeInfo, bool)) error {
+	if err := CheckObjectAuthorityDomain(o); err != nil {
+		return err
+	}
 	if err := CheckReservedActionNames(o); err != nil {
 		return err
 	}
@@ -289,7 +292,7 @@ func RuleLookup(o Object, app, builderRole string, lookup func(string) (platform
 			}
 			return lookup(typ)
 		}
-		info := platform.RecordTypeInfo{Type: typ, App: app, Ledger: LedgerOf(o), Sets: o.Sets, LiveRules: map[string]platform.Expr{}, LiveReads: o.Reads}
+		info := platform.RecordTypeInfo{Type: typ, App: app, AuthorityDomain: o.EffectiveAuthorityDomain(), Ledger: LedgerOf(o), Sets: o.Sets, LiveRules: map[string]platform.Expr{}, LiveReads: o.Reads}
 		for _, f := range o.Fields {
 			read := f.Read
 			if len(read) > 0 {

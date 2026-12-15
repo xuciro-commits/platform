@@ -157,7 +157,7 @@ func LedgerBalances(o Object) []platform.RecordType {
 		return append(out, InFlightProjections(o)...)
 	}
 	for _, b := range o.Balances {
-		shape := Object{Name: o.Name + "." + b.Name, Namespace: o.Namespace, Title: b.Title, Access: b.Access, Protocols: slices.Clone(b.Protocols)}
+		shape := Object{Name: o.Name + "." + b.Name, Namespace: o.Namespace, AuthorityDomain: o.AuthorityDomain, Title: b.Title, Access: b.Access, Protocols: slices.Clone(b.Protocols)}
 		for _, name := range append(slices.Clone(b.Keys), b.Measures...) {
 			i := slices.IndexFunc(o.Fields, func(f Field) bool { return f.Name == name })
 			if i < 0 {
@@ -255,7 +255,7 @@ func InFlightProjections(o Object) []platform.RecordType {
 				roAccess = append(roAccess, Access{Role: a.Role, Read: "all"})
 			}
 		}
-		shape := Object{Name: o.Name + ".inflight", Namespace: o.Namespace, Title: o.Title + " In-Flight", Fields: fields, Access: roAccess}
+		shape := Object{Name: o.Name + ".inflight", Namespace: o.Namespace, AuthorityDomain: o.AuthorityDomain, Title: o.Title + " In-Flight", Fields: fields, Access: roAccess}
 		model := CompileObjectShape(shape, AppID, BuilderRole)
 		_, model.Scope, _ = CompileAccess(shape, BuilderRole, UserRole)
 		model.InFlight = fmt.Sprintf("%s/%d", decl.Name, decl.Version)

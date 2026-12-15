@@ -22,7 +22,7 @@ func collectionInfo(name string, scope platform.RuleReadSpec, lookup func(string
 	return info, nil
 }
 
-func checkTxnPropagate(ctx TransactionContext, step platform.TxnStep, scope platform.RuleReadSpec, lookup func(string) (platform.RecordTypeInfo, bool), engines ...platform.RuleEngine) error {
+func checkTxnPropagate(ctx TransactionContext, subjectDomain string, step platform.TxnStep, scope platform.RuleReadSpec, lookup func(string) (platform.RecordTypeInfo, bool), engines ...platform.RuleEngine) error {
 	p := step.Propagate
 	if p == nil || step.Target != (platform.TxnRef{}) || p.Nodes == "" || p.Edges.Set == "" || len(p.Demands) == 0 || (p.Branch == nil && p.Leaf == nil) {
 		return fmt.Errorf("Propagate step needs nodes, edges, demands and at least one output target")
@@ -84,6 +84,9 @@ func checkTxnPropagate(ctx TransactionContext, step platform.TxnStep, scope plat
 		info, ok := lookup(tgt.Type)
 		if !ok || info.App != ctx.App || platform.OwnerOfType(info.Type) != ctx.App || info.Lifecycle == nil || len(info.Lifecycle.States) == 0 {
 			return fmt.Errorf("Propagate target %q must be an owned stateful object", tgt.Type)
+		}
+		if targetDomain := AuthorityDomainOf(tgt.Type, info); subjectDomain != "" && targetDomain != subjectDomain {
+			return fmt.Errorf("Propagate target %q belongs to authority domain %q, not %q", tgt.Type, targetDomain, subjectDomain)
 		}
 		if tgt.Type != scope.Object && !ctx.Saved(tgt.Type) {
 			return fmt.Errorf("Propagate target %q needs a saved builder object", tgt.Type)

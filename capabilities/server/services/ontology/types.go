@@ -20,6 +20,7 @@ type Object struct {
 	Depletion            *LedgerDepletion             `json:"depletion,omitempty" type:"json" field:"aside"`
 	Name                 string                       `json:"name" field:"required,search" title:"API name" help:"Its name in the platform, lower-case letters and digits" example:"visit"`
 	Namespace            string                       `json:"namespace,omitempty" title:"Application" help:"The project whose application owns this type; set from the project when the type is created"`
+	AuthorityDomain      string                       `json:"authorityDomain,omitempty" field:"aside" title:"Authority domain" help:"Transaction authority domain owning synchronous writes for this object; defaults to the object's namespace"`
 	Title                string                       `json:"title" field:"required,search" title:"Name" help:"What people call it" example:"Visit"`
 	Plural               string                       `json:"plural,omitempty" title:"Plural" help:"What people call several" example:"Visits"`
 	Icon                 string                       `json:"icon,omitempty" title:"Icon" help:"An icon name, lower-case with hyphens" example:"calendar"`

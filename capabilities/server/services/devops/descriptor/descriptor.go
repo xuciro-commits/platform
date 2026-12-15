@@ -57,7 +57,7 @@ func Validate(p platform.PackageDescriptor, withDependencies func(platform.Relea
 		return err
 	}
 	if p.Blueprint == nil {
-		return nil
+		return CheckPackageAuthorityDomain(p)
 	}
 	b := p.Blueprint
 	if len(b.Roots) == 0 || len(b.Assets) == 0 || len(b.Assets) > 1000 {
@@ -159,6 +159,9 @@ func Validate(p platform.PackageDescriptor, withDependencies func(platform.Relea
 		seeded[key] = true
 	}
 	if err := CheckCustomViews(p); err != nil {
+		return err
+	}
+	if err := CheckPackageAuthorityDomain(p); err != nil {
 		return err
 	}
 	return CheckMigrations(p)

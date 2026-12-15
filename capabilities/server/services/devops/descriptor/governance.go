@@ -55,6 +55,9 @@ func CheckGovernance(packages []platform.PackageDescriptor, kinds map[string]str
 	if err := CheckKinds(packages, kinds); err != nil {
 		return err
 	}
+	if err := CheckAuthorityDomainGovernance(packages, kinds); err != nil {
+		return err
+	}
 
 	byID := make(map[string]platform.PackageDescriptor, len(packages))
 	objects := map[string]objectMeta{}

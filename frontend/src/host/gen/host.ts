@@ -2482,6 +2482,7 @@ export type EntityInfo = {
   synonyms?: string;
   knowledgeFiles?: boolean;
   app: string;
+  authorityDomain?: string;
   display: string;
   naming?: string;
   objectView?: ObjectView;
@@ -4766,6 +4767,7 @@ export type PackageDescriptor = {
   minPlatformVersion?: string;
   title?: string;
   namespace: string;
+  authorityDomain?: string;
   requires?: string[];
   capabilities?: CapabilityContract[];
   compatibility?: string;

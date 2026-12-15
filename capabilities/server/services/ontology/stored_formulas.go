@@ -74,7 +74,7 @@ func CheckStoredFormulas(o Object, lookup func(string) (platform.RecordTypeInfo,
 					return refuse(e.Agg.Source)
 				}
 				child, ok := self(declared.Object)
-				if !ok {
+				if !ok || AuthorityDomainOf(declared.Object, child) != o.EffectiveAuthorityDomain() {
 					return refuse(e.Agg.Source)
 				}
 				owned := false

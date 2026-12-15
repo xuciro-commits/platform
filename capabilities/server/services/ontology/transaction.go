@@ -27,13 +27,16 @@ type TransactionContext struct {
 	Reads       func(platform.RuleReadSpec, string, func(string) (platform.RecordTypeInfo, bool)) error
 }
 
-func checkTxnRef(ref platform.TxnRef, subject, row string, scope platform.RuleReadSpec, lookup func(string) (platform.RecordTypeInfo, bool), app string) error {
+func checkTxnRef(ref platform.TxnRef, subject, subjectDomain, row string, scope platform.RuleReadSpec, lookup func(string) (platform.RecordTypeInfo, bool), app string) error {
 	if ref.Action != "" {
 		return fmt.Errorf("record references cannot name a transaction action")
 	}
 	info, ok := lookup(ref.Type)
 	if !ok || info.App != app || platform.OwnerOfType(ref.Type) != app {
 		return fmt.Errorf("transaction target must belong to its authority")
+	}
+	if targetDomain := AuthorityDomainOf(ref.Type, info); subjectDomain != "" && targetDomain != subjectDomain {
+		return fmt.Errorf("transaction target %s belongs to authority domain %q, not %q; collaborate through a versioned capability contract (request.deferred)", ref.Type, targetDomain, subjectDomain)
 	}
 	if (ref.ID == "") == (ref.Via == "") {
 		return fmt.Errorf("transaction target needs exactly one identity or reference path")
@@ -75,6 +78,9 @@ type txnWrite struct {
 }
 
 func CheckTransactions(object Object, ctx TransactionContext, engines ...platform.RuleEngine) error {
+	if err := CheckObjectAuthorityDomain(object); err != nil {
+		return err
+	}
 	if object.CreateTransaction != nil {
 		clone := object
 		clone.Actions = slices.Clone(object.Actions)
@@ -103,6 +109,7 @@ func CheckTransactions(object Object, ctx TransactionContext, engines ...platfor
 		return err
 	}
 	subject := object.Type()
+	subjectDomain := object.EffectiveAuthorityDomain()
 	sequences := map[string]platform.Sequence{}
 	var ownInfo platform.RecordTypeInfo
 	var ownInfoErr error
@@ -263,6 +270,9 @@ func CheckTransactions(object Object, ctx TransactionContext, engines ...platfor
 					if !ok || item.App != ctx.App {
 						return fmt.Errorf("%s cannot iterate writes in another authority", where)
 					}
+					if itemDomain := AuthorityDomainOf(set.Object, item); itemDomain != subjectDomain {
+						return fmt.Errorf("%s cannot iterate synchronous writes on %s in authority domain %q from %q; collaborate through a versioned capability contract (request.deferred)", where, set.Object, itemDomain, subjectDomain)
+					}
 					if err := check(step.ForEach.Steps, WithTxnRow(scope, item), set.Object, step.Name); err != nil {
 						return err
 					}
@@ -286,7 +296,7 @@ func CheckTransactions(object Object, ctx TransactionContext, engines ...platfor
 					if count != 1 || !typed[step.Kind] || step.Link != nil || step.Sequence != nil || len(step.Changes) > 0 {
 						return fmt.Errorf("%s needs exactly its typed payload", where)
 					}
-					if err := checkTypedTxnStep(ctx, step, scope, lookup, engines...); err != nil {
+					if err := checkTypedTxnStep(ctx, subjectDomain, step, scope, lookup, engines...); err != nil {
 						return fmt.Errorf("%s: %w", where, err)
 					}
 					if step.Request != nil && step.Request.Reply != "" {
@@ -313,7 +323,7 @@ func CheckTransactions(object Object, ctx TransactionContext, engines ...platfor
 						if step.Kind != "effect" && step.Kind != "work" {
 							return fmt.Errorf("%s cannot change a target", where)
 						}
-						if err := checkTxnRef(step.Target, subject, row, scope, lookup, ctx.App); err != nil {
+						if err := checkTxnRef(step.Target, subject, subjectDomain, row, scope, lookup, ctx.App); err != nil {
 							return err
 						}
 					}
@@ -355,7 +365,7 @@ func CheckTransactions(object Object, ctx TransactionContext, engines ...platfor
 						return fmt.Errorf("%s relationship endpoint types differ", where)
 					}
 					for _, endpoint := range []platform.TxnRef{step.Link.Parent, step.Link.Child} {
-						if err := checkTxnRef(endpoint, subject, row, scope, lookup, ctx.App); err != nil {
+						if err := checkTxnRef(endpoint, subject, subjectDomain, row, scope, lookup, ctx.App); err != nil {
 							return fmt.Errorf("%s: %w", where, err)
 						}
 					}
@@ -373,6 +383,11 @@ func CheckTransactions(object Object, ctx TransactionContext, engines ...platfor
 				if !ok || info.App != ctx.App || platform.OwnerOfType(info.Type) != ctx.App {
 					return fmt.Errorf("%s needs its owner's object", where)
 				}
+				if targetDomain := AuthorityDomainOf(step.Target.Type, info); targetDomain != subjectDomain {
+					if step.Kind != "create" || !isPairedExtensionBaseCreate(txn, step, subjectDomain, lookup) {
+						return fmt.Errorf("%s cannot synchronously %s %s in authority domain %q from %q; collaborate through a versioned capability contract (request.deferred)", where, step.Kind, step.Target.Type, targetDomain, subjectDomain)
+					}
+				}
 				if step.Target.Type != subject {
 					if !ctx.Saved(step.Target.Type) {
 						return fmt.Errorf("%s needs a saved builder object", where)
@@ -383,7 +398,7 @@ func CheckTransactions(object Object, ctx TransactionContext, engines ...platfor
 						return fmt.Errorf("%s create identities are generated", where)
 					}
 				} else {
-					if err := checkTxnRef(step.Target, subject, row, scope, lookup, ctx.App); err != nil {
+					if err := checkTxnRef(step.Target, subject, subjectDomain, row, scope, lookup, ctx.App); err != nil {
 						return fmt.Errorf("%s: %w", where, err)
 					}
 					if row != "" && (step.Target.ID != "$item" || step.Target.Type != row) {

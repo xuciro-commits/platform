@@ -83,7 +83,7 @@ type RecordType struct {
 	Model                                      any
 	RecordFormat                               string
 	RecordImages                               []RecordImageFormat
-	Display, Naming                            string
+	Display, Naming, AuthorityDomain           string
 	ObjectView                                 *ObjectView     `json:"objectView,omitempty"`
 	View                                       json.RawMessage `json:"view,omitempty"`
 	Icon, Color                                string
@@ -378,6 +378,7 @@ type RecordTypeInfo struct {
 	Synonyms        string              `json:"synonyms,omitempty"`
 	KnowledgeFiles  bool                `json:"knowledgeFiles,omitempty"`
 	App             string              `json:"app"`
+	AuthorityDomain string              `json:"authorityDomain,omitempty"`
 	Display         string              `json:"display"`
 	Naming          string              `json:"naming,omitempty"`
 	ObjectView      *ObjectView         `json:"objectView,omitempty"`

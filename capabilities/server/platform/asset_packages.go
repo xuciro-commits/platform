@@ -26,6 +26,7 @@ type PackageDescriptor struct {
 	MinPlatformVersion string                          `json:"minPlatformVersion,omitempty"`
 	Title              string                          `json:"title,omitempty"`
 	Namespace          string                          `json:"namespace"`
+	AuthorityDomain    string                          `json:"authorityDomain,omitempty"`
 	Requires           []string                        `json:"requires,omitempty"`
 	Capabilities       []capability.CapabilityContract `json:"capabilities,omitempty"`
 	Compatibility      string                          `json:"compatibility,omitempty"`
