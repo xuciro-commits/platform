@@ -53,7 +53,7 @@ function fieldOf(raw: unknown): Api.FieldInfo | undefined {
 }
 
 function example(field: Api.FieldInfo, position: number) {
-  if (field.type === "integer" || field.type === "decimal") return 1200 + position;
+  if (field.type === "integer" || field.type === "decimal" || field.type === "float") return 1200 + position;
   if (field.type === "money") return { amount: 120000, currency: "USD" };
   if (field.type === "boolean") return position === 0;
   if (field.type === "date") return "2026-11-18";

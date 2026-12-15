@@ -101,7 +101,7 @@ function RelatedGroupCard({
 }) {
   const rows = group.records as (Values & { id: string })[];
   const summaryFields = (type?.fields ?? []).filter((f) =>
-    f.name !== type?.display && (f.type === "choice" || f.type === "money" || f.type === "decimal" || f.type === "integer")
+    f.name !== type?.display && (f.type === "choice" || f.type === "money" || f.type === "decimal" || f.type === "float" || f.type === "integer")
   ).slice(0, 3);
   const showViewAll = alwaysShowAll || group.total > limit;
   return (

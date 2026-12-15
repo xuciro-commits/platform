@@ -87,7 +87,7 @@ function readNum(row: Record<string, unknown>, keys: string[], fields?: Api.Fiel
     if (Number.isFinite(num)) return num;
   }
   return fields?.some((field) => keys.includes(field.name) && field.required &&
-    (field.type === "decimal" || field.type === "integer") && !field.read?.length && !field.markings && !field.provenance)
+    (field.type === "decimal" || field.type === "float" || field.type === "integer") && !field.read?.length && !field.markings && !field.provenance)
     ? 0 : undefined;
 }
 

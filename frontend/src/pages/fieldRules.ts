@@ -3,7 +3,7 @@ import type { Api } from "../host";
 export type InputStatus = { type: "error" | "success"; message?: string };
 
 const typed = new Set(["string", "text", "longtext", "date", "datetime", "entity", "member"]);
-const numeric = new Set(["integer", "number", "money", "quantity"]);
+const numeric = new Set(["integer", "decimal", "float", "number", "money", "quantity"]);
 const multiple = new Set(["member[]", "action[]"]);
 
 export function isNumericParameter(type: string) { return numeric.has(type); }

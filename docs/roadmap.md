@@ -18,11 +18,6 @@
 
 目标：根除 `decimal` 编译为 `float64` 及 `Comparable()` / `sql_projection` 借道浮点数的精度隐患，确立五类数值语义（`integer` / `decimal` / `float` / `money` / `quantity`）。
 
-- [ ] **1.2 `Expr`、`Comparable`、窗口下推与 `sql_projection` 去浮点化**
-  - 位置：`expr/{value,row}.go`、`kernel/records/`（`record_collections`、`record_domain`、`record_pushdown`、`sql_projection`）、`postgres_window_pushdown.go`、`record_transfer.go`、`values.ts`。
-  - 改动：`Comparable()` 对 `integer`、`decimal`、`money`、`quantity` 实现精确全序比较与有理数交叉相乘，严禁转 `float64`。
-  - 投影与传输：`sql_projection.go` 将 `integer` 直读为 `int64`、`decimal` 与 `money` 数值列映射为 PostgreSQL `numeric`，仅 `float` 映射 `double precision`；列表下推与导入导出保持精确字面量。
-  - 验收：新增 `TestInvariantK87NumericSemanticsExactnessAcrossEvalComparePushdownAndProjection`（内存 + PostgreSQL 严格一致）。
 - [ ] **1.3 格式纪元 `FormatEpoch 1 → 2` 步进迁移与 25 个官方包核验**
   - 位置：`capabilities/server/kernel/store/{postgres.go,migration_1_2.go,migration_1_2_test.go,backup.go,workspace_archive.go}`、官方包契约核对。
   - 改动：若精确十进制规范化表示改变历史接受条目或快照表达，推进 `FormatEpoch = 2` 并实现 `Migrations[1]` 无损确定性转换（含工作区导出包跨纪元导入升级）；对阶段 13 位姿/传感器近似字段按语义审阅区分 `float` 与 `decimal`。

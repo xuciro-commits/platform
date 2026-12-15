@@ -2,7 +2,7 @@ import { HStack } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { t, useFormatConfig } from "../i18n";
-import { formatMoneyValue, formatQuantityValue, formatTenantNumber } from "./format";
+import { formatMoneyValue, formatQuantityValue, formatTenantNumber, isExactDecimalText } from "./format";
 import { type SemanticSize, textTypeOf } from "./types";
 
 export function MoneyValue({
@@ -65,8 +65,8 @@ export function NumberValue({
   const { locale } = useFormatConfig();
   if (value == null || value === "") return null;
   const num = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(num)) return null;
-  const exact = formatTenantNumber(num, {
+  if (!Number.isFinite(num) && !isExactDecimalText(value)) return null;
+  const exact = formatTenantNumber(isExactDecimalText(value) ? value : num, {
     minimumFractionDigits: 0,
     maximumFractionDigits: integer ? 0 : 6,
   });
@@ -115,8 +115,8 @@ export function PercentValue({
   useFormatConfig();
   if (value == null || value === "") return null;
   const num = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(num)) return null;
-  const formatted = `${formatTenantNumber(num, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}%`;
+  if (!Number.isFinite(num) && !isExactDecimalText(value)) return null;
+  const formatted = `${formatTenantNumber(isExactDecimalText(value) ? value : num, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}%`;
   const content = (
     <Text type={textTypeOf(size)} color={color} hasTabularNumbers maxLines={1}>
       {formatted}

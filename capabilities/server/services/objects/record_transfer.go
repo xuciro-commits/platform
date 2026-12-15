@@ -154,11 +154,11 @@ func fromCSV(f platform.FieldInfo, value, currency string, refer func(platform.F
 		return strconv.ParseBool(value)
 	case "money":
 		amount, cur, _ := strings.Cut(value, " ")
-		x, err := strconv.ParseFloat(amount, 64)
+		minor, err := parseCSVMoneyAmount(amount)
 		if cur == "" {
 			cur = currency
 		}
-		return platform.Money{Amount: int64(x*100 + 0.5*sign(x)), Currency: cur}, err
+		return platform.Money{Amount: minor, Currency: strings.TrimSpace(cur)}, err
 	case "quantity":
 		amount, unit, ok := strings.Cut(strings.TrimSpace(value), " ")
 		unit = strings.TrimSpace(unit)
@@ -184,11 +184,36 @@ func fromCSV(f platform.FieldInfo, value, currency string, refer func(platform.F
 	return value, nil
 }
 
-func sign(x float64) float64 {
-	if x < 0 {
-		return -1
+func parseCSVMoneyAmount(text string) (int64, error) {
+	d, err := platform.ParseDecimal(strings.TrimSpace(text))
+	if err != nil {
+		return 0, err
 	}
-	return 1
+	scaled, err := d.Mul(platform.DecimalFromInt64(100))
+	if err != nil {
+		return 0, err
+	}
+	rounded, err := scaled.Round(0)
+	if err != nil {
+		return 0, err
+	}
+	return strconv.ParseInt(rounded.String(), 10, 64)
+}
+
+func formatCSVMoneyAmount(minor int64) string {
+	neg := minor < 0
+	var abs uint64
+	if neg {
+		abs = uint64(-(minor + 1)) + 1
+	} else {
+		abs = uint64(minor)
+	}
+	whole, cents := abs/100, abs%100
+	sign := ""
+	if neg {
+		sign = "-"
+	}
+	return fmt.Sprintf("%s%d.%02d", sign, whole, cents)
 }
 
 type Export struct {
@@ -236,7 +261,7 @@ func toCSV(v any) string {
 		if x.Currency == "" {
 			return ""
 		}
-		return fmt.Sprintf("%.2f %s", float64(x.Amount)/100, x.Currency)
+		return fmt.Sprintf("%s %s", formatCSVMoneyAmount(x.Amount), x.Currency)
 	case platform.Quantity:
 		if x.IsZero() {
 			return ""

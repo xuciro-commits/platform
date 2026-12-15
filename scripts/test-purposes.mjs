@@ -297,6 +297,7 @@ PostgresMemberAddScales1kTo10k|PostgreSQL千人与万人成员规模下增量目
 DecimalExactAdditionAndTaxChain|精确十进制类型覆盖0.1+0.2=0.3、多步税率折扣连乘、38位高精度JSON无损往返与零值规范化
 DecimalTotalOrderAndPropertyAlgebra|精确十进制零分配全序比较与有理数一致且满足加法乘法交换律结合律分配律
 DecimalAndFloatSplitWithLargeIntegersAndCanonicalJSON|精确十进制与float近似浮点类型分流、超2^53大整数无损落盘、JSON规范化与账本拒绝浮点度量
+K87NumericSemanticsExactnessAcrossEvalComparePushdownAndProjection|五类数值在求值、全序比较、有理数交叉相乘、PostgreSQL窗口下推、SQL精确列投影与CSV导入导出中零浮点失真
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };

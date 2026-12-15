@@ -3,6 +3,8 @@ package records
 import (
 	"fmt"
 	"iter"
+	"math"
+	"math/big"
 	"platformserver/platform"
 	"reflect"
 	"slices"
@@ -201,6 +203,15 @@ func (k sortKey) Of(v reflect.Value) any {
 	return Comparable(v.FieldByIndex(k.field.Index).Interface())
 }
 
+type comparableQuantity struct {
+	dimension string
+	num       *big.Int
+	den       *big.Int
+	raw       string
+}
+
+func (q comparableQuantity) String() string { return q.raw }
+
 func Comparable(v any) any {
 	if v != nil {
 		rv := reflect.ValueOf(v)
@@ -216,26 +227,34 @@ func Comparable(v any) any {
 	case platform.Decimal:
 		return x
 	case platform.Money:
-		return float64(x.Amount)
+		return x.Amount
 	case platform.Quantity:
 		if x.IsZero() {
 			return nil
 		}
-		base := x.BaseAmount
+		base := strings.TrimSpace(x.BaseAmount)
 		if base == "" {
-			base = x.Amount
+			base = strings.TrimSpace(x.Amount)
 		}
-		if f, err := parseComparableRatFloat(base); err == nil {
-			return f
+		raw := strings.TrimSpace(x.Amount + " " + x.Unit)
+		if len(base) <= 128 {
+			if r, ok := new(big.Rat).SetString(base); ok {
+				return comparableQuantity{
+					dimension: x.Dimension,
+					num:       new(big.Int).Set(r.Num()),
+					den:       new(big.Int).Set(r.Denom()),
+					raw:       raw,
+				}
+			}
 		}
-		return strings.TrimSpace(x.Amount + " " + x.Unit)
+		return comparableQuantity{dimension: x.Dimension, raw: raw}
 	case time.Time:
 		return x
 	case bool:
 		if x {
-			return 1.0
+			return int64(1)
 		}
-		return 0.0
+		return int64(0)
 	}
 	if v == nil {
 		return nil
@@ -243,9 +262,9 @@ func Comparable(v any) any {
 	rv := reflect.ValueOf(v)
 	switch rv.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return float64(rv.Int())
+		return rv.Int()
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return float64(rv.Uint())
+		return rv.Uint()
 	case reflect.Float32, reflect.Float64:
 		return rv.Float()
 	case reflect.String:
@@ -254,16 +273,20 @@ func Comparable(v any) any {
 	return fmt.Sprint(v)
 }
 
-func parseComparableRatFloat(s string) (float64, error) {
-	var num, den float64
-	if strings.Contains(s, "/") {
-		if _, err := fmt.Sscanf(s, "%f/%f", &num, &den); err == nil && den != 0 {
-			return num / den, nil
+func exactComparableRat(v any) (*big.Rat, bool) {
+	switch x := v.(type) {
+	case int64:
+		return new(big.Rat).SetInt64(x), true
+	case uint64:
+		return new(big.Rat).SetUint64(x), true
+	case platform.Decimal:
+		return x.Rat(), true
+	case float64:
+		if !math.IsNaN(x) && !math.IsInf(x, 0) {
+			return new(big.Rat).SetFloat64(x), true
 		}
-		return 0, fmt.Errorf("invalid rational")
 	}
-	_, err := fmt.Sscanf(s, "%f", &num)
-	return num, err
+	return nil, false
 }
 
 func Searchable(v any) string {
@@ -301,23 +324,88 @@ func CompareValues(a, b any) int {
 		return 1
 	}
 	switch x := a.(type) {
+	case int64:
+		if y, ok := b.(int64); ok {
+			switch {
+			case x < y:
+				return -1
+			case x > y:
+				return 1
+			default:
+				return 0
+			}
+		}
+		if rb, ok := exactComparableRat(b); ok {
+			return new(big.Rat).SetInt64(x).Cmp(rb)
+		}
+	case uint64:
+		switch y := b.(type) {
+		case uint64:
+			switch {
+			case x < y:
+				return -1
+			case x > y:
+				return 1
+			default:
+				return 0
+			}
+		}
+		if rb, ok := exactComparableRat(b); ok {
+			return new(big.Rat).SetUint64(x).Cmp(rb)
+		}
 	case platform.Decimal:
 		switch y := b.(type) {
 		case platform.Decimal:
 			return x.Cmp(y)
 		}
-	case float64:
-		y, _ := b.(float64)
-		switch {
-		case x < y:
-			return -1
-		case x > y:
-			return 1
+		if rb, ok := exactComparableRat(b); ok {
+			return x.Rat().Cmp(rb)
 		}
-		return 0
+	case comparableQuantity:
+		switch y := b.(type) {
+		case comparableQuantity:
+			if x.dimension != y.dimension {
+				return strings.Compare(x.dimension, y.dimension)
+			}
+			if x.num != nil && y.num != nil {
+				lhs := new(big.Int).Mul(x.num, y.den)
+				rhs := new(big.Int).Mul(y.num, x.den)
+				return lhs.Cmp(rhs)
+			}
+			return strings.Compare(x.raw, y.raw)
+		}
+	case float64:
+		y, ok := b.(float64)
+		if ok {
+			xNaN, yNaN := math.IsNaN(x), math.IsNaN(y)
+			if xNaN || yNaN {
+				if xNaN && yNaN {
+					return 0
+				}
+				if xNaN {
+					return -1
+				}
+				return 1
+			}
+			switch {
+			case x < y:
+				return -1
+			case x > y:
+				return 1
+			default:
+				return 0
+			}
+		}
+		if !math.IsNaN(x) && !math.IsInf(x, 0) {
+			if rb, ok := exactComparableRat(b); ok {
+				return new(big.Rat).SetFloat64(x).Cmp(rb)
+			}
+		}
 	case time.Time:
-		y, _ := b.(time.Time)
-		return x.Compare(y)
+		switch y := b.(type) {
+		case time.Time:
+			return x.Compare(y)
+		}
 	case string:
 		if y, ok := b.(string); ok {
 			return strings.Compare(x, y)

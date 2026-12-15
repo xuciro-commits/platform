@@ -13,7 +13,7 @@ import { t } from "../i18n";
 import { elementHref, elementType } from "../pages/enterprise";
 import { iconOf } from "../pages/icons";
 import { usePeek } from "../peekScope";
-import { formatMoneyValue, formatQuantityValue, formatTenantNumber, isPercentField, unwrapPlain } from "./format";
+import { formatMoneyValue, formatQuantityValue, formatTenantNumber, isExactDecimalText, isPercentField, unwrapPlain } from "./format";
 import { PersonValue } from "./PersonValue";
 import { StatusValue } from "./StatusAndTags";
 import { BooleanValue, TemporalValue } from "./TemporalAndScalar";
@@ -30,10 +30,14 @@ function PreviewFieldValue({ field, value, refs }: { field: Api.FieldInfo; value
     return formatted ? <Text type="supporting" hasTabularNumbers>{formatted.text}</Text> : null;
   }
   if (isPercentField(field)) {
+    if (isExactDecimalText(given)) return <Text type="supporting" hasTabularNumbers>{`${formatTenantNumber(given)}%`}</Text>;
     const num = Number(given);
     return Number.isFinite(num) ? <Text type="supporting" hasTabularNumbers>{`${formatTenantNumber(num)}%`}</Text> : null;
   }
-  if (field.type === "integer" || field.type === "decimal") {
+  if (field.type === "integer" || field.type === "decimal" || field.type === "float") {
+    if (isExactDecimalText(given)) {
+      return <Text type="supporting" hasTabularNumbers>{formatTenantNumber(given, { maximumFractionDigits: field.type === "integer" ? 0 : 6 })}</Text>;
+    }
     const num = Number(given);
     return Number.isFinite(num)
       ? <Text type="supporting" hasTabularNumbers>{formatTenantNumber(num, { maximumFractionDigits: field.type === "integer" ? 0 : 6 })}</Text>

@@ -78,7 +78,7 @@ export function parsePasted(field: Api.FieldInfo, text: string, currency: string
   if (field.type === "integer") {
     return /^-?\d+$/.test(plainNum) ? Number(plainNum) : undefined;
   }
-  if (field.type === "decimal") {
+  if (field.type === "decimal" || field.type === "float") {
     const num = Number(plainNum);
     return Number.isFinite(num) ? num : undefined;
   }

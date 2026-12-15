@@ -181,6 +181,11 @@ func resolvePushdownRef(info platform.RecordTypeInfo, ref string) (pushdownRef, 
 			return pushdownRef{}, false
 		}
 		return pushdownRef{path: path, kind: "decimal", nullable: nullable}, true
+	case "float":
+		if (elem.Kind() != reflect.Float64 && elem.Kind() != reflect.Float32) || (view != "" && view != "number") {
+			return pushdownRef{}, false
+		}
+		return pushdownRef{path: path, kind: "number", nullable: nullable}, true
 	case "boolean":
 		if elem.Kind() != reflect.Bool {
 			return pushdownRef{}, false
@@ -206,7 +211,7 @@ func resolvePushdownRef(info platform.RecordTypeInfo, ref string) (pushdownRef, 
 }
 
 func isStrictDecimalSyntax(s string) bool {
-	if s == "" {
+	if s == "" || len(s) > 128 {
 		return false
 	}
 	i := 0
@@ -267,13 +272,33 @@ func decodeDecimalToken(raw json.RawMessage) (string, bool) {
 	if !isStrictDecimalSyntax(token) {
 		return "", false
 	}
-	if f, err := strconv.ParseFloat(token, 64); err == nil && (math.IsNaN(f) || math.IsInf(f, 0)) {
-		return "", false
-	}
 	if _, ok := new(big.Rat).SetString(token); !ok {
 		return "", false
 	}
 	return token, true
+}
+
+func decodeFloatToken(raw json.RawMessage) (string, bool) {
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		trimmed := strings.TrimSpace(text)
+		f, err := strconv.ParseFloat(trimmed, 64)
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			return "", false
+		}
+		return strconv.FormatFloat(f, 'g', -1, 64), true
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var num json.Number
+	if dec.Decode(&num) != nil || dec.More() {
+		return "", false
+	}
+	f, err := strconv.ParseFloat(strings.TrimSpace(num.String()), 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+		return "", false
+	}
+	return strconv.FormatFloat(f, 'g', -1, 64), true
 }
 
 func decodeScalarToken(ref pushdownRef, raw json.RawMessage) (string, bool) {
@@ -305,6 +330,8 @@ func decodeScalarToken(ref pushdownRef, raw json.RawMessage) (string, bool) {
 		return strconv.FormatBool(b), true
 	case "decimal":
 		return decodeDecimalToken(raw)
+	case "number":
+		return decodeFloatToken(raw)
 	case "time":
 		var s string
 		if json.Unmarshal(raw, &s) != nil {
@@ -496,15 +523,19 @@ func (order SortOrder) StateSort(info platform.RecordTypeInfo) (persistence.Stat
 		switch elem.Kind() {
 		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 			reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			return persistence.StateSort{Path: path, Kind: "number", Nullable: nullable}, key.desc, true
+			return persistence.StateSort{Path: path, Kind: "decimal", Nullable: nullable}, key.desc, true
 		}
 	case "decimal":
 		if elem == decimalType || elem.Kind() == reflect.Float64 || elem.Kind() == reflect.Float32 {
+			return persistence.StateSort{Path: path, Kind: "decimal", Nullable: nullable}, key.desc, true
+		}
+	case "float":
+		if elem.Kind() == reflect.Float64 || elem.Kind() == reflect.Float32 {
 			return persistence.StateSort{Path: path, Kind: "number", Nullable: nullable}, key.desc, true
 		}
 	case "money":
 		if elem == moneyType {
-			return persistence.StateSort{Path: []string{"value", jsonName, "amount"}, Kind: "number", Nullable: nullable}, key.desc, true
+			return persistence.StateSort{Path: []string{"value", jsonName, "amount"}, Kind: "decimal", Nullable: nullable}, key.desc, true
 		}
 	case "boolean":
 		if elem.Kind() == reflect.Bool {

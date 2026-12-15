@@ -33,6 +33,7 @@ const cleanName = (raw: string) => raw.toLowerCase().replace(/[^a-z0-9]+/g, "");
 function exprKindOf(type?: string) {
   if (type === "integer") return "integer";
   if (type === "decimal") return "decimal";
+  if (type === "float") return "float";
   if (type === "boolean") return "boolean";
   if (type === "date") return "date";
   if (type === "datetime") return "datetime";
@@ -275,7 +276,7 @@ export function ActionTypeDialog({ subject, fields, states, access, extendsType,
         ...(chosenField.ref ? { ref: String(chosenField.ref) } : {}),
       }] : [];
       const parsedLiteral: unknown = fieldType === "integer" ? Number.parseInt(fixedValue, 10)
-        : fieldType === "decimal" ? Number(fixedValue)
+        : fieldType === "decimal" || fieldType === "float" ? Number(fixedValue)
         : fieldType === "boolean" ? fixedValue.trim() === "true"
         : fixedValue.trim();
       const change = mode === "input"

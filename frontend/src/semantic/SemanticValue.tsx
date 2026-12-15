@@ -13,6 +13,7 @@ import {
   formatTenantNumber,
   isCodeField,
   isEmailField,
+  isExactDecimalText,
   isPercentField,
   isPhoneField,
   isUrlField,
@@ -65,10 +66,14 @@ export function formatSemanticText(field: Api.FieldInfo, value: unknown, name?: 
     return formatMoneyValue(given)?.text ?? "";
   }
   if (isPercentField(field)) {
+    if (isExactDecimalText(given)) return `${formatTenantNumber(given, { maximumFractionDigits: 2 })}%`;
     const num = Number(given);
     return Number.isFinite(num) ? `${formatTenantNumber(num, { maximumFractionDigits: 2 })}%` : "";
   }
-  if (field.type === "integer" || field.type === "decimal") {
+  if (field.type === "integer" || field.type === "decimal" || field.type === "float") {
+    if (isExactDecimalText(given)) {
+      return formatTenantNumber(given, { maximumFractionDigits: field.type === "integer" ? 0 : 6 });
+    }
     const num = Number(given);
     return Number.isFinite(num)
       ? formatTenantNumber(num, { maximumFractionDigits: field.type === "integer" ? 0 : 6 })
@@ -163,7 +168,7 @@ export function SemanticValue({
     return <PercentValue value={given} size={size} align={align} />;
   }
 
-  if (field.type === "integer" || field.type === "decimal") {
+  if (field.type === "integer" || field.type === "decimal" || field.type === "float") {
     return <NumberValue value={given} integer={field.type === "integer"} size={size} compact={compactMoney} align={align} />;
   }
 

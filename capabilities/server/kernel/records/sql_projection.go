@@ -7,9 +7,11 @@ import (
 	pgx "github.com/jackc/pgx/v5"
 	"log"
 	"maps"
+	"math"
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -45,6 +47,48 @@ func ReaderRole(tenant string) string       { return ident("tenant", tenant, "re
 type column struct {
 	name, sqlType string
 	value         func(reflect.Value) any
+}
+
+func projectInt64(v reflect.Value) any {
+	switch v.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return v.Int()
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		u := v.Uint()
+		if u <= math.MaxInt64 {
+			return int64(u)
+		}
+	}
+	return nil
+}
+
+func projectDecimalText(v reflect.Value) any {
+	if v.Type() == decimalType {
+		return v.Interface().(platform.Decimal).String()
+	}
+	switch v.Kind() {
+	case reflect.Float32, reflect.Float64:
+		f := v.Float()
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return nil
+		}
+		return strconv.FormatFloat(f, 'g', -1, 64)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return strconv.FormatInt(v.Int(), 10)
+	}
+	return nil
+}
+
+func projectFloat64(v reflect.Value) any {
+	switch v.Kind() {
+	case reflect.Float32, reflect.Float64:
+		f := v.Float()
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return nil
+		}
+		return f
+	}
+	return nil
 }
 
 func columns(info platform.RecordTypeInfo) []column {
@@ -93,7 +137,7 @@ func columns(info platform.RecordTypeInfo) []column {
 		switch f.Type {
 		case "money":
 			out = append(out,
-				column{name + "_amount", "bigint", read(func(v reflect.Value) any { return v.Interface().(platform.Money).Amount })},
+				column{name + "_amount", "numeric", read(func(v reflect.Value) any { return strconv.FormatInt(v.Interface().(platform.Money).Amount, 10) })},
 				column{name + "_currency", "text", read(func(v reflect.Value) any { return v.Interface().(platform.Money).Currency })})
 		case "quantity":
 			out = append(out,
@@ -103,9 +147,11 @@ func columns(info platform.RecordTypeInfo) []column {
 				column{name + "_base_amount", "text", read(func(v reflect.Value) any { return v.Interface().(platform.Quantity).BaseAmount })},
 				column{name + "_base_unit", "text", read(func(v reflect.Value) any { return v.Interface().(platform.Quantity).BaseUnit })})
 		case "integer":
-			out = append(out, column{name, "bigint", read(func(v reflect.Value) any { x, _ := Comparable(v.Interface()).(float64); return int64(x) })})
+			out = append(out, column{name, "bigint", read(projectInt64)})
 		case "decimal":
-			out = append(out, column{name, "double precision", read(func(v reflect.Value) any { return Comparable(v.Interface()) })})
+			out = append(out, column{name, "numeric", read(projectDecimalText)})
+		case "float":
+			out = append(out, column{name, "double precision", read(projectFloat64)})
 		case "boolean":
 			out = append(out, column{name, "boolean", read(func(v reflect.Value) any { return v.Bool() })})
 		case "date":
@@ -193,23 +239,28 @@ func (p *SQLProjection) refresh(ctx context.Context) error {
 				return err
 			}
 		}
-		retained := map[string]bool{}
+		retained := map[string]column{}
 		for _, c := range cols {
-			retained[c.name] = true
+			retained[c.name] = c
 		}
-		attributes, err := tx.Query(ctx, `select attname from pg_attribute where attrelid=$1::regclass and attnum>0 and not attisdropped`, q(p.schema, table))
+		attributes, err := tx.Query(ctx, `select attname, format_type(atttypid, atttypmod) from pg_attribute where attrelid=$1::regclass and attnum>0 and not attisdropped`, q(p.schema, table))
 		if err != nil {
 			return err
 		}
 		var removed []string
+		type alteredCol struct{ name, sqlType string }
+		var altered []alteredCol
 		for attributes.Next() {
-			var name string
-			if err = attributes.Scan(&name); err != nil {
+			var name, currentType string
+			if err = attributes.Scan(&name, &currentType); err != nil {
 				attributes.Close()
 				return err
 			}
-			if !retained[name] {
+			c, keep := retained[name]
+			if !keep {
 				removed = append(removed, name)
+			} else if name != "id" && !sameProjectedSQLType(currentType, c.sqlType) {
+				altered = append(altered, alteredCol{name: name, sqlType: c.sqlType})
 			}
 		}
 		err = attributes.Err()
@@ -219,6 +270,11 @@ func (p *SQLProjection) refresh(ctx context.Context) error {
 		}
 		for _, name := range removed {
 			if _, err := tx.Exec(ctx, fmt.Sprintf(`alter table %s drop column %s`, q(p.schema, table), q(name))); err != nil {
+				return err
+			}
+		}
+		for _, ac := range altered {
+			if _, err := tx.Exec(ctx, fmt.Sprintf(`alter table %s drop column %s, add column %s %s`, q(p.schema, table), q(ac.name), q(ac.name), ac.sqlType)); err != nil {
 				return err
 			}
 		}
@@ -464,4 +520,15 @@ func (p *SQLProjection) writeSQL(info platform.RecordTypeInfo) (string, string) 
 	upsert := fmt.Sprintf(`insert into %s (%s) values (%s) on conflict (id) do update set %s`, q(p.schema, table), strings.Join(names, ", "), strings.Join(params, ", "), strings.Join(updates, ", "))
 	change := fmt.Sprintf(`insert into %s (record_id, seq, change, schema, "by", at, fields) values ($1,$2,$3,$4,$5,$6,$7) on conflict do nothing`, q(p.schema, table+"_changes"))
 	return upsert, change
+}
+
+func sameProjectedSQLType(actual, desired string) bool {
+	canon := func(s string) string {
+		s = strings.TrimSpace(strings.ToLower(s))
+		if s == "timestamptz" {
+			return "timestamp with time zone"
+		}
+		return s
+	}
+	return canon(actual) == canon(desired)
 }

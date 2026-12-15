@@ -3,7 +3,7 @@ import { currentCurrency, currentLanguage, currentNumberFormat, t } from "../i18
 
 type TypedEnvelope = { kind: string; value: unknown };
 
-export type ParsedMoney = { amount: number; currency: string };
+export type ParsedMoney = { amount: number; currency: string; exactMinor?: string };
 
 export type ParsedQuantity = {
   amount: string;
@@ -14,7 +14,12 @@ export type ParsedQuantity = {
 
 type CurrencyMeta = { symbol: string; decimals: number; nameKey: string };
 
-const numericKinds = new Set(["decimal", "integer", "number"]);
+const numericKinds = new Set(["decimal", "integer", "float", "number"]);
+const plainDecimalPattern = /^([+-])?(\d+)(?:\.(\d+))?$/;
+
+export function isExactDecimalText(value: unknown): value is string {
+  return typeof value === "string" && plainDecimalPattern.test(value.trim());
+}
 
 const currencyTable: Record<string, CurrencyMeta> = {
   CNY: { symbol: "¥", decimals: 2, nameKey: "Chinese Yuan" },
@@ -56,7 +61,14 @@ function isTypedEnvelope(value: unknown): value is TypedEnvelope {
 
 export function unwrapPlain(value: unknown): unknown {
   if (!isTypedEnvelope(value)) return value;
-  return numericKinds.has(value.kind) ? Number(value.value) : value.value;
+  if (!numericKinds.has(value.kind)) return value.value;
+  if (typeof value.value === "string") {
+    const trimmed = value.value.trim();
+    const parsed = Number(trimmed);
+    if (Number.isFinite(parsed) && String(parsed) === trimmed) return parsed;
+    return trimmed;
+  }
+  return Number(value.value);
 }
 
 export function currencyMeta(code?: string): CurrencyMeta & { code: string } {
@@ -77,20 +89,47 @@ export function currencyMeta(code?: string): CurrencyMeta & { code: string } {
 }
 
 export function formatTenantNumber(
-  value: number,
+  value: number | string,
   options?: { minimumFractionDigits?: number; maximumFractionDigits?: number },
 ): string {
-  if (!Number.isFinite(value)) return "";
   const style = currentNumberFormat();
   const minDigits = options?.minimumFractionDigits ?? 0;
   const maxDigits = Math.max(minDigits, options?.maximumFractionDigits ?? 2);
-  const negative = value < 0;
-  const fixed = Math.abs(value).toFixed(maxDigits);
-  const [rawInt, rawFrac = ""] = fixed.split(".");
-  let frac = rawFrac;
+  let negative = false;
+  let rawInt = "";
+  let frac = "";
+  if (typeof value === "string") {
+    const matched = plainDecimalPattern.exec(value.trim());
+    if (!matched) {
+      const fallback = Number(value);
+      if (!Number.isFinite(fallback)) return "";
+      return formatTenantNumber(fallback, options);
+    }
+    negative = matched[1] === "-";
+    const intDigits = matched[2].replace(/^0+(?=\d)/, "");
+    const fracDigits = matched[3] ?? "";
+    if (fracDigits.length > maxDigits) {
+      const keep = fracDigits.slice(0, maxDigits);
+      const nextDigit = Number(fracDigits[maxDigits]);
+      const rounded = BigInt(intDigits + keep) + (nextDigit >= 5 ? 1n : 0n);
+      const padded = rounded.toString().padStart(maxDigits + 1, "0");
+      rawInt = maxDigits > 0 ? padded.slice(0, -maxDigits) : padded;
+      frac = maxDigits > 0 ? padded.slice(-maxDigits) : "";
+    } else {
+      rawInt = intDigits;
+      frac = fracDigits.padEnd(minDigits, "0");
+    }
+  } else {
+    if (!Number.isFinite(value)) return "";
+    negative = value < 0;
+    const [fixedInt, fixedFrac = ""] = Math.abs(value).toFixed(maxDigits).split(".");
+    rawInt = fixedInt;
+    frac = fixedFrac;
+  }
   while (frac.length > minDigits && frac.endsWith("0")) {
     frac = frac.slice(0, -1);
   }
+  if (rawInt === "0" && /^0*$/.test(frac)) negative = false;
   const groupSep = style === "1.234,56" ? "." : style === "1 234,56" ? "\u00A0" : ",";
   const decSep = style === "1,234.56" ? "." : ",";
   const groupedInt = rawInt.replace(/\B(?=(\d{3})+(?!\d))/g, groupSep);
@@ -104,12 +143,14 @@ export function parseMoney(value: unknown, fallbackCurrency?: string): ParsedMon
     const rawAmount = (given as { amount: unknown }).amount;
     const rawCurrency = "currency" in given ? (given as { currency?: unknown }).currency : undefined;
     if (typeof rawAmount === "number" || (typeof rawAmount === "string" && rawAmount.trim() !== "")) {
+      const trimmed = typeof rawAmount === "string" ? rawAmount.trim() : undefined;
       const num = Number(rawAmount);
       if (Number.isFinite(num)) {
         const code = typeof rawCurrency === "string" && rawCurrency.trim()
           ? rawCurrency.trim().toUpperCase()
           : (fallbackCurrency || currentCurrency());
-        return { amount: num, currency: code };
+        const exactMinor = trimmed && /^-?\d+$/.test(trimmed) ? trimmed : undefined;
+        return { amount: num, currency: code, exactMinor };
       }
     }
   }
@@ -148,9 +189,16 @@ export function formatMoneyValue(
   if (!parsed) return undefined;
   const meta = currencyMeta(parsed.currency);
   const major = parsed.amount / 100;
-  const sign = major < 0 ? "-" : "";
+  let sign = major < 0 ? "-" : "";
   const absMajor = Math.abs(major);
-  const exactDigits = formatTenantNumber(absMajor, {
+  let absMajorInput: number | string = absMajor;
+  if (parsed.exactMinor) {
+    const minorBig = BigInt(parsed.exactMinor);
+    sign = minorBig < 0n ? "-" : "";
+    const absMinor = minorBig < 0n ? -minorBig : minorBig;
+    absMajorInput = `${absMinor / 100n}.${(absMinor % 100n).toString().padStart(2, "0")}`;
+  }
+  const exactDigits = formatTenantNumber(absMajorInput, {
     minimumFractionDigits: meta.decimals,
     maximumFractionDigits: meta.decimals,
   });
@@ -222,24 +270,26 @@ export function parseQuantity(value: unknown): ParsedQuantity | undefined {
 export function formatQuantityValue(value: unknown): { text: string; tooltip?: string } | undefined {
   const parsed = parseQuantity(value);
   if (!parsed || !parsed.amount) return undefined;
-  const num = Number(parsed.amount);
-  const formatted = Number.isFinite(num)
-    ? formatTenantNumber(num, { minimumFractionDigits: 0, maximumFractionDigits: 6 })
-    : parsed.amount;
+  const formatted = isExactDecimalText(parsed.amount)
+    ? formatTenantNumber(parsed.amount, { minimumFractionDigits: 0, maximumFractionDigits: 6 })
+    : (Number.isFinite(Number(parsed.amount))
+      ? formatTenantNumber(Number(parsed.amount), { minimumFractionDigits: 0, maximumFractionDigits: 6 })
+      : parsed.amount);
   const unitText = parsed.unit ? t(parsed.unit) : "";
   const text = `${formatted} ${unitText}`.trim();
   if (parsed.baseAmount && parsed.baseUnit && parsed.baseUnit !== parsed.unit) {
-    const baseNum = Number(parsed.baseAmount);
-    const baseFormatted = Number.isFinite(baseNum)
-      ? formatTenantNumber(baseNum, { minimumFractionDigits: 0, maximumFractionDigits: 6 })
-      : parsed.baseAmount;
+    const baseFormatted = isExactDecimalText(parsed.baseAmount)
+      ? formatTenantNumber(parsed.baseAmount, { minimumFractionDigits: 0, maximumFractionDigits: 6 })
+      : (Number.isFinite(Number(parsed.baseAmount))
+        ? formatTenantNumber(Number(parsed.baseAmount), { minimumFractionDigits: 0, maximumFractionDigits: 6 })
+        : parsed.baseAmount);
     return { text, tooltip: `= ${baseFormatted} ${t(parsed.baseUnit)}` };
   }
   return { text };
 }
 
 export function isPercentField(field?: Pick<Api.FieldInfo, "name" | "title" | "type" | "constraints">): boolean {
-  if (!field || (field.type !== "integer" && field.type !== "decimal")) return false;
+  if (!field || (field.type !== "integer" && field.type !== "decimal" && field.type !== "float")) return false;
   if (/(?:^|_)(?:probability|percent|percentage|progress|winrate|discountrate)(?:$|_)/i.test(field.name)) return true;
   if (/\(%\)|％|%/.test(field.title)) return true;
   return false;

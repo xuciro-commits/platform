@@ -3,12 +3,19 @@ package host
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
 	"platformserver/kernel/protocol"
+	"platformserver/kernel/records"
+	persistence "platformserver/kernel/store"
 	"platformserver/platform"
 	"platformserver/services/ontology"
 	build "platformserver/services/resources/authoring"
@@ -307,5 +314,227 @@ func TestDecimalAndFloatSplitWithLargeIntegersAndCanonicalJSON(t *testing.T) {
 	replayed := live.restore(t, live.entries)
 	if afterImage := replayed.recordImage(t); !reflect.DeepEqual(beforeImage, afterImage) {
 		t.Fatal("replay diverged on exact decimal / large integer / float record state")
+	}
+}
+
+func TestInvariantK87NumericSemanticsExactnessAcrossEvalComparePushdownAndProjection(t *testing.T) {
+	// 1. Unit assertions on de-floated records.Comparable & records.CompareValues.
+	mustDec := func(s string) platform.Decimal {
+		t.Helper()
+		d, err := platform.ParseDecimal(s)
+		if err != nil {
+			t.Fatalf("ParseDecimal(%q): %v", s, err)
+		}
+		return d
+	}
+	// > 2^53 int64 ordering (9007199254740992 < 9007199254740993; float64 collapses both to 9007199254740992).
+	if got := records.CompareValues(records.Comparable(int64(9007199254740992)), records.Comparable(int64(9007199254740993))); got >= 0 {
+		t.Fatalf("CompareValues(>2^53 int64) = %d, want < 0", got)
+	}
+	// 38-digit platform.Decimal ordering differing only at 18th fractional place.
+	dLow := mustDec("12345678901234567890.123456789012345678")
+	dHigh := mustDec("12345678901234567890.123456789012345679")
+	if got := records.CompareValues(records.Comparable(dLow), records.Comparable(dHigh)); got >= 0 {
+		t.Fatalf("CompareValues(38-digit Decimal) = %d, want < 0", got)
+	}
+	// platform.Money minor-unit int64 ordering > 2^53.
+	mLow := platform.Money{Amount: 9007199254740992, Currency: "CNY"}
+	mHigh := platform.Money{Amount: 9007199254740993, Currency: "CNY"}
+	if got := records.CompareValues(records.Comparable(mLow), records.Comparable(mHigh)); got >= 0 {
+		t.Fatalf("CompareValues(>2^53 Money) = %d, want < 0", got)
+	}
+	// Rational platform.Quantity exact cross-multiplication (1/3 == 2/6, and 0.3333333333333333 < 1/3).
+	qThird := platform.Quantity{Amount: "1/3", Unit: "kg", BaseAmount: "1/3", BaseUnit: "kg"}
+	qTwoSixths := platform.Quantity{Amount: "2/6", Unit: "kg", BaseAmount: "2/6", BaseUnit: "kg"}
+	qApprox := platform.Quantity{Amount: "0.3333333333333333", Unit: "kg", BaseAmount: "0.3333333333333333", BaseUnit: "kg"}
+	if got := records.CompareValues(records.Comparable(qThird), records.Comparable(qTwoSixths)); got != 0 {
+		t.Fatalf("CompareValues(1/3 vs 2/6 Quantity) = %d, want 0", got)
+	}
+	if got := records.CompareValues(records.Comparable(qApprox), records.Comparable(qThird)); got >= 0 {
+		t.Fatalf("CompareValues(0.3333333333333333 vs 1/3 Quantity) = %d, want < 0", got)
+	}
+
+	// 2. End-to-end memory + PostgreSQL pushdown, CSV money round-trip, and SQLProjection exactness.
+	tenantID := fmt.Sprintf("k87-numeric-%d", time.Now().UnixNano())
+	live := newInvariantTenant(t, tenantID)
+	const objType = "invariantproject.k87ledger"
+	sumExpr := &platform.Expr{
+		Op: "+", Kind: "decimal",
+		Args: []platform.Expr{
+			platform.ExprReference("decimal", "parta"),
+			platform.ExprReference("decimal", "partb"),
+		},
+	}
+	live.accept(t, "build.object.create", build.ObjectType, "K87-OBJ", map[string]any{
+		"name":  "k87ledger",
+		"title": "K87 Ledger",
+		"fields": []ontology.Field{
+			{Name: "title", Title: "Title", Type: "text", Required: true, Search: true},
+			{Name: "bigseq", Title: "Big Seq", Type: "integer", Required: true},
+			{Name: "parta", Title: "Part A", Type: "decimal", Required: true},
+			{Name: "partb", Title: "Part B", Type: "decimal", Required: true},
+			{Name: "exactsum", Title: "Exact Sum", Type: "decimal", FormulaExpr: sumExpr},
+			{Name: "highprec", Title: "High Prec", Type: "decimal", Required: true},
+			{Name: "wallet", Title: "Wallet", Type: "money", Required: true},
+			{Name: "sensor", Title: "Sensor", Type: "float", Required: true},
+		},
+	})
+	live.accept(t, "build.object.publish", build.ObjectType, "K87-OBJ", nil)
+
+	submitRaw := func(id, rawJSON string) {
+		t.Helper()
+		sub := &pb.Submission{
+			TenantId:       live.ID,
+			PrincipalId:    live.member(t).ID,
+			Authority:      build.ID,
+			IdempotencyKey: "k87-" + id,
+			Target:         &pb.EntityRef{Type: objType, Id: id},
+			Schema:         &pb.SchemaRef{Name: objType + ".create", Version: 1},
+			Payload:        []byte(rawJSON),
+		}
+		if _, refusal := live.Submit(live.member(t), sub, invariantClock); refusal != nil {
+			t.Fatalf("submit %s failed: %+v", id, refusal)
+		}
+	}
+	submitRaw("R1", `{"title":"Row1","bigseq":9007199254740992,"parta":0.1,"partb":0.2,"highprec":12345678901234567890.123456789012345678,"wallet":{"amount":9007199254740992,"currency":"CNY"},"sensor":-1.5}`)
+	submitRaw("R2", `{"title":"Row2","bigseq":9007199254740993,"parta":0.15,"partb":0.15,"highprec":12345678901234567890.123456789012345679,"wallet":{"amount":9007199254740993,"currency":"CNY"},"sensor":0.25}`)
+	submitRaw("R3", `{"title":"Row3","bigseq":-9007199254740995,"parta":1.005,"partb":2.005,"highprec":98765432109876543210.000000000000000001,"wallet":{"amount":-9007199254740995,"currency":"CNY"},"sensor":3.75}`)
+
+	idsOf := func(q platform.Query) []string {
+		t.Helper()
+		page, refusal := live.Records(t.Context(), live.member(t), objType, q, invariantClock)
+		if refusal != nil {
+			t.Fatalf("Records(%+v): %+v", q, refusal)
+		}
+		return pageIDs(page)
+	}
+
+	checkQueries := func(mode string) {
+		t.Helper()
+		if got := idsOf(platform.Query{Sort: []string{"bigseq"}, Limit: 10}); !slices.Equal(got, []string{"R3", "R1", "R2"}) {
+			t.Fatalf("%s sort bigseq asc = %v, want [R3 R1 R2]", mode, got)
+		}
+		if got := idsOf(platform.Query{Sort: []string{"-bigseq"}, Limit: 10}); !slices.Equal(got, []string{"R2", "R1", "R3"}) {
+			t.Fatalf("%s sort bigseq desc = %v, want [R2 R1 R3]", mode, got)
+		}
+		if got := idsOf(platform.Query{Domain: json.RawMessage(`[["bigseq","=",9007199254740993]]`), Limit: 10}); !slices.Equal(got, []string{"R2"}) {
+			t.Fatalf("%s filter bigseq = 2^53+1 got %v, want [R2]", mode, got)
+		}
+		if got := idsOf(platform.Query{Sort: []string{"highprec"}, Limit: 10}); !slices.Equal(got, []string{"R1", "R2", "R3"}) {
+			t.Fatalf("%s sort 38-digit highprec asc = %v, want [R1 R2 R3]", mode, got)
+		}
+		if got := idsOf(platform.Query{Domain: json.RawMessage(`[["highprec",">",12345678901234567890.123456789012345678]]`), Sort: []string{"highprec"}, Limit: 10}); !slices.Equal(got, []string{"R2", "R3"}) {
+			t.Fatalf("%s filter 38-digit highprec > R1 got %v, want [R2 R3]", mode, got)
+		}
+		if got := idsOf(platform.Query{Domain: json.RawMessage(`[["exactsum","=",0.3]]`), Sort: []string{"id"}, Limit: 10}); !slices.Equal(got, []string{"R1", "R2"}) {
+			t.Fatalf("%s filter exactsum = 0.3 got %v, want [R1 R2]", mode, got)
+		}
+		if got := idsOf(platform.Query{Sort: []string{"wallet"}, Limit: 10}); !slices.Equal(got, []string{"R3", "R1", "R2"}) {
+			t.Fatalf("%s sort money wallet asc = %v, want [R3 R1 R2]", mode, got)
+		}
+		if got := idsOf(platform.Query{Sort: []string{"-sensor"}, Limit: 10}); !slices.Equal(got, []string{"R3", "R2", "R1"}) {
+			t.Fatalf("%s sort float sensor desc = %v, want [R3 R2 R1]", mode, got)
+		}
+		if got := idsOf(platform.Query{Domain: json.RawMessage(`[["sensor",">",0.0],["sensor","<",1.0]]`), Limit: 10}); !slices.Equal(got, []string{"R2"}) {
+			t.Fatalf("%s filter float sensor (0,1) got %v, want [R2]", mode, got)
+		}
+	}
+
+	// Verify in-memory execution.
+	checkQueries("memory")
+
+	// Verify CSV export preserves > 2^53 minor-unit money amounts without float64 drift.
+	csvBytes, refusal := live.Export(t.Context(), live.member(t), objType, platform.Query{Sort: []string{"id"}}, invariantClock)
+	if refusal != nil {
+		t.Fatalf("Export CSV: %+v", refusal)
+	}
+	csvText := string(csvBytes)
+	for _, wantSub := range []string{"90071992547409.92 CNY", "90071992547409.93 CNY", "-90071992547409.95 CNY"} {
+		if !strings.Contains(csvText, wantSub) {
+			t.Fatalf("CSV export lost exact >2^53 money digits (missing %q):\n%s", wantSub, csvText)
+		}
+	}
+
+	// 3. When PostgreSQL is configured, verify SQL StateWindow pushdown AND SQLProjection column types & legacy column upgrade.
+	dbURL := os.Getenv("PLATFORM_BENCH_DATABASE")
+	if dbURL == "" {
+		dbURL = os.Getenv("PLATFORM_TEST_DATABASE")
+	}
+	if dbURL == "" {
+		return
+	}
+	ctx := t.Context()
+	journal, err := OpenJournal(ctx, dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer journal.Close()
+	if _, err := journal.Entries(ctx, live.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := live.MigrateRuntimeState(ctx, journal.Journals, nil, live.runtimeOwners()); err != nil {
+		t.Fatal(err)
+	}
+	backend := live.Projection.Current().Backend()
+	counter := &countingRuntimeState{RuntimeState: backend, views: backend.(persistence.StateReadViews)}
+	live.Projection.Current().Configure(counter, live.ID, live.Projection.Current().Applied(), live.Projection.Current().Position())
+	live.invalidateReadImage()
+	checkQueries("postgres-pushdown")
+	if counter.last == nil || counter.last.windows == 0 {
+		t.Fatal("expected PostgreSQL StateWindow pushdown to execute during K87 queries")
+	}
+
+	pool, err := pgxpool.New(ctx, dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	schema := records.ProjectionSchema(live.ID)
+	const tableName = "invariantproject_k87ledger"
+	// Pre-seed a legacy double-precision table to prove SQLProjection upgrades legacy columns cleanly to bigint/numeric.
+	if _, err := pool.Exec(ctx, fmt.Sprintf(`create schema if not exists %q; create table %q.%q (id text primary key, revision bigint, bigseq double precision, highprec double precision, wallet_amount double precision, wallet_currency text, sensor double precision)`, schema, schema, tableName)); err != nil {
+		t.Fatalf("seed legacy projection table: %v", err)
+	}
+	proj, err := records.ProjectSQL(ctx, pool, live.ID, live.Projection, live.readRecords)
+	if err != nil {
+		t.Fatalf("ProjectSQL: %v", err)
+	}
+	if err := proj.Flush(ctx); err != nil {
+		t.Fatalf("proj.Flush: %v", err)
+	}
+
+	colTypes := map[string]string{}
+	rows, err := pool.Query(ctx, `select attname, format_type(atttypid, atttypmod) from pg_attribute where attrelid = $1::regclass and attnum > 0 and not attisdropped`, schema+"."+tableName)
+	if err != nil {
+		t.Fatalf("inspect pg_attribute: %v", err)
+	}
+	for rows.Next() {
+		var name, typ string
+		if err := rows.Scan(&name, &typ); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		colTypes[name] = typ
+	}
+	rows.Close()
+	for col, wantType := range map[string]string{
+		"bigseq":        "bigint",
+		"highprec":      "numeric",
+		"exactsum":      "numeric",
+		"wallet_amount": "numeric",
+		"sensor":        "double precision",
+	} {
+		if colTypes[col] != wantType {
+			t.Fatalf("SQLProjection column %s type = %q, want %q (all=%v)", col, colTypes[col], wantType, colTypes)
+		}
+	}
+
+	var gotBigSeq, gotHighPrec, gotExactSum, gotWallet string
+	var gotSensor float64
+	if err := pool.QueryRow(ctx, fmt.Sprintf(`select bigseq::text, highprec::text, exactsum::text, wallet_amount::text, sensor from %q.%q where id = 'R2'`, schema, tableName)).Scan(&gotBigSeq, &gotHighPrec, &gotExactSum, &gotWallet, &gotSensor); err != nil {
+		t.Fatalf("query projected R2: %v", err)
+	}
+	if gotBigSeq != "9007199254740993" || gotHighPrec != "12345678901234567890.123456789012345679" || gotExactSum != "0.30" && gotExactSum != "0.3" || gotWallet != "9007199254740993" || gotSensor != 0.25 {
+		t.Fatalf("projected R2 values mismatch: bigseq=%s highprec=%s exactsum=%s wallet=%s sensor=%v", gotBigSeq, gotHighPrec, gotExactSum, gotWallet, gotSensor)
 	}
 }
