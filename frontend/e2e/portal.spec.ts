@@ -19,12 +19,44 @@ test.describe.serial("declarative public portal and same-origin knowledge base",
     await page.getByRole("button", { name: /Switch language|切换语言/ }).click();
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
+    await page.goto("/site/xirang");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: /Chapter navigation|章节同级导览/ })).toBeVisible();
+
     await page.goto("/site/solutions");
     await page.getByRole("textbox", { name: /Search packages|搜索产品包/ }).fill("crm");
     await page.getByRole("link", { name: /CRM|客户关系/ }).first().click();
     await expect(page).toHaveURL(/\/site\/package-crm$/);
     await expect(page.getByRole("heading", { level: 1 })).toContainText(/CRM|客户关系/);
     await page.goto("/site/architecture");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+    await page.goto("/site/ledger");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+    await page.goto("/site/pricing");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await page.getByRole("radio", { name: /Air-Gapped|离线机房/ }).click();
+
+    await page.goto("/site/roadmap");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await page.getByRole("radio", { name: /In progress|进行中/ }).click();
+
+    await page.goto("/site/legal");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await page.getByRole("tab", { name: /Data Sovereignty|数据主权|数据权利/ }).click();
+
+    await page.goto("/site/company");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: /Chapter navigation|章节同级导览/ })).toBeVisible();
+
+    await page.goto("/site/services");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+    await page.goto("/site/industries");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+    await page.goto("/site/contact");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
     await page.goto("/docs/architecture/single-lane-kernel");
@@ -190,7 +222,7 @@ test.describe.serial("declarative public portal and same-origin knowledge base",
         await box.fill(text);
         await box.press("Enter");
       };
-      await dialog.getByRole("button", { name: /Product Platform|产品 Platform/ }).click();
+      await dialog.getByRole("button", { name: /Product (Xinger|Xirang|Platform|Portal)|产品 .*(形而|息壤|门户|Platform)/ }).click();
       await page.getByRole("option", { name: /CRM|客户关系/ }).first().click();
       await ask("Invalid");
       await expect(dialog.getByText(/invalid layout|模型返回的结构/)).toBeVisible();
