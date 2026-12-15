@@ -3,8 +3,11 @@ package transport
 import (
 	"context"
 	"encoding/json"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	"io"
 	"net/http"
+	"strconv"
 )
 
 func DecodeOne[T any](w http.ResponseWriter, r *http.Request, limit int64) (*T, bool) {
@@ -15,6 +18,24 @@ func DecodeOne[T any](w http.ResponseWriter, r *http.Request, limit int64) (*T, 
 		return nil, false
 	}
 	return value, true
+}
+
+func OptionalNonNegativeQueryInt(r *http.Request, key string) (int, bool) {
+	text := r.URL.Query().Get(key)
+	if text == "" {
+		return 0, true
+	}
+	n, err := strconv.Atoi(text)
+	return n, err == nil && n >= 0
+}
+
+func MarshalProtoJSONSlice[T proto.Message](items []T) []json.RawMessage {
+	out := make([]json.RawMessage, 0, len(items))
+	for _, item := range items {
+		raw, _ := protojson.Marshal(item)
+		out = append(out, raw)
+	}
+	return out
 }
 
 type laneHolderKey struct{}

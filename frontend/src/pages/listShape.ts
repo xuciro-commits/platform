@@ -96,6 +96,13 @@ export type ListPlan = {
   rowActions?: Api.RecordPage["actions"];
 };
 
+export type ListCustomView = {
+  descriptor: Api.CustomViewDescriptor;
+  described: Described;
+  observations: Api.ObservationInfo[];
+  actions: Api.Action[];
+};
+
 export type ListShape<Answer, Row> = {
   title: string;
   about: string;
@@ -109,6 +116,7 @@ export type ListShape<Answer, Row> = {
   gantt?: ListGantt<Row>;
   summary?: ListSummary;
   plan?: ListPlan;
+  custom?: ListCustomView;
   notices?: string[];
   bulk?: (ids: string[], clear: () => void) => ReactNode;
   detail?: (id: string) => ReactNode;

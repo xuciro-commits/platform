@@ -72,7 +72,7 @@ import {
   WrenchScrewdriverIcon,
 } from "@heroicons/react/24/outline";
 
-export type NavItem = { id: string; href?: string; label: string; icon: IconType; kind?: "page" | "dashboard" | "report" | "note"; object?: string; description?: string; body?: string; report?: string; settings?: { type: string; label: string; description?: string }[] };
+export type NavItem = { id: string; href?: string; label: string; icon: IconType; kind?: "page" | "dashboard" | "report" | "note" | "canvas"; object?: string; description?: string; body?: string; report?: string; view?: string; settings?: { type: string; label: string; description?: string }[] };
 export type NavGroup = { id: string; title: string; collapsed?: boolean; items: NavItem[] };
 export type NavSection = { id?: string; title: string; collapsed?: boolean; items: NavItem[]; groups?: NavGroup[] };
 
@@ -403,6 +403,9 @@ function menuEntries(entries: Api.ApplicationPage[] | undefined, entities: Api.E
     }
     if (page.kind === "report" && page.object) {
       return [{ id: page.name, label: page.title, icon: ChartBarIcon, kind: "report", object: page.object, report: page.report }];
+    }
+    if (page.kind === "canvas" && page.view) {
+      return [{ id: page.name, label: page.title, icon: SquaresPlusIcon, kind: "canvas", view: page.view, object: page.object, description: page.description }];
     }
     if (!page.object) return [];
     return [{

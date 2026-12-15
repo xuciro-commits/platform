@@ -192,6 +192,14 @@ func applicationMenu(groups []platform.AppGroup, pages []protocol.ApplicationPag
 					Object: entry.Object,
 					Report: entry.Report,
 				})
+			case "canvas":
+				projected.Entries = append(projected.Entries, protocol.ApplicationPage{
+					Name:   entry.ID,
+					Title:  entry.Title,
+					Kind:   "canvas",
+					Object: entry.Object,
+					View:   entry.View,
+				})
 			}
 		}
 		for _, sub := range group.Groups {

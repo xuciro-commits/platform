@@ -12,16 +12,7 @@
 
 ## 当前队列：阶段 14 分波细目
 
-按依赖与风险由内向外推进（第 1 波五类精确数值体系与 `FormatEpoch 1 → 2` 升维、第 2 波产品包受治理业务迁移机制 `K88` 已收口）：
-
-### 第 3 波（P1）：统一界面运行时与受隔离专业视图开放
-
-目标：把 Astryx 定位为默认设计体系而非物理边界，开放受控的第三方代码式专业视图。
-
-- [ ] **3.1 专业视图制品协议与沙箱运行时桥接（`K89`）**
-  - 位置：`capabilities/server/services/apps/`、`capabilities/server/cmd/pkg/`、`frontend/src/host/`、`frontend/src/pages/`。
-  - 改动：允许产品包打包经内容寻址摘要锁定的专业视图模块，在严格 CSP 与沙箱边界内挂载到列表布局、记录页签或画布入口；只通过宿主受控通道注入当前会话授权读取、动作提交（含 `ask` 先问与修订冲突处理）、实时订阅（`/v1/changes` 与 `/v1/observations/stream`）、语言与亮暗主题令牌，拦截一切绕过宿主的私自写操作与外连。
-  - 验收：新增 `TestInvariantK89SandboxedCustomViewArtifactCSPAndAuthorizedRuntimeBridge` 及 `make trunk` 专业工业视图（如工艺路线/排程画布或空间地图）交互与越权拦截验收。
+按依赖与风险由内向外推进（第 1 波五类精确数值体系与 `FormatEpoch 1 → 2` 升维、第 2 波产品包受治理业务迁移机制 `K88`、第 3 波受隔离专业视图制品与沙箱运行时桥接 `K89` 已收口）：
 
 ### 第 4 波（P1）：权威域边界守卫与受治理分析投影加固
 

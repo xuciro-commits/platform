@@ -157,5 +157,11 @@
   "Telemetry cannot confirm physical containment automatically. Record the human verification evidence to proceed.": "当前观测无法自动确认空间包含关系，请记录人工核验证据后继续。",
   "Verification reason": "核验原因",
   "State visual or physical evidence": "填写现场目视或物理核验证据",
-  "Confirm manual verification": "确认人工核验"
+  "Confirm manual verification": "确认人工核验",
+  "Custom view": "专业视图",
+  "Custom view is unavailable": "专业视图不可用",
+  "The package providing this view is not active or you do not have access to its data.": "提供此视图的产品包未启用，或你无权访问其关联数据。",
+  "This custom view could not be loaded": "专业视图加载失败",
+  "You are not authorized to run this action.": "你无权执行此动作。",
+  "You cannot open this custom view": "你无权打开此专业视图"
 }

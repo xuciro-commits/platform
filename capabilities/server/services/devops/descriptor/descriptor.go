@@ -158,5 +158,8 @@ func Validate(p platform.PackageDescriptor, withDependencies func(platform.Relea
 		}
 		seeded[key] = true
 	}
+	if err := CheckCustomViews(p); err != nil {
+		return err
+	}
 	return CheckMigrations(p)
 }

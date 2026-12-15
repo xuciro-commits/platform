@@ -302,6 +302,9 @@ DecimalAndFloatSplitWithLargeIntegersAndCanonicalJSON|精确十进制与float近
 K87NumericSemanticsExactnessAcrossEvalComparePushdownAndProjection|五类数值在求值、全序比较、有理数交叉相乘、PostgreSQL窗口下推、SQL精确列投影与CSV导入导出中零浮点失真
 Migration1To2UpgradesEpoch1EntriesBackupsArchivesAndPostgresRuntime|格式纪元1至2确定性迁移兼容旧版租户备份、工作区归档跨纪元校验升级与PostgreSQL派生运行时自动重建
 K88PackageBusinessMigrationTransformsRecordsStatesAndInFlightWork|产品包业务迁移审阅预览、正式接受结果落盘执行、失败检查点重试与回退及在途审批流程平滑接力
+K89SandboxedCustomViewArtifactCSPAndAuthorizedRuntimeBridge|受隔离专业视图内容寻址摘要锁定、严格CSP沙箱响应头、命名空间重绑授权发现与退役即时回收
+CustomViewDescriptorValidationAndDigestLock|描述符级专业视图契约校验摘要锁定、挂载表面、读写白名单闭合与画布菜单引用
+PkgCheckBundlesDigestLockedCustomViewsAndRoundTripsSplit|pkg编译器打包摘要锁定专业视图模块、校验多语言词条与读写动作声明并支持拆包无损往返
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };

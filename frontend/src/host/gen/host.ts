@@ -636,6 +636,7 @@ export type ApplicationPage = {
   kind?: string;
   body?: string;
   report?: string;
+  view?: string;
 };
 
 export type ApplicationPageReplacement = {
@@ -1955,6 +1956,19 @@ export type CustomRole = {
   app: string;
   title: string;
   actions: string[];
+};
+
+export type CustomViewDescriptor = {
+  package: string;
+  namespace: string;
+  name: string;
+  title: string;
+  description?: string;
+  surfaces: string[];
+  object?: string;
+  reads?: string[];
+  actions?: string[];
+  digest: string;
 };
 
 export type DashboardBlock = {
@@ -4695,6 +4709,7 @@ export type PackageBlueprint = {
   setup?: PackageSetup;
   seed?: unknown[];
   migrations?: unknown[];
+  views?: unknown[];
 };
 
 export type PackageCatalogEntry = {

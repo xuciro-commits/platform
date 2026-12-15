@@ -43,6 +43,8 @@ const rules = [
   [/^frontend\/src\/pages\/inbox\.ts$/, ["stage12-gate", "workspace"]],
   [/^frontend\/src\/pages\/(PlanView|PlanStage|planModel|planGeometry|planStyles)\.(ts|tsx)$/, ["stage13-gate"]],
   [/^frontend\/src\/host\/observations\.ts$/, ["stage13-gate"]],
+  [/^frontend\/src\/pages\/CustomViewSurface\.tsx$/, ["custom-views"]],
+  [/^frontend\/src\/host\/customViews\.ts$/, ["custom-views"]],
   [/^frontend\/src\/pages\/(ActionTypeDialog|ConditionBuilder|ExpressionEditor)\.tsx$/, ["builder", "package-extension"]],
   [/^frontend\/src\/pages\/(Package[A-Za-z]*|FormWizard|MemberRoles)\.tsx$/, ["ecosystem-gate", "package-lifecycle", "package-extension", "marketplace", "package-upgrade", "party-upgrade", "package-library", "package-apps", "official"]],
   [/^frontend\/src\/pages\/(CalendarView|AppDashboard|DashboardPage|ImportWizard)\.tsx$/, ["crm", "crm-records", "workspace"]],

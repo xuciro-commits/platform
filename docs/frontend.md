@@ -76,7 +76,8 @@ export default recordList({
 | 我是谁 | `GET /v1/me` |
 | 类型描述：字段、字段类型、选项、显示字段、标准动作、状态 | `GET /v1/entities` |
 | 动作目录：每个动作的参数 | `GET /v1/actions` |
-| 租户中可见的应用与能力 | `GET /v1/applications`、`GET /v1/capabilities` |
+| 租户中可见的应用、能力与专业视图 | `GET /v1/applications`、`GET /v1/capabilities`、`GET /v1/custom-views` |
+| 专业视图沙箱制品 | `GET /v1/custom-views/<包>/<视图>/<sha256摘要>`（`sandbox allow-scripts` 与内联脚本哈希 CSP） |
 | 记录集合 | `GET /v1/records/<类型>` |
 | 单条记录 | `GET /v1/records/<类型>/<标识>` |
 | 写入 | `send(动作, 标识, 载荷, 期望修订)`，经 host 内部唯一提交实现；重试沿用幂等键 |

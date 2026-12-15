@@ -223,6 +223,7 @@ type ApplicationPage struct {
 	Kind        string `json:"kind,omitempty"`
 	Body        string `json:"body,omitempty"`
 	Report      string `json:"report,omitempty"`
+	View        string `json:"view,omitempty"`
 }
 
 type ApplicationMenuGroup struct {

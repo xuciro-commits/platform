@@ -86,6 +86,12 @@ func ProjectApplication(registered platform.Definition, projection publication.A
 				}
 			case "note":
 				entries = append(entries, entry)
+			case "canvas":
+				if entry.Object == "" {
+					entries = append(entries, entry)
+				} else if _, ok := entities[entry.Object]; ok {
+					entries = append(entries, entry)
+				}
 			}
 		}
 		if len(entries) > 0 {

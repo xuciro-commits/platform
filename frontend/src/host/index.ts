@@ -1,4 +1,15 @@
 export type { Api } from "./contract";
+export {
+  type CustomViewActFailure,
+  type CustomViewActRequest,
+  type CustomViewRuntimeContext,
+  type CustomViewSandboxHandle,
+  type CustomViewSandboxOptions,
+  type CustomViewSurface,
+  collectThemeTokens,
+  mountCustomViewSandbox,
+  useCustomViews,
+} from "./customViews";
 export { useLiveChanges } from "./changes";
 export {
   type ObservationStreamStatus,

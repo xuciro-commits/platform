@@ -65,6 +65,22 @@ func Rebind(p platform.PackageDescriptor, namespace string) (platform.PackageDes
 			}
 		}
 	}
+	for _, rawView := range p.Blueprint.Views {
+		var v struct {
+			Object  string   `json:"object"`
+			Reads   []string `json:"reads"`
+			Actions []string `json:"actions"`
+		}
+		if json.Unmarshal(rawView, &v) == nil {
+			addOwned(v.Object)
+			for _, rd := range v.Reads {
+				addOwned(rd)
+			}
+			for _, act := range v.Actions {
+				addOwned(act)
+			}
+		}
+	}
 	r := rebinding{from: from, to: namespace, owned: owned}
 	raw, err := json.Marshal(p.Blueprint)
 	if err != nil {
@@ -129,6 +145,9 @@ func (r rebinding) value(key string, v any) any {
 			x[i] = r.value(key, e)
 		}
 	case string:
+		if key == "module" || key == "digest" {
+			return x
+		}
 		if x == r.from && (key == "namespace" || key == "name" || key == "app") {
 			return r.to
 		}

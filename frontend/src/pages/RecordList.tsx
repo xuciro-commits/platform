@@ -5,7 +5,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { MoreMenu } from "@astryxdesign/core/MoreMenu";
 import { type ComponentType, type ReactNode, lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { type Api, type Read, requestBlob, useObservations, useRead, reasonOf, send } from "../host";
+import { type Api, type Read, requestBlob, useCustomViews, useObservations, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
 import { usePageCommands } from "../commandScope";
 import { useRecordHref } from "../recordRoutes";
@@ -18,6 +18,7 @@ import { type ListShape, ListView, type Move } from "./ListPage";
 import { enterable } from "./fieldRules";
 
 const ImportWizard = lazy(() => import("./ImportWizard").then((module) => ({ default: module.ImportWizard })));
+const CustomViewSurface = lazy(() => import("./CustomViewSurface").then((module) => ({ default: module.CustomViewSurface })));
 import { type Described, describe, numeric, type Step } from "./describe";
 import { BatchActions, canBatch } from "./BatchActions";
 import { type Options, useOptions, useRelatedCounts } from "./options";
@@ -70,7 +71,7 @@ function keyOf(field: Api.FieldInfo | undefined, title: string) {
 
 type RecordShape = ListShape<Api.RecordPage, Row>;
 
-function shape(described: Described, declared: Declared, listPath: string, extra?: Pick<RecordShape, "board" | "calendar" | "gantt" | "bulk" | "detail" | "summary" | "plan">, options: Options = {}, drill?: { href: string; keys: string[]; measures: Set<string> }): RecordShape {
+function shape(described: Described, declared: Declared, listPath: string, extra?: Pick<RecordShape, "board" | "calendar" | "gantt" | "bulk" | "detail" | "summary" | "plan" | "custom">, options: Options = {}, drill?: { href: string; keys: string[]; measures: Set<string> }): RecordShape {
   const lifecycle = described.lifecycle;
   const states = lifecycle?.states ?? [];
   const linked = (field: Api.FieldInfo, row: Row) => described.members(field).find((member) => row[member.name]) ?? field;
@@ -191,6 +192,7 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
   const types = useRead<Api.EntityInfo[]>("/v1/entities");
   const actions = useRead<Api.Action[]>("/v1/actions");
   const observationsRead = useObservations(!id);
+  const customViewsRead = useCustomViews(true);
   const [creating, setCreating] = useState<Record<string, unknown> | false>(() => initialCreate ? {} : false);
   const [importing, setImporting] = useState(false);
   const [exportFailure, setExportFailure] = useState("");
@@ -441,6 +443,37 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
       view.layout === "plan"
     ),
   );
+  const objectCustomViews = useMemo(
+    () => (described && customViewsRead.status === "ready" ? customViewsRead.data.filter((cv) => cv.object === described.type) : []),
+    [described, customViewsRead],
+  );
+  const listCustomDescriptor = useMemo(
+    () => objectCustomViews.find((cv) => cv.surfaces.includes("list")),
+    [objectCustomViews],
+  );
+  const mergedPanels = useMemo<RecordPanel[]>(() => {
+    const base = declared.panels ?? [];
+    if (!described || actions.status !== "ready") return base;
+    const contributed = objectCustomViews
+      .filter((cv) => cv.surfaces.includes("record"))
+      .map((cv): RecordPanel => ({
+        value: cv.name,
+        label: cv.title || cv.name,
+        render: ({ id: recId, values: recValues, record: recKept }) => (
+          <Suspense fallback={null}>
+            <CustomViewSurface
+              descriptor={cv}
+              surface="record"
+              described={described}
+              actions={actions.data}
+              recordId={recId}
+              record={{ ...recKept, ...recValues }}
+            />
+          </Suspense>
+        ),
+      }));
+    return [...base, ...contributed];
+  }, [declared.panels, described, actions, objectCustomViews]);
   const definition = useMemo(() => {
     if (!described) return pending;
     const effective = editRowsAllowed ? described : { ...described, edit: undefined, editable: new Set<string>() };
@@ -452,7 +485,13 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
       refs: records.answer.refs,
       rowActions: records.answer.actions,
     } : undefined;
-    const baseShape = shape(effective, declared, listPath, { board, calendar, gantt, bulk, detail, summary, plan }, options, balanceDrill);
+    const custom: RecordShape["custom"] = listCustomDescriptor && actions.status === "ready" ? {
+      descriptor: listCustomDescriptor,
+      described,
+      observations: entityObservations,
+      actions: actions.data,
+    } : undefined;
+    const baseShape = shape(effective, declared, listPath, { board, calendar, gantt, bulk, detail, summary, plan, custom }, options, balanceDrill);
     const extColumns = extensions.length > 0
       ? extensionListColumns(extensions, extPages, new Set(baseShape.columns.map((column) => column.header)))
       : [];
@@ -470,7 +509,7 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
       unfiltered: records.unfiltered,
       page: { total: records.total, loaded: records.loaded, hasMore: records.hasMore || Boolean(extDate && extCalendar.hasMore), loading: records.loading || Boolean(extDate && extCalendar.loading), loadMore: records.hasMore || !extDate ? records.loadMore : extCalendar.loadMore },
     };
-  }, [described, declared, listPath, pending, board, calendar, gantt, bulk, options, detail, extensions, extPages, records.total, records.unfiltered, records.loaded, records.hasMore, records.loading, records.loadMore, records.answer.refs, records.answer.actions, hasPlan, entityObservations, externalDomain, view.filters, actions, balanceDrill, extDate, extCalendar.hasMore, extCalendar.loading, extCalendar.loadMore]);
+  }, [described, declared, listPath, pending, board, calendar, gantt, bulk, options, detail, extensions, extPages, records.total, records.unfiltered, records.loaded, records.hasMore, records.loading, records.loadMore, records.answer.refs, records.answer.actions, hasPlan, listCustomDescriptor, entityObservations, externalDomain, view.filters, actions, balanceDrill, extDate, extCalendar.hasMore, extCalendar.loading, extCalendar.loadMore]);
   const exportList = async () => {
     setExportFailure("");
     try {
@@ -490,7 +529,7 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
         listPath={listPath}
         listTitle={declared.title ?? described.plural}
         instances={declared.instances}
-        panels={declared.panels}
+        panels={mergedPanels}
         entities={types.status === "ready" ? types.data : []}
         catalog={actions.status === "ready" ? actions.data : []}
       />

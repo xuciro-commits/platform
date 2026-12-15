@@ -302,6 +302,7 @@ type PreparationOwner interface {
 	PackagePrerequisites(id, version string) ([]platform.ReleaseAsset, error)
 	PackageLibraries() []protocol.PackageLibrary
 	InstalledPackages() map[string]*protocol.InstalledPackage
+	SealedReboundDescriptor(id, version string) (platform.PackageDescriptor, bool)
 	PackageSeed(id string) ([]json.RawMessage, bool)
 	CanLoadDemo(id string) bool
 }

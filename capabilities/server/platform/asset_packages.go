@@ -13,13 +13,11 @@ type PackageContribution struct {
 	Kind    string `json:"kind,omitempty"`
 	App     string `json:"app,omitempty"`
 }
-
 type PackageContracts struct {
 	Requires []string `json:"requires,omitempty"`
 	Optional []string `json:"optional,omitempty"`
 	Provides []string `json:"provides,omitempty"`
 }
-
 type PackageDescriptor struct {
 	Contracts          *PackageContracts               `json:"contracts,omitempty"`
 	Blueprint          *PackageBlueprint               `json:"blueprint,omitempty"`
@@ -43,6 +41,7 @@ type PackageBlueprint struct {
 	Setup      *PackageSetup     `json:"setup,omitempty"`
 	Seed       []json.RawMessage `json:"seed,omitempty"`
 	Migrations []json.RawMessage `json:"migrations,omitempty"`
+	Views      []json.RawMessage `json:"views,omitempty"`
 }
 type PackageSetup struct {
 	Roles []PackageSetupRole `json:"roles"`

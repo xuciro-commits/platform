@@ -15,7 +15,7 @@ import type { TableColumn, TablePlugin } from "@astryxdesign/core/Table";
 import { ToggleButton } from "@astryxdesign/core/ToggleButton";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
-import { AdjustmentsHorizontalIcon, ArrowPathIcon, ArrowsPointingInIcon, ArrowsPointingOutIcon, Bars3BottomLeftIcon, CalendarDaysIcon, ChartBarIcon, MagnifyingGlassIcon, MapIcon, TableCellsIcon, ViewColumnsIcon } from "@heroicons/react/24/outline";
+import { AdjustmentsHorizontalIcon, ArrowPathIcon, ArrowsPointingInIcon, ArrowsPointingOutIcon, Bars3BottomLeftIcon, CalendarDaysIcon, ChartBarIcon, MagnifyingGlassIcon, MapIcon, SquaresPlusIcon, TableCellsIcon, ViewColumnsIcon } from "@heroicons/react/24/outline";
 import { AdjustmentsHorizontalIcon as AdjustmentsHorizontalSolidIcon } from "@heroicons/react/24/solid";
 import * as stylex from "@stylexjs/stylex";
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useState } from "react";
@@ -43,6 +43,7 @@ const CalendarView = lazy(() => import("./CalendarView").then((module) => ({ def
 const GanttView = lazy(() => import("./GanttView").then((module) => ({ default: module.GanttView })));
 const SummaryView = lazy(() => import("./SummaryView").then((module) => ({ default: module.SummaryView })));
 const PlanView = lazy(() => import("./PlanView").then((module) => ({ default: module.PlanView })));
+const CustomViewSurface = lazy(() => import("./CustomViewSurface").then((module) => ({ default: module.CustomViewSurface })));
 
 const textKey = "__text";
 const fillKey = "__fill";
@@ -113,6 +114,7 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
   const gantt = view.layout === "gantt" && definition.gantt ? definition.gantt : undefined;
   const summary = view.layout === "summary" && definition.summary ? definition.summary : undefined;
   const plan = view.layout === "plan" && definition.plan ? definition.plan : undefined;
+  const custom = view.layout === "custom" && definition.custom ? definition.custom : undefined;
   const dateField = calendar ? (calendar.fields.find((field) => field.key === view.dates) ?? calendar.fields[0]).key : "";
   const orderedColumns = useMemo(() => {
     const ordered = view.columns.flatMap((key) => definition.columns.find((column) => column.key === key) ?? []);
@@ -293,28 +295,12 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
   };
   const powerLabel = power ? t("Switch to filter chips") : t("Advanced search");
   const powerToggle = (
-    <ToggleButton
-      label={powerLabel}
-      tooltip={powerLabel}
-      isIconOnly
-      size="sm"
-      isPressed={power}
-      icon={<Icon icon={AdjustmentsHorizontalIcon} size="sm" />}
-      pressedIcon={<Icon icon={AdjustmentsHorizontalSolidIcon} size="sm" />}
-      onPressedChange={setPower}
-    />
+    <ToggleButton label={powerLabel} tooltip={powerLabel} isIconOnly size="sm" isPressed={power}
+      icon={<Icon icon={AdjustmentsHorizontalIcon} size="sm" />} pressedIcon={<Icon icon={AdjustmentsHorizontalSolidIcon} size="sm" />} onPressedChange={setPower} />
   );
   const filterBar = (
-    <FilterBar
-      chips={chips}
-      filters={view.filters}
-      onFilters={(filters) => update({ filters })}
-      search={view.search}
-      onSearch={(search) => update({ search })}
-      count={count}
-      onClear={dirty ? clearAll : undefined}
-      compact={compactSurface}
-    />
+    <FilterBar chips={chips} filters={view.filters} onFilters={(filters) => update({ filters })}
+      search={view.search} onSearch={(search) => update({ search })} count={count} onClear={dirty ? clearAll : undefined} compact={compactSurface} />
   );
   const onGroups = (primary: string, secondary: string) => {
     const nextSub = primary === "none" || secondary === primary ? "none" : secondary;
@@ -333,7 +319,7 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
   const ready = read.status === "ready";
   const empty = ready && shown.length === 0;
   const toolbar = definition.columns.length > 0 && read.status !== "error" && read.status !== "refused"
-    && (!empty || dirty || definition.remote === "search" || Boolean(lanes) || Boolean(definition.calendar?.fields.length) || Boolean(definition.gantt) || Boolean(definition.plan));
+    && (!empty || dirty || definition.remote === "search" || Boolean(lanes) || Boolean(definition.calendar?.fields.length) || Boolean(definition.gantt) || Boolean(definition.plan) || Boolean(definition.custom));
 
   const activeCells = active ? shown.find((cells) => cells[idKey] === active) : undefined;
   const activeUnscheduled = Boolean(active && gantt?.unscheduled.some((item) => item.id === active));
@@ -353,7 +339,7 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
               {definition.page?.loading && <ProgressBar label={t("Loading…")} isLabelHidden isIndeterminate xstyle={styles.progress} />}
               <Section variant="transparent" padding={gutter} paddingBlockStart={3} paddingBlockEnd={3} xstyle={styles.toolbarContainer}>
                 <VStack gap={4}>
-                  <PageTitle title={t(definition.title)} back={back && { href: back.href, label: t(back.label) }} actions={(!empty || dirty || Boolean(board) || Boolean(calendar) || Boolean(gantt) || Boolean(plan)) && primary} />
+                  <PageTitle title={t(definition.title)} back={back && { href: back.href, label: t(back.label) }} actions={(!empty || dirty || Boolean(board) || Boolean(calendar) || Boolean(gantt) || Boolean(plan) || Boolean(custom)) && primary} />
                   {toolbar && (
                     <HStack gap={3} vAlign="center" wrap="wrap" minHeight={32}>
                       <StackItem size="fill" xstyle={styles.toolbarPrimary}>
@@ -370,13 +356,14 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
                         {powerToggle}
                         <Divider orientation="vertical" />
                         <HStack gap={1} vAlign="center" wrap="wrap" role="group" aria-label={t("View options")}>
-                          {(lanes || Boolean(definition.calendar?.fields.length) || Boolean(definition.gantt) || Boolean(definition.summary) || Boolean(definition.plan)) && (
+                          {(lanes || Boolean(definition.calendar?.fields.length) || Boolean(definition.gantt) || Boolean(definition.summary) || Boolean(definition.plan) || Boolean(definition.custom)) && (
                             <SegmentedControl size="sm" label={t("Layout")} value={view.layout} onChange={(layout) => update({ layout: layout as ViewState["layout"], lanes: lanes?.key ?? view.lanes })}>
                               <SegmentedControlItem value="table" label={t("Table")} icon={<Icon icon={TableCellsIcon} size="sm" />} />
                               {lanes && <SegmentedControlItem value="board" label={t("Board")} icon={<Icon icon={ViewColumnsIcon} size="sm" />} />}
                               {Boolean(definition.calendar?.fields.length) && <SegmentedControlItem value="calendar" label={t("Calendar")} icon={<Icon icon={CalendarDaysIcon} size="sm" />} />}
                               {Boolean(definition.gantt) && <SegmentedControlItem value="gantt" label={t("Gantt")} icon={<Icon icon={Bars3BottomLeftIcon} size="sm" />} />}
                               {Boolean(definition.plan) && <SegmentedControlItem value="plan" label={t("Plan")} icon={<Icon icon={MapIcon} size="sm" />} />}
+                              {definition.custom && <SegmentedControlItem value="custom" label={definition.custom.descriptor.title || t("Custom view")} icon={<Icon icon={SquaresPlusIcon} size="sm" />} />}
                               {Boolean(definition.summary) && <SegmentedControlItem value="summary" label={t("Summary")} icon={<Icon icon={ChartBarIcon} size="sm" />} />}
                             </SegmentedControl>
                           )}
@@ -450,8 +437,8 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
               </VStack>
             )}
             {read.status === "refused" && <EmptyState headingLevel={2} title={t("You cannot see this list")} description={read.reason || t("Ask an administrator of this workspace for access.")} />}
-            {ready && shown.length === 0 && !dirty && !calendar && !board && !gantt && !summary && !plan && <EmptyState headingLevel={2} title={t("Nothing here yet")} description={t(definition.about)} actions={definition.emptyActions ?? primary} />}
-            {ready && shown.length === 0 && dirty && !calendar && !board && !gantt && !summary && !plan && (
+            {ready && shown.length === 0 && !dirty && !calendar && !board && !gantt && !summary && !plan && !custom && <EmptyState headingLevel={2} title={t("Nothing here yet")} description={t(definition.about)} actions={definition.emptyActions ?? primary} />}
+            {ready && shown.length === 0 && dirty && !calendar && !board && !gantt && !summary && !plan && !custom && (
               <EmptyState
                 headingLevel={2}
                 icon={<Icon icon={MagnifyingGlassIcon} size="lg" />}
@@ -555,7 +542,12 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
                   refs={plan.refs} rowActions={plan.rowActions} observations={plan.observations} options={plan.options} activeId={active} onSelect={setActive} />
               </Suspense>
             )}
-            {ready && shown.length > 0 && !board && !calendar && !gantt && !summary && !plan && (
+            {ready && custom && (
+              <Suspense fallback={<VStack gap={2} paddingInline={gutter}><Skeleton height={240} /></VStack>}>
+                <VStack paddingInline={gutter}><CustomViewSurface descriptor={custom.descriptor} surface="list" described={custom.described} actions={custom.actions} observations={custom.observations} activeId={active} onSelect={setActive} records={shown.flatMap((cells) => { const r = rowOf.get(cells[idKey]); return r ? [r as Record<string, unknown>] : []; })} /></VStack>
+              </Suspense>
+            )}
+            {ready && shown.length > 0 && !board && !calendar && !gantt && !summary && !plan && !custom && (
               <VStack key="table" height="100%" paddingInline={gutter} xstyle={motionStyles.fadeEnter}>
                 <Table
                   data={rows.slice(first, last)}

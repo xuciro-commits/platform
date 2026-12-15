@@ -75,6 +75,7 @@ type AppMenuEntry struct {
 	Page   string `json:"page,omitempty"`
 	Object string `json:"object,omitempty"`
 	Report string `json:"report,omitempty"`
+	View   string `json:"view,omitempty"`
 }
 
 type Group struct {

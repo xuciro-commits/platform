@@ -29,6 +29,7 @@ import { motionStyles } from "../pages/motion";
 const AppDashboard = lazy(() => import("../pages/AppDashboard").then((module) => ({ default: module.AppDashboard })));
 const SettingsTables = lazy(() => import("../pages/SettingsTables").then((module) => ({ default: module.SettingsTables })));
 const NotePage = lazy(() => import("../pages/NotePage").then((module) => ({ default: module.NotePage })));
+const CustomViewCanvasPage = lazy(() => import("../pages/CustomViewSurface").then((module) => ({ default: module.CustomViewCanvasPage })));
 const WebChatPortalPage = lazy(() => import("../pages/WebChatPortalPage").then((module) => ({ default: module.WebChatPortalPage })));
 const PublicPortalPage = lazy(() => import("../pages/PublicPortalPage").then((module) => ({ default: module.PublicPortalPage })));
 const PublicDocsPage = lazy(() => import("../pages/PublicDocsPage").then((module) => ({ default: module.PublicDocsPage })));
@@ -169,6 +170,7 @@ export function Shell() {
     : missing ? <Missing home={pathOf(navApp)} label={t(navApp.label)} />
     : Entry ? <Entry key={`${app.id}/${item.id}`} />
     : item.kind === "note" ? <NotePage key={`${app.id}/${item.id}`} title={item.label} body={item.body ?? ""} />
+    : item.kind === "canvas" && item.view ? <CustomViewCanvasPage key={`${app.id}/${item.id}`} packageId={app.packageId} namespace={app.id} viewName={item.view} title={item.label} object={item.object} />
     : app.dashboard && (item.id === "dashboard" || item.kind === "dashboard") ? <AppDashboard key={app.id} title={item.label} blocks={app.dashboard} listOf={(type) => listOf(app, type)} />
     : app.group === "installed" && item.settings ? <SettingsTables key={`${app.id}/${item.id}`} title={item.label} types={item.settings.map((setting) => setting.type)} />
     : app.group === "installed" && item.object && listPath ? <Records key={`${app.id}/${item.id}`} declared={{ title: item.label, about: item.description ?? "", type: item.object }} listPath={listPath} id={segments[3]} report={item.report} />

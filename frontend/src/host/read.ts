@@ -13,6 +13,7 @@ type Cached = { seen: string; order: number; data: unknown };
 
 const maxCached = 256;
 const listeners = new Set<() => void>();
+const deltaListeners = new Set<(types?: string[], scopes?: string[]) => void>();
 const keyVersions = new Map<string, number>();
 const readCache = new Map<string, Cached>();
 const pendingReads = new Map<string, Promise<unknown>>();
@@ -28,6 +29,7 @@ const metaPaths = new Set([
   "/v1/entities",
   "/v1/actions",
   "/v1/applications",
+  "/v1/custom-views",
   "/v1/declarations",
   "/v1/member-directory",
   "/v1/views",
@@ -108,10 +110,16 @@ function loadRead<Answer>(session: Session | null, generation: number, path: str
   return shared;
 }
 
+export function subscribeChangeDeltas(fn: (types?: string[], scopes?: string[]) => void) {
+  deltaListeners.add(fn);
+  return () => deltaListeners.delete(fn);
+}
+
 export function changed() {
   globalVersion += 1;
   invalidateRequests();
   listeners.forEach((notify) => notify());
+  deltaListeners.forEach((notify) => notify(undefined, undefined));
 }
 
 export function changedTypes(types?: string[]) {
@@ -138,6 +146,7 @@ export function changedScopes(types?: string[], scopes?: string[]) {
     if (touchedMeta) metaVersion += 1;
   }
   listeners.forEach((notify) => notify());
+  deltaListeners.forEach((notify) => notify(types, scopes));
 }
 
 function subscribe(notify: () => void) {

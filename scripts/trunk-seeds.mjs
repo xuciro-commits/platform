@@ -35,6 +35,7 @@ const SCENARIOS = {
     "party-upgrade": { tenants: ["party-upgrade"] },
     "package-library": { tenants: ["library"] },
     "package-apps": { tenants: ["publisher"] },
+    "custom-views": { tenants: ["blank"] },
     portal: { tenants: ["acceptance"] },
   },
   security: {
@@ -102,6 +103,7 @@ export const SPEC_WEIGHT_SECONDS = {
   messages: 65,
   data: 64,
   "party-upgrade": 47,
+  "custom-views": 45,
   signup: 43,
   "package-extension": 40,
   operations: 36,

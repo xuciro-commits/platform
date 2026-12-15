@@ -1017,7 +1017,7 @@ func readLocales(dir string) (map[string]*object, error) {
 	return out, nil
 }
 
-func expand(dir string, manifest *object, resources []resource, previous *platform.PackageDescriptor, version string, external map[string]map[string]exprField, migrationsOut *[]any) ([]resource, error) {
+func expand(dir string, manifest *object, resources []resource, previous *platform.PackageDescriptor, version string, external map[string]map[string]exprField, migrationsOut *[]any, viewsOut ...*[]any) ([]resource, error) {
 	released := previous != nil && previous.Version == version
 	types := map[string]map[string]exprField{}
 	for name, fields := range external {
@@ -1180,6 +1180,39 @@ func expand(dir string, manifest *object, resources []resource, previous *platfo
 	if migrationsOut != nil {
 		*migrationsOut = migrations
 	}
+	views, viewWords, err := readAndExpandViews(dir, manifest, types)
+	if err != nil {
+		return nil, err
+	}
+	if len(viewsOut) > 0 && viewsOut[0] != nil {
+		*viewsOut[0] = views
+	}
+	for _, app := range apps {
+		gList, _ := app.get("groups")
+		groups, _ := gList.([]any)
+		ns := strings.TrimSpace(text(manifest, "namespace"))
+		var qualifyCanvasGroups func([]any)
+		qualifyCanvasGroups = func(gs []any) {
+			for _, elem := range gs {
+				g := asObject(elem)
+				if g == nil {
+					continue
+				}
+				eList, _ := g.get("entries")
+				es, _ := eList.([]any)
+				for _, eElem := range es {
+					eObj := asObject(eElem)
+					if eObj != nil && (text(eObj, "kind") == "canvas" || text(eObj, "kind") == "report") && text(eObj, "object") != "" {
+						eObj.set("object", qualifyCustomViewObject(text(eObj, "object"), ns, types))
+					}
+				}
+				subList, _ := g.get("groups")
+				subs, _ := subList.([]any)
+				qualifyCanvasGroups(subs)
+			}
+		}
+		qualifyCanvasGroups(groups)
+	}
 	locales, err := readLocales(dir)
 	if err != nil {
 		return nil, err
@@ -1206,6 +1239,9 @@ func expand(dir string, manifest *object, resources []resource, previous *platfo
 			wording(r.body, "", "", wanted)
 		}
 		for w := range migrationWords {
+			wanted[w] = true
+		}
+		for w := range viewWords {
 			wanted[w] = true
 		}
 		pkgLanguages := &object{}

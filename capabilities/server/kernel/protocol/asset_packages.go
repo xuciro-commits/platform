@@ -245,6 +245,7 @@ type ConsolePackages interface {
 	PackagePrerequisites(string, string) ([]platform.ReleaseAsset, error)
 	PackageContractStatus(string, string) ([]PackageContractStatus, error)
 	InstalledPackages() map[string]*InstalledPackage
+	SealedReboundDescriptor(string, string) (platform.PackageDescriptor, bool)
 	PackageSeed(string) ([]json.RawMessage, bool)
 	CanLoadDemo(string) bool
 }

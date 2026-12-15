@@ -64,6 +64,10 @@ func CheckApplicationGroups(a platform.Application) error {
 				if strings.TrimSpace(entry.Object) == "" || strings.TrimSpace(entry.Report) == "" {
 					return fmt.Errorf("a report entry in %q needs an object and a report name", g.Title)
 				}
+			case "canvas":
+				if strings.TrimSpace(entry.ID) == "" || strings.TrimSpace(entry.Title) == "" || strings.TrimSpace(entry.View) == "" {
+					return fmt.Errorf("a canvas entry in %q needs an id, a title and a view name", g.Title)
+				}
 			default:
 				return fmt.Errorf("unknown menu entry kind %q in %q", entry.Kind, g.Title)
 			}
