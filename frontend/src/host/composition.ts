@@ -79,10 +79,12 @@ export function sectionView(id: string, values: Fields, items: Row[], locale: st
     code: text(values, "code"), codeLanguage: text(values, "codelanguage"), codeTitle: text(values, "codetitle"),
     matrixHeaders: text(values, "matrixheaders").split(",").map(s => s.trim()).filter(Boolean),
     media: mediaFor(values.asset),
+    verifiedBy: text(values, "verifiedby"),
     items: items.map(item => ({
       id: item.id, media: mediaFor(item.asset), title: text(item, "title"), description: text(item, "description"), href: text(item, "href"),
       value: text(item, "value"), badge: text(item, "badge"), sourceRef: text(item, "sourceref"),
       col2: text(item, "col2"), col3: text(item, "col3"), code: text(item, "code"), language: text(item, "codelanguage"),
+      tone: String(item.tone || ""), author: text(item, "author"), role: text(item, "role"), verifiedBy: text(item, "verifiedby"),
     })),
   };
 }

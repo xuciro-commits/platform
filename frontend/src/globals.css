@@ -82,6 +82,10 @@
   }
 }
 
+[data-layer-anchored][popover]:popover-open {
+  opacity: 1 !important;
+}
+
 @page {
   size: A4 portrait;
   margin: 12mm;
