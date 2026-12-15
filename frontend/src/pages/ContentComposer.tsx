@@ -5,7 +5,6 @@ import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { Divider } from "@astryxdesign/core/Divider";
 import { Heading } from "@astryxdesign/core/Heading";
 import { HStack, Layout, LayoutContent, LayoutFooter, LayoutHeader, StackItem, VStack } from "@astryxdesign/core/Layout";
-import { Markdown } from "@astryxdesign/core/Markdown";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
@@ -22,6 +21,7 @@ import {
 import { t, useLocale } from "../i18n";
 import { navigate } from "../router";
 import { useAppearance } from "../shell/appearance";
+import { DocsRichMarkdown } from "./DocsRichMarkdown";
 import { PublicSectionBlock } from "./PublicSections";
 import { platformPublicTheme } from "./platform-public";
 import "./platform-public.css";
@@ -87,7 +87,7 @@ export default function ContentComposer({ schema, actions, listPath, id, close }
     title: productItem.title, description: productItem.description ?? "", href: productItem.href,
     version: productItem.value, asset: productItem.media?.assetId,
   } : {
-    title: site.status === "ready" ? site.data.title : t("Platform"),
+    title: site.status === "ready" ? site.data.title : t("Portal"),
     description: site.status === "ready" ? site.data.tagline ?? "" : "",
     href: "/docs",
   };
@@ -151,7 +151,7 @@ export default function ContentComposer({ schema, actions, listPath, id, close }
             <VStack xstyle={styles.columns}>
               <VStack padding={5} gap={4} xstyle={styles.pane}>
                 <Selector label={t("Product")} value={productItem?.id || "site"} hasSearch isDisabled={Boolean(busy || turns.length)}
-                  options={[{ value: "site", label: site.status === "ready" ? site.data.title : t("Platform") },
+                  options={[{ value: "site", label: site.status === "ready" ? site.data.title : t("Portal") },
                     ...productItems.map(item => ({ value: item.id!, label: item.title }))]}
                   onChange={setProduct} />
                 {product.description && <Text type="supporting" maxLines={4}>{product.description}</Text>}
@@ -192,7 +192,7 @@ export default function ContentComposer({ schema, actions, listPath, id, close }
                     </Theme> : <>
                       <Heading level={2}>{current.title}</Heading>
                       {current.summary && <Text type="body" color="secondary">{current.summary}</Text>}
-                      <Markdown contentWidth="100%">{current.body}</Markdown>
+                      <DocsRichMarkdown>{current.body}</DocsRichMarkdown>
                     </>}
                   </VStack>
                 ) : <VStack gap={4} paddingBlock={8} xstyle={styles.sample}>

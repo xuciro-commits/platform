@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import docs from "./i18n/docs.json";
 import admin from "./i18n/admin.json";
 import messages from "./i18n/messages.json";
 import shell from "./i18n/shell.json";
@@ -10,6 +11,7 @@ const zhCN: Record<string, string> = {
   ...views,
   ...admin,
   ...messages,
+  ...docs,
 };
 
 type NumberFormatStyle = "1,234.56" | "1.234,56" | "1 234,56";

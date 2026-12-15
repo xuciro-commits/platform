@@ -64,10 +64,6 @@ type ToggleMap = Record<string, ToggleEntry>;
 const closedNone = "__none__";
 
 const styles = stylex.create({
-  compactNav: {
-    "--text-label-size": "calc((var(--font-size-sm) + var(--font-size-base)) / 2)",
-    "--text-label-leading": "1.3846",
-  },
   sidebar: { backgroundColor: colorVars["--color-background-body"] },
 });
 
@@ -340,7 +336,7 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
 
   return (
     <>
-      <SideNav aria-label={t("Primary navigation")} header={header} footer={footer} xstyle={[styles.compactNav as stylex.StyleXStyles, onCollapse && styles.sidebar]}>
+      <SideNav aria-label={t("Primary navigation")} header={header} footer={footer} xstyle={onCollapse ? styles.sidebar : undefined}>
         <SideNavSection title={t(app.label)} isHeaderHidden>
           <VStack gap={0.5} ref={containerRef("sections")} xstyle={sidebarOrderStyles.container}>
             {orderedSections.map((section) => {

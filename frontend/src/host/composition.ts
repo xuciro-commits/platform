@@ -99,7 +99,7 @@ export function sourceDraft(source: ContentSource, locale: string): Draft {
 }
 
 const pageKinds = ["hero", "feature_grid", "faq", "cta_band", "code_showcase"];
-const proseKinds = ["heading", "paragraph", "list", "quote", "code"];
+const proseKinds = ["heading", "paragraph", "list", "quote", "code", "callout", "code_tabs"];
 const invalid = () => new Error(t("The model returned an invalid layout. Try a shorter request."));
 function object(value: unknown): Fields {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid();
@@ -123,7 +123,7 @@ export async function composeContent(schema: Composition, model: string, product
   }));
   const task = page
     ? "Write a product landing page. Start with exactly one hero. Use feature_grid with descriptive items, faq with question and answer items, cta_band for an inquiry form, code_showcase for code only. Choose only relevant blocks. A block is {kind,title,body,items?:[{title,description}],code?,ref?}. Keep all existing refs unless the user requests removal. For fixed blocks return only {ref}. Omit ref on new blocks. Keep hero body under 35 words. Do not add an inquiry form unless requested."
-    : "Write a practical knowledge base article. A block is {kind,body}. Use plain headings without a prefix, paragraphs, newline-separated list items, quotes or code. Do not repeat the article title in the body.";
+    : "Write a practical knowledge base article. A block is {kind,body,title?,items?:[{title,code,language?}]}. Use plain headings without a prefix, paragraphs, newline-separated list items, quotes, code, callout (title is Note, Tip, Important, Warning or Danger and body is the takeaway), or code_tabs (2 to 3 items with title, language and code). Do not repeat the article title in the body.";
   const messages: Api.Message[] = [
     { role: "system", content: [
       task, "Return just a JSON object {title,summary,slug,blocks:[...]}. slug is a short lowercase ASCII URL slug.",
@@ -166,14 +166,23 @@ export async function composeContent(schema: Composition, model: string, product
     }
     const kind = string(block.kind, true);
     if (!allowed.includes(kind)) throw invalid();
-    const body = string(block.body, !page);
-    if (/<\/?[a-z][^>]*>|!?\[[^\]]*\]\s*\(/i.test(body) && kind !== "code") throw invalid();
+    const body = string(block.body, !page && kind !== "code_tabs");
+    if (/<\/?[a-z][^>]*>|!?\[[^\]]*\]\s*\(/i.test(body) && kind !== "code" && kind !== "code_tabs") throw invalid();
     if (!page) {
       if (kind === "heading") prose.push("## " + body.replace(/^#+\s*/, ""));
       if (kind === "paragraph") prose.push(body);
       if (kind === "list") prose.push(body.split("\n").map(line => "- " + line.replace(/^[-*] +/, "")).join("\n"));
       if (kind === "quote") prose.push(body.split("\n").map(line => "> " + line).join("\n"));
       if (kind === "code") prose.push("```\n" + body + "\n```");
+      if (kind === "callout") prose.push("> **" + (string(block.title) || "Note").replace(/[:\uff1a]+$/, "") + ":** " + body.split("\n").join("\n> "));
+      if (kind === "code_tabs") {
+        if (!Array.isArray(block.items) || block.items.length < 2 || block.items.length > 5) throw invalid();
+        prose.push(block.items.map(value => {
+          const item = object(value);
+          const lang = string(item.language) || "text";
+          return "**" + string(item.title, true) + "**\n\n```" + lang + "\n" + string(item.code, true) + "\n```";
+        }).join("\n\n"));
+      }
       continue;
     }
     if ((kind === "hero") !== (draft.blocks.length === 0)) throw invalid();

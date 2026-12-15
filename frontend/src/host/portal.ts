@@ -141,6 +141,22 @@ export type PublicPortalDocsIndexView = {
   updatedAt: string;
 };
 
+export type OfficialPackageDocs = {
+  id: string;
+  version: string;
+  kind: "application" | "master-data" | "capability" | "extension";
+  title: string;
+  titleZh?: string;
+  description?: string;
+  descriptionZh?: string;
+  updatedAt: string;
+  docs: { slug: string; body: string; source: string }[];
+};
+
+export function useOfficialPackageDocs(): PublicLoadState<OfficialPackageDocs[]> {
+  return usePublicResource<OfficialPackageDocs[]>("/package-docs.json", "en", undefined);
+}
+
 export type PublicPortalArticleView = {
   tenantId: string;
   id: string;

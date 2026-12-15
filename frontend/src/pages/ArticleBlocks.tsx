@@ -4,9 +4,7 @@ import { Divider } from "@astryxdesign/core/Divider";
 import { Heading } from "@astryxdesign/core/Heading";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Link } from "@astryxdesign/core/Link";
-import { Markdown } from "@astryxdesign/core/Markdown";
-import { createMarkdownHeadingLinks } from "@astryxdesign/core/Markdown/plugins";
-import { Outline, useOutlineFromMarkdown } from "@astryxdesign/core/Outline";
+import { Outline } from "@astryxdesign/core/Outline";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
@@ -18,6 +16,8 @@ import { useState } from "react";
 import { type Api, useRead } from "../host";
 import { t, useLocale } from "../i18n";
 import type { Described, Values } from "./describe";
+import { DocsRichMarkdown, useDocsOutline } from "./DocsRichMarkdown";
+import { isRichEditableBlock, splitEditableBlocks } from "./docsMarkdownBlocks";
 import { type Editor, EditorConflict } from "./RecordFields";
 
 const styles = stylex.create({
@@ -30,24 +30,6 @@ const styles = stylex.create({
   side: { position: "sticky", top: spacingVars["--spacing-4"], maxHeight: "70dvh", overflowY: "auto" },
   prose: { width: "100%", maxWidth: "76ch", minWidth: 0, marginInline: "auto" },
 });
-const plugins = [createMarkdownHeadingLinks({ headingIdPrefix: "reading" })];
-
-function splitBlocks(body: string) {
-  const result: string[] = [];
-  let fence = "";
-  let current = "";
-  for (const line of body.split(/\r?\n/)) {
-    const marker = line.match(/^ {0,3}(`{3,}|~{3,})/)?.[1];
-    if (!fence && marker) fence = marker;
-    else if (fence && marker?.startsWith(fence) && line.trim() === marker) fence = "";
-    if (!fence && !line.trim() && current) {
-      result.push(current);
-      current = "";
-    } else if (current || line) current += (current ? "\n" : "") + line;
-  }
-  if (current) result.push(current);
-  return result;
-}
 
 export function ArticleBlocks({ described, editor, listPath, id, editable, field }: {
   described: Described; editor: Editor; listPath: string; id: string; editable: boolean; field: Api.FieldInfo;
@@ -65,11 +47,14 @@ export function ArticleBlocks({ described, editor, listPath, id, editable, field
   const parameter = described.edit?.payload.find(p => p.name === name);
   const [draft, setDraft] = useState<string[]>();
   const body = editing && draft ? String(editor.values[name] ?? "") : localized(editor.values, field.name);
-  const outline = useOutlineFromMarkdown(body, { plugins });
-  const blocks = draft?.join("\n\n") === body ? draft : splitBlocks(body);
+  const outline = useDocsOutline(body, "reading");
+  const blocks = draft?.join("\n\n") === body ? draft : splitEditableBlocks(body);
   const templates: Record<string, string> = {
     paragraph: t("New paragraph"), heading: "## " + t("New heading"),
     list: "- " + t("List item"), quote: "> " + t("Quote"), code: "```\n" + t("Code") + "\n```",
+    callout: "> **Note:** " + t("Key takeaway"),
+    code_tabs: "**YAML**\n\n```yaml\nkey: value\n```\n\n**JSON**\n\n```json\n{\"key\": \"value\"}\n```",
+    cards: "- [" + t("Related guide") + "](/docs): " + t("One-sentence summary") + "\n- [" + t("Next steps") + "](/docs): " + t("One-sentence summary"),
   };
   const update = (next: string[], cursor: number | undefined, commit = true) => {
     if (!parameter) return;
@@ -113,9 +98,10 @@ export function ArticleBlocks({ described, editor, listPath, id, editable, field
         {editing && editable ? (
           <>
             {blocks.map((block, i) => {
-              const prefix = block.match(/^(?:#{1,6}|>|[-*+]) +/)?.[0] ?? "";
-              const code = block.match(/^(```[^\n]*\n)([\s\S]*)(\n```)$/);
-              const content = code ? code[2] : block.slice(prefix.length);
+              const rich = isRichEditableBlock(block);
+              const code = !rich ? block.match(/^(```[^\n]*\n)([\s\S]*)(\n```)$/) : null;
+              const prefix = !rich && !code ? (block.match(/^(?:#{1,6}|>|[-*+]) +/)?.[0] ?? "") : "";
+              const content = rich ? block : code ? code[2] : block.slice(prefix.length);
               return (
                 <VStack key={i} gap={3}>
                   <HStack gap={1} wrap="wrap">
@@ -128,11 +114,11 @@ export function ArticleBlocks({ described, editor, listPath, id, editable, field
                   </HStack>
                   {selected === i && <TextArea label={t("Block content")} rows={Math.min(14, block.split("\n").length + 1)}
                     value={content} onChange={value => {
-                      const next = code ? code[1] + value + code[3] : prefix + value;
+                      const next = rich ? value : code ? code[1] + value + code[3] : prefix + value;
                       update(blocks.map((text, index) => index === i ? next : text), i, false);
                     }}
                     onBlur={editor.settle} />}
-                  <Markdown contentWidth="100%">{block}</Markdown>
+                  <DocsRichMarkdown>{block}</DocsRichMarkdown>
                   <Divider />
                 </VStack>
               );
@@ -141,11 +127,12 @@ export function ArticleBlocks({ described, editor, listPath, id, editable, field
               <Selector label={t("Block type")} value={kind} onChange={setKind} options={[
                 { value: "paragraph", label: t("Paragraph") }, { value: "heading", label: t("Heading") },
                 { value: "list", label: t("List") }, { value: "quote", label: t("Quote") }, { value: "code", label: t("Code") },
+                { value: "callout", label: t("Callout") }, { value: "code_tabs", label: t("Code tabs") }, { value: "cards", label: t("Card grid") },
               ]} />
               <Button label={t("Add block")} onClick={() => update([...blocks, templates[kind]], blocks.length)} />
             </HStack>
           </>
-        ) : <Markdown id="reading" plugins={plugins} contentWidth="100%">{body}</Markdown>}
+        ) : <DocsRichMarkdown idPrefix="reading">{body}</DocsRichMarkdown>}
       </VStack>
       {!narrow && !editing && outline.length > 0 && <VStack gap={3} xstyle={styles.side}>
         <Text type="body" weight="semibold">{t("On this page")}</Text>

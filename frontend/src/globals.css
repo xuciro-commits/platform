@@ -21,6 +21,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+.astryx-side-nav {
+  --text-label-size: calc((var(--font-size-sm) + var(--font-size-base)) / 2);
+  --text-label-leading: 1.3846;
+}
+
 .astryx-side-nav .astryx-side-nav-item {
   border-radius: var(--radius-inner) !important;
   padding-inline-end: var(--spacing-2) !important;

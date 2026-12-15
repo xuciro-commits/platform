@@ -1,0 +1,535 @@
+[
+  {
+    "id": "accounting",
+    "version": "0.4.0",
+    "kind": "application",
+    "title": "Accounting",
+    "titleZh": "财务管理",
+    "description": "General ledger facts, customer-editable posting rules, subledger inventory reconciliation with undelivered voucher drilldown, period close guards, and trial balance summaries.",
+    "descriptionZh": "总账账本事实、客户可改过账规则、带未送达凭证逐笔下钻的存货对账、期间关账三守卫与试算平衡汇总。",
+    "updatedAt": "2026-12-12T20:20:46-08:00",
+    "docs": [
+      {
+        "slug": "overview",
+        "body": "# Accounting\n\nGeneral ledger, configurable `gl.post/1` posting rules, party/cost-center/cash-flow subledger balances, bank statement auto-reconciliation, tax allocation, budget controls, financial statements (Trial Balance, Profit and Loss, Balance Sheet, Cash Flow), and three-guard period close.\n\n## First-use setup & demo data\n\n1. Reference data (`data/`) installs the `DEFAULT` book and standard chart of accounts automatically before `seed.yaml` runs on Platform `v0.3.4+` (`IB-ERP-0010` resolved).\n2. `seed.yaml` ships a fictional draft journal (`demo-accounting-journal-1`) with balanced debit/credit lines so new workspaces can inspect account mapping immediately; `clear-demo` archives the draft rows while keeping the chart of accounts intact.\n3. Open **Getting started** under **Additional operations** for period setup, `gl.post/1` binding, and closing guards. Source navigation coverage is tracked in `docs/erpnext/accounts-navigation-contract.json`.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/9a56c069e8f2c68b03f3f23fdca033eae158c1e6/packages/accounting/README.md"
+      },
+      {
+        "slug": "changelog",
+        "body": "# Changelog\n\n## 0.4.0 - 2026-12-12\n\n- 消化 Stage 12 复式守恒账本与成组红冲原语（`minPlatformVersion: \"0.6.0\"`）：将收付款单过账 `payment_entry.post` 升级为内核级 `post.legs` + `conserve: [\"net\"]` 借贷复式守恒写入，并将总账凭证红冲 `journal.voidvoucher` 与收付款红冲 `payment_entry.voidpayment` 升级为 `post.reverseBy` 成组原子红冲，彻底移除逐行指针枚举循环。\n\n## 0.3.4 - 2026-12-09\n\n- 补齐星河智造全场景中文企业种子数据，覆盖包内全部可创建与台账对象（每类 >= 10 条）及完整生命周期状态，并补齐内置账簿、科目、成本中心与过账规则中文翻译。\n\n## 0.3.3 - 2026-12-08\n\n- Embed master-detail inline `view.lines` across all 8 voucher, banking, tax, budget, and report template parent objects; eliminate `Additional operations` and duplicate `Reports` group; refine Chinese sidebar group labels.\n## 0.3.2\n\n- Ship dependent draft journal demo data in `seed.yaml` on Platform `v0.3.4` (`IB-ERP-0010` resolved) and update onboarding documentation.\n- Add marketplace `assets/cover.avif` and promote package listing stage to `preview`.\n\n## 0.3.1\n\n- Add `accounting.settings` policy profile covering book lock date, credit limit policy, stale exchange rate threshold, and auto-reconciliation, completing 39/39 `accounts-navigation-contract.json` entries.\n- Add native `getting-started` onboarding guide note under **Additional operations** and document first-use setup boundaries (`IB-ERP-0010`).\n\n## 0.3.0\n\n- Add counterparty, cost center, and cash flow activity dimensions across `journalline`, `journal`, `entryline`, and `payment_entry`, unlocking native Cash Flow, Trial Balance for Party, Accounts Receivable, Accounts Payable, Profitability Analysis, and Multi-Book Consolidated statements.\n- Add `banking` statement transactions and `bank_allocation` multi-payment matching rules for automated bank reconciliation.\n- Add `account_category`, `financial_report_template`, `item_tax_template`, `tax_rule`, `tax_withholding_category`, `cost_center_allocation` (100% guard), `monthly_distribution` (100% guard), hierarchical `company`, and `accounting_dimension`.\n- Support input VAT debit side (`taxside: debit`) on `postingrule`.\n\n## 0.2.2\n\n- Switch `accounts-navigation-contract.json` to `navigationMode: implemented-only` and remove placeholder pages so menus present only live operational and reporting routes while preserving the full source coverage ledger.\n- Seed `ACC-2201` (Accounts Payable), `ACC-2222` (Input Tax Receivable), and `PURCHASE_INVOICE` automated `gl.post/1` rule.\n- Add `payment_entry`, `bank_account`, `bank_clearance`, `mode_of_payment`, `payment_terms_template`, `sales_tax_template`, `purchase_tax_template`, `fiscal_year`, `currency_exchange`, `chart_of_cost_centers`, `budget`, and three native reports (`profit_and_loss`, `balance_sheet`, `budget_variance`).\n\n## 0.2.1\n\n- Implement `gl.post/1` (`post` and `reverse`) on `accounting.journal` with customer-editable `postingrule` mappings, subledger-to-GL `stock.balance/1` reconciliation, undelivered voucher drilldown, period close guards, and `trial_balance` native report.\n\n## 0.1.0\n\n- Initial chart of accounts, draft journal, and monthly period slice.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/9a56c069e8f2c68b03f3f23fdca033eae158c1e6/packages/accounting/CHANGELOG.md"
+      }
+    ]
+  },
+  {
+    "id": "assets",
+    "version": "0.1.6",
+    "kind": "application",
+    "title": "Assets",
+    "titleZh": "固定资产",
+    "description": "Equipment and other physical assets by category and location, checked out to people and checked back in with a movement history, maintenance and repair work orders with costs, self-service fault reports, and warranty dates.",
+    "descriptionZh": "按类别与存放位置管理设备及实物资产，完整记录领用、归还流转台账，涵盖带费用核算的维保工单、员工自助报修与保修期跟踪。",
+    "updatedAt": "2026-12-08T21:54:57-08:00",
+    "docs": [
+      {
+        "slug": "overview",
+        "body": "# Assets\n\nAssets manages physical equipment and fixed assets by category and location, custodian check-outs and check-ins with immutable movement logs, multi-period depreciation schedules with accumulated depreciation and net book value, asset capitalizations and value adjustments, maintenance teams, preventive/corrective work orders, execution logs, asset repairs, and four native asset and depreciation reports.\n\n## First use\n\n1. Assign `staff`, `technician` or `custodian` roles and configure **Asset Category**, **Location**, and **Asset Maintenance Team** rosters.\n2. Register equipment in **Asset**, check items out and back in to track **Asset Movement** history, and activate a **Depreciation Schedule** with periodic depreciation entries.\n3. Capitalize components in **Asset Capitalization** or revalue equipment in **Asset Value Adjustment**, log maintenance and fault repairs in **Asset Maintenance**, **Asset Maintenance Log**, and **Asset Repair**, and review **Fixed Asset Register**, **Asset Depreciation Ledger**, and **Asset Depreciations and Balances**.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/1318e55a53cec320f6d6285ff446dfddd5ada0f1/packages/assets/README.md"
+      },
+      {
+        "slug": "changelog",
+        "body": "# Changelog\n\n## 0.1.6 - 2026-12-09\n\n- 补齐星河智造全场景中文企业种子数据，覆盖包内全部可创建与台账对象（每类 >= 10 条）及完整生命周期状态。\n\n## 0.1.5 - 2026-12-08\n\n- Embed inline `view.lines` on depreciation schedules, capitalizations, and maintenance teams; remove duplicate Setup alias pages and child line tables from `Settings`; refine Chinese sidebar group labels.\n## 0.1.4\n\n- Add marketplace `assets/cover.avif` and promote package listing stage to `preview` on Platform `v0.3.4`.\n\n## 0.1.3\n\n- Connect `Settings` (`Accounts Settings`) to `/accounting/accounting.settings` via `shared` cross-package link, completing 18/18 `assets-navigation-contract.json` entries with zero app-to-app `requires`.\n\n## 0.1.2\n\n- Switch `assets-navigation-contract.json` to `navigationMode: implemented-only` and remove 12 placeholder pages while preserving the full 18-link source coverage ledger.\n- Add multi-period `erp_depreciation_schedule` + `depreciationline` entries, `erp_asset_capitalization` + `capitalizationline`, `erp_asset_value_adjustment`, `erp_asset_maintenance_team` + `maintenanceteammember`, `erp_asset_maintenance_log`, and `erp_asset_repair`.\n- Add four native asset reports (`erp_fixed_asset_register`, `erp_asset_depreciation_ledger`, `erp_asset_depreciations_and_balances`, `erp_asset_activity`).\n\n## 0.1.1\n\n- Add ERPNext Assets sidebar navigation contract and explicit read-only placeholders alongside existing asset checkout and maintenance workflows.\n\n## 0.1.0\n\n- Initial asset register, checkout/checkin movements, and maintenance work orders.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/1318e55a53cec320f6d6285ff446dfddd5ada0f1/packages/assets/CHANGELOG.md"
+      }
+    ]
+  },
+  {
+    "id": "call",
+    "version": "0.1.0",
+    "kind": "capability",
+    "title": "Phone calls",
+    "titleZh": "语音通话",
+    "description": "The phone call capability, contract call/1. Apps that place calls declare uses call/1#dial on an action; a tenant administrator binds an implementation in Admin → Capabilities. Until then the entry stays hidden.",
+    "descriptionZh": "语音通话能力契约（call/1）。需要外呼的应用在动作上声明 uses call/1#dial，由管理员在“管理 → 能力连接器”中绑定实现；绑定前外呼入口自动隐藏。",
+    "updatedAt": "2026-11-28T04:13:41-08:00",
+    "docs": [
+      {
+        "slug": "overview",
+        "body": "# call\n\n能力包：电话呼出的契约 `call/1`。\n\n- 动作 `dial`：`number`（必填，E.164 号码）、`reference`（可选，这通电话关于哪条记录，如 `crm.activity/ACT-2026-00012`）。\n- 一致性测试 `dials`：拨 `+15550100`，答复里必须有 `call`（实现给这通电话的编号）。连接器要过这条测试，管理员才能绑定。\n- 用法：应用在动作上写 `uses: call/1#dial`；租户在“管理 → 能力”里绑定实现后，入口才出现。\n\n本包只有契约，没有实现。实现以连接器的形式另外交付，见 [DESIGN](DESIGN.md)。\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/91f81c42216ad408a133b729f41a457b96c530cc/packages/call/README.md"
+      },
+      {
+        "slug": "changelog",
+        "body": "# Changelog\n\n## 0.1.0\n\n- 能力契约 `call/1`：动作 `dial`（`number` 必填、`reference` 可选），一致性测试 `dials` 要求答复带 `call`。只有契约，不带实现。\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/91f81c42216ad408a133b729f41a457b96c530cc/packages/call/CHANGELOG.md"
+      }
+    ]
+  },
+  {
+    "id": "crm",
+    "version": "0.5.0",
+    "kind": "application",
+    "title": "CRM",
+    "titleZh": "客户关系",
+    "description": "Leads with response times and qualification, a stage-based pipeline where every open deal has a next step, accounts and contacts with roles on each deal, products, activities, win and loss analysis, and a sales dashboard.",
+    "descriptionZh": "涵盖首响时效与资格认定的线索跟进、每笔在途商机必有下一步动作的阶段漏斗、客户与商机干系人角色、产品报价、跟进纪要、赢单丢单复盘与销售仪表盘。",
+    "updatedAt": "2026-12-12T20:20:46-08:00",
+    "docs": [
+      {
+        "slug": "overview",
+        "body": "# CRM\n\nCRM manages leads with SLA response tracking, stage-based opportunity pipelines (`deal` and `dealline`) where every open deal carries a dated next step, customer accounts and contacts, marketing campaigns with multi-step outreach schedules, customer appointments, contracts with fulfilment checklists, prospect incubation, and nine native pipeline, funnel, win/loss, and efficiency reports.\n\n## First use\n\n1. Assign explicit `salesrep` or `salesmanager` roles to workspace members and review **Sales Stage**, **Lead Source**, **Territory**, and **Lost Reason** dictionaries under **Setup** and **Settings**.\n2. Launch a **Campaign** with outreach schedule waves, capture incoming **Leads** (or incubate target companies in **Prospect**), log **Appointments** and follow-up **Activities**, and convert qualified leads into **Opportunities** (`deal`).\n3. Move opportunities across pipeline stages, record product lines or win/loss reasons, execute **Contracts** with deliverable checklists, and review **Sales Funnel**, **Sales Pipeline Analytics**, **Campaign Efficiency**, and **Lead Owner Efficiency** under **Reports**.\n\n`crm.product` optionally links to shared `item.master` (`item-master` + `uom`) so deal lines carry canonical item and base-unit identity into downstream Sales quotations while keeping standalone legacy catalog items upgrade-safe.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/9a56c069e8f2c68b03f3f23fdca033eae158c1e6/packages/crm/README.md"
+      },
+      {
+        "slug": "changelog",
+        "body": "# Changelog\n\n## 0.5.0 - 2026-12-12\n\n- 闭环 `lead.intake/1` 官网留资协议（`minPlatformVersion: \"0.6.0\"`）：引入 `lead-contract@^0.1.0` 与 `uom@^0.1.6`，新增官网留资接入对象 `crm.inboundinquiry` 实现 `lead.intake/1#ingest`，与 `portal` 官网咨询表单联通并在落库同时自动创建跟进销售线索 `crm.lead`。\n\n## 0.4.6 - 2026-12-09\n\n- 补齐星河智造全场景中文企业种子数据，覆盖包内全部可创建与台账对象（每类 >= 10 条）及完整生命周期状态。\n\n## 0.4.2\n\n- Align `crm.product` and `crm.dealline` with shared `item-master` (`item.master` and `uom.unit` snapshots) and add the `crm.item` shared master-data view while keeping existing standalone products upgrade-safe (`UNK-W1-001`).\n- Promote package listing stage to `preview` on Platform `v0.3.4`.\n\n## 0.4.5 - 2026-12-08\n\n- Align cross-package shared customer group link to canonical `sales.customergroup` object page.\n\n## 0.4.1\n\n- Add `crm.erp_crm_settings` and `crm.erp_sms_settings` gateway and pipeline policy profiles, completing 33/33 `crm-navigation-contract.json` entries.\n\n## 0.4.0\n\n- Implement `erp_communication`, `erp_email_group`, `erp_email_campaign`, `erp_sms_center`, and `erp_sms_log` decoupled via `messaging-contract` (`message.send/1`).\n\n## 0.3.9\n\n- Link shared customer group, sales person, warranty claim, and maintenance pages to their authoritative packages (`sales` and `helpdesk`).\n\n# Changelog\n\n## 0.4.4 - 2026-12-08\n\n- Streamline CRM sidebar hierarchy and menu labels: remove duplicate Setup alias pages (`crm.erp_contact`, `crm.erp_sales_stage`, `crm.erp_lead_source`) and inline-only child detail line tables (`crm.campaignschedule`, `crm.contractterm`, `crm.email_group_member`) from primary sidebar navigation, and tighten Chinese menu titles into concise 2–4 character enterprise domain nouns.\n\n## 0.4.3 - 2026-12-08\n\n- Replace legacy Western sample rows in `seed.yaml` with full-coverage Chinese domestic B2B market demo data (100% CNY currency, Chinese provinces/districts, and realistic manufacturing, new-energy, industrial-control, and medtech scenarios spanning all 24 CRM business and policy objects).\n- Add built-in China domestic sales territories (`china`, `cneast`, `cnsouth`, `cnnorth`, `cncentral`, `cnsouthwest`) and domestic acquisition channels (`wechat`, `tender`).\n- Deduplicate all 29 CRM object icons across the Heroicon allowlist, streamline sidebar group structure and Chinese group titles, enrich all 5 custom list-detail pages with full multi-column bindings, and grant `salesmanager` archive access on CRM/SMS policy profiles for clean `clear-demo` teardown.\n\n## 0.3.8\n\n- Switch `crm-navigation-contract.json` to `navigationMode: implemented-only` and remove 25 placeholder pages so menus present only live CRM workflows, aliases, and reports while preserving the full 33-link source coverage ledger.\n- Add upstream-anchored `erp_campaign` + `campaignschedule` multi-step outreach waves with lead/deal attribution, `erp_appointment` scheduling and outcome capture, `erp_contract` + `contractterm` signatory and fulfilment checklists, and `erp_prospect` account incubation.\n- Add nine native CRM and sales-funnel reports (`erp_sales_analytics`, `erp_lead_details`, `erp_sales_pipeline_analytics`, `erp_opportunity_summary_by_sales_stage`, `erp_sales_funnel`, `erp_prospects_engaged_but_not_converted`, `erp_first_response_time_for_opportunity`, `erp_campaign_efficiency`, `erp_lead_owner_efficiency`).\n\n## 0.3.7\n\n- Add ERPNext CRM sidebar navigation contract and explicit read-only placeholders alongside existing CRM pipeline objects.\n\n## 0.3.6\n\n- Previous CRM pipeline release baseline.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/9a56c069e8f2c68b03f3f23fdca033eae158c1e6/packages/crm/CHANGELOG.md"
+      }
+    ]
+  },
+  {
+    "id": "erp-settings",
+    "version": "0.2.4",
+    "kind": "application",
+    "title": "ERP configuration",
+    "titleZh": "ERP 全局配置",
+    "description": "Tenant-wide ERP global defaults, branches, holiday calendars, authorization rules, EDI code lists, policy settings, and cross-package setup links.",
+    "descriptionZh": "租户级 ERP 全局默认参数、分支机构、节假日日历、授权审批规则、标准编码字典、策略设置及跨包导航。",
+    "updatedAt": "2026-12-08T21:54:57-08:00",
+    "docs": [
+      {
+        "slug": "overview",
+        "body": "# ERP configuration (`erp-settings`)\n\nTenant-level ERP governance hub: global defaults (currency, country, fiscal year, distance unit), organizational branches, statutory holiday calendars, document threshold authorization rules, exchange-rate provider profiles, POS/subscription/appointment policies, UN/CEFACT code lists, and cross-package settings links across Accounting, Selling, Buying, Inventory, Manufacturing, CRM, and Helpdesk.\n\nShips cleanable fictional demo profiles in `seed.yaml` so administrators can inspect baseline policies immediately and remove them via `clear-demo`.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/1318e55a53cec320f6d6285ff446dfddd5ada0f1/packages/erp-settings/README.md"
+      },
+      {
+        "slug": "changelog",
+        "body": "# Changelog\n\n## 0.2.4 - 2026-12-09\n\n- 补齐星河智造全场景中文企业种子数据，覆盖包内全部可创建与台账对象（每类 >= 10 条）及完整生命周期状态。\n\n## 0.2.1\n\n- Add cleanable `seed.yaml` demo global defaults, branch, holiday calendar, and authorization rule, and update package documentation.\n- Add marketplace `assets/cover.avif` and promote package listing stage to `preview`.\n\n## 0.2.3 - 2026-12-08\n\n- Embed inline `view.lines` on holiday lists and code lists, remove top-level `holiday_entry` child table (`Additional operations`), and refine Chinese sidebar group labels.\n\n## 0.2.0\n\n- Add `branch`, `holiday_list` + `holiday_entry`, `authorization_rule`, `code_list` + `common_code`, `pos`, `subscription`, `currency_exchange`, and `appointment_booking` objects with `try.yaml` behavioral coverage.\n- Wire 11 cross-package `shared` policy links across `accounting`, `sales`, `purchasing`, `inventory`, `manufacturing`, `projects`, `crm`, and `helpdesk`, completing 45/45 `setup-navigation-contract.json` entries.\n\n## 0.1.1\n\n- Implement `global_defaults`, link shared Company, Department, Designation, and Call Log pages, mark Platform runtime boundaries, and switch to `implemented-only` navigation.\n\n# Changelog\n\n## 0.2.2 - 2026-12-04\n\n- Promote package listing stage from `test` to `preview` in `package.yaml` and `catalog.json`.\n\n## 0.1.0\n\n- Source navigation skeleton, read-only placeholders.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/1318e55a53cec320f6d6285ff446dfddd5ada0f1/packages/erp-settings/CHANGELOG.md"
+      }
+    ]
+  },
+  {
+    "id": "geo",
+    "version": "0.1.2",
+    "kind": "master-data",
+    "title": "Places",
+    "titleZh": "地点",
+    "description": "Countries and regions with their ISO codes, and the provinces, prefectures and counties of China with their official codes, shared once by every application that keeps an address.",
+    "descriptionZh": "国家和地区及其 ISO 代码，以及中国的省、地、县三级行政区划及其官方代码；凡是记地址的应用都共用这一份。",
+    "updatedAt": "2026-11-28T04:13:41-08:00",
+    "docs": [
+      {
+        "slug": "overview",
+        "body": "# geo：地点\n\n各应用共用的国家和地区、中国行政区划。记地址的应用（往来单位、员工、仓库、门店）都引用这一份，不各存一套。\n\n## 里面有什么\n\n| 对象 | 是什么 | 条数 |\n|---|---|---|\n| `geo.country` 国家和地区 | 名称、ISO 3166-1 两位与三位字母代码、数字代码；记录 ID 就是两位代码（如 `CN`） | 249 |\n| `geo.division` 行政区划 | 中国的省、地、县三级：名称、全称（如“北京市东城区”）、六位区划代码、级别、上级；记录 ID 就是区划代码 | 3209 |\n\n国家名称装入时按租户语言写入（中文租户写中文名）。行政区划只有中文名。数据来源与许可见 [NOTICE.md](NOTICE.md)。\n\n## 角色\n\n- 所有成员（`user`）都能读。\n- `geo: steward`（数据管理员）能增、改、归档，用来补新设的区划或改名。\n\n## 应用怎样用它\n\n```yaml\nrequires: [geo@^0.1.0]\nfields:\n  - {name: country, title: Country or region, type: reference, ref: geo.country}\n  - {name: region, title: Region, type: reference, ref: geo.division}\n  - {name: street, title: Street address, type: text}\n```\n\n地址指向知道的最低一级区划（通常是县级），省市从它的上级与全称得到，不另存。设计取舍见 [DESIGN.md](DESIGN.md)。\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/91f81c42216ad408a133b729f41a457b96c530cc/packages/geo/README.md"
+      },
+      {
+        "slug": "changelog",
+        "body": "# Changelog\n\n## 0.1.2\n\n- 补齐包级多语言元数据与角色（使用者、数据管家）简体中文译文。\n\n## 0.1.1\n\n- 应用改到“管理 → 主数据”里，不再在应用轨上单独占一个图标（`surface: master-data`，需要平台 0.2.9）。数据、角色与菜单不变。\n\n## 0.1.0\n\n- 第一个版本：249 个国家和地区（ISO 3166-1 代码，CLDR 49 名称）与中国 3209 个县以上行政区划（民政部 2023 年代码），各应用共用一份。\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/91f81c42216ad408a133b729f41a457b96c530cc/packages/geo/CHANGELOG.md"
+      }
+    ]
+  },
+  {
+    "id": "gl-contract",
+    "version": "0.1.1",
+    "kind": "capability",
+    "title": "General ledger contract",
+    "titleZh": "总账契约",
+    "description": "General ledger voucher posting and reversal capability contract gl.post/1.",
+    "descriptionZh": "跨包总账凭证过账与冲销能力契约 gl.post/1。",
+    "updatedAt": "2026-12-03T10:54:39-08:00",
+    "docs": [
+      {
+        "slug": "overview",
+        "body": "# General Ledger Contract (`gl-contract`)\n\nCapability contract `gl.post/1` for posting and reversing business vouchers in the general ledger across package authorities.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/e1ee51a40b1cae1cb251cffcbc7041217afcf72e/packages/gl-contract/README.md"
+      },
+      {
+        "slug": "changelog",
+        "body": "## 0.1.1\n\n- Add optional `party`, `costcenter`, and `cashflowsection` dimensions to `gl.post/1#post`.\n\n## 0.1.0\n\n- Initial release of `gl.post/1` capability contract.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/e1ee51a40b1cae1cb251cffcbc7041217afcf72e/packages/gl-contract/CHANGELOG.md"
+      }
+    ]
+  },
+  {
+    "id": "helpdesk",
+    "version": "0.2.7",
+    "kind": "application",
+    "title": "Helpdesk",
+    "titleZh": "售后中心",
+    "description": "Customer support ticketing with dual response and resolution SLAs, balanced team assignment, structured escalation and resolution, customer satisfaction, reusable reply templates, and a knowledge base.",
+    "descriptionZh": "面向售后与客户支持的工单系统，内置首次响应与解决双时限、均衡派单、结构化升级与解决、客户满意度、常用回复模板与知识库。",
+    "updatedAt": "2026-12-08T21:54:57-08:00",
+    "docs": [
+      {
+        "slug": "overview",
+        "body": "# Helpdesk\n\nHelpdesk manages customer support tickets with response and resolution SLAs, balanced queue assignment, escalations, CSAT feedback, multi-priority service level agreements, warranty claims with expiry guards, scheduled customer maintenance visits, canned replies, and a published knowledge base.\n\n## First use\n\n1. Assign `agent` or `supervisor` roles and configure **Issue Type**, **Issue Priority**, **Service Level Agreement** priority targets, **Queues**, and **Canned Replies** under **Setup** and **Settings**.\n2. Register **Customers**, publish troubleshooting guides in **Knowledge**, and handle incoming **Issues** (`ticket`) through public replies, escalations, and resolutions.\n3. Validate and close hardware defects in **Warranty Claim**, track preventive field visits in **Maintenance Schedule** and **Maintenance Visit**, and monitor **First Response Time for Issues** under **Reports**.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/1318e55a53cec320f6d6285ff446dfddd5ada0f1/packages/helpdesk/README.md"
+      },
+      {
+        "slug": "changelog",
+        "body": "# Changelog\n\n## 0.2.7 - 2026-12-09\n\n- 补齐星河智造全场景中文企业种子数据，覆盖包内全部可创建与台账对象（每类 >= 10 条）及完整生命周期状态。\n\n## 0.2.6 - 2026-12-08\n\n- Embed inline `view.lines` on tickets (`replies`) and SLAs (`targets`), relocate `Support policies` out of `Reports` into `Policy Config`, remove duplicate Setup alias pages, and refine Chinese sidebar labels.\n## 0.2.5\n\n- Promote package listing stage to `preview` on Platform `v0.3.4`.\n\n## 0.2.4\n\n- Add `helpdesk.erp_settings` SLA tracking, hold-reset, and resolved ticket auto-close policy profile, completing 10/10 `support-navigation-contract.json` entries.\n\n## 0.2.3\n\n- Switch `support-navigation-contract.json` to `navigationMode: implemented-only` and remove 7 placeholder pages while preserving the full 10-link source coverage ledger.\n- Add multi-priority `erp_service_level_agreement` + `slatarget` policies, `erp_warranty_claim` coverage-guarded defect resolution, `erp_maintenance_schedule` + `erp_maintenance_visit` preventive support schedules, and `erp_first_response_time_for_issues` native report.\n\n## 0.2.2\n\n- Add ERPNext Support sidebar navigation contract and explicit read-only placeholders alongside support ticketing and knowledge base workflows.\n\n## 0.2.0\n\n- Initial customer support ticketing, dual SLAs, escalation, CSAT, and knowledge base.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/1318e55a53cec320f6d6285ff446dfddd5ada0f1/packages/helpdesk/CHANGELOG.md"
+      }
+    ]
+  },
+  {
+    "id": "hr-core",
+    "version": "0.2.4",
+    "kind": "application",
+    "title": "HR",
+    "titleZh": "人事",
+    "description": "Employees and their organization units, leave allowances with live balances, leave requests and expense claims approved by the requester's manager, and claims paid by finance.",
+    "descriptionZh": "管理员工档案及所属组织单元、实时扣减余额的假期额度、直属主管审批的请假与费用报销单，以及财务付款核销。",
+    "updatedAt": "2026-12-08T21:54:57-08:00",
+    "docs": [
+      {
+        "slug": "overview",
+        "body": "# HR\n\nHR manages employees and hierarchical organization departments, shift schedules, daily attendance, leave allowances with live balances, manager-approved leave requests, multi-step employee onboarding and separation clearance checklists, and finance-settled expense claims.\n\n## First use\n\n1. Assign `staff`, `manager`, `hradmin` or `finance` roles and organize enterprise units and **HR Departments** (`isgroup` parent departments and leaf teams), **Designations**, **Employment Types**, **Leave Types**, and **Shift Types**.\n2. Onboard new hires through **Employee Onboarding** boarding checklists, link **Employee** records to `enterprise.element` people, and grant annual **Leave Allowances**.\n3. Submit and approve **Leave Requests**, **Attendance** records, and **Expense Claims**, process handovers in **Employee Separation**, and review **Headcount by Department**, **Attendance Summary**, and **Leave Summary** reports.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/1318e55a53cec320f6d6285ff446dfddd5ada0f1/packages/hr-core/README.md"
+      },
+      {
+        "slug": "changelog",
+        "body": "# Changelog\n\n## 0.2.4 - 2026-12-09\n\n- 补齐星河智造全场景中文企业种子数据，覆盖包内全部可创建与台账对象（每类 >= 10 条）及完整生命周期状态。\n\n## 0.2.3 - 2026-12-08\n\n- Embed inline `view.lines` on expense claims, onboardings, and separations; remove child task tables from top-level sidebar navigation; refine Chinese sidebar labels.\n## 0.2.2\n\n- Add hierarchical `department` organization tree (`isgroup` parent guard, headcount quota, and live assigned-employee rollup) bridged to `enterprise.element` units.\n- Add `shifttype` schedules and `attendance` daily attendance workflow with duplicate-date prevention, active-employee and approved-leave guards, team-scoped visibility, cancellation, and `attendance_summary` native report.\n- Add `onboarding` + `onboardingtask` and `separation` + `separationtask` multi-step employee lifecycle checklists, plus `headcount_by_department` and `leave_summary` native reports.\n\n## 0.2.1\n\n- Maintain employee profiles linked to `enterprise.element`, leave allowances with live used/pending/available balances, manager-approved leave requests, and finance-settled expense claims.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/1318e55a53cec320f6d6285ff446dfddd5ada0f1/packages/hr-core/CHANGELOG.md"
+      }
+    ]
+  },
+  {
+    "id": "inventory",
+    "version": "0.5.0",
+    "kind": "application",
+    "title": "Inventory",
+    "titleZh": "库存",
+    "description": "Track stock ledger movements, moving-average and FIFO valuation layers, period summaries and balances by item and warehouse.",
+    "descriptionZh": "按物料与仓库跟踪库存账本流水、移动加权与先进先出成本层、期间汇总及余额。",
+    "updatedAt": "2026-12-12T20:20:46-08:00",
+    "docs": [
+      {
+        "slug": "overview",
+        "body": "# Inventory\n\nHierarchical warehouses, append-only stock movement ledger (`stock.post/1`, `stock.balance/1`, `stock.close/1`) with moving-average and FIFO valuation layers, stock reservations (`stock.reserve/1`), cycle counts, pick lists, packing slips, landed cost vouchers, serial/batch bundles, and custom inventory dimensions.\n\nShips cleanable fictional demo data in `seed.yaml` (warehouse hierarchy, lot batch, and draft cycle count) without writing immutable ledger movements so `clear-demo` removes demo rows cleanly.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/9a56c069e8f2c68b03f3f23fdca033eae158c1e6/packages/inventory/README.md"
+      },
+      {
+        "slug": "changelog",
+        "body": "# Changelog\n\n## 0.5.0 - 2026-12-12\n\n- 消化 Stage 12–13 物理量纲、复式质量守恒账本与二维空间数字孪生原语（`minPlatformVersion: \"0.6.0\"`）：\n  - 新增同域有理数包装称重单位表 `inventory.packunit` 与物理质量复式守恒账本 `inventory.zoneledger`，支持跨包装单位（如 `50000 g` 与 `5 box10kg`）精确有理数守恒过账与 `reverseBy` 原子成组冲销。\n  - 新增仓库空间分区 `inventory.zone`、二维平面图月台指派 `inventory.dockvisit`（`view.layout: \"plan\"`）、时态标签换绑 `inventory.tagbinding`（`SubjectBinding`）、内部空间遥测环连接 `telemetryring` 与位姿围栏观测决策 `dockpose`。\n\n## 0.4.0\n\n- 仓库字段全面统一引用共享仓库主数据（`item.warehouse`）并限定实体存储仓，预留可用量聚合统一切换至库存核算账簿集合。\n\n## 0.3.9 - 2026-12-09\n\n- Batch and serial registration select active physical items only; the reference filter replaces the former duplicate selection guard.\n\n- 补齐星河智造全场景中文企业种子数据，覆盖包内全部可创建与台账对象（每类 >= 10 条）及完整生命周期状态。\n\n## 0.3.7\n\n- Add cleanable `seed.yaml` demo warehouse hierarchy, lot batch, and draft cycle count without polluting immutable stock ledger facts.\n- Add marketplace `assets/cover.avif` and promote package listing stage to `preview`.\n\n## 0.3.8 - 2026-12-08\n\n- Embed master-detail inline `view.lines` across pick lists, packing slips, landed cost vouchers, and serial/batch bundles; group valuation layers and stockbooks under `Ledger & Valuation`; eliminate `Additional operations`.\n\n## 0.3.6\n\n- Add `inventory.stock_settings`, `inventory.variant_settings`, `inventory.delivery_settings`, and `inventory.stock_reposting_settings`, clearing all source and supplemental settings entries (27/27 + 6/6) in `stock-navigation-contract.json`.\n\n## 0.3.5\n\n- Implement `inventory_dimension` custom stock dimension registry.\n\n# Changelog\n\n## 0.3.4\n\n- Add `pick_list` + `pickline`, `packing_slip` + `packingline`, `landed_cost` + `landedcostline`, and `serial_batch_bundle` + `bundleline` warehouse execution records and actions.\n- Add three native reports (`stock_projected_qty`, `stock_ageing`, `stock_analytics`) and remove seven placeholder pages.\n\n## 0.3.3\n\n- 增加采购收货、销售交付和质量检验的实际跳转入口，库存台账、期间余额和预留可用量使用现有库存数据。\n\n## 0.3.2\n\n- Added `inventory.stockbook` (`stock.close/1`) with `closedBeforeRecord` on `inventory.movement` and optional `gl.post/1` voucher emission on stock count adjustments.\n\n## 0.3.1\n\n- Implement `stock.reserve/1` on `inventory.reservation` with `onhand - reserved` availability guard and exact shortage messaging.\n- Add polymorphic `refType: sourcetype` provenance on `inventory.movement` and `inventory.reservation`.\n\n## 0.3.0\n\n- 流水与库存余额新增计价金额度量及实时单位成本；支持移动加权平均与先进先出批次层消耗、已消耗层冲正拦截及来源穿透。\n\n## 0.2.0\n\n- 库存流水 `inventory.movement` 升级为宿主原生 `ledger: true` 账本，维护 `item × warehouse` 实时余额投影，实现系统冲正与期间汇总报表，并提供 `stock.post/1` 契约。\n\n## 0.1.5\n\n- 初始候选切片。\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/9a56c069e8f2c68b03f3f23fdca033eae158c1e6/packages/inventory/CHANGELOG.md"
+      }
+    ]
+  },
+  {
+    "id": "item-master",
+    "version": "0.1.5",
+    "kind": "master-data",
+    "title": "Item master",
+    "titleZh": "物料主数据",
+    "description": "Shared identities and base units for goods, materials and services.",
+    "descriptionZh": "统一管理商品、物料及服务的身份和基本计量单位。",
+    "updatedAt": "2026-12-12T18:54:36-08:00",
+    "docs": [
+      {
+        "slug": "overview",
+        "body": "# Item master\n\nShared master-data package (`surface: master-data`) providing canonical item, product, material, and service identity (`item.master`), base unit binding (`uom.unit`), hierarchical item categories with valuation policy (`item.category`), brands (`item.brand`), and variant attributes (`item.attribute`, `item.option`, `item.assignment`).\n\n## Demo & shared identity\n\nShips cleanable fictional catalog items (`seed.yaml`, with zero safety stock so MRP runs stay deterministic) and links seamlessly with `crm.product.material` (`UNK-W1-001`) while keeping historical standalone CRM products upgrade-safe. See `DESIGN.md`.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/5e1edc3e4d8b3ab64745f297dfc6785ce5aa28f6/packages/item-master/README.md"
+      },
+      {
+        "slug": "changelog",
+        "body": "# Changelog\n\n## 0.1.5\n\n- 新增跨应用共享仓库主数据（`item.warehouse`）与物料单位换算子表（`item.uom`），新建物料自动生成基本单位换算行，支持按物料定义多包装单位与换算系数。\n\n## 0.1.4\n\n- 补齐星河智造全场景中文企业种子数据，覆盖包内全部可创建与台账对象（每类 >= 10 条）及完整生命周期状态。\n\n## 0.1.3\n\n- Add cleanable `seed.yaml` demo item category, brand, and shared items, and document `crm.product` item identity alignment (`UNK-W1-001`).\n- Add marketplace `assets/cover.avif` and promote package listing stage to `preview`.\n\n## 0.1.2\n\n- 在物料分类新增计价方法（移动加权平均 / 先进先出），在物料主数据新增安全库存与提前期字段。\n\n## 0.1.0\n\n- Experimental item identity, unique code, base unit reference and lifecycle actions.\n\n## 0.1.1\n\n- 独立分类、品牌、枚举属性、选项、规格关联；普通角色创建后不可修改，未实现数值规格、变体和受控修订。25步候选探针通过。\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/5e1edc3e4d8b3ab64745f297dfc6785ce5aa28f6/packages/item-master/CHANGELOG.md"
+      }
+    ]
+  },
+  {
+    "id": "lead-contract",
+    "version": "0.1.0",
+    "kind": "capability",
+    "title": "Lead Intake Contract",
+    "titleZh": "线索接入契约",
+    "description": "Capability contract for deduplicated inbound lead intake from public portals, events, and partner channels with polymorphic downstream traceability.",
+    "descriptionZh": "供公开门户、活动与合作伙伴渠道查重转入商业线索并回写下游关联记录的能力契约。",
+    "updatedAt": "2026-12-12T18:54:36-08:00",
+    "docs": [
+      {
+        "slug": "overview",
+        "body": "# lead-contract\n\n能力契约包：外部咨询与渠道线索查重接入契约 `lead.intake/1`，将公开门户、市场活动与合作伙伴入口同下游 CRM 销售应用解耦。\n\n- 契约 `lead.intake/1`：定义动作 `ingest`（联系人、工作邮箱、电话、组织、职务、咨询详情、来源渠道、来源页面与原单号），按邮箱或组织查重匹配或新建商业线索，并支持向原咨询单回写多态下游记录标识。\n- 绑定机制：公开门户包 `portal` 在 `portal.inquiry` 的转化动作上可选依赖 `lead.intake/1#ingest`；工作区管理员在“管理 → 能力连接器”绑定实现前，咨询单在门户应用内独立闭环管理，零硬编码跨包耦合。\n- 设计说明见 [DESIGN](DESIGN.md)。\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/5e1edc3e4d8b3ab64745f297dfc6785ce5aa28f6/packages/lead-contract/README.md"
+      },
+      {
+        "slug": "changelog",
+        "body": "# Changelog\n\n## 0.1.0\n\n- 首发 `lead.intake/1` 外部咨询与线索查重接入能力契约，包含 `ingest` 投递载荷定义、一致性用例与中英文界面词条。\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/5e1edc3e4d8b3ab64745f297dfc6785ce5aa28f6/packages/lead-contract/CHANGELOG.md"
+      }
+    ]
+  },
+  {
+    "id": "manufacturing",
+    "version": "0.5.0",
+    "kind": "application",
+    "title": "Manufacturing",
+    "titleZh": "制造管理",
+    "description": "Multi-level bills of materials, production work orders with component issue costing and finished-goods receipt valuation, and idempotent MRP backward scheduling with demand/supply provenance.",
+    "descriptionZh": "多层物料清单、带领料成本核算与完工入库计价的生产工单，以及带需求供给溯源的幂等物料需求计划（MRP）倒排。",
+    "updatedAt": "2026-12-12T20:20:46-08:00",
+    "docs": [
+      {
+        "slug": "overview",
+        "body": "# Manufacturing\n\nMulti-level bills of materials with BOM creator/comparison/update tools, workstations, operations and routings, work orders, shop-floor job cards and downtime tracking, subcontracting outward/inward orders, stock entries, and idempotent net-requirements MRP (`demand.plan/1`, `supply.order/1`, `supply.requisition/1`).\n\nShips cleanable fictional demo data in `seed.yaml` (workstation and draft multi-item BOM) ready for activation and shop-floor walkthroughs.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/9a56c069e8f2c68b03f3f23fdca033eae158c1e6/packages/manufacturing/README.md"
+      },
+      {
+        "slug": "changelog",
+        "body": "# Changelog\n\n## 0.5.0 - 2026-12-12\n\n- 消化 Stage 12–13 排产批量提案、物理量纲与二维车间平面图原语（`minPlatformVersion: \"0.6.0\"`）：\n  - 新增有限产能排产批量提案计算表 `capacitatedschedule`（`proposal: true`），输出进入收件箱逐字段差异审阅的 `edit-proposal/v1` 批量排产提案。\n  - 为车间区域 `manufacturing.plant_floor` 扩展二维空间边界坐标，新增车间二维平面图工位指派 `manufacturing.bayassignment`（`view.layout: \"plan\"`），落地 `quantity` 物理质量与节拍工时字段及并发工位独占锁。\n\n## 0.4.0\n\n- 生产工单、工单组件、车间线边仓、委外加工及车间库存转移全部仓库字段统一升级为共享仓库主数据引用（`item.warehouse`）。\n\n## 0.3.4 - 2026-12-09\n\n- 补齐星河智造全场景中文企业种子数据，覆盖包内全部可创建与台账对象（每类 >= 10 条）及完整生命周期状态。\n\n## 0.3.2\n\n- Add cleanable `seed.yaml` demo workstation and draft bill of materials.\n- Add marketplace `assets/cover.avif` and promote package listing stage to `preview`.\n\n## 0.3.3 - 2026-12-08\n\n- Embed master-detail inline `view.lines` across BOM, work order, routing, stock entry, subcontracting inward order, and BOM creator objects; eliminate `Additional operations` and duplicate `Reports` group.\n\n## 0.3.1\n\n- Add `manufacturing.settings` policy profile covering raw-material backflush basis, capacity planning horizon, operation buffer, and overproduction tolerance, completing 28/28 `manufacturing-navigation-contract.json` entries.\n\n## 0.3.0\n\n- Implement `stock_entry`, `subcontracting_inward_order` (with `inward_order_summary` report), `bom_creator`, `bom_update_tool`, `bom_comparison_tool`, and `plant_floor`.\n\n# Changelog\n\n## 0.2.2\n\n- Add `workstation`, `operation`, `routing` + `routingstep`, `job_card`, and `downtime_entry` shop-floor execution models and state guards.\n- Add `subcontracting_bom`, `subcontracting_order`, and `subcontracting_receipt` external processing workflow optionally connected to `stock.post/1`.\n- Add six native reports (`production_analytics`, `work_order_summary`, `job_card_summary`, `production_planning_report`, `raw_materials_to_be_received`, `items_to_be_delivered`) and remove fourteen placeholder pages.\n\n## 0.2.1\n\n- Connect `plannedrequisition.confirm` to `supply.requisition/1#submit` and subtract open confirmed requisitions and purchase orders (`supply.order/1`) during MRP netting.\n\n## 0.2.0\n\n- Implement multi-level `bom` + `bomline`, production `workorder` + `workorderline` + `costentry` with optional `stock.post/1` and `gl.post/1` valuation, and idempotent `mrprun` backward scheduling.\n\n## 0.1.0\n\n- Initial navigation candidate.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/9a56c069e8f2c68b03f3f23fdca033eae158c1e6/packages/manufacturing/CHANGELOG.md"
+      }
+    ]
+  },
+  {
+    "id": "messaging-contract",
+    "version": "0.1.0",
+    "kind": "capability",
+    "title": "Outbound messaging contract",
+    "titleZh": "消息触达契约",
+    "description": "Outbound email and SMS delivery capability contract message.send/1 decoupling CRM and business apps from external gateways.",
+    "descriptionZh": "跨包邮件与短信外呼投递能力契约 message.send/1，将业务包与外部通道网关解耦。",
+    "updatedAt": "2026-12-03T10:54:39-08:00",
+    "docs": [
+      {
+        "slug": "overview",
+        "body": "# Outbound Messaging Contract (`messaging-contract`)\n\nCapability contract `message.send/1` for decoupling CRM email campaigns, communications, and SMS broadcasts from external gateway providers.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/e1ee51a40b1cae1cb251cffcbc7041217afcf72e/packages/messaging-contract/README.md"
+      },
+      {
+        "slug": "changelog",
+        "body": "## 0.1.0\n\n- Initial release of `message.send/1` outbound messaging capability contract.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/e1ee51a40b1cae1cb251cffcbc7041217afcf72e/packages/messaging-contract/CHANGELOG.md"
+      }
+    ]
+  },
+  {
+    "id": "party",
+    "version": "0.2.3",
+    "kind": "master-data",
+    "title": "Business partners",
+    "titleZh": "往来单位",
+    "description": "The organizations and people outside your company that every application shares, such as customers, suppliers and partners, kept once instead of in each app.",
+    "descriptionZh": "各应用共用的公司外部组织与人员，如客户、供应商与合作方，只存一份，不在每个应用里各存一份。",
+    "updatedAt": "2026-12-08T21:54:57-08:00",
+    "docs": [
+      {
+        "slug": "overview",
+        "body": "# party：往来单位\n\n各应用共用的公司外部组织与人员：客户、供应商、合作方，以及在那里工作的联系人。只存一份；\nCRM、服务台、采购在它上面用 `extends` 挂自己的字段（客户关系、服务等级、供应商评级），不再各建一套客户与联系人。\n\n## 里面有什么\n\n| 对象 | 是什么 |\n|---|---|\n| `party.organization` 往来单位 | 名称、法定名称、税号（填了就不能重复）、行业、规模、上级单位、联系方式、地址（国家和地区、行政区划、街道、邮编）、联系人数 |\n| `party.contact` 联系人 | 姓名、所在单位、职位、部门、邮箱、手机、电话、勿联系 |\n| `party.industry` 行业 | 字典，随包带 20 个常用行业 |\n\n查重：按名称匹配往来单位、按邮箱匹配联系人；别的应用新建单位或联系人时，平台用它们提示“已有这一条”。\n\n## 角色\n\n- 所有成员（`user`）都能读、新建、修改往来单位与联系人：它们是公共名录。\n- `party: steward`（数据管理员）还能归档、维护行业字典。\n\n## 应用怎样用它\n\n```yaml\nrequires: [party@^0.1.0]\n---\nname: account\nnamespace: crm\nextends: party.organization\nfields:\n  - {name: base, title: Organization, type: reference, ref: party.organization, required: true}\n  - {name: relationship, title: Relationship, type: choice, choices: \"prospect:Prospect,customer:Customer\"}\n```\n\n一个往来单位在一个应用里至多一条附属记录，建后不能改挂。地址引用基础包 `geo` 的国家和地区与中国行政区划，装 party 时会一起装上 geo。设计取舍见 [DESIGN.md](DESIGN.md)。\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/1318e55a53cec320f6d6285ff446dfddd5ada0f1/packages/party/README.md"
+      },
+      {
+        "slug": "changelog",
+        "body": "# Changelog\n\n## 0.2.3\n\n- 补齐星河智造全场景中文企业种子数据，覆盖包内全部可创建与台账对象（每类 >= 10 条）及完整生命周期状态。\n\n## 0.2.2\n\n- 补齐包级多语言元数据与主数据角色（使用者、数据管家）简体中文译文。\n\n## 0.2.1\n\n- 应用改到“管理 → 主数据”里，不再在应用轨上单独占一个图标（`surface: master-data`，需要平台 0.2.9）。数据、角色与菜单不变。\n\n## 0.2.0\n\n- 往来单位的地址改为结构化：国家和地区（`geo.country`）、行政区划（`geo.division`，只在国家为中国时适用）、街道地址、邮政编码。依赖 `geo@^0.1.0`。\n- 原来的长文本地址保留，改名为“其他地址信息”，已有的值不动。新增的字段都是可选的，0.1.0 的数据可以直接升级。\n\n## 0.1.0\n\n- 第一个版本：往来单位、联系人与行业，各应用共用一份，用 `extends` 挂自己的字段。\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/1318e55a53cec320f6d6285ff446dfddd5ada0f1/packages/party/CHANGELOG.md"
+      }
+    ]
+  },
+  {
+    "id": "phone",
+    "version": "0.2.0",
+    "kind": "application",
+    "title": "Phone",
+    "titleZh": "电话",
+    "description": "Incoming and outgoing calls through the platform's voice gateway, answered and placed in the browser, with a call log matched to business partner contacts. It implements the call/1 capability, so other apps can place calls once an administrator binds it.",
+    "descriptionZh": "经平台语音网关接打来电与外呼，在浏览器内直接通话，通话记录自动关联往来单位联系人；实现 call/1 通话能力契约，管理员绑定后可供其他应用直接拨号。",
+    "updatedAt": "2026-12-12T20:20:46-08:00",
+    "docs": [
+      {
+        "slug": "overview",
+        "body": "# phone\n\n应用包：经平台语音网关的来电与外呼，在浏览器里接听和拨打，通话记录对上往来单位的联系人。\n\n- 对象 `phone.call`：一通来电或外呼。号码、关于哪条记录（`reference`）在新建时写；方向、坐席、开始时间由新建事务盖上；\n  线路、联系人、往来单位、接通时间、时长、未接原因、失败原因只由动作写。状态：振铃中 → 通话中 → 已完成，或未接、失败。\n- 角色：`agent` 坐席（看全部、拨打、写备注）、`supervisor` 主管（另可归档）、`gateway` 语音网关的服务席位（建来电、推进状态）。\n- 实现能力 `call/1`：`dial` 映射到新建，建出一条外呼的振铃记录，由语音网关拨出。管理员在“管理 → 能力”里绑定后，别的应用的“拨打”才出现。\n- 依赖 `party`（联系人、往来单位）与 `call`（契约）。设计见 [DESIGN](DESIGN.md)。\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/9a56c069e8f2c68b03f3f23fdca033eae158c1e6/packages/phone/README.md"
+      },
+      {
+        "slug": "changelog",
+        "body": "# Changelog\n\n## 0.2.0\n\n- 闭环 `message.send/1` 消息投递协议（`minPlatformVersion: \"0.6.0\"`）：新增外发消息记录 `phone.message` 并实现 `messaging-contract` (`message.send/1#send`)，管理员将 `message.send/1` 绑定至本应用后，`crm` 等业务应用的邮件/短信触达动作可直接落库排队并记录网关送达回执或失败原因。\n\n## 0.1.2\n\n- 补齐星河智造全场景中文企业种子数据，覆盖包内全部可创建与台账对象（每类 >= 10 条）及完整生命周期状态。\n\n## 0.1.1\n\n- 线路 `phone.trunk`：主管在“设置 → 线路”增删中继、改密码、号码头与固定头，可停用；网关读它并热更新。密码只有主管与网关能读。\n- 来电先响联系人负责人：`receive` 记下 `preferred`，在 `widen` 之前只有他能 `take`；网关等不到他接，就经 `widen` 响给所有坐席，记录留着先响给了谁。\n\n## 0.1.0\n\n- 通话记录 `phone.call`：来电与外呼，振铃、通话、完成、未接、失败；对上往来单位的联系人；坐席、主管与语音网关三个角色；仪表盘。\n- 实现能力 `call/1`：`dial` 新建一条外呼记录。需要平台带 `createTransaction` 与 `me()` 编译的 `pkg`。\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/9a56c069e8f2c68b03f3f23fdca033eae158c1e6/packages/phone/CHANGELOG.md"
+      }
+    ]
+  },
+  {
+    "id": "plan-contract",
+    "version": "0.1.1",
+    "kind": "capability",
+    "title": "Planning contracts",
+    "titleZh": "计划契约",
+    "description": "Cross-package demand planning, scheduled supply reads, and purchase requisition intake contracts.",
+    "descriptionZh": "跨包需求计划、在途供给读取与采购申请接收契约。",
+    "updatedAt": "2026-12-04T02:05:08-08:00",
+    "docs": [
+      {
+        "slug": "overview",
+        "body": "# Plan contract\n\nCross-package capability contracts (`demand.plan/1`, `supply.order/1`, `supply.requisition/1`) decoupling Sales open demand, Purchasing scheduled inbound orders, and Manufacturing net-requirements MRP requisition generation.\n\nAs a pure capability contract package with no objects or UI surfaces, demo data is not applicable.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/f174876073a4ce8877b7033c7e78d49a270758fe/packages/plan-contract/README.md"
+      },
+      {
+        "slug": "changelog",
+        "body": "# Changelog\n\n## 0.1.1\n\n- Document capability contract boundary, add marketplace `assets/cover.avif`, and promote listing stage to `preview`.\n\n## 0.1.0\n\n- Added `demand.plan/1`, `supply.order/1`, and `supply.requisition/1` contracts for MRP demand/supply reads and requisition handoff.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/f174876073a4ce8877b7033c7e78d49a270758fe/packages/plan-contract/CHANGELOG.md"
+      }
+    ]
+  },
+  {
+    "id": "portal",
+    "version": "0.2.0",
+    "kind": "application",
+    "title": "Portal & Knowledge Base",
+    "titleZh": "官网与知识库",
+    "description": "Public product website, interactive capability showcase, visual asset library, inquiry intake, and unified internal/external knowledge base.",
+    "descriptionZh": "集公开产品官网、交互式能力体验、双模视觉素材库、官网咨询留资与内外一体化知识库于一体的门户应用包。",
+    "updatedAt": "2026-12-13T06:42:05-08:00",
+    "docs": [
+      {
+        "slug": "overview",
+        "body": "# portal\n\n应用包：企业多页面产品官网、交互式工作台能力展窗、亮暗双模视觉素材库、官网咨询留资，以及内外同源的一体化知识库。\n\n- 在「内容发布」里打开门户页面或知识库文章。支持对话创作的工作区可用「AI 起草」选择产品，描述受众和任务，在预览中继续改写。确认后保存为草稿。\n- 站点与页面编排：首屏、功能网格、问答和咨询表单由页面区块组成。功能网格以 `packages` 为来源时展示可检索产品目录。区块正文支持 Markdown，图片取自素材库。\n- 同源知识库（`portal.docspace`、`portal.article`）：一套知识库同时服务内部团队手册（`visibility: internal`）与对外公开文档（`visibility: public`）；公开激活文章同步驱动无边框 Markdown 文档中心、站点地图、`/llms.txt` 与公开 AI 问答检索。\n- 草稿在发布前不公开。具备发布权限的成员可直接发布草稿，也可提交审核，送审后必须由其他发布人确认。对话创作不发布页面或文章。\n- 官网咨询留资（`portal.inquiry`）：访客提交的预约演示与私有化咨询幂等落入工作区收件箱，支持团队认领跟进，并在绑定 `lead.intake/1` 后转入下游 CRM 线索。\n- 依赖 `lead-contract`（可选线索接入契约）。设计说明见 [DESIGN](DESIGN.md)。\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/bc36105284daee6d019141e67bd28cb5d4ef83be/packages/portal/README.md"
+      },
+      {
+        "slug": "guide",
+        "body": "# Portal & Unified Knowledge Base\n\n`portal` manages your public product website, visual assets, customer inquiries, and knowledge base inside the exact same Platform workspace as your business operations.\n\n## Core Principles\n\n1. **Structured Pages**: Assemble landing pages and feature pages from `portal.page`, `portal.section`, and `portal.sectionitem` records using standard Astryx UI components.\n2. **Human-Reviewed AI Updates**: Background AI assistants can draft product updates and documentation improvements into `review`, while public publication always requires confirmation from a human reviewer.\n3. **Unified Internal & Public Docs**: Maintain internal operations manuals and public customer guides in `portal.article`. Only active public articles appear on `/docs`, `/sitemap.xml`, and `/llms.txt`.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/bc36105284daee6d019141e67bd28cb5d4ef83be/packages/portal/docs/guide.md"
+      },
+      {
+        "slug": "changelog",
+        "body": "# Changelog\n\n## 0.2.0\n\n- 按内容发布、内容库、页面组件与站点设置组织导航，区块支持富文本与产品包目录。\n- 演示站采用产品工作台截图与产品包元数据生成的市场、详情和安装依赖链接。可在支持区块编辑的工作区内通过对话起草页面与文章，发布仍由工作区成员操作。\n\n## 0.1.1\n\n- 声明最低平台版本契约 `minPlatformVersion: \"0.6.0\"`，与 `crm@0.5.0` 提供的 `lead.intake/1` 官网咨询转线索实现完成端到端协议闭环。\n- 支持草稿态直发上线（同时保留审阅态双人复核约束），并在演示种子数据激活官网站点、公开页面与知识库文档。\n\n## 0.1.0\n\n- 首发多页面企业官网与同源知识库应用（`portal.site`、`portal.navitem`、`portal.asset`、`portal.page`、`portal.section`、`portal.sectionitem`、`portal.docspace`、`portal.article`、`portal.inquiry`）。\n- 支持 `draft → review → active / withdrawn` 双人复核发布守卫、中英双语与亮暗四象限视觉素材装配、内外分域知识库检索，以及可选 `lead.intake/1` 官网咨询转线索闭环。\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/bc36105284daee6d019141e67bd28cb5d4ef83be/packages/portal/CHANGELOG.md"
+      }
+    ]
+  },
+  {
+    "id": "projects",
+    "version": "0.1.8",
+    "kind": "application",
+    "title": "Projects",
+    "titleZh": "项目台账",
+    "description": "Projects with their tasks on a Gantt chart, task dependencies and milestones, time logged per person and task with billable hours, and progress and hours rolled up from the tasks.",
+    "descriptionZh": "提供项目甘特图排期、任务前置依赖与里程碑、按成员与任务登记的计费工时，以及自动自下而上汇总的进度与工时统计。",
+    "updatedAt": "2026-12-08T21:54:57-08:00",
+    "docs": [
+      {
+        "slug": "overview",
+        "body": "# Projects\n\nProjects manages customer and internal projects, Gantt-scheduled tasks with dependencies and milestones, billable and non-billable timesheets, dated project status updates, multi-task project templates, activity billing/costing rate cards, project material allocations, and four native project, timesheet, and schedule reports.\n\n## First use\n\n1. Assign `member` or `manager` roles and configure **Project Type**, **Task Type**, **Activity Type**, **Activity Cost**, and reusable **Project Template** blueprints under **Setup** and **Settings**.\n2. Create and start a **Project**, schedule **Tasks** with dependencies and assignees, and record daily **Timesheet** hours and **Project wise Stock Tracking** material consumptions.\n3. Publish immutable **Project Update** snapshots and review **Project Summary**, **Timesheet Billing Summary**, **Daily Timesheet Summary**, and **Delayed Tasks Summary** under **Reports**.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/1318e55a53cec320f6d6285ff446dfddd5ada0f1/packages/projects/README.md"
+      },
+      {
+        "slug": "changelog",
+        "body": "# Changelog\n\n## 0.1.8 - 2026-12-09\n\n- 补齐星河智造全场景中文企业种子数据，覆盖包内全部可创建与台账对象（每类 >= 10 条）及完整生命周期状态。\n\n## 0.1.7 - 2026-12-08\n\n- Embed inline `view.lines` on project templates, remove duplicate Setup alias pages and child task lines from `Settings`, eliminate duplicate `Reports` group, and refine Chinese group labels.\n## 0.1.6\n\n- Add marketplace `assets/cover.avif` and promote package listing stage to `preview` on Platform `v0.3.4`.\n\n## 0.1.5\n\n- Add `projects.erp_settings` policy profile governing timesheet overlap, workstation window enforcement, and activity billing rate lookup, completing 17/17 `projects-navigation-contract.json` entries.\n\n## 0.1.4\n\n- Switch `projects-navigation-contract.json` to `navigationMode: implemented-only` and remove 7 placeholder pages while preserving the full 17-link source coverage ledger.\n- Add `erp_project_template` + `templatetask` multi-step project blueprints, `erp_activity_cost` billing/costing rate cards, `erp_task_type` classifications, `erp_project_wise_stock_tracking` material consumption records, and `erp_delayed_tasks_summary` native report.\n\n## 0.1.3\n\n- Add dated `projectupdate` snapshots and three native project and timesheet reports (`project_summary`, `billing_hours`, `daily_timesheet`).\n\n## 0.1.0\n\n- Initial projects, Gantt tasks, and timesheet logs.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/1318e55a53cec320f6d6285ff446dfddd5ada0f1/packages/projects/CHANGELOG.md"
+      }
+    ]
+  },
+  {
+    "id": "purchasing",
+    "version": "0.3.0",
+    "kind": "application",
+    "title": "Purchasing",
+    "titleZh": "采购管理",
+    "description": "Supplier qualification, sourcing, purchase orders and receipts optionally connected to stock, general ledger, and MRP.",
+    "descriptionZh": "供应商准入、寻源比价、采购订单与收货过账，可选接入库存、总账与物料需求计划。",
+    "updatedAt": "2026-12-12T18:54:36-08:00",
+    "docs": [
+      {
+        "slug": "overview",
+        "body": "# Purchasing\n\nSupplier qualification and scorecards, single/multi-line purchase requisitions (`supply.requisition/1`) with unit conversion, RFQs and supplier quote comparisons, cumulative order allocation, purchase orders (`supply.order/1`), goods receipts (`stock.post/1`), and purchase invoices (`gl.post/1`).\n\nShips cleanable fictional demo data in `seed.yaml` (qualified supplier and multi-line draft requisition) ready for interactive submission and sourcing.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/5e1edc3e4d8b3ab64745f297dfc6785ce5aa28f6/packages/purchasing/README.md"
+      },
+      {
+        "slug": "changelog",
+        "body": "# Changelog\n\n## 0.3.0\n\n- 采购入库单及入库明细行仓库字段升级为共享仓库主数据引用（`item.warehouse`）；采购订单、入库单与采购发票明细行锁定基本单位只读，新增按物料动态过滤的计价单位（`item.uom`）与自动换算系数。\n\n## 0.2.12 - 2026-12-09\n\n- 补齐星河智造全场景中文企业种子数据，覆盖包内全部可创建与台账对象（每类 >= 10 条）及完整生命周期状态。\n\n## 0.2.10\n\n- Add cleanable `seed.yaml` demo supplier and draft multi-line purchase requisition.\n- Add marketplace `assets/cover.avif` and promote package listing stage to `preview`.\n\n## 0.2.11 - 2026-12-08\n\n- Embed master-detail inline `view.lines` across all 7 purchasing parent documents (including RFQ lines), eliminate `Additional operations` and duplicate `Reports` group, and refine Chinese sidebar labels.\n\n## 0.2.9\n\n- Add `purchasing.buying_settings` policy profile governing PO/receipt prerequisites, price consistency, and over-receipt tolerance, completing 21/21 `buying-navigation-contract.json` entries while preserving frozen probe guards.\n\n## 0.2.8\n\n- Emit supplier organization counterparty code and input tax total on `gl.post/1` purchase invoice vouchers, and map workspace home to application dashboard.\n\n# Changelog\n\n## 0.2.7\n\n- Add `purchase_invoice` and `invoiceline` linked to approved orders and posted receipts with input tax calculation, live `openpayable` tracking, and optional `gl.post/1` voucher emission and reversal.\n- Add currency-scoped buying `price_list` and `supplierprice` schedules, `supplier_scorecard` evaluations with derived standing, and five native reports (`purchase_analytics`, `order_analysis`, `purchase_register`, `accounts_payable`, `payable_summary`).\n\n## 0.2.6\n\n- Inactive item counts on purchase orders and their approval checks use the current item status.\n- Lists the working quote comparison snapshots under Reports and removes the old comparison placeholder.\n\n## 0.2.5\n\n- Purchase orders and order lines no longer grant the standard edit: lines change only through `revise`, which keeps the source, allocation and draft guards; approved orders stay locked.\n\n## 0.2.4\n\n- Provided `supply.order/1#orders` on `purchasing.orderline` (tracking open unreceived approved quantities) and `supply.requisition/1#submit` on `purchasing.requisition` with source provenance.\n\n## 0.2.3\n\n- Connected `purchasing.receipt` optionally to `gl.post/1` (`PURCHASE_RECEIPT`) with closed-period refusal feedback.\n\n## 0.2.2\n\n- Align `stock-contract` dependency to `^0.1.2`.\n\n## 0.2.1\n\n- 采购收货过账向库存契约传递明细行入库金额。\n\n## 0.2.0\n\n- 新增多行单据 `purchasing.receipt` / `purchasing.receiptline` 与打印配置，经可选契约 `stock.post/1` 向库存过账与冲正；未安装或停用库存时独立记录采购事实。\n\n## 0.1.0\n\n- 初始候选切片。\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/5e1edc3e4d8b3ab64745f297dfc6785ce5aa28f6/packages/purchasing/CHANGELOG.md"
+      }
+    ]
+  },
+  {
+    "id": "quality",
+    "version": "0.1.7",
+    "kind": "application",
+    "title": "Quality management",
+    "titleZh": "质量管理",
+    "description": "Record material inspections from controlled templates and issue decisions from complete sample readings.",
+    "descriptionZh": "按受控模板登记物料质检，读数齐全后签发判定。",
+    "updatedAt": "2026-12-08T21:54:57-08:00",
+    "docs": [
+      {
+        "slug": "overview",
+        "body": "# Quality management\n\nVersioned inspection templates with numeric-range and visual criteria, incoming/in-process/outgoing quality inspections, controlled quality procedures, nonconformances and CAPA improvements, quality goals and reviews, customer feedback surveys, quality meetings, and preventive maintenance schedules.\n\nShips cleanable fictional demo data in `seed.yaml` (draft dimensional template with criteria plus an active visual template and draft receiving inspection).\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/1318e55a53cec320f6d6285ff446dfddd5ada0f1/packages/quality/README.md"
+      },
+      {
+        "slug": "changelog",
+        "body": "# Changelog\n\n## 0.1.7 - 2026-12-09\n\n- 补齐星河智造全场景中文企业种子数据，覆盖包内全部可创建与台账对象（每类 >= 10 条）及完整生命周期状态。\n\n## 0.1.6 - 2026-12-08\n\n- Embed master-detail inline `view.lines` across all 8 quality inspection, template, procedure, goal, review, meeting, and feedback parent objects, eliminating `Additional operations`.\n## 0.1.5 - 2026-12-04\n\n- Promote package listing stage from `test` to `preview` in `package.yaml` and `catalog.json`.\n\n## 0.1.4\n\n- Add cleanable `seed.yaml` demo inspection templates, criteria, and draft receiving inspection.\n- Add marketplace `assets/cover.avif` and promote package listing stage to `preview`.\n\n## 0.1.3\n\n- Unify `quality_management-navigation-contract.json` on `navigationMode: implemented-only` and remove the empty `Reports` sidebar section while keeping native object reports accessible on their host pages.\n\n## 0.1.2\n\n- Add preventive maintenance schedules (`quality.maintenance_schedule`) and technician maintenance visits (`quality.maintenance_visit`), and switch `quality-navigation-contract.json` to `implemented-only` navigation without placeholder pages.\n\n## 0.1.1\n\n- Add versioned inspection templates, numeric and visual criteria, sample readings and supervisor decisions.\n- Add versioned procedures, findings tied to rejected inspections or procedures, and corrective or preventive actions with verified completion.\n- Add measurable objectives, dated quality reviews, a working dashboard, and inspection and review summaries.\n- Add controlled feedback templates, customer and internal feedback, meeting agendas and decisions, and links from preventive actions to their sources.\n- Schedule service for customer equipment, record assigned technicians' visits, and report actual maintenance appointments by date.\n\n## 0.1.0\n\n- Source navigation skeleton, read-only placeholders.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/1318e55a53cec320f6d6285ff446dfddd5ada0f1/packages/quality/CHANGELOG.md"
+      }
+    ]
+  },
+  {
+    "id": "sales",
+    "version": "0.4.0",
+    "kind": "application",
+    "title": "Sales",
+    "titleZh": "销售管理",
+    "description": "Manage customers, sales orders with stock reservation, delivery notes with outbound costing, and sales invoices optionally connected to general ledger and MRP.",
+    "descriptionZh": "管理客户、带库存预留的销售订单、带出库成本结转的发货单及销售发票，可选接入总账与物料需求计划。",
+    "updatedAt": "2026-12-12T18:54:36-08:00",
+    "docs": [
+      {
+        "slug": "overview",
+        "body": "# Sales\n\nCustomer onboarding, currency price lists and promotional pricing rules, sales quotations, sales orders with stock reservation (`stock.reserve/1`) and MRP demand exposure (`demand.plan/1`), delivery notes with COGS handoff (`stock.post/1`), sales invoices (`gl.post/1`), and retail POS shift closing.\n\nShips cleanable fictional demo data in `seed.yaml` (activated customer, price list, item price, and draft sales quotation) without emitting open MRP demand or posted ledger facts.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/5e1edc3e4d8b3ab64745f297dfc6785ce5aa28f6/packages/sales/README.md"
+      },
+      {
+        "slug": "changelog",
+        "body": "# Changelog\n\n## 0.4.0\n\n- 销售报价单、销售订单、销售出库单与收银终端全部仓库字段统一升级为共享仓库主数据引用（`item.warehouse`）；交易明细行锁定基本单位只读，新增按当前行物料动态过滤的计价单位（`item.uom`）、自动换算系数与折合基本数量。\n\n## 0.3.4 - 2026-12-09\n\n- 补齐星河智造全场景中文企业种子数据，覆盖包内全部可创建与台账对象（每类 >= 10 条）及完整生命周期状态。\n\n## 0.3.2\n\n- Add cleanable `seed.yaml` demo customer, price list, item price, and draft quotation for first-open exploration.\n- Add marketplace `assets/cover.avif` and promote package listing stage to `preview`.\n\n## 0.3.3 - 2026-12-08\n\n- Promote canonical `sales.order`, `sales.delivery`, `sales.invoice`, and `sales.customergroup` object pages with inline `view.lines` across all 8 sales & POS parent documents; eliminate duplicate pages and `Additional operations`.\n\n## 0.3.1\n\n- Add `sales.settings` policy profile governing SO/delivery prerequisites, analytics update cadence, and price override rules, completing 22/22 `selling-navigation-contract.json` entries.\n\n## 0.3.0\n\n- Implement `pricing_rule`, `pos_profile`, `pos` register shifts, and `pos_invoice` immediate checkout emitting `stock.post/1` and `gl.post/1`.\n\n## 0.2.4\n\n- Emit customer organization counterparty code on `gl.post/1` sales invoice vouchers and map workspace home to application dashboard.\n\n## 0.2.3\n\n- Use the existing sales dashboard and remove its duplicate placeholder.\n- Draft and issue customer quotations with item prices, then convert an accepted quote into one draft sales order.\n- Add `sales_person` hierarchy, `price_list` and `itemprice` schedules, `delivery.grossprofit` and `invoice.openreceivable` derived metrics, and five native reports (`sales_analytics`, `sales_register`, `accounts_receivable`, `accounts_receivable_summary`, `gross_profit`).\n\n## 0.2.2\n\n- Provided `demand.plan/1#demands` on `sales.orderline` exposing open confirmed customer demand quantities and due dates for MRP.\n\n## 0.2.1\n\n- Connected `sales.delivery` (`SALES_COGS`) and `sales.invoice` (`SALES_REVENUE`) optionally to `gl.post/1`.\n\n## 0.2.0\n\n- Implement `customer` (extending `party.organization`), `customergroup`, `territory`, `order` + `orderline`, `delivery` + `deliveryline`, `costentry`, and `invoice` + `invoiceline` with line paste, validation, and A4 print layouts.\n- Wire `order.confirm` to `stock.reserve/1` with `reservereply` shortage feedback and `delivery.post` to `stock.post/1` + `stock.reserve/1#release` echoing `4.5` outbound cost into `sales.costentry`.\n- Preserve full degradation when `inventory` is retired and full downstream provenance on `sales.order`.\n\n## 0.1.0\n\n- Initial navigation candidate for ERPNext Selling.\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/5e1edc3e4d8b3ab64745f297dfc6785ce5aa28f6/packages/sales/CHANGELOG.md"
+      }
+    ]
+  },
+  {
+    "id": "stock-contract",
+    "version": "0.1.3",
+    "kind": "capability",
+    "title": "Inventory contract",
+    "titleZh": "库存契约",
+    "description": "Stock posting, reversal, reservation and period close contracts stock.post/1, stock.reserve/1, stock.close/1 and stock.balance/1.",
+    "descriptionZh": "库存过账、冲正、预留、期间关账与余额读取契约 stock.post/1、stock.reserve/1、stock.close/1 与 stock.balance/1。",
+    "updatedAt": "2026-11-28T04:13:41-08:00",
+    "docs": [
+      {
+        "slug": "overview",
+        "body": "# stock-contract\n\nCapability package defining `stock.post/1` (`#post` and `#reverse`) for cross-package stock ledger movements. See [DESIGN](DESIGN.md).\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/91f81c42216ad408a133b729f41a457b96c530cc/packages/stock-contract/README.md"
+      },
+      {
+        "slug": "changelog",
+        "body": "## 0.1.3\n\n- Added `stock.close/1` capability contract for advancing stock ledger closed-before dates upon accounting period close.\n\n## 0.1.2\n\n- Add `stock.reserve/1` capability contract for cross-authority stock reservation and release.\n\n# Changelog\n\n## 0.1.1\n\n- stock.post/1 新增可选计价金额参数以传递单据入库成本。\n\n## 0.1.0\n\n- 新增库存过账与冲正能力契约 `stock.post/1`（`#post`、`#reverse`）。\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/91f81c42216ad408a133b729f41a457b96c530cc/packages/stock-contract/CHANGELOG.md"
+      }
+    ]
+  },
+  {
+    "id": "uom",
+    "version": "0.1.6",
+    "kind": "master-data",
+    "title": "Units of measure",
+    "titleZh": "计量单位",
+    "description": "The units every application counts, weighs and measures in, with exact conversion factors, shared once by stock, purchasing, production and time keeping.",
+    "descriptionZh": "各应用计数、称重与度量所用的单位与精确换算系数，库存、采购、生产与工时共用一份。",
+    "updatedAt": "2026-12-12T20:20:46-08:00",
+    "docs": [
+      {
+        "slug": "overview",
+        "body": "# uom：计量单位\n\n各应用计数、称重与度量所用的单位，库存、采购、生产与工时共用一份。\n\n| 对象 | 是什么 |\n|---|---|\n| `uom.dimension` 量纲 | 数量、质量、长度、面积、体积、时间 |\n| `uom.unit` 单位 | 名称、符号（唯一）、量纲、折合基准单位的系数、取整步长；随包带 27 个，含斤、亩 |\n\n换算：同一量纲内，`数量 × 本单位系数 ÷ 目标单位系数`。基准单位取各量纲里最小的常用单位（克、毫米、平方厘米、毫升、秒），\n所以随包的系数都是精确值，只有亩是近似（1 亩 = 2000/3 平方米）。\n\n所有成员能读；`uom: steward` 增改单位与量纲。应用写 `requires: [uom@^0.1.0]`，字段 `{type: reference, ref: uom.unit}`。\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/9a56c069e8f2c68b03f3f23fdca033eae158c1e6/packages/uom/README.md"
+      },
+      {
+        "slug": "changelog",
+        "body": "# Changelog\n\n## 0.1.6\n\n- 接入 Platform `v0.6.0` 物理量纲代数契约（`minPlatformVersion: \"0.6.0\"`）：为 `uom.unit` 补齐精确有理数换算字段 `baseunit`、`factornum`、`factorden`，消除英制单位（磅、英寸、英尺）与中国市制单位（亩 `20000000/3 cm²`）的小数截断误差，保持既有 `factor` 字段 100% 向后兼容。\n\n## 0.1.5\n\n- 补充台、套、箱、包、卷、托六类常用工业装备与包装计数单位。\n\n## 0.1.4\n\n- 补齐星河智造全场景中文企业种子数据，覆盖包内全部可创建与台账对象（每类 >= 10 条）及完整生命周期状态。\n\n## 0.1.3\n\n- 拒绝零和负的计量单位换算系数，避免库存换算时产生错误数量。\n\n## 0.1.2\n\n- 补齐包级多语言元数据与主数据角色（使用者、数据管家）简体中文译文。\n\n## 0.1.1\n\n- 应用改到“管理 → 主数据”里，不再在应用轨上单独占一个图标（`surface: master-data`，需要平台 0.2.9）。数据、角色与菜单不变。\n\n## 0.1.0\n\n- 第一个版本：六个量纲、27 个常用单位与精确换算系数（含斤、亩），各应用共用一份。\n",
+        "source": "https://github.com/xuciro-commits/platform-packages/blob/9a56c069e8f2c68b03f3f23fdca033eae158c1e6/packages/uom/CHANGELOG.md"
+      }
+    ]
+  }
+]
