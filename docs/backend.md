@@ -63,27 +63,15 @@
 - 资源服务使用数据和本体的公开能力编排；数据服务使用本体的声明与编译能力。
   数据和本体通过独立的发布包实现钩子，不反向依赖资源作者包。
   血缘由宿主提供资源映像与分支版本，监控由资源服务投影数据运行状态。
-- 操作定义在宿主装配时按应用登记；有版本的操作由拥有者读取保留版本，其余操作只从清单读取当前声明。
-  分叉与模拟使用对应实例重新登记，不能沿用源实例的状态。
-- 函数拥有者由宿主装配。`Build` 提供资源身份、权威、当前安装与联合草稿上下文，并保留路由和提交入口；
-  AI 函数、代码函数、决策表的编写、发布、历史与编译结果归 `services/functions/authoring`。
-  函数和编译制品的共享映像归 `kernel/protocol`；资源层经宿主注入的拥有者编排函数发布和分叉。
-- 智能体委派与出站接单协议归 `services/ai/delegation`（宿主不跑智能体长循环）；单次类型化函数准备归 `services/ai/functions`，函数评估归 `services/ai/evaluation`，
-  启动提交只由宿主把 DevOps 的候选、共享测试计划与函数版本装配成 AI 请求。
-  测试计划和评估集继续共用 DevOps 的记录与版本族，DevOps 不反向依赖 AI。
-- 自动化流程的编写、校验、发布、安装与运行归 `services/automate/authoring`；页面和应用的编写、发布、
-  安装及运行时视图归 `services/apps`。应用 AI 视图只合并资源与评估结果，函数定义继续由
-  `services/functions/authoring` 读取，函数评估报告由 AI 服务提供，资源服务保留装配适配。
-- `Flow`、`Step` 与运行记录结构是应用 SDK 的线格式；连续 Flow 的 owner、frame store、准备结果与批次键归
-  `services/automate/runtime`。数据流准备共用的重试校验与次数归 `kernel/protocol`，数据与自动化服务不各写一份。
-- 应用 profile 的校验和由原始 `UIProfile`、变量与查询构造的页面声明归 `services/apps/pages`；
-  ontology、publication 与 DevOps 只经宿主装配的回调使用该声明，不复制构造或校验。
-- 对象、动作类型、对象执行形状、生命周期与约束编译归 `services/ontology`。资源服务只编排跨类型草稿、
-  联合发布、页面覆盖、资源身份与安装；动作执行仍归 `services/actions`。
-- 表达式引用遍历与类型合并归 `expr`；`Binding`、`Run` 的线格式留在 SDK，workflow 条件到 binding、
-  校验和测试归 `services/automate/authoring`。页面只复用表达式遍历或页面拥有者的检查。
-- 页面兼容生成物由 `services/apps/pages` 持有；通用小数文本格式与长度上限归 `expr`，
-  `platform` 不读取页面契约，也不复制页面限制。
+- 操作定义在宿主装配时按应用登记；有版本的操作由拥有者读取保留版本，其余操作只从清单读取当前声明。分叉与模拟使用对应实例重新登记，不能沿用源实例的状态。
+- 函数拥有者由宿主装配。`Build` 提供资源身份、权威、当前安装与联合草稿上下文并保留路由和提交入口；AI 函数、代码函数、决策表的编写、发布、历史与编译结果归 `services/functions/authoring`，共享映像归 `kernel/protocol`。
+- 智能体委派与出站接单协议归 `services/ai/delegation`（宿主不跑智能体长循环）；单次类型化函数准备归 `services/ai/functions`，函数评估归 `services/ai/evaluation`，启动提交由宿主把候选、测试计划与函数版本装配成 AI 请求；测试计划和评估集共用 DevOps 版本族，DevOps 不反向依赖 AI。
+- 自动化流程归 `services/automate/authoring`；页面和应用的编写、发布、安装及运行时视图归 `services/apps`。应用 AI 视图合并资源与评估结果，函数定义由 `services/functions/authoring` 读取，评估报告由 AI 服务提供，资源服务保留装配适配。
+- `Flow`、`Step` 与运行记录结构是 SDK 线格式；连续 Flow 的 owner、frame store、准备结果与批次键归 `services/automate/runtime`；数据流重试校验与次数归 `kernel/protocol`，不各写一份。
+- 应用 profile 校验及由原始 `UIProfile`、变量与查询构造的页面声明归 `services/apps/pages`；ontology、publication 与 DevOps 只经宿主回调使用，不复制构造或校验。
+- 对象、动作类型、执行形状、生命周期与约束编译归 `services/ontology`；资源服务只编排跨类型草稿、联合发布、页面覆盖、资源身份与安装，动作执行归 `services/actions`。
+- 表达式引用遍历与类型合并归 `expr`；`Binding`、`Run` 线格式留在 SDK，workflow 条件到 binding、校验和测试归 `services/automate/authoring`；页面复用表达式遍历或页面拥有者检查。
+- 页面兼容生成物由 `services/apps/pages` 持有；通用小数文本格式与长度上限归 `expr`，`platform` 不读取页面契约也不复制页面限制。
 - 公开门户协议线格式归 `kernel/protocol`，读取映像公开投影、`/sitemap.xml` 与 `/llms.txt` 归 `services/apps/portal`，
   首屏 HTML 元信息与快照注入归 `kernel/transport`；`host` 仅做薄路由登记且不增加 `Tenant` 字段，触及 `host` 时同提交下沉等量旧适配代码以守住 `shape-baseline.json`。
 - 服务运行接口按决策、读取、操作、效果、记录、授权、组织、关系与 enterprise 使用拆分；
@@ -233,6 +221,10 @@
 | K84 | 时态设备换绑与双时态观测截止：`SubjectBinding` 严格按事件时间 `sample.At` 切分 `[validFrom, validUntil)` 有效窗口，阻断迟到包错挂新主体、重叠绑定（409）与不可信超前时钟；`KnownAt` 确定性重现当时已知（Audit）与事后完整（Postmortem）事实 |
 | K85 | 有界空间位姿、围栏不确定性与内建零日志观测环：`ValueKind: "pose"` 在精度圆跨围栏边界或坐标系失配时显式产出 `unknown: "uncertain"` 阻断盲目自动裁决；内建内存环形存储（`https://telemetry.platform.internal`）高频写入零字节落入内核日志且超界诚实报告覆盖截断 |
 | K86 | 车道外只读鉴权实时观测流：`GET /v1/observations/stream` 经只读映像完成 D5 行／字段／标记与 `SubjectBinding` 校验后全程运行于 `Lane` 之外，推送首帧快照、按动态换绑有效期路由的实时样本及超 `MaxGapSeconds` 自动断流 `gap` |
+| K87 | 五类精确数值体系：`integer`、`decimal`（76 位有界）、`money`、`quantity` 与 `float` 在求值、全序比较、有理数交叉运算、PostgreSQL 窗口下推、SQL `numeric`/`bigint` 投影及 CSV 导入导出中零浮点失真 |
+| K88 | 产品包受治理业务迁移（`migrations.yaml`）：升级审阅输出受影响记录、映射计数与在途审批／流处置预览；批准后按游标批次写入正式 `accepted-result` 并保留 `ImageAt` 溯源，失败落检查点可覆盖续跑或回退，重放逐字节一致 |
+| K89 | 专业视图制品与沙箱桥接：`views/<name>.yaml` 与 `<name>.js` 以 `sha256` 锁定并经 `/v1/custom-views` 下发双层严格 CSP 沙箱文档，仅经 `xirang.view.boot` `MessagePort` 调用同一授权读与 `POST /v1/submissions` |
+| K90 | 受治理分析投影位点与百万行精度：`runtime_sql_projections` 持久化位点、崩溃后 `O(delta)` 增量续传与车道外一键全量重建，严格剥离标记／角色／内部列与历史及明细敏感值，`numeric`/`bigint` 与权威账本百万行零漂移 |
 
 ## 易错点
 

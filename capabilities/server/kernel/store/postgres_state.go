@@ -35,12 +35,14 @@ func init() {
 	stateSchema = append(stateSchema, stateSnapshotSchema...)
 	stateSchema = append(stateSchema, valueSelectionSchema...)
 	stateSchema = append(stateSchema, workMessagesSchema...)
+	stateSchema = append(stateSchema, sqlProjectionSchema...)
 	stateSchema = append(stateSchema, `alter table runtime_tenants add column if not exists format integer not null default 1`)
 	stateSchema = append(stateSchema, `alter table runtime_tenants add column if not exists epoch integer not null default 1`)
 }
 
 func purgeDerivedRuntimeState(ctx context.Context, tx pgx.Tx, tenant string) error {
 	for _, table := range []string{
+		"runtime_sql_projections",
 		"runtime_snapshot_records",
 		"runtime_snapshot_unique",
 		"runtime_snapshot_values",
