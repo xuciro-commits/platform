@@ -424,5 +424,15 @@
   "Cannot uninstall while in use": "当前正被其他包或运行中任务依赖，暂不可卸载",
   "Minimum platform": "最低平台版本",
   "The package {pkg} is still required by {by}": "包 {pkg} 仍被 {by} 依赖",
-  "Upgrade dependencies and continue": "安装或升级依赖并继续"
+  "Upgrade dependencies and continue": "安装或升级依赖并继续",
+  "Business migration plan": "业务迁移预案",
+  "Migration path": "迁移路径",
+  "Records to migrate": "待迁移存量记录",
+  "In-flight work": "在途工作项",
+  "In-flight work disposition": "在途工作处置预案",
+  "rebind": "改绑",
+  "suspend": "挂起",
+  "keep": "保留",
+  "cancel": "取消",
+  "approval": "审批"
 }

@@ -38,11 +38,12 @@ func (h hostView) PrepareManagedPackage(c platform.Caller, descriptor platform.P
 		Registry:        func() (*publication.AssetRegistry, error) { return d.tenant.assetRegistryLocked() },
 		Projection:      h.t.Projection,
 		CheckExtensions: func() error { return d.tenant.checkExtensionSet() },
-		CheckStorage:    func(upgrade, downgrade bool) error { return h.t.validateAssetStorage(d.tenant, upgrade, downgrade) },
+		CheckStorage: func(upgrade, downgrade bool, allow ...releaseowner.StorageMigrationAllowance) error {
+			return h.t.validateAssetStorage(d.tenant, upgrade, downgrade, allow...)
+		},
 		UnboundClosures: func() (map[string][]string, error) { return h.UnboundFlowClosures("") },
 	}.Prepare()
 }
-
 func (t *Tenant) prepareBatchDefinitions(rows *records.Store, installations []platform.ReleaseInstallation) (*Tenant, error) {
 	definitionRows := rows.ForkRecords()
 	packages.RestoreReferencedResources(definitionRows, installations)
@@ -72,22 +73,15 @@ func (t *Tenant) prepareBatchDefinitions(rows *records.Store, installations []pl
 	}
 	return view, nil
 }
-
 func (t *Tenant) baseModules() []runtimeprotocol.CapabilityModule {
 	return packages.Composition{
-		Base:     []runtimeprotocol.CapabilityModule{t.services.RuleModule, t.services.AuthModule, t.services.KernelModule, t.services.StorageModule},
-		Apps:     t.apps,
-		Bindings: func() map[string]string { return t.bindings.All() },
-		Entity: func(typ string) (platform.RecordTypeInfo, bool) {
-			if et := t.Projection.Type(typ); et != nil {
-				return et.Info(), true
-			}
-			return platform.RecordTypeInfo{}, false
-		},
+		Base:        []runtimeprotocol.CapabilityModule{t.services.RuleModule, t.services.AuthModule, t.services.KernelModule, t.services.StorageModule},
+		Apps:        t.apps,
+		Bindings:    func() map[string]string { return t.bindings.All() },
+		Entity:      t.Projection.EntityInfoUnlocked,
 		PlatformApp: controlowner.PlatformApp, Directory: "enterprise",
 	}.Modules()
 }
-
 func (h *Host) routesComposition(rt *routes) {
 	rt.authorized(transport.Route{Pattern: "GET /v1/composition", Summary: "Selected runtime contracts, implementations and immutable dependency order", Answer: runtimeprotocol.CompositionPlan{}}, controlowner.PlatformApp, []string{controlowner.Admin}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
 		plan, err := packages.ActiveComposition(t.baseModules(), t.OwnerActive)
@@ -98,18 +92,15 @@ func (h *Host) routesComposition(rt *routes) {
 		WriteJSON(w, http.StatusOK, plan)
 	})
 }
-
 func (h hostView) PackageLifecycleImpact(c platform.Caller, id string, after []platform.ReleaseAsset) (platform.PackageLifecycleImpact, error) {
 	return h.t.packageLifecycleImpact(c.Member, id, after)
 }
-
 func (t *Tenant) packageLifecycleImpact(m platform.Member, id string, after []platform.ReleaseAsset) (platform.PackageLifecycleImpact, error) {
 	ctx := t.applicationContext()
 	return packages.StoredImpact(t.Projection, t.definitions, t.OwnerActive, t.releaseExtensionReview, func(ref platform.AssetRef, offset int) (runtimeprotocol.ApplicationRunPage, *platform.Error) {
 		return ctx.Runs(m, ref, offset, 100, time.Now())
 	}).Of(id, after)
 }
-
 func (h *Host) routesPackageOwnership(rt *routes) {
 	rt.recordRead(transport.Route{Pattern: "GET /v1/packages/{id}/ownership", Summary: "Review an explicit resource ownership transfer before installing a split product", Answer: packages.PackageOwnership{}}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
 		if refusal := authorizationRefusal(t.authorizeNative(t.caller(m, t.App("platform"), false), "GET /v1/packages/{id}/ownership", "read", []string{"admin"}, true)); refusal != nil {
@@ -124,7 +115,6 @@ func (h *Host) routesPackageOwnership(rt *routes) {
 		}
 	})
 }
-
 func (h *Host) routesPackageReview(rt *routes) {
 	rt.recordRead(transport.Route{Pattern: "GET /v1/packages/{id}/review", Summary: "Review the exact product's resource differences and customer extensions", Answer: packages.PackageReview{}}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
 		c := t.caller(m, t.App("platform"), false)
@@ -133,10 +123,11 @@ func (h *Host) routesPackageReview(rt *routes) {
 			return
 		}
 		views, chosen := t.IdentityOwner.ReviewViews(r.PathValue("id"), r.URL.Query().Get("version"))
-		ans, err := (packages.Review{Resolver: PublicationResolver(), Blueprint: t.builders[build.ID].CompleteBlueprintAssets, Impact: func(id string, after []platform.ReleaseAsset) (platform.PackageLifecycleImpact, error) {
+		ans, err := (packages.Review{Resolver: PublicationResolver(), Projection: t.Projection, Blueprint: t.builders[build.ID].CompleteBlueprintAssets, Impact: func(id string, after []platform.ReleaseAsset) (platform.PackageLifecycleImpact, error) {
 			return t.IdentityOwner.LifecycleImpact(c, id, after)
 		}}).ByID(views, chosen, r.URL.Query().Get("mode") == "uninstall")
-		ans.Translate(func(problem string) string { return t.i18n.Say(t.Language(m, r), problem) })
+		lang := t.Language(m, r)
+		ans.Translate(packages.PackageTranslator(chosen, lang, func(problem string) string { return t.i18n.Say(lang, problem) }))
 		transport.AnswerLookup(w, http.StatusConflict, ans, err, "The exact product version is unavailable")
 	})
 }

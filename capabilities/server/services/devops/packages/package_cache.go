@@ -100,6 +100,9 @@ func (d *Owner) viewsFingerprint(dirStamp string, bound *protocol.PackageIndex) 
 			continue
 		}
 		write(fmt.Sprintf("pkg:%s@%s:%s:%s:%s:%t", p.ID, p.Version, p.State, p.Artifact, p.Space, p.DemoCleared))
+		if p.Migration != nil {
+			write(fmt.Sprintf("mig:%s:%s:%d:%s:%d:%s", p.Migration.From, p.Migration.To, p.Migration.ObjectIndex, p.Migration.Cursor, p.Migration.Migrated, p.Migration.Status))
+		}
 		for _, r := range p.Retained {
 			write("ret:" + r.Version + ":" + r.Digest)
 		}

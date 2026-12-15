@@ -278,14 +278,53 @@ func Write(info platform.RecordTypeInfo, receipt *pb.ChangeRecord, prev *Row, v 
 			change.Fields = append(change.Fields, FieldChange{Field: "archived", Before: rowJSON(old.Archived), After: rowJSON(rec.Archived)})
 		}
 	}
+	var origMap map[string]json.RawMessage
+	if prev != nil && (len(prev.original) > 0 || (len(prev.sqlOriginal) > 0 && differentImage(prev.sqlOriginal, rowJSON(prev.Value.Interface())))) {
+		if rawPrev, err := prev.Image(); err == nil {
+			_ = json.Unmarshal(rawPrev, &origMap)
+		}
+	}
+	knownFields := make(map[string]bool, len(info.Fields))
+	var afterMap map[string]json.RawMessage
+	if origMap != nil {
+		_ = json.Unmarshal(rowJSON(v.Interface()), &afterMap)
+	}
 	for _, f := range info.Fields {
+		knownFields[f.Name] = true
 		after := rowJSON(v.FieldByIndex(f.Index).Interface())
+		if origMap != nil {
+			before, existed := origMap[f.Name]
+			_, inAfter := afterMap[f.Name]
+			if !existed {
+				if inAfter {
+					change.Fields = append(change.Fields, FieldChange{Field: f.Name, Before: nil, After: after})
+				}
+			} else if !inAfter {
+				change.Fields = append(change.Fields, FieldChange{Field: f.Name, Before: before, After: nil})
+			} else if differentImage(before, after) {
+				change.Fields = append(change.Fields, FieldChange{Field: f.Name, Before: before, After: after})
+			}
+			continue
+		}
 		var before json.RawMessage
 		if prev != nil {
 			before = rowJSON(prev.Value.FieldByIndex(f.Index).Interface())
 		}
 		if string(before) != string(after) && !(prev == nil && v.FieldByIndex(f.Index).IsZero()) {
 			change.Fields = append(change.Fields, FieldChange{Field: f.Name, Before: before, After: after})
+		}
+	}
+	if origMap != nil {
+		retired := make([]string, 0)
+		for oldName := range origMap {
+			if knownFields[oldName] || slices.Contains([]string{"id", "revision", "created", "changed", "archived", "versionPins"}, oldName) {
+				continue
+			}
+			retired = append(retired, oldName)
+		}
+		slices.Sort(retired)
+		for _, oldName := range retired {
+			change.Fields = append(change.Fields, FieldChange{Field: oldName, Before: origMap[oldName], After: nil})
 		}
 	}
 	if named {
@@ -473,7 +512,7 @@ func (r *currentRows) decode(id string, current persistence.StateCurrent) *Row {
 	if err := json.Unmarshal(current.Image, &image); err != nil {
 		panic(err)
 	}
-	decoded, err := DecodeFormattedImage(info, image.Value, image.Projection, r.store.release, image.Format)
+	decoded, err := DecodeRowImage(info, image.Value, image.Projection, r.store.release, image.Format)
 	if err != nil {
 		panic(err)
 	}

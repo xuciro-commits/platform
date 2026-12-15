@@ -3192,6 +3192,7 @@ export type InstalledPackage = {
   retained?: RetainedArtifact[];
   demoRecords?: string[];
   demoCleared?: boolean;
+  migration?: PackageMigrationState;
 };
 
 export type IntegrationEffect = {
@@ -4769,6 +4770,11 @@ export type PackageFieldChange = {
   reason?: string;
 };
 
+export type PackageFieldChoiceImpact = {
+  field: string;
+  mappings: PackageValueMappingImpact[];
+};
+
 export type PackageFieldMigration = {
   field: string;
   expr: Expr;
@@ -4876,6 +4882,30 @@ export type PackageMigration = {
   work?: PackageWorkMigration[];
 };
 
+export type PackageMigrationPreview = {
+  fromVersion: string;
+  toVersion: string;
+  steps: number;
+  affectedRecords: number;
+  inFlightWork: number;
+  objects?: PackageObjectMigrationImpact[];
+  work?: PackageWorkMigrationImpact[];
+};
+
+export type PackageMigrationState = {
+  from: string;
+  to: string;
+  status: string;
+  startedAt?: string;
+  baseChange?: string;
+  objectIndex?: number;
+  cursor?: string;
+  migrated?: number;
+  workDone?: boolean;
+  failedRecord?: string;
+  problem?: string;
+};
+
 export type PackageObjectMigration = {
   object: string;
   renameFields?: Record<string, string>;
@@ -4883,6 +4913,16 @@ export type PackageObjectMigration = {
   dropFields?: string[];
   states?: Record<string, string>;
   choices?: Record<string, Record<string, string>>;
+};
+
+export type PackageObjectMigrationImpact = {
+  object: string;
+  totalRecords: number;
+  renameFields?: Record<string, string>;
+  fields?: string[];
+  dropFields?: string[];
+  states?: PackageValueMappingImpact[];
+  choices?: PackageFieldChoiceImpact[];
 };
 
 export type PackageOwnership = {
@@ -4956,6 +4996,7 @@ export type PackageReview = {
   version: string;
   changes: PackageResourceChange[];
   migrations?: PackageMigration[];
+  migrationPreview?: PackageMigrationPreview;
   extensions: PackageImpactExtension[];
   removals: PackageRemovalImpact[];
   problems?: string[];
@@ -4987,6 +5028,12 @@ export type PackageSetupStep = {
   payload: string;
 };
 
+export type PackageValueMappingImpact = {
+  from: string;
+  to: string;
+  records: number;
+};
+
 export type PackageView = {
   plan: PackageInstallPlan;
   update?: boolean;
@@ -5011,6 +5058,15 @@ export type PackageWorkMigration = {
   policy: string;
   to?: string;
   reason?: string;
+};
+
+export type PackageWorkMigrationImpact = {
+  kind: string;
+  from: string;
+  policy: string;
+  to?: string;
+  reason?: string;
+  inFlight: number;
 };
 
 export type Page = {

@@ -382,7 +382,7 @@ func CheckMigrations(p platform.PackageDescriptor) error {
 				if targetsCurrent {
 					switch kind {
 					case "flow":
-						if !after.flows[to] {
+						if !flowRuleMatches(after.flows, p.Namespace, to) {
 							return fmt.Errorf("package %s migration rebinds flow %s to unknown target flow %s", p.ID, from, to)
 						}
 					case "approval", "work", "job":
@@ -401,10 +401,94 @@ func CheckMigrations(p platform.PackageDescriptor) error {
 
 type MigrationCoverage struct {
 	Chain                []protocol.PackageMigration
+	BeforeObjects        map[string]bool
+	BeforeActions        map[string]bool
+	PriorObjectFields    map[string]map[string]platform.ExprType
+	TargetObjectFields   map[string]map[string]platform.ExprType
 	CoveredAddedRequired map[string]map[string]bool
 	CoveredChangedFields map[string]map[string]bool
 	CoveredRemovedFields map[string]map[string]bool
 	Problems             []string
+}
+
+func (c MigrationCoverage) HasGovernedPlan() bool {
+	return len(c.Chain) > 0 && len(c.Problems) == 0
+}
+
+func (c MigrationCoverage) CoversStoredShape(before, after platform.RecordTypeInfo) bool {
+	if !c.HasGovernedPlan() || !c.BeforeObjects[before.Type] {
+		return false
+	}
+	for _, next := range after.Fields {
+		old, existed := before.Field(next.Name)
+		if !existed {
+			if next.Required && !c.CoveredAddedRequired[before.Type][next.Name] && !c.CoveredChangedFields[before.Type][next.Name] {
+				return false
+			}
+			continue
+		}
+		if old.Type != next.Type || old.Ref != next.Ref || (next.Required && !old.Required) || !slices.Equal(old.Choices, next.Choices) {
+			if c.CoveredChangedFields[before.Type][next.Name] {
+				continue
+			}
+			// Widening choices on an unchanged field type is always compatible.
+			if old.Type == next.Type && old.Ref == next.Ref && (!next.Required || old.Required) {
+				widened := true
+				for _, ch := range old.Choices {
+					if !slices.Contains(next.Choices, ch) {
+						widened = false
+						break
+					}
+				}
+				if widened {
+					continue
+				}
+			}
+			return false
+		}
+	}
+	for _, old := range before.Fields {
+		if _, stillThere := after.Field(old.Name); !stillThere {
+			if !c.CoveredRemovedFields[before.Type][old.Name] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (c MigrationCoverage) CoversRetiredAction(action string) bool {
+	if !c.HasGovernedPlan() {
+		return false
+	}
+	if c.BeforeActions[action] {
+		return true
+	}
+	for _, suffix := range []string{platform.ApprovalHeld, platform.ApprovalRejected, platform.ApprovalReturned} {
+		if base, ok := strings.CutSuffix(action, suffix); ok && c.BeforeActions[base] {
+			return true
+		}
+	}
+	return false
+}
+
+func flowRuleMatches(flows map[string]bool, ns, ref string) bool {
+	if flows[ref] || flows["build."+ref] {
+		return true
+	}
+	if bare, ok := strings.CutPrefix(ref, "build."); ok {
+		if flows[bare] || (ns != "" && flows[ns+"."+bare]) {
+			return true
+		}
+	}
+	if ns != "" {
+		if bare, ok := strings.CutPrefix(ref, ns+"."); ok {
+			if flows[bare] || flows["build."+bare] {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func ResolveMigrationChain(prev *platform.PackageDescriptor, current platform.PackageDescriptor) ([]protocol.PackageMigration, error) {
@@ -459,6 +543,29 @@ func AnalyzeUpgradeMigrations(prev *platform.PackageDescriptor, current platform
 	if err != nil {
 		return cov, err
 	}
+	cov.BeforeObjects = make(map[string]bool, len(before.objects))
+	cov.PriorObjectFields = make(map[string]map[string]platform.ExprType, len(before.objects))
+	for objName, shape := range before.objects {
+		cov.BeforeObjects[objName] = true
+		fmap := make(map[string]platform.ExprType, len(shape.Fields))
+		for fn, ff := range shape.Fields {
+			if !ff.isComputed() {
+				fmap[fn] = platform.ExprType{Kind: exprKindOfField(ff.Type), Object: ff.Ref, Dimension: ff.Dimension}
+			}
+		}
+		cov.PriorObjectFields[objName] = fmap
+	}
+	cov.TargetObjectFields = make(map[string]map[string]platform.ExprType, len(after.objects))
+	for objName, shape := range after.objects {
+		fmap := make(map[string]platform.ExprType, len(shape.Fields))
+		for fn, ff := range shape.Fields {
+			if !ff.isComputed() {
+				fmap[fn] = platform.ExprType{Kind: exprKindOfField(ff.Type), Object: ff.Ref, Dimension: ff.Dimension}
+			}
+		}
+		cov.TargetObjectFields[objName] = fmap
+	}
+	cov.BeforeActions = maps.Clone(before.actions)
 	chain, err := ResolveMigrationChain(prev, current)
 	if err != nil {
 		return cov, err
@@ -634,6 +741,9 @@ func AnalyzeUpgradeMigrations(prev *platform.PackageDescriptor, current platform
 				}
 			}
 			cur.States = nextStates
+			if len(om.States) > 0 {
+				markMap(cov.CoveredChangedFields, objName, "state")
+			}
 
 			// Apply Choices mapping to evolved choice fields.
 			for fName, cmap := range om.Choices {
@@ -724,7 +834,14 @@ func AnalyzeUpgradeMigrations(prev *platform.PackageDescriptor, current platform
 		if after.flows[flowName] {
 			continue
 		}
-		if _, hasFlowRule := governedWork[[2]string{"flow", flowName}]; !hasFlowRule {
+		hasFlowRule := false
+		for key := range governedWork {
+			if key[0] == "flow" && flowRuleMatches(map[string]bool{flowName: true}, current.Namespace, key[1]) {
+				hasFlowRule = true
+				break
+			}
+		}
+		if !hasFlowRule {
 			cov.Problems = append(cov.Problems, fmt.Sprintf("Package %s removes flow %s without a work migration policy", current.ID, flowName))
 		}
 	}

@@ -100,6 +100,8 @@ func New(tenant string, authorities platform.Authorities) *Work {
 	}
 	actions = append(actions, platform.Action{Schema: SchemaRequest, Target: ApprovalType, Capability: "approvals", Title: "Request approval",
 		Description: "Hold a submission until its approvers agree (made by the host when an action needs approval).", Payload: []platform.Field{}, Automation: true},
+		platform.Action{Schema: runtimeprotocol.SchemaWorkApprovalMigrate, Target: ApprovalType, Capability: "approvals", Title: "Migrate approvals",
+			Description: "Apply governed package upgrade policies to pending approvals.", Payload: []platform.Field{}, Automation: true},
 		platform.Action{Schema: SchemaQuestionRequest, Target: QuestionType, Capability: "approvals", Title: "Ask before acting",
 			Description: "Hold an AI submission as a question in the requester's inbox until answered.", Payload: []platform.Field{}, Automation: true},
 		platform.Action{Schema: SchemaViewSave, Target: ViewType, Capability: "views", Title: "Save view", Description: "Save a view of a list under a name, or change your own.",
@@ -157,7 +159,8 @@ func (w *Work) entities() []platform.RecordType {
 				return out
 			}},
 			Lifecycle: &platform.Lifecycle{Field: "state", Initial: "pending",
-				States: []platform.State{{Name: "pending", Title: "Pending", Tone: "warning"}, {Name: "approved", Title: "Approved", Tone: "success"},
+				States: []platform.State{{Name: "pending", Title: "Pending", Tone: "warning"}, {Name: "suspended", Title: "Suspended", Tone: "warning"},
+					{Name: "approved", Title: "Approved", Tone: "success"},
 					{Name: "rejected", Title: "Rejected", Tone: "danger"}, {Name: "refused", Title: "Refused when run", Tone: "danger"},
 					{Name: "withdrawn", Title: "Withdrawn", Tone: "neutral"}},
 				Actions: []platform.ActionType{
@@ -171,8 +174,11 @@ func (w *Work) entities() []platform.RecordType {
 						Criteria: platform.ActionCriteria{State: &platform.FieldCondition{Field: "state", In: []string{"pending"}}},
 						Rules:    []platform.ActionRule{{Function: w.reject}, {Edit: &platform.PropertyRule{Field: "state", Allowed: []string{"rejected"}}}, {Receipt: w.ended}}},
 					{Name: "withdraw", Title: "Withdraw", Roles: everyone, Capability: "approvals", Description: "Withdraw your own request.",
-						Criteria: platform.ActionCriteria{State: &platform.FieldCondition{Field: "state", In: []string{"pending"}}},
+						Criteria: platform.ActionCriteria{State: &platform.FieldCondition{Field: "state", In: []string{"pending", "suspended"}}},
 						Rules:    []platform.ActionRule{{Function: w.requester}, {Edit: &platform.PropertyRule{Field: "state", Allowed: []string{"withdrawn"}}}, {Receipt: w.ended}}},
+					{Name: "resume", Title: "Resume", Roles: everyone, Capability: "approvals", Description: "Resume an approval suspended during a package upgrade.",
+						Criteria: platform.ActionCriteria{State: &platform.FieldCondition{Field: "state", In: []string{"suspended"}}},
+						Rules:    []platform.ActionRule{{Function: w.resumeApproval}, {Edit: &platform.PropertyRule{Field: "state", Allowed: []string{"pending"}}}, {Receipt: w.resumedApproval}}},
 				}}},
 		{Type: TaskType, Title: "Task", Model: WorkTask{}, Derived: []platform.Derivation{{From: "ref", Fields: []string{"title", "body"}}}, Withheld: "withheld",
 			Scope: platform.Scope{Participants: func(record any) []string {
@@ -291,6 +297,11 @@ func (w *Work) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*pb.C
 				return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_UNKNOWN_SCHEMA}
 			}
 			return w.questionRequest(c, s, now)
+		case schema == runtimeprotocol.SchemaWorkApprovalMigrate:
+			if w.host == nil {
+				return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_UNKNOWN_SCHEMA}
+			}
+			return w.migrateApprovals(c, s, now)
 		}
 		if w.host == nil || schema != SchemaRequest {
 			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_UNKNOWN_SCHEMA}
@@ -318,12 +329,16 @@ func (w *Work) request(c platform.Caller, s *pb.Submission, now time.Time) (func
 		return nil, invalid
 	}
 	asker := w.host.Caller(c, requester, app)
+	roleScope := app
+	if typ := held.GetTarget().GetType(); strings.Contains(typ, ".") && platform.OwnerOfType(typ) == app {
+		roleScope = typ
+	}
 	var steps []ApprovalStep
 	for _, level := range declared.Approval.Levels {
 		if level.When != nil && !level.When(asker, held) {
 			continue
 		}
-		approvers := slices.DeleteFunc(w.approvers(level, requester, app, now), func(m string) bool { return m == requester.ID })
+		approvers := slices.DeleteFunc(w.approvers(level, requester, roleScope, now), func(m string) bool { return m == requester.ID })
 		if len(approvers) == 0 {
 			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED}
 		}

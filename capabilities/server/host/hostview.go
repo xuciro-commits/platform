@@ -7,6 +7,7 @@ import (
 	"platformserver/services/devops/packages"
 	"platformserver/services/objects"
 	"platformserver/services/ontology"
+	build "platformserver/services/resources/authoring"
 	"platformserver/services/security"
 	"slices"
 	"time"
@@ -28,11 +29,14 @@ type hostView struct {
 func (h hostView) ProtocolContract(id string) (platform.Protocol, bool) {
 	return h.t.router().ProtocolContract(id)
 }
-func (h hostView) ReadProtocolRecords(c platform.Caller, typ string) ([]any, *platform.Error) {
-	store := h.t.Projection
+func (h hostView) decisionStore() *records.Store {
 	if h.decision != nil {
-		store = h.decision.Records
+		return h.decision.Records
 	}
+	return h.t.Projection
+}
+func (h hostView) ReadProtocolRecords(c platform.Caller, typ string) ([]any, *platform.Error) {
+	store := h.decisionStore()
 	return objects.ProtocolRecords(h.t.objectOwner(store).RecordsFrom(store, c.Member, typ, platform.Query{Limit: 2000}, time.Now()))
 }
 func (h hostView) Install(c platform.Caller, e platform.RecordType, actions []platform.Action, pages ...platform.Page) error {
@@ -234,10 +238,7 @@ func (h hostView) Stored(tenant, hash string) bool {
 	return h.t.files().Exists(h.t.readContext(), tenant+"/"+hash)
 }
 func (h hostView) Record(ref string) (any, bool) {
-	if h.decision != nil {
-		return (&Tenant{Projection: h.decision.Records}).held(ref)
-	}
-	return h.t.held(ref)
+	return (&Tenant{Projection: h.decisionStore()}).held(ref)
 }
 func (h hostView) BuildProcesses() platform.ProcessDefinitions { return h.Processes() }
 func (h hostView) UnboundFlowClosures(typ string) (map[string][]string, error) {
@@ -302,4 +303,7 @@ func (h hostView) CompartmentExists(id string) bool {
 }
 func (h hostView) PackageSeed(id string) ([]json.RawMessage, bool) {
 	return packages.SeedOf(h.t.PackageOwner, id)
+}
+func (h hostView) MigrationRecordImage(typ, id, baseChange string, rollback bool, startedAt time.Time) (json.RawMessage, bool, error) {
+	return build.MigrationRecordImageFromStore(h.decisionStore(), typ, id, baseChange, rollback, startedAt)
 }

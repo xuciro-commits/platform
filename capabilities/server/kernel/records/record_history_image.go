@@ -421,12 +421,23 @@ func PruneImage(info platform.RecordTypeInfo, raw json.RawMessage) (json.RawMess
 		return nil, err
 	}
 	kept := map[string]bool{"id": true, "revision": true, "created": true, "changed": true, "archived": true, "versionPins": true}
+	fieldsByName := make(map[string]platform.FieldInfo, len(info.Fields))
 	for _, field := range info.Fields {
 		kept[field.Name] = true
+		fieldsByName[field.Name] = field
 	}
-	for name := range object {
+	for name, val := range object {
 		if !kept[name] {
 			delete(object, name)
+			continue
+		}
+		if info.Go != nil {
+			if f, ok := fieldsByName[name]; ok && len(f.Index) > 0 {
+				probe := reflect.New(info.Go.FieldByIndex(f.Index).Type)
+				if json.Unmarshal(val, probe.Interface()) != nil {
+					delete(object, name)
+				}
+			}
 		}
 	}
 	return json.Marshal(object)

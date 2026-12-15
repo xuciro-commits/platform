@@ -64,6 +64,7 @@ export function PackageReviewContent({
   const installed = view.installed;
   const impact = review.status === "ready" ? review.data.impact : undefined;
   const changes = review.status === "ready" ? review.data.changes : [];
+  const migrationPreview = review.status === "ready" ? review.data.migrationPreview : undefined;
   const extensions = review.status === "ready"
     ? ((review.data.extensions?.length ? review.data.extensions : review.data.impact?.extensions) ?? [])
     : [];
@@ -248,6 +249,59 @@ export function PackageReviewContent({
               />
             ))}
           </List>
+        </>
+      )}
+
+
+      {mode === "install" && migrationPreview && (
+        <>
+          <Divider />
+          <VStack gap={2}>
+            <Heading level={4}>{t("Business migration plan")}</Heading>
+            <MetadataList columns="single" label={{ position: "start", width: 140 }}>
+              <MetadataListItem label={t("Migration path")}>
+                <Text type="body" hasTabularNumbers>{`${migrationPreview.fromVersion} → ${migrationPreview.toVersion}`}</Text>
+              </MetadataListItem>
+              <MetadataListItem label={t("Records to migrate")}>
+                <Text type="body" hasTabularNumbers>{migrationPreview.affectedRecords}</Text>
+              </MetadataListItem>
+              <MetadataListItem label={t("In-flight work")}>
+                <Text type="body" hasTabularNumbers>{migrationPreview.inFlightWork}</Text>
+              </MetadataListItem>
+            </MetadataList>
+            {(migrationPreview.objects ?? []).map((obj) => (
+              <List key={`mig-obj:${obj.object}`} header={`${obj.object} (${obj.totalRecords})`} hasDividers>
+                {(obj.states ?? []).map((st) => (
+                  <ListItem
+                    key={`st:${st.from}:${st.to}`}
+                    label={`${t("State")}: ${st.from} → ${st.to}`}
+                    endContent={<Token label={String(st.records)} color="blue" size="sm" />}
+                  />
+                ))}
+                {(obj.choices ?? []).flatMap((ch) =>
+                  ch.mappings.map((m) => (
+                    <ListItem
+                      key={`ch:${ch.field}:${m.from}:${m.to}`}
+                      label={`${ch.field}: ${m.from} → ${m.to}`}
+                      endContent={<Token label={String(m.records)} color="blue" size="sm" />}
+                    />
+                  )),
+                )}
+              </List>
+            ))}
+            {(migrationPreview.work?.length ?? 0) > 0 && (
+              <List header={t("In-flight work disposition")} hasDividers>
+                {(migrationPreview.work ?? []).map((wm) => (
+                  <ListItem
+                    key={`work:${wm.kind}:${wm.from}`}
+                    label={`${t(wm.kind)} · ${wm.from}${wm.to ? ` → ${wm.to}` : ""}`}
+                    description={wm.reason ? tp(wm.reason) : undefined}
+                    endContent={<Token label={`${t(wm.policy)} · ${wm.inFlight}`} color={wm.policy === "rebind" ? "green" : wm.policy === "keep" ? "gray" : "orange"} size="sm" />}
+                  />
+                ))}
+              </List>
+            )}
+          </VStack>
         </>
       )}
 

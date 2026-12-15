@@ -518,7 +518,10 @@ func clonePkgState(s runtimeprotocol.PackageState) runtimeprotocol.PackageState 
 		for k, v := range s.Packages {
 			if v != nil {
 				cp := *v
+				cp.Contributions = slices.Clone(v.Contributions)
+				cp.DemoRecords = slices.Clone(v.DemoRecords)
 				cp.Retained = slices.Clone(v.Retained)
+				cp.Migration = v.Migration.Clone()
 				out.Packages[k] = &cp
 			}
 		}

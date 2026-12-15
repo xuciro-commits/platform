@@ -301,6 +301,7 @@ DecimalTotalOrderAndPropertyAlgebra|精确十进制零分配全序比较与有�
 DecimalAndFloatSplitWithLargeIntegersAndCanonicalJSON|精确十进制与float近似浮点类型分流、超2^53大整数无损落盘、JSON规范化与账本拒绝浮点度量
 K87NumericSemanticsExactnessAcrossEvalComparePushdownAndProjection|五类数值在求值、全序比较、有理数交叉相乘、PostgreSQL窗口下推、SQL精确列投影与CSV导入导出中零浮点失真
 Migration1To2UpgradesEpoch1EntriesBackupsArchivesAndPostgresRuntime|格式纪元1至2确定性迁移兼容旧版租户备份、工作区归档跨纪元校验升级与PostgreSQL派生运行时自动重建
+K88PackageBusinessMigrationTransformsRecordsStatesAndInFlightWork|产品包业务迁移审阅预览、正式接受结果落盘执行、失败检查点重试与回退及在途审批流程平滑接力
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };

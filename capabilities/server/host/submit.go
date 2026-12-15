@@ -75,6 +75,9 @@ func (t *Tenant) submit(ctx context.Context, m platform.Member, s *pb.Submission
 		return value, refusal
 	})
 	if refusal == nil && result.record != nil {
+		if packages.TriggersMigration(s.GetSchema().GetName()) {
+			packages.RunPendingPackageMigration(t.ID, m, s, result.record, now, func(fn func(*records.Store)) { t.Lane.Lock(); defer t.Lane.Unlock(); fn(t.Projection) }, t.PackageOwner, t.builders[build.ID].CompleteBlueprintAssets, t.submitBackground)
+		}
 		if !monitoring.QuotaExemptSubmission(s) {
 			t.notifySoftQuota(now)
 		}

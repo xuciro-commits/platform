@@ -437,7 +437,7 @@ func (o *Owner) CheckObjectDefinition(c platform.Caller, entity, previous platfo
 		return err
 	}
 	for _, process := range processes {
-		if process.Published == "" {
+		if process.Archived || process.Published == "" {
 			continue
 		}
 		raw, _ := json.Marshal(process)

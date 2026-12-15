@@ -67,8 +67,8 @@ func (t *Tenant) assetInstallationView(recordView *records.Store, includeArchive
 	return draft, nil
 }
 
-func (t *Tenant) validateAssetStorage(draft *Tenant, upgrade, allowContraction bool) error {
-	return releaseowner.CheckStorage(releaseowner.StoredShapes(t.Projection, draft.Projection), t.definitions, draft.definitions, upgrade, allowContraction)
+func (t *Tenant) validateAssetStorage(draft *Tenant, upgrade, allowContraction bool, allow ...releaseowner.StorageMigrationAllowance) error {
+	return releaseowner.CheckStorageWithAllowance(releaseowner.StoredShapes(t.Projection, draft.Projection), t.definitions, draft.definitions, upgrade, allowContraction, allow...)
 }
 func (t *Tenant) validateAssetSet(engines ...platform.RuleEngine) error {
 	return releaseowner.ValidateSet(releaseowner.ValidationContext{

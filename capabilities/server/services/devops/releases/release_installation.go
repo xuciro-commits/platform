@@ -419,7 +419,20 @@ type InstallationRuntime interface {
 	Pending(string, []byte) error
 }
 
+type StorageMigrationAllowance struct {
+	CoverShape  func(StoredShape) bool
+	CoverAction func(string) bool
+}
+
 func CheckStorage(shapes []StoredShape, before, after []platform.Definition, upgrade, allowContraction bool) error {
+	return CheckStorageWithAllowance(shapes, before, after, upgrade, allowContraction)
+}
+
+func CheckStorageWithAllowance(shapes []StoredShape, before, after []platform.Definition, upgrade, allowContraction bool, allow ...StorageMigrationAllowance) error {
+	var mig StorageMigrationAllowance
+	if len(allow) > 0 {
+		mig = allow[0]
+	}
 	for _, shape := range shapes {
 		if shape.Records == 0 {
 			continue
@@ -433,6 +446,9 @@ func CheckStorage(shapes []StoredShape, before, after []platform.Definition, upg
 		if allowContraction && CompatibleStoredRemoval(shape.Before, shape.After) {
 			continue
 		}
+		if mig.CoverShape != nil && mig.CoverShape(shape) {
+			continue
+		}
 		return fmt.Errorf("object %s has records; changing their storage shape needs a supported upgrade plan", shape.Before.Type)
 	}
 	for _, definition := range before {
@@ -442,6 +458,9 @@ func CheckStorage(shapes []StoredShape, before, after []platform.Definition, upg
 				for _, suffix := range []string{platform.ApprovalHeld, platform.ApprovalRejected, platform.ApprovalReturned} {
 					action = strings.TrimSuffix(action, suffix)
 				}
+			}
+			if mig.CoverAction != nil && (mig.CoverAction(definition.Ref.Name) || mig.CoverAction(action)) {
+				continue
 			}
 			return fmt.Errorf("retiring action %s is not part of a supported upgrade; keep the action in the new release", definition.Ref.Name)
 		}

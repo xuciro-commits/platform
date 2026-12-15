@@ -3,6 +3,7 @@ package packages
 import (
 	"encoding/json"
 	"platformserver/kernel/protocol"
+	"platformserver/kernel/records"
 	"reflect"
 	"slices"
 	"strings"
@@ -13,14 +14,15 @@ import (
 )
 
 type PackageReview struct {
-	ID         string                            `json:"id"`
-	Version    string                            `json:"version"`
-	Changes    []protocol.PackageResourceChange  `json:"changes"`
-	Migrations []protocol.PackageMigration       `json:"migrations,omitempty"`
-	Extensions []platform.PackageImpactExtension `json:"extensions"`
-	Removals   []PackageRemovalImpact            `json:"removals"`
-	Problems   []string                          `json:"problems,omitempty"`
-	Impact     platform.PackageLifecycleImpact   `json:"impact"`
+	ID               string                            `json:"id"`
+	Version          string                            `json:"version"`
+	Changes          []protocol.PackageResourceChange  `json:"changes"`
+	Migrations       []protocol.PackageMigration       `json:"migrations,omitempty"`
+	MigrationPreview *protocol.PackageMigrationPreview `json:"migrationPreview,omitempty"`
+	Extensions       []platform.PackageImpactExtension `json:"extensions"`
+	Removals         []PackageRemovalImpact            `json:"removals"`
+	Problems         []string                          `json:"problems,omitempty"`
+	Impact           platform.PackageLifecycleImpact   `json:"impact"`
 }
 
 type PackageRemovalImpact struct {
@@ -95,9 +97,10 @@ func RemovalImpacts(resources []protocol.Resource, definitions []platform.Defini
 }
 
 type Review struct {
-	Blueprint func([]platform.ReleaseAsset) ([]platform.ReleaseAsset, error)
-	Impact    func(id string, after []platform.ReleaseAsset) (platform.PackageLifecycleImpact, error)
-	Resolver  publication.Resolver
+	Blueprint  func([]platform.ReleaseAsset) ([]platform.ReleaseAsset, error)
+	Impact     func(id string, after []platform.ReleaseAsset) (platform.PackageLifecycleImpact, error)
+	Resolver   publication.Resolver
+	Projection *records.Store
 }
 
 func (rv Review) Of(views []protocol.PackageView, chosen *protocol.PackageView, uninstall bool) (PackageReview, error) {
@@ -168,6 +171,9 @@ func (rv Review) Of(views []protocol.PackageView, chosen *protocol.PackageView, 
 			migCoverage = cov
 			answer.Migrations = cov.Chain
 			answer.Problems = append(answer.Problems, cov.Problems...)
+			if len(cov.Chain) > 0 {
+				answer.MigrationPreview = BuildMigrationPreview(rv.Projection, chosenDesc.Namespace, priorDesc.Version, chosenDesc.Version, cov.Chain)
+			}
 		}
 	}
 	next := make([]platform.ReleaseAsset, 0, len(after))
@@ -363,6 +369,17 @@ func (r *PackageReview) Translate(say func(string) string) {
 	for i := range r.Changes {
 		for j := range r.Changes[i].Fields {
 			r.Changes[i].Fields[j].Reason = say(r.Changes[i].Fields[j].Reason)
+		}
+	}
+	for i := range r.Migrations {
+		r.Migrations[i].Title = say(r.Migrations[i].Title)
+		for j := range r.Migrations[i].Work {
+			r.Migrations[i].Work[j].Reason = say(r.Migrations[i].Work[j].Reason)
+		}
+	}
+	if r.MigrationPreview != nil {
+		for i := range r.MigrationPreview.Work {
+			r.MigrationPreview.Work[i].Reason = say(r.MigrationPreview.Work[i].Reason)
 		}
 	}
 }

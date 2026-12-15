@@ -1,6 +1,7 @@
 package packages
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -13,6 +14,8 @@ import (
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
 	"platformserver/kernel/records"
 	"platformserver/platform"
+	packagedesc "platformserver/services/devops/descriptor"
+	releaseowner "platformserver/services/devops/releases"
 	build "platformserver/services/resources/authoring"
 	"platformserver/services/resources/publication"
 )
@@ -51,7 +54,7 @@ type ManagedPreparation struct {
 	Projection *records.Store
 
 	CheckExtensions func() error
-	CheckStorage    func(upgrade, downgrade bool) error
+	CheckStorage    func(upgrade, downgrade bool, allow ...releaseowner.StorageMigrationAllowance) error
 	UnboundClosures func() (map[string][]string, error)
 }
 
@@ -191,7 +194,11 @@ func (p ManagedPreparation) Prepare() (func(*pb.ChangeRecord), map[string][]stri
 	if err := p.CheckExtensions(); err != nil {
 		return nil, nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "The package version breaks an extension: {reason}", err.Error())
 	}
-	if err := p.CheckStorage(p.Upgrade, p.Downgrade); err != nil {
+	allow, allowErr := p.storageMigrationAllowance()
+	if allowErr != nil {
+		return nil, nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "{reason}", allowErr.Error())
+	}
+	if err := p.CheckStorage(p.Upgrade, p.Downgrade, allow); err != nil {
 		return nil, nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "The package version cannot read the current data: {reason}", err.Error())
 	}
 	media := make([]platform.ReleaseInstallation, 0, len(plans))
@@ -357,4 +364,100 @@ func (m Managed) Install(r *pb.ChangeRecord, refs map[platform.AssetRef]bool, pl
 	for _, version := range media {
 		m.Caller.Put(r, version)
 	}
+}
+
+func (p ManagedPreparation) storageMigrationAllowance() (releaseowner.StorageMigrationAllowance, error) {
+	var out releaseowner.StorageMigrationAllowance
+	if p.PriorOwner == nil {
+		return out, nil
+	}
+	held := p.PriorOwner.InstalledPackages()[p.Descriptor.ID]
+	if held == nil || held.State != "active" {
+		return out, nil
+	}
+	priorBlueprint, _, err := p.PriorOwner.PreparationBlueprint(held.ID, held.Version)
+	if err != nil {
+		return out, nil
+	}
+	space := cmp.Or(held.Space, held.Namespace)
+	priorDesc := platform.PackageDescriptor{
+		ID:        held.ID,
+		Version:   held.Version,
+		Namespace: space,
+		Blueprint: &priorBlueprint,
+	}
+	if space != "" && space != Space(priorDesc) {
+		if rebound, rErr := Rebind(priorDesc, space); rErr == nil {
+			priorDesc = rebound
+		}
+	}
+	priorAssets, err := p.Owner.CompleteBlueprintAssets(priorDesc.Blueprint.Assets)
+	if err != nil {
+		return out, nil
+	}
+	cpPrior := *priorDesc.Blueprint
+	cpPrior.Assets = priorAssets
+	priorDesc.Blueprint = &cpPrior
+	nextBlueprint := *p.Descriptor.Blueprint
+	if nextAssets, nErr := p.Owner.CompleteBlueprintAssets(nextBlueprint.Assets); nErr == nil {
+		nextBlueprint.Assets = nextAssets
+	}
+	nextDesc := p.Descriptor
+	nextDesc.Blueprint = &nextBlueprint
+
+	if p.Upgrade {
+		cov, migErr := packagedesc.AnalyzeUpgradeMigrations(&priorDesc, nextDesc)
+		if migErr != nil {
+			return out, migErr
+		}
+		if len(cov.Problems) > 0 {
+			return out, fmt.Errorf("%s", strings.Join(cov.Problems, "; "))
+		}
+		if cov.HasGovernedPlan() {
+			out.CoverShape = func(shape releaseowner.StoredShape) bool {
+				return cov.CoversStoredShape(shape.Before, shape.After)
+			}
+			out.CoverAction = cov.CoversRetiredAction
+		}
+		return out, nil
+	}
+	// Governed rollback from a checkpointed or interrupted migration restores the exact prior version.
+	if p.Downgrade && held.Migration != nil &&
+		(held.Migration.Status == "checkpointed" || held.Migration.Status == "running") &&
+		held.Migration.From == p.Descriptor.Version {
+		ownedObjs := map[string]bool{}
+		for _, asset := range priorDesc.Blueprint.Assets {
+			if asset.Ref.Kind == platform.AssetObject {
+				ownedObjs[asset.Ref.Name] = true
+			}
+		}
+		for _, asset := range nextDesc.Blueprint.Assets {
+			if asset.Ref.Kind == platform.AssetObject {
+				ownedObjs[asset.Ref.Name] = true
+			}
+		}
+		ownedActs := map[string]bool{}
+		for _, asset := range priorDesc.Blueprint.Assets {
+			if asset.Ref.Kind == platform.AssetAction {
+				ownedActs[asset.Ref.Name] = true
+			} else if asset.Ref.Kind == platform.AssetObject {
+				ownedActs[asset.Ref.Name+"."] = true
+			}
+		}
+		out.CoverShape = func(shape releaseowner.StoredShape) bool {
+			return ownedObjs[shape.Before.Type]
+		}
+		out.CoverAction = func(action string) bool {
+			if ownedActs[action] {
+				return true
+			}
+			for prefix := range ownedActs {
+				if strings.HasSuffix(prefix, ".") && strings.HasPrefix(action, prefix) {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	return out, nil
 }

@@ -61,6 +61,7 @@ type BuildHost interface {
 	ValidateCodeAsset(platform.ReleaseAsset) error
 	ProductVersion(platform.ProductVersionRequest) (platform.FrozenProductVersion, error)
 	PackageSeed(string) ([]json.RawMessage, bool)
+	MigrationRecordImage(typ, id, baseChange string, rollback bool, startedAt time.Time) (json.RawMessage, bool, error)
 	ProtocolContract(string) (platform.Protocol, bool)
 }
 

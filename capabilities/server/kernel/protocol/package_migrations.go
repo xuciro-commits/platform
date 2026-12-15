@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"platformserver/platform"
 )
@@ -109,12 +110,10 @@ func checkDeterministicExprAt(e platform.Expr, at string) error {
 		return fmt.Errorf("%s: cross-record reference path traversal is forbidden in per-record migrations", at)
 	}
 	if ref := strings.TrimSpace(e.Ref); ref != "" {
-		for _, prefix := range []string{"caller.", "input.", "step.", "row.", "item.", "sample.", "observation.", "intervals."} {
-			if strings.HasPrefix(ref, prefix) {
+		if head, _, hasDot := strings.Cut(ref, "."); hasDot {
+			if slices.Contains([]string{"caller", "input", "step", "row", "sample", "observation", "intervals"}, head) {
 				return fmt.Errorf("%s: ambient reference %q is non-deterministic in package migrations", at, ref)
 			}
-		}
-		if strings.Contains(ref, ".") {
 			return fmt.Errorf("%s: cross-record dotted reference %q is forbidden in per-record migrations", at, ref)
 		}
 	}
@@ -233,4 +232,91 @@ func SelectPackageMigrations(
 		current = nextVer
 	}
 	return chain, nil
+}
+
+const (
+	SchemaPackageMigrate        = "platform.package.migrate"
+	SchemaPackageMigrationState = "platform.package.migration-state"
+	SchemaBuildPackageMigrate   = "build.package.migrate"
+	SchemaWorkApprovalMigrate   = "work.approval.migrate"
+)
+
+type PackageMigrationState struct {
+	From         string    `json:"from"`
+	To           string    `json:"to"`
+	Status       string    `json:"status"`
+	StartedAt    time.Time `json:"startedAt,omitzero"`
+	BaseChange   string    `json:"baseChange,omitempty"`
+	ObjectIndex  int       `json:"objectIndex,omitempty"`
+	Cursor       string    `json:"cursor,omitempty"`
+	Migrated     int       `json:"migrated,omitempty"`
+	WorkDone     bool      `json:"workDone,omitempty"`
+	FailedRecord string    `json:"failedRecord,omitempty"`
+	Problem      string    `json:"problem,omitempty"`
+}
+
+func (m *PackageMigrationState) Clone() *PackageMigrationState {
+	if m == nil {
+		return nil
+	}
+	cp := *m
+	return &cp
+}
+
+type PackageMigrationPreview struct {
+	FromVersion     string                         `json:"fromVersion"`
+	ToVersion       string                         `json:"toVersion"`
+	Steps           int                            `json:"steps"`
+	AffectedRecords int                            `json:"affectedRecords"`
+	InFlightWork    int                            `json:"inFlightWork"`
+	Objects         []PackageObjectMigrationImpact `json:"objects,omitempty"`
+	Work            []PackageWorkMigrationImpact   `json:"work,omitempty"`
+}
+
+type PackageObjectMigrationImpact struct {
+	Object       string                      `json:"object"`
+	TotalRecords int                         `json:"totalRecords"`
+	RenameFields map[string]string           `json:"renameFields,omitempty"`
+	Fields       []string                    `json:"fields,omitempty"`
+	DropFields   []string                    `json:"dropFields,omitempty"`
+	States       []PackageValueMappingImpact `json:"states,omitempty"`
+	Choices      []PackageFieldChoiceImpact  `json:"choices,omitempty"`
+}
+
+type PackageValueMappingImpact struct {
+	From    string `json:"from"`
+	To      string `json:"to"`
+	Records int    `json:"records"`
+}
+
+type PackageFieldChoiceImpact struct {
+	Field    string                      `json:"field"`
+	Mappings []PackageValueMappingImpact `json:"mappings"`
+}
+
+type PackageWorkMigrationImpact struct {
+	Kind     string `json:"kind"`
+	From     string `json:"from"`
+	Policy   string `json:"policy"`
+	To       string `json:"to,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+	InFlight int    `json:"inFlight"`
+}
+
+type BuildPackageMigratePayload struct {
+	Package      string                       `json:"package"`
+	Object       string                       `json:"object"`
+	Mode         string                       `json:"mode"`
+	BaseChange   string                       `json:"baseChange,omitempty"`
+	StartedAt    time.Time                    `json:"startedAt,omitzero"`
+	PriorFields  map[string]platform.ExprType `json:"priorFields,omitempty"`
+	TargetFields map[string]platform.ExprType `json:"targetFields,omitempty"`
+	Chain        []PackageMigration           `json:"chain,omitempty"`
+	RecordIDs    []string                     `json:"recordIds"`
+	Overrides    map[string]map[string]any    `json:"overrides,omitempty"`
+}
+
+type WorkApprovalMigratePayload struct {
+	Package string                 `json:"package"`
+	Rules   []PackageWorkMigration `json:"rules"`
 }

@@ -2610,7 +2610,7 @@
   "The package source is unavailable": "包来源不可用",
   "The package version breaks an extension: {reason}": "该软件包版本会破坏扩展：{reason}",
   "The package version cannot read the current data: {reason}": "该软件包版本无法读取当前数据：{reason}",
-  "The package's ID": "软件包 ID",
+  "The package's ID": "产品包的 ID",
   "The pages it holds, by their name, in the order people see them": "它包含的页面，用页面名称，按人们看到的顺序",
   "The pages this organisation composes over the objects it may read. Publish one to put it in the workspace.": "本组织在可读对象之上组合的页面。发布后即出现在工作区里。",
   "The party's primary organisation": "该方的主组织",
@@ -3229,5 +3229,14 @@
   "A project named {name} already exists; install under another name": "名为 {name} 的项目已存在；请改用其他名称安装，或将原有草稿资源迁入该包",
   "The package cannot replace resource {resource} in another project": "产品包不能替换其他项目中的资源 {resource}",
   "Demo seed record {type}/{id} already exists": "演示种子记录 {type}/{id} 已存在",
-  "The package cannot be installed: {reason}": "产品包无法安装：{reason}"
+  "The package cannot be installed: {reason}": "产品包无法安装：{reason}",
+  "Execute governed package version migrations on a bounded record batch.": "在有界记录批次上执行受治理的产品包版本迁移。",
+  "Migrate package records": "迁移产品包记录",
+  "Resume package migration": "续跑产品包业务迁移",
+  "Resume or retry a checkpointed package business migration from its saved cursor.": "从已保存游标续跑或重试处于检查点的产品包业务迁移。",
+  "Record package migration checkpoint": "记录产品包迁移检查点",
+  "Record deterministic progress, checkpoint or completion of an accepted package business migration.": "记录已接受产品包业务迁移的确定性进度、检查点或完成状态。",
+  "Apply governed package upgrade policies to pending approvals.": "对待办审批应用受治理的产品包升级处置策略。",
+  "Migrate approvals": "迁移待办审批",
+  "Resume an approval suspended during a package upgrade.": "恢复在产品包升级期间挂起的审批请求。"
 }

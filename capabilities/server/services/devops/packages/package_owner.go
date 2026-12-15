@@ -40,6 +40,15 @@ func New(tenant string, resolver publication.Resolver) *Owner {
 	return &Owner{tenant: tenant, resolver: resolver, packages: map[string]*protocol.InstalledPackage{}, cache: newOwnerCache()}
 }
 
+func cloneInstalledPackageValue(p *protocol.InstalledPackage) protocol.InstalledPackage {
+	cp := *p
+	cp.Contributions = slices.Clone(p.Contributions)
+	cp.DemoRecords = slices.Clone(p.DemoRecords)
+	cp.Retained = slices.Clone(p.Retained)
+	cp.Migration = p.Migration.Clone()
+	return cp
+}
+
 func cloneInstalledPackages(src map[string]*protocol.InstalledPackage) map[string]*protocol.InstalledPackage {
 	out := make(map[string]*protocol.InstalledPackage, len(src))
 	for k, p := range src {
@@ -51,6 +60,7 @@ func cloneInstalledPackages(src map[string]*protocol.InstalledPackage) map[strin
 		cp.Contributions = slices.Clone(cp.Contributions)
 		cp.DemoRecords = slices.Clone(cp.DemoRecords)
 		cp.Retained = slices.Clone(cp.Retained)
+		cp.Migration = cp.Migration.Clone()
 		out[k] = &cp
 	}
 	return out
@@ -72,6 +82,19 @@ func (d *Owner) ForkPackages() protocol.ConsolePackages {
 }
 
 func (d *Owner) Attach(host protocol.PackageHost) { d.host = host }
+
+func (d *Owner) buildWatermark() string {
+	if d.host != nil {
+		for _, app := range d.host.Apps() {
+			if app.Manifest().ID == build.ID && app.Authority() != nil {
+				if last := app.Authority().LastAccepted(d.tenant); last != nil && last.GetChangeId() != "" {
+					return last.GetChangeId()
+				}
+			}
+		}
+	}
+	return "chg-0"
+}
 
 func (d *Owner) BindPackageIndex(index *protocol.PackageIndex) {
 	d.cache.mu.Lock()
@@ -159,6 +182,12 @@ func Actions(entityActions func(platform.RecordType) []platform.Action) []platfo
 			Description: "Switch to an older exact version only when its storage and extensions remain compatible; the replaced artifact stays retained.", Payload: fields, Roles: admin},
 		{Schema: SchemaPackageRollback, Target: protocol.PackageType, Capability: "packages", Title: "Roll back package",
 			Description: "Restore the immediately previous retained version only when its storage and extensions remain compatible.", Payload: fields, Roles: admin},
+		{Schema: SchemaPackageMigrate, Target: protocol.PackageType, Capability: "packages", Title: "Resume package migration",
+			Description: "Resume or retry a checkpointed package business migration from its saved cursor.",
+			Payload:     []platform.Field{{Name: "id", Type: "string", Required: true, Description: "The package's ID"}}, Roles: admin},
+		{Schema: SchemaPackageMigrationState, Target: protocol.PackageType, Capability: "packages", Title: "Record package migration checkpoint",
+			Description: "Record deterministic progress, checkpoint or completion of an accepted package business migration.",
+			Payload:     []platform.Field{{Name: "id", Type: "string", Required: true}}, Automation: true},
 		{Schema: SchemaPackageDrain, Target: protocol.PackageType, Capability: "packages", Title: "Mark package for uninstall",
 			Description: "Check dependent products and mark the package for uninstall. New use is not blocked until runtime draining is enabled; finish work in flight before retiring.",
 			Payload:     []platform.Field{{Name: "id", Type: "string", Required: true}}, Roles: admin},
@@ -689,6 +718,31 @@ func (d *Owner) decide(c platform.Caller, s *pb.Submission) (func(*pb.ChangeReco
 	if s.GetSchema().GetName() == SchemaPackageLibraryAdd || s.GetSchema().GetName() == SchemaPackageLibraryRemove {
 		return d.decidePackageLibrary(c, s)
 	}
+	if s.GetSchema().GetName() == SchemaPackageMigrationState {
+		if !c.Automation && !c.Replaying {
+			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED}
+		}
+		var mp packageMigrationStatePayload
+		if json.Unmarshal(s.GetPayload(), &mp) != nil || mp.ID == "" {
+			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
+		}
+		held := d.packagesOf()[mp.ID]
+		if held == nil {
+			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}
+		}
+		return func(r *pb.ChangeRecord) {
+			cp := cloneInstalledPackageValue(held)
+			if mp.Clear {
+				cp.Migration = nil
+			} else {
+				cp.Migration = mp.State.Clone()
+			}
+			if r != nil && r.GetRecordedTime() != nil {
+				cp.ChangedAt = r.GetRecordedTime().AsTime().UTC()
+			}
+			d.packages[mp.ID] = &cp
+		}, nil
+	}
 	invalid := &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
 	var p struct {
 		ID, Version, Namespace string
@@ -700,6 +754,27 @@ func (d *Owner) decide(c platform.Caller, s *pb.Submission) (func(*pb.ChangeReco
 	if c.IsAI() && schema != SchemaPackageClearDemo && schema != SchemaPackageLoadDemo {
 		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "A person installs, upgrades and retires packages")
 	}
+	if schema == SchemaPackageMigrate {
+		held := d.packagesOf()[p.ID]
+		if held == nil || held.State == "retired" {
+			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}
+		}
+		if held.Migration == nil || (held.Migration.Status != "checkpointed" && held.Migration.Status != "running") {
+			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "This package has no checkpointed migration to resume")
+		}
+		return func(r *pb.ChangeRecord) {
+			cp := cloneInstalledPackageValue(held)
+			nextMig := *held.Migration
+			nextMig.Status = "running"
+			nextMig.FailedRecord = ""
+			nextMig.Problem = ""
+			cp.Migration = &nextMig
+			if r != nil && r.GetRecordedTime() != nil {
+				cp.ChangedAt = r.GetRecordedTime().AsTime().UTC()
+			}
+			d.packages[p.ID] = &cp
+		}, nil
+	}
 	if schema == SchemaPackageClearDemo {
 		held := d.packagesOf()[p.ID]
 		if held == nil || held.State == "retired" {
@@ -709,7 +784,7 @@ func (d *Owner) decide(c platform.Caller, s *pb.Submission) (func(*pb.ChangeReco
 			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "This package has no demo data to clear")
 		}
 		return func(*pb.ChangeRecord) {
-			copy := *held
+			copy := cloneInstalledPackageValue(held)
 			copy.DemoCleared = true
 			copy.ChangedAt = time.Now().UTC()
 			d.packages[p.ID] = &copy
@@ -758,7 +833,7 @@ func (d *Owner) decide(c platform.Caller, s *pb.Submission) (func(*pb.ChangeReco
 			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "This package's demo data is already loaded")
 		}
 		return func(*pb.ChangeRecord) {
-			copy := *held
+			copy := cloneInstalledPackageValue(held)
 			copy.DemoCleared = false
 			copy.DemoRecords = merged
 			copy.ChangedAt = time.Now().UTC()
@@ -807,7 +882,7 @@ func (d *Owner) decide(c platform.Caller, s *pb.Submission) (func(*pb.ChangeReco
 			if archive != nil {
 				archive(r)
 			}
-			copy := *held
+			copy := cloneInstalledPackageValue(held)
 			copy.State = state
 			copy.ChangedAt = time.Now().UTC()
 			d.packages[p.ID] = &copy
@@ -927,6 +1002,22 @@ func (d *Owner) decide(c platform.Caller, s *pb.Submission) (func(*pb.ChangeReco
 		blueprint.Seed = nil
 		prepared.Blueprint = &blueprint
 	}
+	hasMigrationChain := false
+	if (upgrade || rollbackUpgrade) && prior != nil && prior.State != "retired" {
+		if priorDesc, ok := d.SealedReboundDescriptor(descriptor.ID, prior.Version); ok {
+			cov, migErr := packagedesc.AnalyzeUpgradeMigrations(&priorDesc, descriptor)
+			if migErr != nil {
+				return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "{reason}", migErr.Error())
+			}
+			if len(cov.Problems) > 0 {
+				return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "{reason}", strings.Join(cov.Problems, "; "))
+			}
+			hasMigrationChain = len(cov.Chain) > 0
+		}
+	}
+	rollbackCheckpoint := rollback && !rollbackUpgrade && prior != nil && prior.Migration != nil &&
+		(prior.Migration.Status == "checkpointed" || prior.Migration.Status == "running") &&
+		prior.Migration.From == descriptor.Version
 	install, closures, refusal := d.host.PrepareManagedPackage(c, prepared, available, false, upgrade || rollbackUpgrade, downgrade || rollback && !rollbackUpgrade)
 	if refusal != nil {
 		return nil, refusal
@@ -937,6 +1028,9 @@ func (d *Owner) decide(c platform.Caller, s *pb.Submission) (func(*pb.ChangeReco
 		}
 		d.flowClosures = protocol.MergeFlowClosures(d.flowClosures, closures)
 		now := time.Now().UTC()
+		if r != nil && r.GetRecordedTime() != nil {
+			now = r.GetRecordedTime().AsTime().UTC()
+		}
 		if d.packages == nil {
 			d.packages = map[string]*protocol.InstalledPackage{}
 		}
@@ -977,6 +1071,23 @@ func (d *Owner) decide(c platform.Caller, s *pb.Submission) (func(*pb.ChangeReco
 					retained = prior.Digest
 				}
 				installed.Retained = append(installed.Retained, protocol.RetainedArtifact{Version: prior.Version, Digest: retained, At: now})
+			}
+		}
+		if hasMigrationChain && prior != nil {
+			installed.Migration = &protocol.PackageMigrationState{
+				From:       prior.Version,
+				To:         descriptor.Version,
+				Status:     "running",
+				StartedAt:  now,
+				BaseChange: d.buildWatermark(),
+			}
+		} else if rollbackCheckpoint && prior != nil && prior.Migration != nil {
+			installed.Migration = &protocol.PackageMigrationState{
+				From:       prior.Migration.From,
+				To:         prior.Migration.To,
+				Status:     "rolling_back",
+				StartedAt:  prior.Migration.StartedAt,
+				BaseChange: prior.Migration.BaseChange,
 			}
 		}
 		d.packages[descriptor.ID] = installed
@@ -1058,7 +1169,7 @@ func (d *Owner) PackageViews() []protocol.PackageView {
 		}
 		d.mu.Unlock()
 		if held := installed[descriptor.ID]; held != nil {
-			copy := *held
+			copy := cloneInstalledPackageValue(held)
 			view.Installed = &copy
 			direction := packagedesc.ComparePackageVersions(descriptor.Version, held.Version)
 			view.Update = held.State == "active" && direction > 0
@@ -1110,7 +1221,7 @@ func (d *Owner) PackageViews() []protocol.PackageView {
 			pre.OK = false
 			pre.Problems = append(pre.Problems, problems...)
 		}
-		copy := *held
+		copy := cloneInstalledPackageValue(held)
 		out = append(out, protocol.PackageView{Descriptor: descriptor, Installed: &copy, Precheck: pre, Plan: d.installationPlan(descriptor, sealedIndex), Source: "installed", Removal: d.packageRemoval(held.ID)})
 	}
 	for _, held := range installed {
@@ -1122,7 +1233,7 @@ func (d *Owner) PackageViews() []protocol.PackageView {
 				continue
 			}
 			descriptor, err := d.sealedPackageDescriptor(held.ID, retained.Version, retained.Digest)
-			copy := *held
+			copy := cloneInstalledPackageValue(held)
 			view := protocol.PackageView{Source: "retained", Installed: &copy, Descriptor: descriptor}
 			view.Downgrade = err == nil && packagedesc.ComparePackageVersions(retained.Version, held.Version) < 0
 			previous, found := latestRetained(held.Retained)
@@ -1234,7 +1345,7 @@ func (d *Owner) PackageViewFor(id, version string) (*protocol.PackageView, error
 		}
 		d.mu.Unlock()
 		if held != nil {
-			cp := *held
+			cp := cloneInstalledPackageValue(held)
 			view.Installed = &cp
 			direction := packagedesc.ComparePackageVersions(descriptor.Version, held.Version)
 			view.Update = held.State == "active" && direction > 0
@@ -1262,7 +1373,7 @@ func (d *Owner) PackageViewFor(id, version string) (*protocol.PackageView, error
 			descriptor = sealed
 		}
 		sealedIndex := &protocol.PackageIndex{Directory: index.Directory, Packages: append(slices.Clone(index.Packages), descriptor)}
-		cp := *held
+		cp := cloneInstalledPackageValue(held)
 		single := []protocol.PackageView{{Descriptor: descriptor, Installed: &cp, Precheck: d.precheck(descriptor, sealedIndex), Plan: d.installationPlan(descriptor, sealedIndex), Source: "installed", Removal: d.packageRemoval(held.ID)}}
 		withKinds(single)
 		return &single[0], nil
@@ -1273,7 +1384,7 @@ func (d *Owner) PackageViewFor(id, version string) (*protocol.PackageView, error
 				continue
 			}
 			descriptor, err := d.sealedPackageDescriptor(held.ID, retained.Version, retained.Digest)
-			cp := *held
+			cp := cloneInstalledPackageValue(held)
 			view := protocol.PackageView{Source: "retained", Installed: &cp, Descriptor: descriptor}
 			view.Downgrade = err == nil && packagedesc.ComparePackageVersions(retained.Version, held.Version) < 0
 			previous, ok := latestRetained(held.Retained)
@@ -1325,7 +1436,7 @@ func (d *Owner) ReviewViews(id, version string) ([]protocol.PackageView, *protoc
 			}
 		}
 		if desc.ID != "" {
-			cp := *held
+			cp := cloneInstalledPackageValue(held)
 			views = append(views, protocol.PackageView{Descriptor: desc, Installed: &cp, Source: "installed"})
 		}
 	}
@@ -1338,7 +1449,7 @@ func (d *Owner) PreparationCandidate(b platform.PackageBlueprint, complete func(
 
 func ChangesDefinitions(schema string) bool {
 	switch schema {
-	case SchemaPackageInstall, SchemaPackageUpgrade, SchemaPackageRollback, SchemaPackageDowngrade:
+	case SchemaPackageInstall, SchemaPackageUpgrade, SchemaPackageRollback, SchemaPackageDowngrade, SchemaPackageMigrate:
 		return true
 	}
 	return false

@@ -167,6 +167,7 @@ func New(tenant string, authorities platform.Authorities, publications []publica
 	actions = append(actions, b.functions.Actions()...)
 	actions = append(actions, actioncatalog.EntityActions(linkKind.entity(b))...)
 	actions = append(actions, platform.Action{Schema: LinkTypeType + ".migrate", Target: LinkTypeType, Title: "Migrate relationships", Description: "Move historical links into the endpoint owner's accepted records", Capability: LinkTypeType, Roles: []string{Builder}, Payload: []platform.Field{}})
+	actions = append(actions, platform.Action{Schema: runtimeprotocol.SchemaBuildPackageMigrate, Target: ObjectType, Title: "Migrate package records", Description: "Execute governed package version migrations on a bounded record batch.", Capability: "objects", Automation: true, Payload: []platform.Field{}})
 	actions = append(actions, actioncatalog.EntityActions(propertyKind.entity(b))...)
 	actions = append(actions, actioncatalog.EntityActions(valueKind.entity(b))...)
 	actions = append(actions, actioncatalog.EntityActions(b.objectTypeGroupEntity())...)
@@ -512,6 +513,9 @@ func (b *Build) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*pb.
 		if err := b.checkManagedDefinitionWrite(s); err != nil {
 			return nil, err
 		}
+	}
+	if s.GetSchema().GetName() == runtimeprotocol.SchemaBuildPackageMigrate {
+		return b.migratePackageRecords(c, s, now)
 	}
 	if s.GetSchema().GetName() == LinkTypeType+".migrate" {
 		return b.migrateLinkType(c, s, now)

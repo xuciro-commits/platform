@@ -23,6 +23,7 @@ type InstalledPackage struct {
 	Retained      []RetainedArtifact             `json:"retained,omitempty"`
 	DemoRecords   []string                       `json:"demoRecords,omitempty"`
 	DemoCleared   bool                           `json:"demoCleared,omitempty"`
+	Migration     *PackageMigrationState         `json:"migration,omitempty"`
 }
 
 type RetainedArtifact struct {

@@ -256,7 +256,7 @@ func (d *Owner) PreparationBlueprint(id, version string) (platform.PackageBluepr
 	installed := d.packagesOf()
 	var heldCopy *runtimeprotocol.InstalledPackage
 	if held := installed[id]; held != nil {
-		copy := *held
+		copy := cloneInstalledPackageValue(held)
 		heldCopy = &copy
 		if held.Version == version && held.State == "active" {
 			blueprint, err := d.packageBlueprint(id, version)
