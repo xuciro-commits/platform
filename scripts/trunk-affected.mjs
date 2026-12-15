@@ -20,6 +20,7 @@ const rules = [
   [/^frontend\/e2e\/([a-z0-9-]+)\.spec\.ts$/, (match) => [match[1]]],
   [/^frontend\/e2e\/package-inputs\.ts$/, ["ecosystem-gate", "package-lifecycle", "marketplace", "package-upgrade", "party-upgrade", "package-library", "package-apps", "official", "stage9-gate"]],
   [/^frontend\/e2e\/package-release\.ts$/, ["ecosystem-gate", "package-lifecycle", "stage9-gate"]],
+  [/^frontend\/e2e\/stage14-industrial-fixtures\.ts$/, ["stage14-industrial-gate"]],
   [/^frontend\/src\/apps\/delivery\//, ["ecosystem-gate", "package-lifecycle", "package-extension", "marketplace", "package-upgrade", "party-upgrade", "package-library", "package-apps", "official"]],
   [/^frontend\/src\/(apps\/admin\/models\.ts|pages\/ModelConfigurationDialogs\.tsx)$/, ["agents"]],
   [/^frontend\/src\/apps\/admin\//, ["rebac", "workspace"]],

@@ -36,6 +36,7 @@ const SCENARIOS = {
     "package-library": { tenants: ["library"] },
     "package-apps": { tenants: ["publisher"] },
     "custom-views": { tenants: ["blank"] },
+    "stage14-industrial-gate": { tenants: ["blank"], seed: [] },
     portal: { tenants: ["acceptance"] },
   },
   security: {
@@ -93,6 +94,7 @@ export const SPEC_WEIGHT_SECONDS = {
   builder: 92,
   "package-upgrade": 86,
   "ecosystem-gate": 85,
+  "stage14-industrial-gate": 45,
   "crm-records": 80,
   "saas-gate": 75,
   "stage12-gate": 55,
