@@ -22,6 +22,7 @@ import { type PublicPortalSectionView, submitPublicInquiry } from "../host";
 import { t, useLocale } from "../i18n";
 import { iconOf } from "./icons";
 import { PublicMedia } from "./PublicMedia";
+import { splitPortalChips } from "./publicNav";
 
 const styles = stylex.create({
   full: { width: "100%", minWidth: 0 },
@@ -50,13 +51,7 @@ const styles = stylex.create({
   },
 });
 
-function splitList(raw?: string): string[] {
-  if (!raw) return [];
-  return raw
-    .split(/·|；|;|\n/)
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-}
+
 
 export function PublicProcessBlueprint({ section }: { section: PublicPortalSectionView }) {
   const items = section.items ?? [];
@@ -66,7 +61,7 @@ export function PublicProcessBlueprint({ section }: { section: PublicPortalSecti
   return (
     <Grid columns={narrow ? 1 : 2} gap={5} width="100%">
       {items.map((item, idx) => {
-        const deliverables = splitList(item.col2);
+        const deliverables = splitPortalChips(item.col2);
         const stepCode = String(idx + 1).padStart(2, "0");
         const gateText = item.col3 || item.verifiedBy;
         return (
@@ -80,7 +75,7 @@ export function PublicProcessBlueprint({ section }: { section: PublicPortalSecti
                 </VStack>
                 {item.badge ? <Badge variant="neutral" label={item.badge} /> : null}
                 <StackItem size="fill" />
-                {item.value ? <Text type="supporting" weight="semibold">{item.value}</Text> : null}
+                {item.value ? <Text type="supporting" weight="semibold" hasTabularNumbers>{item.value}</Text> : null}
               </HStack>
 
               <Heading level={3} type="display-3" weight="semibold">
@@ -142,8 +137,8 @@ export function PublicCaseStudyShowcase({
 
   const activeIndex = Math.min(Number(selected) || 0, items.length - 1);
   const current = items[activeIndex] ?? items[0];
-  const modules = splitList(current.col2);
-  const outcomes = splitList(current.col3);
+  const modules = splitPortalChips(current.col2);
+  const outcomes = splitPortalChips(current.col3);
 
   return (
     <Card padding={narrow ? 4 : 6} width="100%">
@@ -225,7 +220,7 @@ export function PublicCaseStudyShowcase({
             {current.value ? (
               <VStack gap={1} padding={4} xstyle={styles.readoutTile}>
                 <Text type="supporting" color="secondary">{t("Verified outcome")}</Text>
-                <Text type="large" weight="semibold">{current.value}</Text>
+                <Text type="large" weight="semibold" hasTabularNumbers>{current.value}</Text>
               </VStack>
             ) : null}
 
@@ -311,7 +306,7 @@ export function PublicContactHub({
                 <Icon icon={iconOf(item.sourceRef, CubeIcon)} size="sm" />
                 {item.badge ? <Badge variant="neutral" label={item.badge} /> : null}
                 <StackItem size="fill" />
-                {item.value ? <Text type="supporting" weight="semibold">{item.value}</Text> : null}
+                {item.value ? <Text type="supporting" weight="semibold" hasTabularNumbers>{item.value}</Text> : null}
               </HStack>
               <Heading level={3}>{item.title}</Heading>
               {item.description ? (

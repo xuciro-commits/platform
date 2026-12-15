@@ -21,6 +21,7 @@ import { useId, useMemo, useState } from "react";
 import type { PublicPortalSectionView } from "../host";
 import { t, useLocale } from "../i18n";
 import { PublicEditionsGrid } from "./PublicComparisonSection";
+import { splitPortalChips } from "./publicNav";
 
 const styles = stylex.create({
   full: { width: "100%", minWidth: 0 },
@@ -92,13 +93,7 @@ function parseEstimatorSchema(raw?: string): EstimatorSchema | null {
   }
 }
 
-function splitList(raw?: string): string[] {
-  if (!raw) return [];
-  return raw
-    .split(/·|；|;|\n/)
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-}
+
 
 export function PublicPricingCalculator({
   section,
@@ -218,7 +213,7 @@ export function PublicPricingCalculator({
                 return (
                   <VStack key={idx} gap={1} padding={4} xstyle={styles.readoutTile}>
                     <Text type="supporting" color="secondary">{pickLang(metric.label, isZh)}</Text>
-                    <Text type="large" weight="semibold">{resolveMetricValue(metric)}</Text>
+                    <Text type="large" weight="semibold" hasTabularNumbers>{resolveMetricValue(metric)}</Text>
                     {subText && <Text type="supporting" color="secondary">{subText}</Text>}
                   </VStack>
                 );
@@ -274,14 +269,14 @@ export function PublicRoadmapTimeline({ section }: { section: PublicPortalSectio
 
       <Grid columns={narrow ? 1 : 2} gap={5} width="100%">
         {visible.map((item, idx) => {
-          const highlights = splitList(item.col2);
-          const tags = splitList(item.col3);
+          const highlights = splitPortalChips(item.col2);
+          const tags = splitPortalChips(item.col3);
           return (
             <Card key={item.id ?? String(idx)} padding={5} width="100%">
               <VStack gap={3} width="100%">
                 <HStack gap={2} vAlign="center" wrap="wrap">
                   {item.badge && <Badge variant="neutral" label={item.badge} />}
-                  {item.value && <Text type="supporting" weight="bold">{item.value}</Text>}
+                  {item.value && <Text type="supporting" weight="bold" hasTabularNumbers>{item.value}</Text>}
                   <StackItem size="fill" />
                   <HStack gap={1.5} vAlign="center">
                     <StatusDot variant={timelineDot(item.tone)} label={timelineStatusLabel(item.tone)} />
@@ -336,7 +331,7 @@ export function PublicLegalCenter({ section }: { section: PublicPortalSectionVie
 
   const activeIndex = Math.min(Number(selected) || 0, items.length - 1);
   const current = items[activeIndex] ?? items[0];
-  const clauses = splitList(current.col2);
+  const clauses = splitPortalChips(current.col2);
 
   return (
     <Card padding={narrow ? 4 : 6} width="100%">

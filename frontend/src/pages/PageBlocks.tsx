@@ -52,7 +52,7 @@ export function PageBlocks({ parent, id, slug, child, set, editable, siteType, s
   const rows = read.data.records as Line[];
   const type = child.field("sectionkind")!;
   const choices = (type.choices ?? []).map((value, i) => ({ value, label: t(type.choiceTitles?.[i] ?? value) }))
-    .filter(choice => ["hero", "architecture", "code_showcase", "live_sandbox", "comparison", "agent_pulse", "feature_grid", "catalog", "pricing", "testimonial", "faq", "cta_band", "markdown"].includes(choice.value));
+    .filter(choice => ["hero", "architecture", "code_showcase", "live_sandbox", "comparison", "agent_pulse", "feature_grid", "pricing", "testimonial", "faq", "cta_band"].includes(choice.value));
   const via = child.entity.fields.find(field => field.ref === parent && field.inverse === set.from);
   const archive = child.action(child.type + ".archive");
   const mutate = async (work: () => BlockResult) => {
@@ -127,14 +127,14 @@ function SectionRow({ row, child, images, slug, brand, editing, withheld }: {
   const narrow = useMediaQuery("(max-width: 1120px)");
   const editor = useEditor(child, row.id, row, row.revision);
   const values = editor.values;
-  const set = !["cta_band", "markdown"].includes(String(values.sectionkind)) && child.entity.sets?.find(candidate => candidate.name === "items");
+  const set = String(values.sectionkind) !== "cta_band" && child.entity.sets?.find(candidate => candidate.name === "items");
   const children = useRead<Api.RecordSetResult>(set ? `/v1/record-sets/${child.type}/${encodeURIComponent(row.id)}/${set.name}` : null);
   const suffix = locale === "en" ? "en" : "zh";
   const section = sectionView(row.id, values, children.status === "ready" ? children.data.records as Line[] : [], locale, images);
   const fields = ["sectionkind", "sourceref", "eyebrow", "title", "body", "asset", "verifiedby"];
-  if (["hero", "cta_band"].includes(section.kind)) fields.push("ctaprimarylabel", "ctaprimaryhref", "ctasecondarylabel", "ctasecondaryhref");
+  if (["hero", "cta_band", "architecture", "feature_grid"].includes(section.kind)) fields.push("ctaprimarylabel", "ctaprimaryhref", "ctasecondarylabel", "ctasecondaryhref");
   if (["live_sandbox", "comparison"].includes(section.kind)) fields.push("matrixheaders");
-  if (["live_sandbox", "markdown", "code_showcase", "pricing"].includes(section.kind)) fields.push("code", "codelanguage", "codetitle");
+  if (["live_sandbox", "code_showcase", "pricing", "architecture"].includes(section.kind)) fields.push("code", "codelanguage", "codetitle");
   return (
     <VStack gap={6} xstyle={editing && !narrow ? styles.split : undefined}>
       <Theme theme={platformPublicTheme} mode={useAppearance()}>

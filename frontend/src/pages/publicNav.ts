@@ -1,6 +1,6 @@
 import type { PublicPortalNavItem } from "../host";
 
-export type ParsedNavEntry = {
+type ParsedNavEntry = {
   title: string;
   description?: string;
   href: string;
@@ -149,4 +149,12 @@ export function findActiveNavGroup(
     }
   }
   return undefined;
+}
+
+export function splitPortalChips(raw?: string): string[] {
+  if (!raw) return [];
+  return raw
+    .split(/·|；|;|\n/)
+    .map((entry) => entry.trim())
+    .filter(Boolean);
 }

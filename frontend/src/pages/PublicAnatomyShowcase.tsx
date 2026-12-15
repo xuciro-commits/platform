@@ -19,6 +19,7 @@ import type { PublicPortalMediaRef, PublicPortalSectionView } from "../host";
 import { t } from "../i18n";
 import { iconOf } from "./icons";
 import { PublicMedia } from "./PublicMedia";
+import { splitPortalChips } from "./publicNav";
 
 const styles = stylex.create({
   full: { width: "100%", minWidth: 0 },
@@ -62,13 +63,7 @@ const styles = stylex.create({
   },
 });
 
-function splitChips(raw?: string): string[] {
-  if (!raw) return [];
-  return raw
-    .split(/·|；|;|\n/)
-    .map((part) => part.trim())
-    .filter(Boolean);
-}
+
 
 function ZoomFigureDialog({
   open,
@@ -97,7 +92,7 @@ function ZoomFigureDialog({
               {readout && (
                 <HStack gap={2} vAlign="center" wrap="wrap">
                   <StatusDot variant="success" label={readout} />
-                  <Text type="supporting" weight="semibold">{readout}</Text>
+                  <Text type="supporting" weight="semibold" hasTabularNumbers>{readout}</Text>
                 </HStack>
               )}
             </VStack>
@@ -133,7 +128,7 @@ export function PublicAnatomyPlate({ section }: { section: PublicPortalSectionVi
           {readout && (
             <HStack gap={1.5} vAlign="center">
               <StatusDot variant="success" label={readout} />
-              <Text type="supporting" weight="semibold">{readout}</Text>
+              <Text type="supporting" weight="semibold" hasTabularNumbers>{readout}</Text>
             </HStack>
           )}
           <IconButton
@@ -210,12 +205,12 @@ export function PublicAnatomyGallery({ section }: { section: PublicPortalSection
   const activeIndex = Math.min(Number(selected) || 0, items.length - 1);
   const current = items[activeIndex] ?? items[0];
   const activeMedia = current.media ?? section.media;
-  const figTag = `FIG. ${String(activeIndex + 1).padStart(2, "0")}`;
-  const regimes = splitChips(current.col2);
-  const readouts = splitChips(current.value);
+  const figTag = t("FIG. {num}").replace("{num}", String(activeIndex + 1).padStart(2, "0"));
+  const regimes = splitPortalChips(current.col2);
+  const readouts = splitPortalChips(current.value);
   const currentPose = Math.min(Number(poseIdx) || 0, Math.max(regimes.length - 1, 0));
   const activeReadout = readouts[currentPose] || readouts[0] || current.value || "";
-  const tags = splitChips(current.col3);
+  const tags = splitPortalChips(current.col3);
 
   const handleSelectTab = (next: string) => {
     setSelected(next);
@@ -269,7 +264,7 @@ export function PublicAnatomyGallery({ section }: { section: PublicPortalSection
                     {section.codeTitle || t("Live telemetry")}
                   </Text>
                 </HStack>
-                <Text type="large" weight="semibold">{activeReadout}</Text>
+                <Text type="large" weight="semibold" hasTabularNumbers>{activeReadout}</Text>
               </VStack>
             )}
 
@@ -295,7 +290,7 @@ export function PublicAnatomyGallery({ section }: { section: PublicPortalSection
 
           <VStack gap={0} xstyle={styles.plateShell}>
             <HStack gap={2} paddingInline={4} paddingBlock={2} vAlign="center" wrap="wrap" xstyle={styles.plateCornerBar}>
-              <Text type="supporting" weight="bold">{figTag}</Text>
+              <Text type="supporting" weight="bold" hasTabularNumbers>{figTag}</Text>
               <Text type="supporting" color="secondary">{current.badge || current.title}</Text>
               <StackItem size="fill" />
               <IconButton

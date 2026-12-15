@@ -99,9 +99,6 @@ export function resolveMediaUrl(media: PublicPortalMediaRef | undefined, isDark:
 function inferAspectFromSrc(src: string, track?: string, requested: PublicMediaAspect = "auto"): PublicMediaAspect {
   if (requested !== "auto") return requested;
   if (src.includes("scene-command")) return "21:9";
-  if (src.includes("scene-spatial")) return "16:9";
-  if (src.includes("scene-voice")) return "4:3";
-  if (src.includes("scene-sovereign")) return "1:1";
   if (src.includes("/motions/")) return "16:10";
   if (track === "snapshot") return "auto";
   if (track === "photo") return "4:3";

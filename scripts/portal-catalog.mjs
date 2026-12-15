@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +11,7 @@ const source = JSON.parse(readFileSync(process.argv[2], "utf8"));
 const seed = new URL("./portal-seed.json", import.meta.url);
 const portal = JSON.parse(readFileSync(seed, "utf8"));
 const { asset, page, section, sectionitem } = Object.fromEntries(portal.types.map((type) => [type.name, type]));
-const market = section.records.find((row) => row.sectionkind === "catalog" || row.sourceref === "packages");
+const market = section.records.find((row) => row.sourceref === "packages");
 const parent = page.records.find((row) => row.id === market.page);
 const latest = new Map();
 for (const entry of source.packages) {
@@ -67,8 +67,40 @@ function tr(zhMap, text) {
 }
 
 try {
+  const releaseUrlTemplate = "https://github.com/xuciro-commits/platform-packages/releases/download/{id}/v{version}/";
+  const pkgsRoot = join(root, "packages");
+  if (existsSync(pkgsRoot)) {
+    for (const dirent of readdirSync(pkgsRoot, { withFileTypes: true })) {
+      if (!dirent.isDirectory()) continue;
+      const dir = join(pkgsRoot, dirent.name);
+      const manifestPath = join(dir, "package.yaml");
+      const lockPath = join(dir, "package.lock.json");
+      if (!existsSync(manifestPath) || !existsSync(lockPath)) continue;
+      const rawYaml = readFileSync(manifestPath, "utf8");
+      const fixtureOnly = /^    app: fixtures\s*$/m.test(rawYaml) || /^  source: \{[^\n]*\bapp: fixtures(?:,|\s*\})/m.test(rawYaml);
+      if (fixtureOnly) continue;
+      const lock = JSON.parse(readFileSync(lockPath, "utf8"));
+      const existing = latest.get(dirent.name);
+      if (!existing || existing.version !== lock.version || existing.sha256 !== lock.artifact) {
+        const singleCat = join(scratch, `${dirent.name}.catalog.json`);
+        execFileSync(
+          ensurePkgBin(),
+          ["catalog", "-o", singleCat, "-title", source.title || "Platform packages", "-url", releaseUrlTemplate, dir],
+          { stdio: ["ignore", "pipe", "inherit"] },
+        );
+        const generated = JSON.parse(readFileSync(singleCat, "utf8")).packages?.[0];
+        if (generated) {
+          if (!generated.listing?.cover && existsSync(join(dir, "assets", "cover.avif"))) {
+            generated.listing = { ...(generated.listing ?? {}), cover: `packages/${dirent.name}/assets/cover.avif` };
+          }
+          latest.set(generated.id, generated);
+        }
+      }
+    }
+  }
+  const orderedPackages = [...latest.values()].sort((a, b) => a.id.localeCompare(b.id));
   let position = 0;
-  for (const { id, version, title, description, kind, locales, listing, url, sha256 } of latest.values()) {
+  for (const { id, version, title, description, kind, locales, listing, url, sha256 } of orderedPackages) {
     const zh = locales?.["zh-CN"];
     const slug = "package-" + id;
     const pageId = "PAGE-PKG-" + id;
@@ -138,7 +170,9 @@ try {
       href,
       asset: picture,
       badge: kind,
+      badgezh: kind,
       value: version,
+      valuezh: version,
       sourceref: iconName,
     });
 
@@ -153,8 +187,22 @@ try {
       transitions: parent.transitions,
     });
 
-    const kindLabelEn = kind === "contract" ? "Capability Contract" : kind === "foundation" ? "Foundation Package" : "Application Package";
-    const kindLabelZh = kind === "contract" ? "跨包能力契约" : kind === "foundation" ? "企业主数据底座" : "声明式业务应用";
+    const kindLabelEn =
+      kind === "capability" || kind === "contract"
+        ? "Capability Contract"
+        : kind === "master-data" || kind === "foundation"
+          ? "Master-Data Foundation"
+          : kind === "extension"
+            ? "Sidecar Extension"
+            : "Application Package";
+    const kindLabelZh =
+      kind === "capability" || kind === "contract"
+        ? "跨包能力契约"
+        : kind === "master-data" || kind === "foundation"
+          ? "企业主数据底座"
+          : kind === "extension"
+            ? "旁路业务扩展"
+            : "声明式业务应用";
 
     section.records.push({
       id: "SEC-PKG-" + id,
@@ -252,6 +300,7 @@ try {
         section: "SEC-PKG-" + id,
         rowposition: (idx + 1) * 10,
         ...metric,
+        valuezh: metric.valuezh ?? metric.value,
       });
     });
 

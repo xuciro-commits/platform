@@ -44,6 +44,13 @@ const styles = stylex.create({
   lead: { maxWidth: "60ch" },
   sectionLead: { maxWidth: "64ch" },
   block: { width: "100%", minWidth: 0 },
+  eyebrowPill: {
+    maxWidth: "100%",
+    paddingBlock: 3,
+    paddingInline: 10,
+    borderRadius: radiusVars["--radius-full"],
+    backgroundColor: colorVars["--color-background-muted"],
+  },
   heroStageWrap: {
     width: "100%",
     borderRadius: radiusVars["--radius-container"],
@@ -77,6 +84,7 @@ const styles = stylex.create({
 
 function InquiryForm({ pageSlug }: { pageSlug: string }) {
   const locale = useLocale();
+  const narrowForm = useMediaQuery("(max-width: 640px)");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [company, setCompany] = useState("");
@@ -131,7 +139,7 @@ function InquiryForm({ pageSlug }: { pageSlug: string }) {
       <VStack gap={4} width="100%">
         <Heading level={3}>{t("Request a demo or talk to us")}</Heading>
         {error ? <Banner status="error" title={error} /> : null}
-        <Grid columns={2} gap={3}>
+        <Grid columns={narrowForm ? 1 : 2} gap={3}>
           <TextInput label={t("Your name")} value={name} onChange={setName} placeholder={t("Your name")} />
           <TextInput label={t("Work email")} value={email} onChange={setEmail} placeholder={t("Work email")} />
         </Grid>
@@ -159,7 +167,7 @@ function HeroMetricsStrip({ items, small }: { items: PublicPortalSectionItem[]; 
         {items.map((item, idx) => (
           <VStack key={item.id ?? String(idx)} gap={1.5} xstyle={styles.block}>
             {item.badge && <Text type="supporting" color="secondary">{item.badge}</Text>}
-            {item.value && <Text type="display-3" weight="semibold">{item.value}</Text>}
+            {item.value && <Text type="display-3" weight="semibold" hasTabularNumbers>{item.value}</Text>}
             <Text type="body" weight="semibold">{item.title}</Text>
             {item.description && <Text type="supporting" color="secondary" textWrap="pretty">{item.description}</Text>}
           </VStack>
@@ -204,7 +212,7 @@ function Features({ items, catalog }: { items: PublicPortalSectionItem[]; catalo
             </SegmentedControl>
           )}
           <StackItem size="fill" />
-          <Text type="supporting" color="secondary">
+          <Text type="supporting" color="secondary" hasTabularNumbers>
             {t("{count} packages").replace("{count}", String(visible.length))}
           </Text>
         </HStack>
@@ -231,7 +239,7 @@ function Features({ items, catalog }: { items: PublicPortalSectionItem[]; catalo
                   <Badge variant="neutral" label={item.badge} />
                 ) : null}
                 {item.value && (
-                  <Text type="supporting" weight="semibold">{catalog ? "v" : ""}{item.value}</Text>
+                  <Text type="supporting" weight="semibold" hasTabularNumbers>{catalog ? "v" : ""}{item.value}</Text>
                 )}
               </HStack>
               {item.href ? (
@@ -292,9 +300,17 @@ export function PublicSectionBlock({ section, pageSlug, preview = false }: {
     const isAnatomyHero = media?.track === "anatomy";
     return (
       <VStack gap={8} hAlign="center" paddingBlock={small ? 3 : 6} xstyle={styles.block}>
-        <VStack gap={5} hAlign="center">
-          <VStack gap={3} hAlign="center">
-            {eyebrow && <Badge variant="neutral" label={eyebrow} />}
+        <VStack gap={5} hAlign="center" xstyle={styles.block}>
+          <VStack gap={3} hAlign="center" xstyle={styles.block}>
+            {eyebrow && (small ? (
+              <HStack vAlign="center" hAlign="center" xstyle={styles.eyebrowPill}>
+                <Text type="supporting" weight="medium" color="secondary" justify="center" textWrap="balance">
+                  {eyebrow}
+                </Text>
+              </HStack>
+            ) : (
+              <Badge variant="neutral" label={eyebrow} />
+            ))}
             <Heading
               level={1}
               type={small ? "display-3" : "display-1"}
@@ -413,7 +429,7 @@ export function PublicSectionBlock({ section, pageSlug, preview = false }: {
     );
   }
 
-  if (section.sourceRef === "case-studies") {
+  if (kind === "testimonial" || section.sourceRef === "case-studies") {
     return (
       <VStack gap={6} paddingBlock={3} xstyle={styles.block}>
         {heading}
@@ -517,7 +533,7 @@ export function PublicSectionBlock({ section, pageSlug, preview = false }: {
   }
 
   return (
-    <VStack gap={6} paddingBlock={3} xstyle={kind === "markdown" ? styles.sectionLead : styles.block}>
+    <VStack gap={6} paddingBlock={3} xstyle={styles.block}>
       {heading}
       <PublicMedia media={media} />
       {kind === "live_sandbox" ? (
@@ -534,7 +550,7 @@ export function PublicSectionBlock({ section, pageSlug, preview = false }: {
               ))}
             </VStack>
           ) : (
-            items.length > 0 && <Features items={items} catalog={kind === "catalog" || section.sourceRef === "packages"} />
+            items.length > 0 && <Features items={items} catalog={section.sourceRef === "packages"} />
           )}
           {actions}
         </>

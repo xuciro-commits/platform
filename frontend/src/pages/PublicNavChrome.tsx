@@ -53,6 +53,13 @@ const styles = stylex.create({
   subnavScroll: {
     overflowX: "auto",
     width: "100%",
+    maxWidth: "100%",
+    minWidth: 0,
+    contain: "inline-size",
+    scrollbarWidth: "none",
+  },
+  subnavTrack: {
+    flexShrink: 0,
   },
   chapterBadge: {
     paddingBlock: 3,
@@ -60,12 +67,14 @@ const styles = stylex.create({
     borderRadius: radiusVars["--radius-full"],
     backgroundColor: colorVars["--color-background-muted"],
     whiteSpace: "nowrap",
+    flexShrink: 0,
   },
   siblingPill: {
     paddingBlock: 4,
     paddingInline: 11,
     borderRadius: radiusVars["--radius-full"],
     whiteSpace: "nowrap",
+    flexShrink: 0,
     ":hover": {
       backgroundColor: colorVars["--color-overlay-hover"],
     },
@@ -90,7 +99,7 @@ const styles = stylex.create({
   },
 });
 
-export type NavChromeProps = {
+type NavChromeProps = {
   brandParts: { superheading?: string; heading: string };
   nodes: ParsedNavNode[];
   groups: ParsedNavGroup[];
@@ -278,7 +287,7 @@ export function PublicChapterSubnav({
           {group.label}
         </Text>
       </HStack>
-      <HStack gap={1} vAlign="center">
+      <HStack gap={1} vAlign="center" xstyle={styles.subnavTrack}>
         {entries.map((entry) => {
           const active = isNavActive(currentPath, entry.href);
           return (
@@ -453,11 +462,11 @@ export function PublicSiteFooter({
                   variant="success"
                   label={t("Epoch {epoch} · Same-origin live projection").replace("{epoch}", String(telemetry.schemaEpoch))}
                 />
-                <Text type="supporting" color="secondary">
+                <Text type="supporting" color="secondary" hasTabularNumbers>
                   {t("Epoch {epoch} · Same-origin live projection").replace("{epoch}", String(telemetry.schemaEpoch))}
                 </Text>
               </HStack>
-              <Text type="supporting" color="secondary">
+              <Text type="supporting" color="secondary" hasTabularNumbers>
                 {t("{types} published types · {pages} pages · {articles} public docs")
                   .replace("{types}", String(telemetry.publishedTypes))
                   .replace("{pages}", String(telemetry.publishedPages))

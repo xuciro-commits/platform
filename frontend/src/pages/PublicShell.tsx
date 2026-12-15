@@ -42,10 +42,14 @@ const styles = stylex.create({
   barInner: (w: number) => ({
     maxWidth: w,
     width: "100%",
+    minWidth: 0,
     marginInline: "auto",
   }),
   cover: { backgroundColor: "var(--color-cover)" },
   headerBar: {
+    width: "100%",
+    minWidth: 0,
+    overflowX: "clip",
     borderBottomWidth: borderVars["--border-width"],
     borderBottomStyle: "solid",
     borderBottomColor: colorVars["--color-border"],

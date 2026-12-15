@@ -110,7 +110,7 @@ export function PublicLiveSandbox({ section }: { section: PublicPortalSectionVie
               variant="success"
               label={t("{count} accepted outcomes").replace("{count}", String(rows.length + receipts.length))}
             />
-            <Text type="supporting" color="secondary">
+            <Text type="supporting" color="secondary" hasTabularNumbers>
               {t("{count} accepted outcomes").replace("{count}", String(rows.length + receipts.length))}
             </Text>
           </HStack>
@@ -187,7 +187,7 @@ export function PublicLiveSandbox({ section }: { section: PublicPortalSectionVie
                               }}
                             />
                             <StackItem size="fill" />
-                            <Text type="supporting">{t("Revision")} {1 + row.moved}</Text>
+                            <Text type="supporting" hasTabularNumbers>{t("Revision")} {1 + row.moved}</Text>
                           </HStack>
                           {row.description && (
                             <Text type="supporting" color="secondary" maxLines={2}>{row.description}</Text>
@@ -227,7 +227,7 @@ export function PublicLiveSandbox({ section }: { section: PublicPortalSectionVie
                     />
                     <StackItem size="fill" />
                     <HStack gap={1.5} vAlign="center"><StatusDot variant={stageDot(row.stage, stages.length)} label={stages[row.stage]} /><Text type="supporting">{stages[row.stage]}</Text></HStack>
-                    <Text type="supporting">{t("Revision")} {1 + row.moved}</Text>
+                    <Text type="supporting" hasTabularNumbers>{t("Revision")} {1 + row.moved}</Text>
                     {row.stage < stages.length - 1 && (
                       <Button
                         label={"→ " + stages[row.stage + 1]}
@@ -295,7 +295,7 @@ export function PublicLiveSandbox({ section }: { section: PublicPortalSectionVie
                 <Text type="supporting" weight="semibold">{entry.recordTitle}</Text>
                 <Text type="supporting">{`${entry.fromStage} → ${entry.toStage}`}</Text>
                 <StackItem size="fill" />
-                <Text type="supporting" color="secondary">{`chg-${100 + entry.seq} · v${entry.revision}`}</Text>
+                <Text type="supporting" color="secondary" hasTabularNumbers>{`chg-${100 + entry.seq} · v${entry.revision}`}</Text>
               </HStack>
             ))
           )}

@@ -22,12 +22,14 @@ test.describe.serial("declarative public portal and same-origin knowledge base",
     await page.goto("/site/xirang");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(page.getByRole("navigation", { name: /Chapter navigation|章节同级导览/ })).toBeVisible();
+    await page.getByRole("tab", { name: /Single-Lane Commit|单车道事务裁决/ }).click();
 
     await page.goto("/site/solutions");
-    await page.getByRole("textbox", { name: /Search packages|搜索产品包/ }).fill("crm");
-    await page.getByRole("link", { name: /CRM|客户关系/ }).first().click();
-    await expect(page).toHaveURL(/\/site\/package-crm$/);
-    await expect(page.getByRole("heading", { level: 1 })).toContainText(/CRM|客户关系/);
+    await expect(page.getByText(/25 (packages|个产品包)/)).toBeVisible();
+    await page.getByRole("textbox", { name: /Search packages|搜索产品包/ }).fill("corporate");
+    await page.getByRole("link", { name: /Corporate entities|企业主体与合规/ }).first().click();
+    await expect(page).toHaveURL(/\/site\/package-corporate$/);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(/Corporate entities|企业主体与合规/);
     await page.goto("/site/architecture");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
