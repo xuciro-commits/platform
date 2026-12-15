@@ -1,0 +1,20 @@
+息壤（Xirang）版权声明 / Copyright Notice
+
+Copyright © 2026 许强 (Xu Qiang).
+版权所有。除适用许可明示授权外，保留其他权利。
+All rights reserved except as expressly granted by the applicable license.
+
+权属 / Ownership
+息壤及其官方自研产品包中由许强依法享有著作权的自有成果，现由许强个人持有。形而科技（Xinger）为筹备中的品牌与企业计划，尚非上述自有成果的著作权人。公司成立本身不构成权利转移；将来如进行转让、出资或授权，以有效书面文件及适用法律为准。
+
+Xu Qiang personally holds the copyrights in Xirang and its official first-party packages to the extent that those rights lawfully belong to him. Xinger is a brand and planned business, not the current copyright holder of these works. Incorporation alone does not transfer rights. Any future assignment, contribution in kind or license is subject to valid written documentation and applicable law.
+
+许可边界 / Licensing
+后续明确采用本仓库 LICENSE 的自有版本，按息壤免费使用许可证 1.0 授权。已依法授予的 Apache-2.0 及其他历史许可继续有效；原 Apache-2.0 文本见 LICENSES/Apache-2.0.txt。第三方代码、依赖、数据、素材及贡献保留各自权属与许可，本声明不改变其权利，不将其归为许强所有。
+
+New first-party versions expressly covered by LICENSE use the Xirang Free Use License 1.0. Existing Apache-2.0 and other historical grants remain effective; see LICENSES/Apache-2.0.txt. Third-party code, dependencies, data, materials and contributions retain their respective ownership and licenses.
+
+AI 辅助研发 / AI-assisted development
+本项目采用人类主导的设计、选择、审查与迭代，以及 AI 辅助实现。版权主张仅及于依法受保护、由许强享有相应权利的成果，不主张纯 AI 生成内容当然受著作权保护，也不主张第三方成果为自有。Git 历史、设计与决策记录、版本及发行记录是研发过程的证据线索；本声明不是软件著作权登记证书或司法确权结论。
+
+The project uses human-led design, selection, review and iteration with AI-assisted implementation. Copyright claims are limited to legally protectable works in which Xu Qiang holds the relevant rights, and do not presume that purely AI-generated content is copyrightable or that third-party work is owned by him. Development records, design decisions, version history and release records are evidence of the development process. This notice is not a registration certificate or a judicial determination of ownership.

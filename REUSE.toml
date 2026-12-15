@@ -1,0 +1,7 @@
+version = 1
+
+[[annotations]]
+path = ["capabilities/server/**/*.go", "capabilities/voice/**/*.go", "contract/proto/**/*.proto", "frontend/src/**/*.ts", "frontend/src/**/*.tsx", "frontend/e2e/**/*.ts", "frontend/e2e/**/*.tsx", "frontend/vite.config.ts"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 许强 (Xu Qiang)"
+SPDX-License-Identifier = "LicenseRef-Xirang-Free-Use-1.0"

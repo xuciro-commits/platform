@@ -1,23 +1,24 @@
 # Xirang · 息壤
 
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+[![License: Xirang Free Use 1.0](https://img.shields.io/badge/License-Xirang%20Free%20Use%201.0-blue.svg)](LICENSE)
 
-息壤（Xirang）是一个全源码开放的企业业务应用平台：声明业务对象，就得到能用的应用；行业知识做成能安装、能升级的产品包。
+**版权 / Copyright © 2026 许强 (Xu Qiang).** [权属声明 / Copyright notice](COPYRIGHT)。 源码许可范围的机器可读声明见 [REUSE.toml](REUSE.toml)。
+
+息壤（Xirang）是一个免费使用的企业业务应用平台：声明业务对象，就得到能用的应用；行业知识做成能安装、能升级的产品包。
 
 - 内核的模型向 Palantir Foundry 看齐：业务对象，动作是唯一的写入，处处受治理，每次改变都可追溯。
 - 应用框架的体验要胜出 Frappe：声明一个类型，就得到现代的列表、看板、记录页、录入、权限与接口，不写前端代码。
 - 行业应用不进平台代码：制造、酒店、供热这些行业的概念，只在产品包里用对象与动作表达，经市场安装与升级。
 
-## 开源与许可 / Open source & license
+## 免费使用与许可 / Free use & license
 
-息壤的全部自有源码统一采用 [Apache License 2.0](LICENSE)（SPDX: `Apache-2.0`）。开放范围包括内核、后端宿主、前端、业务模型与运行时、SDK、协议、CLI、开发工具、部署脚本，以及[官方自研产品包](https://github.com/xuciro-commits/platform-packages)。
+息壤后续自有版本及官方自研产品包采用[息壤免费使用许可证 1.0](LICENSE)（LicenseRef-Xirang-Free-Use-1.0），不再以开源软件发布。个人与企业可免费自用、自托管、配置及集成，不限规模、用户数与业务量；独立应用与产品包可自行授权，实施商可独立收费提供服务。
 
-- 个人与企业均可免费使用、商用、自托管、修改、集成、再分发与销售衍生产品，无企业规模、用户数或业务量限制。
-- 不区分功能受限的社区版与付费企业版，不以付费许可证解锁自有核心功能；不要求公开合法的闭源衍生作品。
-- 使用与分发须遵守 Apache-2.0，包括适用的版权、许可、修改声明、NOTICE 及专利条款。第三方代码、素材和数据保留各自的许可及归属；Apache-2.0 不额外授予息壤品牌或商标使用权。
-- 官方云服务、实施、技术支持、运维和其他增值服务可以独立收费，但不限制依法使用开源软件的权利。
+未经书面授权，不得再分发、换皮销售、以自己的平台名义投标交付、捆绑分发或对外经营息壤托管平台。用户依法享有的数据与独立作品权利不受影响。官方云服务、实施和技术支持可另行收费。
 
-All Xirang-owned source code is licensed under Apache-2.0, including the core, backend, frontend, runtime, SDKs, protocols, developer tools, deployment scripts and official first-party packages. Individuals and organizations may use it commercially, self-host, modify, redistribute and sell derivative products without size or usage limits, subject to the license. No source-disclosure requirement or paid feature unlock is imposed by Xirang. Third-party materials retain their own terms; trademarks are not licensed beyond the Apache-2.0 terms. Optional hosting and services may be paid.
+历史 Apache-2.0 版本的既有授权不受影响；第三方材料、贡献及依赖继续遵循其原有许可证。原 Apache-2.0 文本保留于 [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)。
+
+Future first-party Xirang versions and official first-party packages are covered by the Xirang Free Use License 1.0, a proprietary free-use license. Lawful internal use and self-hosting are free without scale limits. Independent extensions and paid implementation services are permitted. Redistribution, white-label resale, unauthorized platform delivery and third-party hosted platform services require written authorization. Prior Apache-2.0 grants and third-party licenses remain effective.
 
 **开放土壤，允许万物生长。 / Open the soil. Let everything grow.**
 

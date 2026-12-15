@@ -89,13 +89,21 @@ jobs:
           set -euo pipefail
           mkdir -p dist capabilities/server/cmd/platform-server/webdist
           cp -R frontend/dist/. capabilities/server/cmd/platform-server/webdist/
+          revision=$(git rev-parse HEAD)
+          version=${RELEASE_TAG:-development}
+          cmp LICENSE LICENSES/LicenseRef-Xirang-Free-Use-1.0.txt
           cd capabilities/server
+          ldflags="-s -w -X platformserver/cmd/internal/releaseinfo.Revision=$revision -X platformserver/cmd/internal/releaseinfo.Version=$version"
           for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
             os=${target%/*}; arch=${target#*/}; ext=""; [ "$os" = windows ] && ext=".exe"
-            GOOS=$os GOARCH=$arch go build -trimpath -tags embedweb -ldflags="-s -w" -o "../../dist/platform-$os-$arch$ext" ./cmd/platform-server
-            GOOS=$os GOARCH=$arch go build -trimpath -ldflags="-s -w" -o "../../dist/pkg-$os-$arch$ext" ./cmd/pkg
+            GOOS=$os GOARCH=$arch go build -trimpath -tags embedweb -ldflags="$ldflags" -o "../../dist/platform-$os-$arch$ext" ./cmd/platform-server
+            GOOS=$os GOARCH=$arch go build -trimpath -ldflags="$ldflags" -o "../../dist/pkg-$os-$arch$ext" ./cmd/pkg
           done
-          cd ../../dist
+          cd ../..
+          cp LICENSE COPYRIGHT dist/
+          cp LICENSES/Apache-2.0.txt dist/Apache-2.0.txt
+          cp REUSE.toml dist/
+          cd dist
           if command -v sha256sum >/dev/null; then sha256sum * > SHA256SUMS; else shasum -a 256 * > SHA256SUMS; fi
           cat SHA256SUMS
 

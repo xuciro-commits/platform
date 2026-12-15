@@ -236,7 +236,7 @@
 正式包从不可变 Release 下载并核对 SHA-256；未发布候选及验收包从仓库根 `package-fixtures.lock.json` 固定的外部包库提交现场构建。正式宿主不默认加载验收包；Release 制品按 SHA-256、锁定源码按提交缓存在 `.build/package-cache`，现场构建的制品每次重建、进程结束即清理；嵌套验收共用同一次输入，发布制品不可原地重建。
 
 外部转换工具（官方包库 `scripts/frappe-read.mjs`）只读来源结构定义生成草稿（不执行代码，行为以动作与函数重建；精确业务小数转 `decimal`，测量浮点转 `float`）：
-- 仅转换 GPLv3 来源（ERPNext、HRMS）并保留原许可与来源清单置于独立包仓，不转换 AGPLv3 来源；只借业务概念的洁净室重设计以 Apache-2.0 发布，平台源码零复制且交付转换包前须经负责人法律确认。
+- 仅转换 GPLv3 来源（ERPNext、HRMS）并保留原许可与来源清单置于独立包仓，不转换 AGPLv3 来源；只借业务概念的洁净室重设计的自有官方包按息壤免费使用许可证发布，平台源码零复制且交付转换包前须经负责人法律确认。
 
 - 本企业法人主体与品牌门户按层解耦：主数据包 `corporate`（`surface: master-data`）管理法定注册名、统一社会信用代码、经营范围变更、开票账户（`confidential`/`restricted` 标记）、证照与商标软著台账。
 - 公开门户包 `portal` 管理多品牌资产与官网并向下引用 `corporate`，只声明对象、动作与译文（零 HTML/CSS/脚本），避开保留动词（`activate`/`withdraw`/`submitreview`），公开激活须非作者审阅，被引用资产拒归档。

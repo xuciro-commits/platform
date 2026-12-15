@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 许强 (Xu Qiang)
+// SPDX-License-Identifier: LicenseRef-Xirang-Free-Use-1.0
+
 package main
 
 import (
@@ -5,6 +8,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"platformserver/cmd/internal/releaseinfo"
 	"platformserver/services/security"
 	controlowner "platformserver/services/security/control"
 	"strings"
@@ -22,6 +26,7 @@ import (
 )
 
 func main() {
+	version := flag.Bool("version", false, "show version, revision and copyright information")
 	deployment := platformserver.Flags("127.0.0.1:8495")
 	tenant := flag.String("tenant", "workspace", "default tenant when -tenants is not configured")
 	admin := flag.String("admin", "", "explicit administrator subject for the default tenant")
@@ -31,6 +36,10 @@ func main() {
 	connectorCert := flag.String("test-connector-cert", os.Getenv("PLATFORM_TRUNK_CONNECTOR_CERT"), "certificate of the connector trunk stub")
 	backup := registerBackupFlags()
 	flag.Parse()
+	if *version {
+		releaseinfo.Write(os.Stdout)
+		return
+	}
 	if strings.HasPrefix(deployment.Files, "file:") {
 		addr, _, err := net.SplitHostPort(deployment.Addr)
 		if err != nil || net.ParseIP(addr) == nil || !net.ParseIP(addr).IsLoopback() || !*allowLoopback || deployment.Database == "" || deployment.Issuer != "" || deployment.Profile != "delivery" {

@@ -1,201 +1,96 @@
-                                 Apache License
-                           Version 2.0, January 2004
-                        http://www.apache.org/licenses/
+息壤免费使用许可证 1.0
+Xirang Free Use License 1.0 (LicenseRef-Xirang-Free-Use-1.0)
 
-   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+Copyright © 2026 许强 (Xu Qiang). 版权所有，除适用许可明确授予的权利外，保留其他权利。
 
-   1. Definitions.
+本许可证适用于明确附有本许可证、由息壤（Xirang）权利人拥有或有权授权的版本及其自有组成部分。本许可证不是开源许可证。下文“许可方”指许强（Xu Qiang），仅限其依法享有著作权或有权授权的部分；“软件”指适用本许可证的软件、官方自研产品包及其受保护的组成部分和修改版本。第三方材料不因本许可证而改变授权。
 
-      "License" shall mean the terms and conditions for use, reproduction,
-      and distribution as defined by Sections 1 through 9 of this document.
+1. 免费使用授权
 
-      "Licensor" shall mean the copyright owner or entity authorized by
-      the copyright owner that is granting the License.
+在遵守本许可证的前提下，许可方授予任何个人或组织全球性、非独占、免许可费的权利，用于安装、运行、备份及为自身合法业务配置、集成和修改其合法取得的软件版本。没有用户数、组织规模、设备数、业务量或使用期限限制。该授权不承诺持续提供新版本、源码、云服务或技术支持。
 
-      "Legal Entity" shall mean the union of the acting entity and all
-      other entities that control, are controlled by, or are under common
-      control with that entity. For the purposes of this definition,
-      "control" means (i) the power, direct or indirect, to cause the
-      direction or management of such entity, whether by contract or
-      otherwise, or (ii) ownership of fifty percent (50%) or more of the
-      outstanding shares, or (iii) beneficial ownership of such entity.
+企业可在自己的生产经营中免费使用软件，包括使用它处理客户、供应商、员工及其他业务参与者的业务，并为自身经营提供面向公众的门户、交易或客户服务。正常经营所得不构成软件转售。个人、教育、科研及非营利机构同样适用。
 
-      "You" (or "Your") shall mean an individual or Legal Entity
-      exercising permissions granted by this License.
+2. 独立开发与实施服务
 
-      "Source" form shall mean the preferred form for making modifications,
-      including but not limited to software source code, documentation
-      source, and configuration files.
+用户可以通过公开接口、声明式模型及扩展契约开发自己的独立应用、产品包、连接器和集成，并自主决定其授权及收费方式。用户拥有其自主开发成果及业务数据的权利；本条不授予复制、分发软件受保护内容的额外权利。
 
-      "Object" form shall mean any form resulting from mechanical
-      transformation or translation of a Source form, including but
-      not limited to compiled object code, generated documentation,
-      and conversions to other media types.
+服务商可以为合法用户提供部署、培训、实施、配置、集成、运维等服务并收费。经用户授权，服务商可在用户控制的环境内代表用户安装及操作其合法取得的软件，不得因此取得对软件本身的再许可或分发权。许可方不会仅因用户选择独立服务商而收取软件许可费。
 
-      "Work" shall mean the work of authorship, whether in Source or
-      Object form, made available under the License, as indicated by a
-      copyright notice that is included in or attached to the work
-      (an example is provided in the Appendix below).
+3. 保留商业分发与平台经营权
 
-      "Derivative Works" shall mean any work, whether in Source or Object
-      form, that is based on (or derived from) the Work and for which the
-      editorial revisions, annotations, elaborations, or other modifications
-      represent, as a whole, an original work of authorship. For the purposes
-      of this License, Derivative Works shall not include works that remain
-      separable from, or merely link (or bind by name) to the interfaces of,
-      the Work and Derivative Works thereof.
+除第1、2条明示授权或法律另有规定外，未经许可方事先书面授权，任何个人或组织不得：
 
-      "Contribution" shall mean any work of authorship, including
-      the original version of the Work and any modifications or additions
-      to that Work or Derivative Works thereof, that is intentionally
-      submitted to Licensor for inclusion in the Work by the copyright owner
-      or by an individual or Legal Entity authorized to submit on behalf of
-      the copyright owner. For the purposes of this definition, "submitted"
-      means any form of electronic, verbal, or written communication sent
-      to the Licensor or its representatives, including but not limited to
-      communication on electronic mailing lists, source code control systems,
-      and issue tracking systems that are managed by, or on behalf of, the
-      Licensor for the purpose of discussing and improving the Work, but
-      excluding communication that is conspicuously marked or otherwise
-      designated in writing by the copyright owner as "Not a Contribution."
+(a) 向第三方分发、转让、再许可、出租、销售、捆绑交付软件或含有其受保护内容的修改版本，无论源码还是目标代码，无论有偿、低价或免费。不得以实施费、硬件费、集成费、订阅费、投标报价或其他名目掩盖未获授权的软件交付。
 
-      "Contributor" shall mean Licensor and any individual or Legal Entity
-      on behalf of whom a Contribution has been received by Licensor and
-      subsequently incorporated within the Work.
+(b) 将软件或含有其受保护内容的修改版本作为自己的通用业务平台、可替代息壤的平台产品、白标产品或面向第三方的托管平台服务对外提供、推广、投标或经营。不得借更换名称、标识、配色、界面、包装或部署方式规避本条。不得将软件许可冒充为自己拥有的专有技术或虚构权属、官方合作、认证或授权身份。
 
-   2. Grant of Copyright License. Subject to the terms and conditions of
-      this License, each Contributor hereby grants to You a perpetual,
-      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-      copyright license to reproduce, prepare Derivative Works of,
-      publicly display, publicly perform, sublicense, and distribute the
-      Work and such Derivative Works in Source or Object form.
+(c) 通过关联企业、代理商、承包商、渠道商、受托人或其他中间主体安排、协助实施上述未经授权的行为。本条依据实际提供的软件及行为判断，不以交易名称、收费方式、关联关系或国籍作为判断依据。
 
-   3. Grant of Patent License. Subject to the terms and conditions of
-      this License, each Contributor hereby grants to You a perpetual,
-      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-      (except as stated in this section) patent license to make, have made,
-      use, offer to sell, sell, import, and otherwise transfer the Work,
-      where such license applies only to those patent claims licensable
-      by such Contributor that are necessarily infringed by their
-      Contribution(s) alone or by combination of their Contribution(s)
-      with the Work to which such Contribution(s) was submitted. If You
-      institute patent litigation against any entity (including a
-      cross-claim or counterclaim in a lawsuit) alleging that the Work
-      or a Contribution incorporated within the Work constitutes direct
-      or contributory patent infringement, then any patent licenses
-      granted to You under this License for that Work shall terminate
-      as of the date such litigation is filed.
+(d) 删除或伪造适用的版权、许可及第三方归属声明；非法取得、泄露或传播未公开的源代码；规避为保护未授权源码或分发设置的合法技术措施。
 
-   4. Redistribution. You may reproduce and distribute copies of the
-      Work or Derivative Works thereof in any medium, with or without
-      modifications, and in Source or Object form, provided that You
-      meet the following conditions:
+本条不禁止独立研发的竞争性软件，不禁止遵守第2条的独立扩展与服务，也不禁止第1条允许的自身业务经营。企业内部界面定制及合法数据迁移不构成换皮销售。客户直接从许可方或其授权渠道取得软件并自行控制部署时，实施服务商的正常服务收费不构成软件再分发。
 
-      (a) You must give any other recipients of the Work or
-          Derivative Works a copy of this License; and
+4. 所有权与品牌
 
-      (b) You must cause any modified files to carry prominent notices
-          stating that You changed the files; and
+自有部分的著作权及未明示授予的权利在许强依法享有权利的范围内由其保留；第三方权利仍由相应权利人保留。本许可证不转让知识产权，不授予商标、品牌或官方认证权。用户可如实说明使用或兼容息壤，不得误导公众。用户自身数据及独立作品不因使用软件而归许可方所有。
 
-      (c) You must retain, in the Source form of any Derivative Works
-          that You distribute, all copyright, patent, trademark, and
-          attribution notices from the Source form of the Work,
-          excluding those notices that do not pertain to any part of
-          the Derivative Works; and
+5. 历史版本及第三方权利
 
-      (d) If the Work includes a "NOTICE" text file as part of its
-          distribution, then any Derivative Works that You distribute must
-          include a readable copy of the attribution notices contained
-          within such NOTICE file, excluding those notices that do not
-          pertain to any part of the Derivative Works, in at least one
-          of the following places: within a NOTICE text file distributed
-          as part of the Derivative Works; within the Source form or
-          documentation, if provided along with the Derivative Works; or,
-          within a display generated by the Derivative Works, if and
-          wherever such third-party notices normally appear. The contents
-          of the NOTICE file are for informational purposes only and
-          do not modify the License. You may add Your own attribution
-          notices within Derivative Works that You distribute, alongside
-          or as an addendum to the NOTICE text from the Work, provided
-          that such additional attribution notices cannot be construed
-          as modifying the License.
+已在 Apache-2.0 或其他许可证下合法授予的权利，继续依原许可证及其条件有效；本许可证不追溯撤销、缩减或替代这些权利。历史版本及依原许可合法取得和分发的作品不因本许可证而受新增限制。第三方依赖、素材、数据及贡献保留其适用许可证和声明；许可方只就其有权授权的部分施加本许可证条件。本条优先于任何相冲突的解释。
 
-      You may add Your own copyright statement to Your modifications and
-      may provide additional or different license terms and conditions
-      for use, reproduction, or distribution of Your modifications, or
-      for any such Derivative Works as a whole, provided Your use,
-      reproduction, and distribution of the Work otherwise complies with
-      the conditions stated in this License.
+6. 生效、违约及救济
 
-   5. Submission of Contributions. Unless You explicitly state otherwise,
-      any Contribution intentionally submitted for inclusion in the Work
-      by You to the Licensor shall be under the terms and conditions of
-      this License, without any additional terms or conditions.
-      Notwithstanding the above, nothing herein shall supersede or modify
-      the terms of any separate license agreement you may have executed
-      with Licensor regarding such Contributions.
+获得本许可证下授权并行使该授权的用户应遵守其条件。依法无需许可即可实施的行为不受本许可证限制。对合法使用者的免费授权在其遵守条件时持续有效，不因未来版本更改许可而追溯变更。实质违约者收到书面通知后应停止未获授权的行为并在合理期限内纠正；未纠正的，许可方可终止其在本许可证下的授权，依法请求停止侵害、赔偿损失及其他可用救济。故意侵权或需要紧急救济时，许可方可依法直接采取措施。终止不影响用户依法持有的数据及独立作品，也不影响第5条保留的权利。
 
-   6. Trademarks. This License does not grant permission to use the trade
-      names, trademarks, service marks, or product names of the Licensor,
-      except as required for reasonable and customary use in describing the
-      origin of the Work and reproducing the content of the NOTICE file.
+7. 责任与适用法律
 
-   7. Disclaimer of Warranty. Unless required by applicable law or
-      agreed to in writing, Licensor provides the Work (and each
-      Contributor provides its Contributions) on an "AS IS" BASIS,
-      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
-      implied, including, without limitation, any warranties or conditions
-      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
-      PARTICULAR PURPOSE. You are solely responsible for determining the
-      appropriateness of using or redistributing the Work and assume any
-      risks associated with Your exercise of permissions under this License.
+在法律允许范围内，软件按现状提供，不作未明确约定的担保；免费使用不包含服务等级承诺。许可方不排除或限制依法不得排除或限制的责任。争议依法由有管辖权的法院或双方另行约定的争议解决机构处理；在法律允许选择适用法律的范围内，适用中华人民共和国大陆地区法律。条款部分无效不影响其余条款。中英文存在不一致时，在适用法律允许的范围内以中文为准。
 
-   8. Limitation of Liability. In no event and under no legal theory,
-      whether in tort (including negligence), contract, or otherwise,
-      unless required by applicable law (such as deliberate and grossly
-      negligent acts) or agreed to in writing, shall any Contributor be
-      liable to You for damages, including any direct, indirect, special,
-      incidental, or consequential damages of any character arising as a
-      result of this License or out of the use or inability to use the
-      Work (including but not limited to damages for loss of goodwill,
-      work stoppage, computer failure or malfunction, or any and all
-      other commercial damages or losses), even if such Contributor
-      has been advised of the possibility of such damages.
 
-   9. Accepting Warranty or Additional Liability. While redistributing
-      the Work or Derivative Works thereof, You may choose to offer,
-      and charge a fee for, acceptance of support, warranty, indemnity,
-      or other liability obligations and/or rights consistent with this
-      License. However, in accepting such obligations, You may act only
-      on Your own behalf and on Your sole responsibility, not on behalf
-      of any other Contributor, and only if You agree to indemnify,
-      defend, and hold each Contributor harmless for any liability
-      incurred by, or claims asserted against, such Contributor by reason
-      of your accepting any such warranty or additional liability.
+Xirang Free Use License 1.0
+English translation
 
-   END OF TERMS AND CONDITIONS
+This license applies only to versions and first-party components expressly identified as covered by it and owned by, or within the licensing authority of, the relevant Xirang rights holders. This is not an open-source license. “Licensor” means Xu Qiang (许强), solely to the extent of the rights he holds or is authorized to license. “Software” means the covered software, official first-party packages, protected components and their modified versions. Third-party materials retain their own terms.
 
-   APPENDIX: How to apply the Apache License to your work.
+1. Free use grant
 
-      To apply the Apache License to your work, attach the following
-      boilerplate notice, with the fields enclosed by brackets "[]"
-      replaced with your own identifying information. (Don't include
-      the brackets!)  The text should be enclosed in the appropriate
-      comment syntax for the file format. We also recommend that a
-      file or class name and description of purpose be included on the
-      same "printed page" as the copyright notice for easier
-      identification within third-party archives.
+Subject to this license, any individual or organization receives a worldwide, nonexclusive, royalty-free right to install, run, back up, configure, integrate and modify a lawfully acquired version for its own lawful operations, with no user, organization-size, device, transaction-volume or time limit. No right to future versions, source access, cloud services or support is promised.
 
-   Copyright [yyyy] [name of copyright owner]
+An organization may use the Software for its own business, including transactions involving customers, suppliers, employees and other participants, and its own public-facing portals, commerce or customer services. Revenue from ordinary business operations is not resale of the Software. Individuals, educational, research and nonprofit organizations receive the same grant.
 
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
+2. Independent development and services
 
-       http://www.apache.org/licenses/LICENSE-2.0
+Users may independently create applications, packages, connectors and integrations through published interfaces, declarative models and extension contracts, and choose their own licensing and pricing. They retain rights in their independent work and business data. This does not grant additional rights to copy or distribute protected Software content.
 
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
+Providers may charge for deployment, training, implementation, configuration, integration and maintenance. A user's authorized provider may install and operate the user's lawfully acquired Software in an environment controlled by that user, without gaining sublicensing or distribution rights in the Software itself. Choosing an independent service provider does not in itself incur a Software license fee.
+
+3. Reserved distribution and platform commercialization rights
+
+Except as expressly granted by sections 1 and 2 or otherwise permitted by law, no person or organization may, without the Licensor's prior written authorization:
+
+(a) Distribute, transfer, sublicense, rent, sell, bundle or deliver the Software or modified versions containing its protected content to third parties, in source or object form, whether paid, discounted or free. Implementation charges, hardware charges, integration charges, subscriptions, tender prices or other labels may not conceal unauthorized delivery.
+
+(b) Offer, market, bid with or operate the Software or modified versions containing its protected content as one's own general business platform, substitute for Xirang, white-label product or third-party hosted platform service. Changes of name, mark, colors, interface, packaging or deployment do not circumvent this section. Misrepresenting ownership, proprietary technology, official partnership, certification or authorization is prohibited.
+
+(c) Arrange or assist such unauthorized activities through affiliates, agents, contractors, resellers, nominees or other intermediaries. Actual software and conduct, not transaction labels, payment arrangements, affiliation or nationality, determine applicability.
+
+(d) Remove or falsify applicable copyright, license or third-party attribution notices; unlawfully obtain, disclose or distribute nonpublic source code; or circumvent lawful technical measures protecting unauthorized source access or distribution.
+
+This section does not prohibit independently developed competing software, independent extensions and services permitted by section 2, or the user's own operations permitted by section 1. Internal interface customization and lawful data migration are not white-label resale. Ordinary service fees for a deployment controlled by the customer, where the customer obtains the Software directly from the Licensor or an authorized channel, do not constitute Software redistribution.
+
+4. Ownership and branding
+
+Copyright and all rights not expressly granted remain with Xu Qiang to the extent of his rights, and with the respective third-party rights holders. No intellectual property ownership, trademark, brand or official certification rights are transferred. Users may truthfully describe use of or compatibility with Xirang without misleading the public. Users' own data and independent work remain their own.
+
+5. Historical versions and third-party rights
+
+Rights previously granted under Apache-2.0 or other licenses remain effective under their original terms; this license does not retroactively revoke, narrow or replace them. Historical versions and works lawfully obtained or distributed under their original licenses are not subject to the new restrictions merely by reason of this license. Third-party dependencies, materials, data and contributions retain applicable licenses and notices. The Licensor imposes these terms only to the extent of its licensing authority. This section prevails over any conflicting interpretation.
+
+6. Effect, breach and remedies
+
+Users exercising the rights granted under this license must comply with its conditions. Conduct permitted by law without authorization is not restricted. The free grant for a lawfully acquired version continues while its terms are observed and is not retroactively changed by future licensing decisions. A material breach must cease and be cured within a reasonable period after written notice; if uncured, the Licensor may terminate the rights granted under this license and seek lawful injunctive relief, damages and other remedies. For intentional infringement or urgent relief, the Licensor may take lawful action directly. Termination does not affect users' lawful data or independent work, or rights preserved by section 5.
+
+7. Liability and governing law
+
+To the extent permitted by law, the Software is provided as is, without warranties not expressly agreed. Free use does not include a service-level commitment. Nothing excludes or limits liability that cannot lawfully be excluded or limited. Disputes are resolved by courts with lawful jurisdiction or a separately agreed dispute resolution body. Where a choice of law is permitted, the law of mainland China governs. Invalidity of one provision does not invalidate the remainder. Where permitted by applicable law, the Chinese text controls in case of inconsistency.

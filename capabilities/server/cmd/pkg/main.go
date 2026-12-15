@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 许强 (Xu Qiang)
+// SPDX-License-Identifier: LicenseRef-Xirang-Free-Use-1.0
+
 package main
 
 import (
@@ -8,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"platformserver/cmd/internal/releaseinfo"
 	"strings"
 
 	"platformserver/kernel/protocol"
@@ -16,6 +20,7 @@ import (
 )
 
 const usage = `usage:
+  pkg version                             show version, revision and copyright information
   pkg lock  [-packages dir] [package-dir ...]   refresh package.lock.json from the sources
   pkg check [-packages dir] [-install=false] [package-dir ...]   validate, check the lock, compare with the released snapshot,
       then (unless -install=false) install them together into an in-memory tenant and run each package's try.yaml
@@ -35,6 +40,10 @@ func main() {
 }
 
 func run(args []string, out io.Writer) error {
+	if len(args) == 1 && (args[0] == "version" || args[0] == "--version" || args[0] == "-version") {
+		releaseinfo.Write(out)
+		return nil
+	}
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
