@@ -75,6 +75,7 @@ jobs:
           fi
           (cd capabilities/server && govulncheck ./...)
           (cd capabilities/voice && govulncheck ./...)
+          (cd capabilities/field && govulncheck ./...)
 
       - run: pnpm --dir frontend install --frozen-lockfile
       - run: make check-frontend

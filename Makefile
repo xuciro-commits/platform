@@ -22,7 +22,7 @@ export GOTOOLCHAIN ?= auto
 PLATFORM_WAL_ARCHIVE_MODE ?= off
 infra local docker local-update: export PLATFORM_WAL_ARCHIVE_MODE := $(PLATFORM_WAL_ARCHIVE_MODE)
 
-.PHONY: _check _check-contract _check-frontend _test-pg _verify help hooks bootstrap setup local docker infra infra-down build-compute dev dev-light host lite build bundle contract local-update packages fast check check-frontend audit-capabilities verify verify-sql load-sql frontend-host frontend-dev trunk trunk-special trunk-changed test test-fast test-runner test-pg test-security-pg test-voice
+.PHONY: _check _check-contract _check-frontend _test-pg _verify help hooks bootstrap setup local docker infra infra-down build-compute dev dev-light host lite build bundle contract local-update packages fast check check-frontend audit-capabilities verify verify-sql load-sql frontend-host frontend-dev trunk trunk-special trunk-changed test test-fast test-runner test-pg test-security-pg test-voice test-field
 
 help:
 	@bash -c '\
@@ -42,6 +42,7 @@ help:
 	printf "  %s%-18s%s %s\n" "$$C" "check-frontend" "$$R" "新前端静态门禁、类型检查与生产构建"; \
 	printf "  %s%-18s%s %s\n" "$$C" "audit-capabilities" "$$R" "常态化体检：零耦合、minPlatformVersion、协议闭环、原语覆盖率与孤儿代码"; \
 	printf "  %s%-18s%s %s  %s%s%s\n" "$$C" "test-fast" "$$R" "秒级核心不变量验收（Small <=1s + 内核子包）" "$$D" "RUN=K13 可缩窄" "$$R"; \
+	printf "  %s%-18s%s %s\n" "$$C" "test-field" "$$R" "经纬现场采样与证据演练（离线）"; \
 	printf "  %s%-18s%s %s  %s%s%s\n" "$$C" "test" "$$R" "服务端测试（6 分片并行，含非宿主包）" "$$D" "RUN=K13 只跑指定编号" "$$R"; \
 	printf "  %s%-18s%s %s  %s%s%s\n" "$$C" "trunk" "$$R" "PostgreSQL 浏览器主干验收（常驻池、隔离数据库）" "$$D" "SPEC=crm 或 LAYER=runtime，HEADED=1 可看过程" "$$R"; \
 	printf "  %s%-18s%s %s  %s%s%s\n" "$$C" "trunk-changed" "$$R" "只跑已明确映射的主干用例文件" "$$D" "BASE=origin/main 连同已提交的改动" "$$R"; \
@@ -151,6 +152,8 @@ check:
 _check:
 	@printf '\n\033[1m息壤 · 后端与仓库全检\033[0m\n'
 	@$(STEP) "[1/8]" "Go 编译、vet 与代码格式" 'cd capabilities/server && $(TIMED) "Server Go 编译" $(GO) build ./... && $(if $(filter 1,$(CHECK_CROSS)),$(TIMED) "Windows 交叉编译" env CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build ./cmd/platform-server ./cmd/pkg && ,)$(TIMED) "Server go vet" $(GO) vet ./... && test -z "$$(gofmt -l .)" && cd ../voice && $(TIMED) "Voice Go 编译" $(GO) build ./... && $(TIMED) "Voice go vet" $(GO) vet ./... && test -z "$$(gofmt -l .)"'
+	@cd capabilities/field && $(GO) vet ./... && test -z "$$(gofmt -l .)"
+	@$(MAKE) --no-print-directory test-field
 	@$(STEP) "[2/8]" "模块边界与代码形状棘轮" 'node scripts/check-boundaries.mjs'
 	@$(STEP) "[3/8]" "远程包输入及验收包校验" 'node scripts/package-fixtures.mjs --check'
 	@$(STEP) "[4/8]" "宿主契约零漂移校验" '$(MAKE) -s _check-contract'
@@ -209,6 +212,9 @@ test-fast:
 
 test:
 	@GO="$(GO)" $(TIMED) test $(PACKAGE_INPUTS_FOR_RUN) node scripts/check-invariants.mjs '$(RUN)'
+
+test-field:
+	@$(TIMED) test-field bash -c 'cd capabilities/field && $(GO) test -timeout=30s -count=1 ./...'
 
 test-voice:
 	@$(TIMED) test-voice bash -c 'cd capabilities/voice && $(GO) test -race -count=1 ./...'

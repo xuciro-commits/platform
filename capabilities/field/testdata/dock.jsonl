@@ -1,0 +1,6 @@
+{"operation":{"id":"D-027/P-06","slot":{"station":"dock-2","purpose":"net"},"fromUs":1800000000000000,"untilUs":1800000010000000,"need":{"contract":"measure.mass/1","unit":"g","min":"0","max":"60000","maxStep":"10","holdUs":300000,"maxGapUs":120000}},"binding":{"id":7,"slot":{"station":"dock-2","purpose":"net"},"source":"A/out","generation":"boot-04","fromUs":1799999000000000,"contract":"measure.mass/1","unit":"g","min":"0","max":"100000","step":"5"}}
+{"binding":7,"sequence":101,"atUs":1800000000000000,"value":"49995","quality":1}
+{"binding":7,"sequence":102,"atUs":1800000000100000,"value":"50000","quality":1}
+{"binding":7,"sequence":103,"atUs":1800000000200000,"value":"50000","quality":1}
+{"binding":7,"sequence":104,"atUs":1800000000300000,"value":"50000","quality":1}
+{"binding":7,"sequence":105,"atUs":1800000000400000,"value":"50000","quality":1}

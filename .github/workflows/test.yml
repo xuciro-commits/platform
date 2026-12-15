@@ -68,6 +68,7 @@ jobs:
           fi
           (cd capabilities/server && govulncheck ./...)
           (cd capabilities/voice && govulncheck ./...)
+          (cd capabilities/field && govulncheck ./...)
 
   frontend:
     if: ${{ github.event_name == 'pull_request' || github.ref != 'refs/heads/main' }}
