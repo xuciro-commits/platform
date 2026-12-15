@@ -122,7 +122,10 @@ func parseValue(decoder *json.Decoder) (any, error) {
 		if err != nil && !errors.Is(err, strconv.ErrRange) {
 			return nil, err
 		}
-		return number, nil
+		if err == nil && !math.IsNaN(number) && !math.IsInf(number, 0) && jsNumber(number) == string(t) {
+			return number, nil
+		}
+		return t, nil
 	default:
 		return t, nil
 	}
@@ -145,6 +148,8 @@ func write(out *strings.Builder, value any, indent string) {
 		out.WriteString(jsNumber(v))
 	case int:
 		out.WriteString(jsNumber(float64(v)))
+	case json.Number:
+		out.WriteString(string(v))
 	case string:
 		quote(out, v)
 	case []any:

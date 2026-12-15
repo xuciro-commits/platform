@@ -1,7 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"math"
+	"platformserver/platform"
 	"slices"
 	"strconv"
 	"strings"
@@ -37,7 +40,7 @@ type exprNode struct {
 	kind string
 	name string
 	text string
-	num  float64
+	num  any
 	list []*exprNode
 	args []*exprNode
 }
@@ -283,6 +286,12 @@ func (p *exprParser) primary() (*exprNode, error) {
 		return &exprNode{kind: "string", text: t.text}, nil
 	case t.kind == "number":
 		p.at++
+		if d, dErr := platform.ParseDecimal(t.text); dErr == nil {
+			if n, fErr := strconv.ParseFloat(d.String(), 64); fErr == nil && !math.IsNaN(n) && !math.IsInf(n, 0) && jsNumber(n) == d.String() {
+				return &exprNode{kind: "number", text: t.text, num: n}, nil
+			}
+			return &exprNode{kind: "number", text: t.text, num: json.Number(d.String())}, nil
+		}
 		n, err := strconv.ParseFloat(t.text, 64)
 		return &exprNode{kind: "number", text: t.text, num: n}, err
 	case t.kind == "ident":
@@ -365,6 +374,9 @@ func isLiteral(n *exprNode) bool {
 }
 
 func numberKind(n *exprNode, want string) string {
+	if want == "float" {
+		return "float"
+	}
 	if want == "decimal" || strings.Contains(n.text, ".") {
 		return "decimal"
 	}
@@ -648,7 +660,7 @@ func (s exprScope) call(n *exprNode, want string) (*object, string, error) {
 				return nil, "", err
 			}
 			argKinds = append(argKinds, k)
-			if k == "quantity" || k == "money" || (kind != "money" && kind != "quantity" && k == "decimal") || (kind == "integer" && k != "integer") {
+			if k == "quantity" || k == "money" || k == "float" || (kind != "money" && kind != "quantity" && kind != "float" && k == "decimal") || (kind == "integer" && k != "integer") {
 				kind = k
 			}
 			args = append(args, value)

@@ -213,6 +213,8 @@ func Comparable(v any) any {
 		v = rv.Interface()
 	}
 	switch x := v.(type) {
+	case platform.Decimal:
+		return x
 	case platform.Money:
 		return float64(x.Amount)
 	case platform.Quantity:
@@ -299,6 +301,11 @@ func CompareValues(a, b any) int {
 		return 1
 	}
 	switch x := a.(type) {
+	case platform.Decimal:
+		switch y := b.(type) {
+		case platform.Decimal:
+			return x.Cmp(y)
+		}
 	case float64:
 		y, _ := b.(float64)
 		switch {

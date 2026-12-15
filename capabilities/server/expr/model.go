@@ -117,7 +117,7 @@ func Present(kind string, v any) Value { return Value{Kind: kind, Status: "value
 func Missing(kind string) Value        { return Value{Kind: kind, Status: "missing"} }
 func fail(code, at, msg string) *Issue { return &Issue{code, at, msg} }
 func numeric(kind string) bool {
-	return kind == "integer" || kind == "decimal" || kind == "number" || kind == "money" || kind == "quantity"
+	return kind == "integer" || kind == "decimal" || kind == "float" || kind == "number" || kind == "money" || kind == "quantity"
 }
 func canonicalKind(k string) string {
 	if k == "number" {

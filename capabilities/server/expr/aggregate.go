@@ -1,6 +1,7 @@
 package expr
 
 import (
+	"math"
 	"math/big"
 	"slices"
 )
@@ -9,6 +10,7 @@ type NumericAggregate struct {
 	op, kind, currency string
 	count              int64
 	total              *big.Rat
+	floatTotal         float64
 	mixed              bool
 	mixedDimension     bool
 	qtyAnchor          *quantityVal
@@ -35,6 +37,33 @@ func (a *NumericAggregate) Add(value Value) error {
 	}
 	if !numeric(value.Kind) {
 		return fail("type", "aggregate", "numeric aggregate operand required")
+	}
+	if a.kind == "float" || value.Kind == "float" {
+		if a.kind != "float" || value.Kind != "float" {
+			return fail("type", "aggregate", "float aggregate requires float operands")
+		}
+		f := float64(x.(approxFloat))
+		if a.count == 0 {
+			a.floatTotal = f
+		} else {
+			switch a.op {
+			case "sum", "avg":
+				a.floatTotal += f
+			case "min":
+				if f < a.floatTotal {
+					a.floatTotal = f
+				}
+			case "max":
+				if f > a.floatTotal {
+					a.floatTotal = f
+				}
+			}
+		}
+		if math.IsNaN(a.floatTotal) || math.IsInf(a.floatTotal, 0) {
+			return fail("number", "aggregate", "finite IEEE-754 float required")
+		}
+		a.count++
+		return nil
 	}
 	if a.kind == "quantity" || value.Kind == "quantity" {
 		if a.kind != "quantity" || value.Kind != "quantity" {
@@ -108,6 +137,19 @@ func (a *NumericAggregate) Result() (Value, error) {
 	}
 	if a.mixed {
 		return Null(a.kind), nil
+	}
+	if a.kind == "float" {
+		if a.count == 0 {
+			if a.op != "sum" {
+				return Value{}, fail("empty", "aggregate", "numeric aggregate has no operands")
+			}
+			return floatResultValue(0, "aggregate")
+		}
+		val := a.floatTotal
+		if a.op == "avg" {
+			val /= float64(a.count)
+		}
+		return floatResultValue(val, "aggregate")
 	}
 	if a.count == 0 {
 		if a.op != "sum" {

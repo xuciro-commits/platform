@@ -262,7 +262,7 @@ type FieldInfo struct {
 	Format                 []FormatRule      `json:"format,omitempty"`
 	Name                   string            `json:"name"`
 	Title                  string            `json:"title"`
-	Type                   string            `json:"type" enum:"text,longtext,integer,decimal,money,quantity,date,datetime,boolean,choice,reference,references,member,tags,lines,json,attachment"`
+	Type                   string            `json:"type" enum:"text,longtext,integer,decimal,float,money,quantity,date,datetime,boolean,choice,reference,references,member,tags,lines,json,attachment"`
 	Dimension              string            `json:"dimension,omitempty"`
 	UnitRef                string            `json:"unitRef,omitempty"`
 	Required               bool              `json:"required,omitempty"`

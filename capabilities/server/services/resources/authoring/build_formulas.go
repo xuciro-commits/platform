@@ -286,7 +286,7 @@ func applyDefault(c platform.Caller, f ontology.Field, record any, now time.Time
 		switch f.Type {
 		case "boolean":
 			value = f.Default == "true"
-		case "integer", "decimal":
+		case "integer", "decimal", "float":
 			value = json.Number(f.Default)
 		default:
 			value = f.Default

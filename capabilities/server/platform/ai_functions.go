@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
 	"platformserver/kernel/values"
 	"slices"
@@ -123,7 +124,7 @@ func (f AIFunction) Check() error {
 	seen = map[string]bool{}
 	for _, field := range f.Output {
 		if !functionFieldName.MatchString(field.Name) || seen[field.Name] || field.Description == "" || len(field.Description) > 1024 ||
-			field.Type != "string" && field.Type != "boolean" && field.Type != "integer" && field.Type != "decimal" ||
+			field.Type != "string" && field.Type != "boolean" && field.Type != "integer" && field.Type != "decimal" && field.Type != "float" ||
 			field.Ref != "" || field.From != "" || field.Key != "" || field.Label != "" ||
 			len(field.Choices) > 0 && field.Type != "string" {
 			return fmt.Errorf("function %s needs unique scalar output fields", f.Name)
@@ -209,9 +210,14 @@ func (f AIFunction) ValidateOutput(raw []byte) error {
 				return fmt.Errorf("function output has an invalid integer")
 			}
 		case "decimal":
-			var n float64
-			if json.Unmarshal(value, &n) != nil || f.Proposal != nil && field.Name == f.Proposal.ConfidenceField && (n < 0 || n > 1) {
+			var n Decimal
+			if json.Unmarshal(value, &n) != nil || f.Proposal != nil && field.Name == f.Proposal.ConfidenceField && (n.Sign() < 0 || n.Cmp(DecimalFromInt64(1)) > 0) {
 				return fmt.Errorf("function output has an invalid decimal")
+			}
+		case "float":
+			var n float64
+			if json.Unmarshal(value, &n) != nil || math.IsNaN(n) || math.IsInf(n, 0) || f.Proposal != nil && field.Name == f.Proposal.ConfidenceField && (n < 0 || n > 1) {
+				return fmt.Errorf("function output has an invalid float")
 			}
 		}
 	}

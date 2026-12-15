@@ -77,7 +77,7 @@ func CheckInputDeclarations(fields []InputDeclaration) error {
 			if c.DateTime && f.Type != "date" {
 				return fmt.Errorf("%s does not take a date or local date-time", f.Name)
 			}
-			numeric := f.Type == "integer" || f.Type == "number" || f.Type == "quantity"
+			numeric := f.Type == "integer" || f.Type == "decimal" || f.Type == "float" || f.Type == "number" || f.Type == "quantity"
 			if (c.Min != nil || c.Max != nil) && !numeric {
 				return fmt.Errorf("%s has nonnumeric bounds", f.Name)
 			}
@@ -128,7 +128,7 @@ func CheckInputDeclarations(fields []InputDeclaration) error {
 			for _, name := range []string{c.Before, c.After} {
 				if name != "" {
 					other, ok := byName[name]
-					if !ok || name == f.Name || other.Type != f.Type || !slices.Contains([]string{"date", "datetime", "integer", "number"}, f.Type) {
+					if !ok || name == f.Name || other.Type != f.Type || !slices.Contains([]string{"date", "datetime", "integer", "decimal", "float", "number"}, f.Type) {
 						return fmt.Errorf("%s has invalid comparison %q", f.Name, name)
 					}
 				}

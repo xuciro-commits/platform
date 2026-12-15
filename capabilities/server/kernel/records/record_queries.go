@@ -311,7 +311,7 @@ func (et *Type) Measure(name string) (measure, bool) {
 	}
 	op, field, _ := strings.Cut(name, ":")
 	f, ok := et.info.Field(field)
-	if !ok || f.Provenance == "live" || !slices.Contains([]string{"sum", "avg", "min", "max"}, op) || !slices.Contains([]string{"integer", "decimal", "number", "money", "quantity"}, f.Type) {
+	if !ok || f.Provenance == "live" || !slices.Contains([]string{"sum", "avg", "min", "max"}, op) || !slices.Contains([]string{"integer", "decimal", "float", "number", "money", "quantity"}, f.Type) {
 		return measure{}, false
 	}
 	col := Column{Name: name, Title: fmt.Sprintf("%s (%s)", f.Title, op), Kind: "measure", Type: "quantitative", Field: field, Money: f.Type == "money"}
@@ -319,7 +319,7 @@ func (et *Type) Measure(name string) (measure, bool) {
 	if f.Type == "money" {
 		kind = "integer"
 	}
-	if op == "avg" && f.Type != "quantity" {
+	if op == "avg" && f.Type != "quantity" && f.Type != "float" {
 		kind = "decimal"
 	}
 	return measure{column: col, op: op, field: f, kind: kind}, true
@@ -556,6 +556,9 @@ func histogramNumber(v reflect.Value) (*big.Rat, bool) {
 		}
 		v = v.Elem()
 	}
+	if v.IsValid() && v.Type() == decimalType {
+		return v.Interface().(platform.Decimal).Rat(), true
+	}
 	var text string
 	switch v.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
@@ -601,7 +604,7 @@ func (s *Store) Histogram(et *Type, q AggregateQuery, rows []reflect.Value) (Agg
 	invalid := &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
 	h := q.Histogram
 	field, ok := et.info.Field(h.Field)
-	if !ok || !slices.Contains([]string{"integer", "decimal"}, field.Type) || h.Bins < 1 || h.Bins > HistogramMaxBins || len(q.Groups) > 0 || len(q.Measures) > 0 && !slices.Equal(q.Measures, []string{"count"}) || q.MaxRows > 0 && q.MaxRows < h.Bins {
+	if !ok || !slices.Contains([]string{"integer", "decimal", "float"}, field.Type) || h.Bins < 1 || h.Bins > HistogramMaxBins || len(q.Groups) > 0 || len(q.Measures) > 0 && !slices.Equal(q.Measures, []string{"count"}) || q.MaxRows > 0 && q.MaxRows < h.Bins {
 		return Aggregate{}, invalid
 	}
 	result := &HistogramResult{Field: h.Field, RequestedBins: h.Bins, Buckets: []HistogramBucket{}}
@@ -748,7 +751,7 @@ func (s *Store) AggregateWindow(et *Type, q AggregateQuery, rows []reflect.Value
 	when, hasTime := et.info.Field(w.TimeField)
 	field, hasField := et.info.Field(w.Field)
 	threshold, valid := windowThreshold(w.Threshold)
-	if !hasTime || when.Type != "datetime" || !hasField || !slices.Contains([]string{"integer", "decimal"}, field.Type) || w.Rows < 1 || w.Rows > AggregateWindowMaxRows || !valid || len(q.Groups) > 0 || len(q.Measures) > 0 || q.Histogram != nil || q.MaxRows != 0 {
+	if !hasTime || when.Type != "datetime" || !hasField || !slices.Contains([]string{"integer", "decimal", "float"}, field.Type) || w.Rows < 1 || w.Rows > AggregateWindowMaxRows || !valid || len(q.Groups) > 0 || len(q.Measures) > 0 || q.Histogram != nil || q.MaxRows != 0 {
 		return invalid("Window statistics need readable event time and numeric fields, a bounded row count and decimal threshold; other aggregate modes cannot be mixed.")
 	}
 	type timedRow struct {

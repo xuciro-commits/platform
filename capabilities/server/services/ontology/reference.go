@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"strconv"
@@ -550,17 +551,30 @@ func ClearSeed(c platform.Caller, pkgID, runKey string, seeds []json.RawMessage,
 }
 
 func referenceValueFits(kind string, raw json.RawMessage) bool {
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.UseNumber()
 	var value any
-	if json.Unmarshal(raw, &value) != nil {
+	if dec.Decode(&value) != nil || dec.More() {
 		return false
 	}
 	if value == nil {
 		return true
 	}
+	num, isNum := "", false
+	switch x := value.(type) {
+	case json.Number:
+		num, isNum = string(x), true
+	}
 	switch kind {
-	case "integer", "decimal":
-		_, ok := value.(float64)
-		return ok
+	case "integer":
+		_, err := strconv.ParseInt(num, 10, 64)
+		return isNum && err == nil
+	case "decimal":
+		_, err := platform.ParseDecimal(num)
+		return isNum && err == nil
+	case "float":
+		f, err := strconv.ParseFloat(num, 64)
+		return isNum && err == nil && !math.IsNaN(f) && !math.IsInf(f, 0)
 	case "boolean":
 		_, ok := value.(bool)
 		return ok

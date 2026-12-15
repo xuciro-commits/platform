@@ -54,8 +54,8 @@ func actionParameterCompatible(f platform.FieldInfo, p platform.Field) bool {
 			return f.Type == "reference" && f.Ref == p.Ref
 		}
 		return slices.Contains([]string{"text", "longtext", "choice"}, f.Type)
-	case "number":
-		return f.Type == "decimal" || f.Type == "integer"
+	case "number", "float":
+		return f.Type == "decimal" || f.Type == "float" || f.Type == "integer"
 	case "integer":
 		return f.Type == "integer"
 	case "boolean", "date", "datetime":

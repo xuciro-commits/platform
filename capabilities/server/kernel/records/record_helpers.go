@@ -168,7 +168,7 @@ func CheckRecordSets(info platform.RecordTypeInfo, lookup func(string) (platform
 			}
 		}
 		for _, order := range set.Order {
-			if !slices.Contains([]string{"text", "choice", "integer", "decimal", "number", "date", "datetime", "boolean", "reference"}, order.Expr.Kind) {
+			if !slices.Contains([]string{"text", "choice", "integer", "decimal", "float", "number", "date", "datetime", "boolean", "reference"}, order.Expr.Kind) {
 				return fmt.Errorf("set order needs a scalar expression")
 			}
 			if err := check(order.Expr); err != nil {

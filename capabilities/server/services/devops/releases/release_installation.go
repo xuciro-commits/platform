@@ -81,7 +81,7 @@ func OptionalStoredAdditions(old, next platform.RecordTypeInfo, known ...map[str
 			continue
 		}
 		reference := field.Type == "reference" && field.Ref != "" && len(known) > 0 && known[0][field.Ref]
-		primitive := field.Ref == "" && slices.Contains([]string{"text", "longtext", "integer", "decimal", "boolean", "date", "datetime"}, field.Type)
+		primitive := field.Ref == "" && slices.Contains([]string{"text", "longtext", "integer", "decimal", "float", "boolean", "date", "datetime"}, field.Type)
 		if field.Required || field.Property != nil || field.ValueType != nil || len(field.Choices) != 0 || !(reference || primitive) {
 			return nil
 		}

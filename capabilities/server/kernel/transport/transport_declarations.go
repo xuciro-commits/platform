@@ -118,6 +118,8 @@ func (s *schemas) of(t reflect.Type) map[string]any {
 		return map[string]any{}
 	case t == reflect.TypeFor[time.Time]():
 		return map[string]any{"type": "string", "format": "date-time"}
+	case t == reflect.TypeFor[platform.Decimal]():
+		return map[string]any{"type": "number"}
 	case t.Kind() == reflect.Pointer:
 		if t.Implements(messageType) {
 			return s.message(t.Elem())
@@ -256,7 +258,7 @@ func entitySchema(e platform.RecordTypeInfo) map[string]any {
 		switch f.Type {
 		case "integer":
 			p["type"] = "integer"
-		case "decimal":
+		case "decimal", "float":
 			p["type"] = "number"
 		case "boolean":
 			p["type"] = "boolean"
@@ -309,7 +311,7 @@ func payloadSchema(a platform.Action) map[string]any {
 		switch f.Type {
 		case "integer":
 			p["type"] = "integer"
-		case "number":
+		case "number", "decimal", "float":
 			p["type"] = "number"
 		case "boolean":
 			p["type"] = "boolean"

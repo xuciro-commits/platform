@@ -58,7 +58,13 @@ func CompileObjectShape(o Object, app, builderRole string) platform.RecordType {
 		Tag: reflect.StructTag(fmt.Sprintf(`entity:"%s"`, o.Type()))}}
 	markings := derivedFieldMarkings(o.Fields)
 	for _, f := range o.Fields {
-		tag := fmt.Sprintf(`json:"%s,omitempty" title:"%s"`, f.Name, f.Title)
+		isMeasure := o.Ledger && slices.ContainsFunc(o.Balances, func(b Balance) bool { return slices.Contains(b.Measures, f.Name) })
+		isPointer := (!f.Required || f.FormulaExpr != nil || f.Live != nil || isMeasure) && (f.Type == "integer" || f.Type == "decimal" || f.Type == "float" || f.Type == "boolean" || f.Type == "datetime" || f.Type == "money" || f.Type == "quantity")
+		jsonOpt := "omitempty"
+		if f.Type == "decimal" && !isPointer {
+			jsonOpt = "omitzero"
+		}
+		tag := fmt.Sprintf(`json:"%s,%s" title:"%s"`, f.Name, jsonOpt, f.Title)
 		if required, ok := markings[f.Name]; ok {
 			tag += fmt.Sprintf(` markings:%q`, platform.Raw(required))
 		}
@@ -95,7 +101,7 @@ func CompileObjectShape(o Object, app, builderRole string) platform.RecordType {
 			tag += fmt.Sprintf(` default:%q`, f.Default)
 		}
 		switch f.Type {
-		case "longtext", "date", "datetime", "member":
+		case "longtext", "date", "datetime", "member", "float":
 			tag += fmt.Sprintf(` type:"%s"`, f.Type)
 		case "choice":
 			tag += fmt.Sprintf(` choices:"%s"`, strings.Join(ValueChoices(f.Choices), ","))
@@ -158,8 +164,7 @@ func CompileObjectShape(o Object, app, builderRole string) platform.RecordType {
 			tag += fmt.Sprintf(` write:"%s"`, strings.Join(append([]string{builderRole}, f.Write...), ","))
 		}
 		fieldType := goType(f.Type)
-		isMeasure := o.Ledger && slices.ContainsFunc(o.Balances, func(b Balance) bool { return slices.Contains(b.Measures, f.Name) })
-		if (!f.Required || f.FormulaExpr != nil || f.Live != nil || isMeasure) && (f.Type == "integer" || f.Type == "decimal" || f.Type == "boolean" || f.Type == "datetime" || f.Type == "money" || f.Type == "quantity") {
+		if isPointer {
 			fieldType = reflect.PointerTo(fieldType)
 		}
 		fields = append(fields, reflect.StructField{Name: GoName(f.Name), Type: fieldType, Tag: reflect.StructTag(tag)})
@@ -254,8 +259,10 @@ func derivedFieldMarkings(fields []Field) map[string]platform.MarkingSet {
 func goType(kind string) reflect.Type {
 	switch kind {
 	case "integer":
-		return reflect.TypeFor[int]()
+		return reflect.TypeFor[int64]()
 	case "decimal":
+		return reflect.TypeFor[platform.Decimal]()
+	case "float":
 		return reflect.TypeFor[float64]()
 	case "attachment":
 		return reflect.TypeFor[*platform.Attachment]()

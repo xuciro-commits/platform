@@ -1,10 +1,12 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"os"
+	"platformserver/platform"
 	"strconv"
 	"strings"
 
@@ -22,6 +24,12 @@ func toYAML(value any) *yaml.Node {
 			return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.FormatInt(int64(v), 10)}
 		}
 		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!float", Value: strconv.FormatFloat(v, 'g', -1, 64)}
+	case json.Number:
+		tag := "!!int"
+		if strings.ContainsAny(string(v), ".eE") {
+			tag = "!!float"
+		}
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: string(v)}
 	case string:
 		node := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v}
 		if strings.Contains(v, "\n") {
@@ -98,6 +106,13 @@ func fromYAML(node *yaml.Node) (any, error) {
 			err := node.Decode(&b)
 			return b, err
 		case "!!int", "!!float":
+			raw := strings.ReplaceAll(strings.TrimSpace(node.Value), "_", "")
+			if d, dErr := platform.ParseDecimal(raw); dErr == nil {
+				if f, fErr := strconv.ParseFloat(d.String(), 64); fErr == nil && !math.IsNaN(f) && !math.IsInf(f, 0) && jsNumber(f) == d.String() {
+					return f, nil
+				}
+				return json.Number(d.String()), nil
+			}
 			var f float64
 			if err := node.Decode(&f); err != nil {
 				return nil, fmt.Errorf("line %d: %w", node.Line, err)

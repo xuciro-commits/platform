@@ -294,6 +294,9 @@ K86ObservationStreamAuthorizedAndOutOfLane|车道外只读鉴权实时观测流�
 Stage13EmptyHostFourAdversarialGroupsEndToEnd|阶段13空宿主四组对抗全链路HTTP验收：并发抢位互斥、爽约预留与区域偏离、跨界阻断与断流人工核验、换绑双时态回放与取消绝不诈尸
 K24PackageMinPlatformVersionGate|产品包最低平台版本契约预检、格式校验、超前版本拦截与多语言提示
 PostgresMemberAddScales1kTo10k|PostgreSQL千人与万人成员规模下增量目录投影将新增成员耗时与分配放大控制在1.5倍以内
+DecimalExactAdditionAndTaxChain|精确十进制类型覆盖0.1+0.2=0.3、多步税率折扣连乘、38位高精度JSON无损往返与零值规范化
+DecimalTotalOrderAndPropertyAlgebra|精确十进制零分配全序比较与有理数一致且满足加法乘法交换律结合律分配律
+DecimalAndFloatSplitWithLargeIntegersAndCanonicalJSON|精确十进制与float近似浮点类型分流、超2^53大整数无损落盘、JSON规范化与账本拒绝浮点度量
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };

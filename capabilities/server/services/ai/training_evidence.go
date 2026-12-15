@@ -87,7 +87,7 @@ func (w TrainingWorld) Evidence(event platform.Event) runtimeprotocol.AITraining
 			allowed := map[string]bool{}
 			info, _ := w.Entity(draft.Type)
 			for _, field := range action.Payload {
-				if field.Type != "string" && field.Type != "text" && field.Type != "integer" && field.Type != "decimal" && field.Type != "boolean" && field.Type != "number" {
+				if field.Type != "string" && field.Type != "text" && field.Type != "integer" && field.Type != "decimal" && field.Type != "float" && field.Type != "boolean" && field.Type != "number" {
 					continue
 				}
 				usable := true

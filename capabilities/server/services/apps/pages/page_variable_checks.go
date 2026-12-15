@@ -288,7 +288,7 @@ func checkAggregateScalar(v platform.PageVariable, info platform.RecordTypeInfo)
 		ok = platform.PageNodeID.MatchString(field)
 	}
 	f, found := info.Field(field)
-	if !ok || !found || (f.Type != "integer" && f.Type != "decimal") {
+	if !ok || !found || (f.Type != "integer" && f.Type != "decimal" && f.Type != "float") {
 		return fmt.Errorf("aggregate scalar needs an original visible numeric field")
 	}
 	return nil

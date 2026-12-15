@@ -2706,7 +2706,7 @@ export type FieldInfo = {
   format?: FormatRule[];
   name: string;
   title: string;
-  type: "text" | "longtext" | "integer" | "decimal" | "money" | "quantity" | "date" | "datetime" | "boolean" | "choice" | "reference" | "references" | "member" | "tags" | "lines" | "json" | "attachment";
+  type: "text" | "longtext" | "integer" | "decimal" | "float" | "money" | "quantity" | "date" | "datetime" | "boolean" | "choice" | "reference" | "references" | "member" | "tags" | "lines" | "json" | "attachment";
   dimension?: string;
   unitRef?: string;
   required?: boolean;
@@ -4570,7 +4570,7 @@ export type OntologyField = {
   title: string;
   group?: string;
   aside?: boolean;
-  type: "text" | "longtext" | "integer" | "decimal" | "money" | "quantity" | "date" | "datetime" | "boolean" | "choice" | "reference" | "member" | "attachment";
+  type: "text" | "longtext" | "integer" | "decimal" | "float" | "money" | "quantity" | "date" | "datetime" | "boolean" | "choice" | "reference" | "member" | "attachment";
   dimension?: string;
   unitRef?: string;
   choices?: string;
@@ -7414,7 +7414,7 @@ export type ValueType = {
   name: string;
   title: string;
   description: string;
-  base: "text" | "longtext" | "integer" | "decimal" | "date" | "datetime";
+  base: "text" | "longtext" | "integer" | "decimal" | "float" | "date" | "datetime";
   constraints?: InputConstraints;
   pattern?: string;
   choices?: string[];

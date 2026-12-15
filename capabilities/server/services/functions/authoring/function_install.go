@@ -64,7 +64,7 @@ func (i FunctionInstall) Validate(f platform.AIFunction) error {
 	}
 	for _, name := range f.Fields {
 		field, ok := info.Field(name)
-		if !ok || field.AIInput != nil && !*field.AIInput || !slices.Contains([]string{"text", "longtext", "choice", "integer", "decimal", "boolean"}, field.Type) || slices.Contains(i.Narrowable(f.Object), name) {
+		if !ok || field.AIInput != nil && !*field.AIInput || !slices.Contains([]string{"text", "longtext", "choice", "integer", "decimal", "float", "boolean"}, field.Type) || slices.Contains(i.Narrowable(f.Object), name) {
 			return fmt.Errorf("function %s needs direct scalar source fields", f.Name)
 		}
 	}

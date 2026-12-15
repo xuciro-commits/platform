@@ -162,7 +162,7 @@ func (c CodeDeclarations) Check(checkPage func(platform.Page) error) error {
 			}
 			for _, name := range function.Fields {
 				field, ok := infos[function.Object].Field(name)
-				if !ok || !slices.Contains([]string{"text", "longtext", "choice", "integer", "decimal", "boolean"}, field.Type) || slices.Contains(c.NarrowedFields[function.Object], name) {
+				if !ok || !slices.Contains([]string{"text", "longtext", "choice", "integer", "decimal", "float", "boolean"}, field.Type) || slices.Contains(c.NarrowedFields[function.Object], name) {
 					return fmt.Errorf("asset %s needs direct scalar source fields", ref)
 				}
 			}

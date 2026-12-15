@@ -33,6 +33,7 @@ type reference interface{ refType() reflect.Type }
 
 var (
 	timeType     = reflect.TypeFor[time.Time]()
+	decimalType  = reflect.TypeFor[platform.Decimal]()
 	moneyType    = reflect.TypeFor[Money]()
 	quantityType = reflect.TypeFor[Quantity]()
 	refIface     = reflect.TypeFor[reference]()
@@ -307,6 +308,8 @@ func describeFields(e Entity, t reflect.Type, from int, typeOf func(reflect.Type
 			f.Type = "datetime"
 		case ft == reflect.TypeFor[Attachment]():
 			f.Type = "attachment"
+		case ft == decimalType:
+			f.Type = "decimal"
 		case ft == moneyType:
 			f.Type = "money"
 		case ft == quantityType:
@@ -330,7 +333,11 @@ func describeFields(e Entity, t reflect.Type, from int, typeOf func(reflect.Type
 		case ft.Kind() >= reflect.Int && ft.Kind() <= reflect.Uint64:
 			f.Type = "integer"
 		case ft.Kind() == reflect.Float64:
-			f.Type = "decimal"
+			if refined == "float" {
+				f.Type = "float"
+			} else {
+				f.Type = "decimal"
+			}
 		case ft.Kind() == reflect.Slice && ft.Elem().Kind() == reflect.String:
 			f.Type = "tags"
 		case ft.Kind() == reflect.Slice && ft.Elem().Kind() == reflect.Struct && from > 0:

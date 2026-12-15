@@ -18,10 +18,6 @@
 
 目标：根除 `decimal` 编译为 `float64` 及 `Comparable()` / `sql_projection` 借道浮点数的精度隐患，确立五类数值语义（`integer` / `decimal` / `float` / `money` / `quantity`）。
 
-- [ ] **1.1 精确十进制基础值类型与 `float` 类型分流**
-  - 位置：`capabilities/server/kernel/values/`、`capabilities/server/platform/value_type.go`、`capabilities/server/services/ontology/compile.go`、`transaction_definition.go`、`protocol.go`。
-  - 改动：引入确定性精确十进制表示（`Decimal`），将字段类型 `"decimal"` 从 `float64` 切换为精确十进制；新增显式 `"float"` 字段类型承载近似测量与科学计算（`float64`）；核对 JSON 规范化（`AppendCanonicalJSON`）与传输契约（`kernel/transport`、`make contract`）。
-  - 验收：单元与属性测试覆盖高位数十进制、$0.1+0.2=0.3$、税率连乘及 `> 2^{53}$ 大整数零精度损失。
 - [ ] **1.2 `Expr`、`Comparable`、窗口下推与 `sql_projection` 去浮点化**
   - 位置：`expr/{value,row}.go`、`kernel/records/`（`record_collections`、`record_domain`、`record_pushdown`、`sql_projection`）、`postgres_window_pushdown.go`、`record_transfer.go`、`values.ts`。
   - 改动：`Comparable()` 对 `integer`、`decimal`、`money`、`quantity` 实现精确全序比较与有理数交叉相乘，严禁转 `float64`。

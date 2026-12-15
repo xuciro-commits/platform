@@ -215,20 +215,15 @@ func ledgerNumber(raw json.RawMessage) (*big.Rat, string, error) {
 	if len(raw) > 1024 || !json.Valid(raw) || strings.ContainsAny(string(raw), `"{}[]`) {
 		return nil, "", fmt.Errorf("invalid numeric amount")
 	}
-	// Accepted decimal fields are finite IEEE-754 numbers. Bound exponents so
-	// arbitrary raw input cannot create enormous big integers during validation.
 	var n json.Number
 	if err := json.Unmarshal(raw, &n); err != nil {
 		return nil, "", fmt.Errorf("invalid numeric amount")
 	}
-	if _, err := n.Float64(); err != nil {
-		return nil, "", fmt.Errorf("amount outside finite decimal range")
+	dec, err := platform.ParseDecimal(string(n))
+	if err != nil {
+		return nil, "", fmt.Errorf("amount outside bounded decimal range: %w", err)
 	}
-	v, ok := new(big.Rat).SetString(string(n))
-	if !ok {
-		return nil, "", fmt.Errorf("invalid numeric amount")
-	}
-	return v, "", nil
+	return dec.Rat(), "", nil
 }
 
 func addLedgerAmount(kind string, old, delta json.RawMessage) (json.RawMessage, error) {

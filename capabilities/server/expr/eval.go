@@ -381,6 +381,66 @@ func (p *Program) eval(e Expr, c Context, at string, reasons *[]Issue) (Value, e
 		if hasQty {
 			return evalQuantityOp(e.Op, e.Kind, values, c.Units, at)
 		}
+		if e.Kind == "float" {
+			asFloat := func(x any) float64 {
+				switch v := x.(type) {
+				case approxFloat:
+					return float64(v)
+				case *big.Rat:
+					f, _ := v.Float64()
+					return f
+				default:
+					panic("float expression value has an unexpected type")
+				}
+			}
+			f := asFloat(values[0])
+			switch e.Op {
+			case "negate":
+				f = -f
+			case "abs":
+				f = math.Abs(f)
+			case "round":
+				digits := 0
+				if len(values) > 1 {
+					var err error
+					digits, err = integerArg(values[1], at)
+					if err != nil {
+						return Value{}, err
+					}
+					if digits < -18 || digits > 18 {
+						return Value{}, fail("budget", at, "round precision exceeds 18 digits")
+					}
+				}
+				p := math.Pow10(digits)
+				f = math.Round(f*p) / p
+			default:
+				for _, x := range values[1:] {
+					next := asFloat(x)
+					switch e.Op {
+					case "+":
+						f += next
+					case "-":
+						f -= next
+					case "*":
+						f *= next
+					case "/":
+						if next == 0 {
+							return Value{}, fail("division-zero", at, "division by zero is refused")
+						}
+						f /= next
+					case "min":
+						if next < f {
+							f = next
+						}
+					case "max":
+						if next > f {
+							f = next
+						}
+					}
+				}
+			}
+			return floatResultValue(f, at)
+		}
 		n, currency := numericParts(values[0])
 		if e.Kind == "money" && currency == "" {
 			for _, x := range values {

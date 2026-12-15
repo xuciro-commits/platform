@@ -10,7 +10,7 @@ import (
 	"platformserver/services/resources/publication"
 )
 
-var ValueInputTypes = map[string]string{"text": "string", "longtext": "string", "integer": "integer", "decimal": "number", "date": "date", "datetime": "datetime", "boolean": "boolean", "choice": "string", "reference": "string", "attachment": "attachment", "money": "money", "quantity": "quantity", "member": "member"}
+var ValueInputTypes = map[string]string{"text": "string", "longtext": "string", "integer": "integer", "decimal": "number", "float": "float", "date": "date", "datetime": "datetime", "boolean": "boolean", "choice": "string", "reference": "string", "attachment": "attachment", "money": "money", "quantity": "quantity", "member": "member"}
 
 func CheckReservedActionNames(o Object) error {
 	for _, a := range o.Actions {

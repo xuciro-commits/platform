@@ -133,7 +133,7 @@ func check(e Expr, s Schema, at string, depth int, nodes *int, mode int) (Type, 
 	if frozen && e.Lit == nil && e.Ref == "" && !strings.Contains(" + - * / negate round ", " "+e.Op+" ") {
 		return Type{}, fail("operator", at, "frozen formula is limited to old arithmetic")
 	}
-	valid := map[string]bool{"text": true, "string": true, "integer": true, "number": true, "decimal": true, "money": true, "quantity": true, "boolean": true, "date": true, "datetime": true, "choice": true, "reference": true, "set": true, "json": true}
+	valid := map[string]bool{"text": true, "string": true, "integer": true, "number": true, "decimal": true, "float": true, "money": true, "quantity": true, "boolean": true, "date": true, "datetime": true, "choice": true, "reference": true, "set": true, "json": true}
 	if !valid[e.Kind] {
 		return Type{}, fail("type", at+".kind", "explicit supported result type required")
 	}
@@ -259,7 +259,7 @@ func check(e Expr, s Schema, at string, depth int, nodes *int, mode int) (Type, 
 				return Type{}, fail("type", at, "count returns integer and needs only a set")
 			}
 		case "sum", "min", "max", "avg":
-			if !numeric(value.Kind) || !numeric(e.Kind) || (value.Kind == "money") != (e.Kind == "money") || (value.Kind == "quantity") != (e.Kind == "quantity") || e.Op == "avg" && e.Kind == "integer" {
+			if !numeric(value.Kind) || !numeric(e.Kind) || (value.Kind == "money") != (e.Kind == "money") || (value.Kind == "quantity") != (e.Kind == "quantity") || (value.Kind == "float") != (e.Kind == "float") || e.Op == "avg" && e.Kind == "integer" {
 				return Type{}, fail("type", at, "aggregate needs a compatible numeric field or expression")
 			}
 		default:
@@ -366,6 +366,8 @@ func check(e Expr, s Schema, at string, depth int, nodes *int, mode int) (Type, 
 					return Type{}, err
 				}
 				good = true
+			} else if args[0].Kind == "float" || args[1].Kind == "float" {
+				good = (args[0].Kind == "float" || args[0].Kind == "integer") && (args[1].Kind == "float" || args[1].Kind == "integer")
 			} else {
 				good = same(args[0].Kind, args[1].Kind) || numeric(args[0].Kind) && numeric(args[1].Kind) && (args[0].Kind != "money" && args[1].Kind != "money" || currency != "" && !moneyUnknown)
 			}
@@ -393,6 +395,17 @@ func check(e Expr, s Schema, at string, depth int, nodes *int, mode int) (Type, 
 		if hasQuantity {
 			return checkQuantityMath(e, args, lo, hi, at)
 		}
+		if e.Kind == "float" {
+			good = arity(lo, hi)
+			for i, a := range args {
+				if e.Op == "round" && i == 1 {
+					good = good && a.Kind == "integer"
+					continue
+				}
+				good = good && (a.Kind == "float" || a.Kind == "integer")
+			}
+			break
+		}
 		good = arity(lo, hi) && numeric(e.Kind)
 		scale := e.Kind == "money" && len(args) == 2 && (args[0].Kind == "money") != (args[1].Kind == "money") && (e.Op == "*" || e.Op == "/" && args[0].Kind == "money")
 		for i, a := range args {
@@ -400,7 +413,7 @@ func check(e Expr, s Schema, at string, depth int, nodes *int, mode int) (Type, 
 				good = good && a.Kind == "integer"
 				continue
 			}
-			good = good && numeric(a.Kind) && (a.Kind == "money" && e.Kind == "money" || a.Kind != "money" && (e.Kind != "money" || scale || currency != "" && !moneyUnknown))
+			good = good && numeric(a.Kind) && a.Kind != "float" && (a.Kind == "money" && e.Kind == "money" || a.Kind != "money" && (e.Kind != "money" || scale || currency != "" && !moneyUnknown))
 		}
 		if good && e.Kind == "integer" && e.Op != "round" {
 			good = all("integer")

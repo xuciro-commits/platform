@@ -59,7 +59,7 @@ func inputFieldSchema(field Field, columns []FieldInfo, roles []string) map[stri
 	switch field.Type {
 	case "integer":
 		schema["type"] = "integer"
-	case "number", "decimal":
+	case "number", "decimal", "float":
 		schema["type"] = "number"
 	case "boolean":
 		schema["type"] = "boolean"

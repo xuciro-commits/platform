@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	ruleprotocol "platformserver/kernel/protocol"
 	"slices"
 	"strconv"
@@ -16,9 +17,16 @@ import (
 func literal(kind, value string) (any, error) {
 	switch kind {
 	case "integer":
-		return strconv.Atoi(value)
+		n, err := strconv.ParseInt(value, 10, 64)
+		return json.Number(strconv.FormatInt(n, 10)), err
 	case "decimal":
-		return strconv.ParseFloat(value, 64)
+		return platform.ParseDecimal(value)
+	case "float":
+		f, err := strconv.ParseFloat(value, 64)
+		if err == nil && (math.IsNaN(f) || math.IsInf(f, 0)) {
+			return nil, fmt.Errorf("non-finite float literal")
+		}
+		return f, err
 	case "boolean":
 		return strconv.ParseBool(value)
 	case "date":
@@ -77,7 +85,7 @@ func AssignmentExpr(kind string, set platform.TxnSet, spec platform.RuleReadSpec
 func RuleAssignmentFits(dst, src string) bool {
 	dst = platform.RuleFieldKind(dst)
 	src = platform.RuleFieldKind(src)
-	return dst == src || dst == "text" && src == "choice" || (dst == "decimal" || dst == "number") && (src == "integer" || src == "decimal" || src == "number")
+	return dst == src || dst == "text" && src == "choice" || (dst == "decimal" || dst == "number") && (src == "integer" || src == "decimal" || src == "number") || dst == "float" && (src == "float" || src == "integer")
 }
 
 func DispatchParameter(set platform.TxnSet, scope platform.RuleReadSpec) (platform.Expr, error) {

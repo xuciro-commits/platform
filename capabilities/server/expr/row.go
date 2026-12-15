@@ -134,19 +134,57 @@ func compileRowMatch(e Expr) func(RefSource) (bool, bool) {
 				}
 				return -1, true
 			}
-		case "decimal", "integer":
-			var constant *big.Rat
+		case "float":
+			var limit float64
 			switch value := lit.(type) {
+			case approxFloat:
+				limit = float64(value)
 			case *big.Rat:
-				constant = value
+				limit, _ = value.Float64()
 			default:
 				return nil
 			}
-			if !constant.IsInt() || !constant.Num().IsInt64() || constant.Num().BitLen() > 52 {
+			compareValue = func(v Value) (int, bool) {
+				var af approxFloat
+				switch x := v.native.(type) {
+				case approxFloat:
+					af = x
+				default:
+					return 0, false
+				}
+				if math.IsNaN(float64(af)) || math.IsInf(float64(af), 0) {
+					return 0, false
+				}
+				val := float64(af)
+				if val < limit {
+					return -1, true
+				}
+				if val > limit {
+					return 1, true
+				}
+				return 0, true
+			}
+		case "decimal", "integer":
+			var constant *big.Rat
+			switch x := lit.(type) {
+			case *big.Rat:
+				constant = x
+			default:
 				return nil
 			}
-			limit := float64(constant.Num().Int64())
+			smallInt := constant.IsInt() && constant.Num().IsInt64() && constant.Num().BitLen() <= 52
+			var limit float64
+			if smallInt {
+				limit = float64(constant.Num().Int64())
+			}
 			compareValue = func(v Value) (int, bool) {
+				switch r := v.native.(type) {
+				case *big.Rat:
+					return r.Cmp(constant), true
+				}
+				if !smallInt {
+					return 0, false
+				}
 				value, ok := v.native.(float64)
 				if !ok || math.IsNaN(value) || math.IsInf(value, 0) {
 					return 0, false
@@ -249,6 +287,18 @@ func TextValue(kind, text string) Value { return Value{Kind: kind, Status: "valu
 
 func FloatValue(f float64) Value {
 	return Value{Kind: "decimal", Status: "value", native: f}
+}
+
+func ApproxFloatValue(f float64) Value {
+	return Value{Kind: "float", Status: "value", native: approxFloat(f)}
+}
+
+func Int64Value(n int64) Value {
+	return Value{Kind: "integer", Status: "value", native: new(big.Rat).SetInt64(n)}
+}
+
+func RatValue(kind string, r *big.Rat) Value {
+	return Value{Kind: kind, Status: "value", native: new(big.Rat).Set(r)}
 }
 
 func BoolValue(b bool) Value {

@@ -407,7 +407,7 @@ func checkTypedTxnStep(ctx TransactionContext, step platform.TxnStep, scope plat
 		}
 	case "call":
 		call := step.Call
-		if call == nil || call.Ref.Check() != nil || call.Ref.Kind != platform.AssetQuery || call.Version < 0 || !slices.Contains([]string{"", "snapshot", "current"}, call.View) || !slices.Contains([]string{"text", "reference", "choice", "integer", "decimal", "boolean", "date", "datetime", "money", "quantity"}, call.ResultType.Kind) {
+		if call == nil || call.Ref.Check() != nil || call.Ref.Kind != platform.AssetQuery || call.Version < 0 || !slices.Contains([]string{"", "snapshot", "current"}, call.View) || !slices.Contains([]string{"text", "reference", "choice", "integer", "decimal", "float", "boolean", "date", "datetime", "money", "quantity"}, call.ResultType.Kind) {
 			return fmt.Errorf("Call steps require a synchronous pure query, a snapshot/current view and a typed scalar result")
 		}
 		if err := parameters(call.Inputs); err != nil {

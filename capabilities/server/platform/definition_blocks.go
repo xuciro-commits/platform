@@ -19,7 +19,7 @@ func (p ProposalPolicy) Check(output []Field) error {
 	}
 	if p.ConfidenceField != "" {
 		i := slices.IndexFunc(output, func(f Field) bool { return f.Name == p.ConfidenceField })
-		if i < 0 || !output[i].Required || (output[i].Type != "decimal" && output[i].Type != "integer") || p.HandoffRole == "" {
+		if i < 0 || !output[i].Required || (output[i].Type != "decimal" && output[i].Type != "float" && output[i].Type != "integer") || p.HandoffRole == "" {
 			return fmt.Errorf("Confidence handover needs a required numeric output and reviewer role")
 		}
 	}
@@ -66,7 +66,7 @@ func (p ProposalAdoption) CheckMapping(f AIFunction, inputs []Field) error {
 	for _, m := range p.Mapping {
 		output := slices.IndexFunc(f.Output, func(field Field) bool { return field.Name == m.Output })
 		input := slices.IndexFunc(inputs, func(field Field) bool { return field.Name == m.Input })
-		if output < 0 || input < 0 || !(f.Output[output].Type == inputs[input].Type || f.Output[output].Type == "decimal" && inputs[input].Type == "number") {
+		if output < 0 || input < 0 || !(f.Output[output].Type == inputs[input].Type || f.Output[output].Type == "decimal" && inputs[input].Type == "number" || f.Output[output].Type == "float" && (inputs[input].Type == "float" || inputs[input].Type == "number")) {
 			return fmt.Errorf("Proposal mapping types do not match the business action")
 		}
 	}

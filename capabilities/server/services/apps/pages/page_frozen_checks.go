@@ -55,7 +55,7 @@ func CheckComputeResource(p platform.Page, c platform.PageComputeResource, objec
 		if err != nil {
 			return fmt.Errorf("compute source field is unavailable")
 		}
-		typ := map[string]string{"text": "string", "longtext": "string", "choice": "string", "boolean": "boolean", "integer": "integer", "decimal": "number", "date": "string", "datetime": "string"}[f.Type]
+		typ := map[string]string{"text": "string", "longtext": "string", "choice": "string", "boolean": "boolean", "integer": "integer", "decimal": "number", "float": "number", "date": "string", "datetime": "string"}[f.Type]
 		if typ == "" || schema.Type != typ && !(typ == "integer" && schema.Type == "number") {
 			return fmt.Errorf("compute source field and input type differ")
 		}

@@ -1,6 +1,7 @@
 package records
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
@@ -204,6 +205,9 @@ func KnowledgeBearing(info platform.RecordTypeInfo) bool {
 type RecordLookup interface{ HasRecord(typ, id string) bool }
 
 func requiredEmpty(value reflect.Value) bool {
+	if value.IsValid() && value.Type() == decimalType {
+		return false
+	}
 	switch value.Kind() {
 	case reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Float32, reflect.Float64:
@@ -211,6 +215,27 @@ func requiredEmpty(value reflect.Value) bool {
 	default:
 		return value.IsZero()
 	}
+}
+
+func decodeRecordTokens(raw []byte) (map[string]any, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var values map[string]any
+	if err := dec.Decode(&values); err != nil {
+		return nil, err
+	}
+	if values == nil {
+		values = map[string]any{}
+	}
+	return values, nil
+}
+
+func decodeSingleToken(raw []byte) (any, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var value any
+	err := dec.Decode(&value)
+	return value, err
 }
 
 func CheckFields(info platform.RecordTypeInfo, entity any, v, previous reflect.Value, replaying bool, lookup RecordLookup, resolve func(platform.AssetBinding) (platform.ValueType, bool), engines ...platform.RuleEngine) ([]platform.FieldIssue, *platform.Error) {
@@ -244,8 +269,8 @@ func CheckFields(info platform.RecordTypeInfo, entity any, v, previous reflect.V
 		if marshalErr != nil {
 			return nil, invalid
 		}
-		var values map[string]any
-		if json.Unmarshal(raw, &values) != nil {
+		values, decodeErr := decodeRecordTokens(raw)
+		if decodeErr != nil {
 			return nil, invalid
 		}
 		fields := []platform.Field{}
@@ -258,13 +283,13 @@ func CheckFields(info platform.RecordTypeInfo, entity any, v, previous reflect.V
 				if err != nil {
 					return nil, invalid
 				}
-				var value any
-				if json.Unmarshal(raw, &value) != nil {
+				value, err := decodeSingleToken(raw)
+				if err != nil {
 					return nil, invalid
 				}
 				values[f.Name] = value
 			}
-			typ := map[string]string{"integer": "integer", "decimal": "number", "boolean": "boolean", "date": "date", "datetime": "datetime", "attachment": "attachment", "money": "money", "quantity": "quantity"}[f.Type]
+			typ := map[string]string{"integer": "integer", "decimal": "number", "float": "float", "boolean": "boolean", "date": "date", "datetime": "datetime", "attachment": "attachment", "money": "money", "quantity": "quantity"}[f.Type]
 			if typ == "" {
 				typ = "string"
 			}

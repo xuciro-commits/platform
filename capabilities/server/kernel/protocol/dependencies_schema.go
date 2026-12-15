@@ -26,7 +26,7 @@ func CapabilityFieldSchema(kind, description string, choices []string) platform.
 	switch kind {
 	case "integer":
 		value.Type = "integer"
-	case "decimal", "number":
+	case "decimal", "float", "number":
 		value.Type = "number"
 	case "boolean":
 		value.Type = "boolean"

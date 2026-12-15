@@ -88,7 +88,7 @@ type Field struct {
 	Title       string                    `json:"title" field:"required" title:"Label" example:"Visited on"`
 	Group       string                    `json:"group,omitempty" title:"Section"`
 	Aside       bool                      `json:"aside,omitempty" title:"Side rail"`
-	Type        string                    `json:"type" field:"required" choices:"text,longtext,integer,decimal,money,quantity,date,datetime,boolean,choice,reference,member,attachment" example:"date"`
+	Type        string                    `json:"type" field:"required" choices:"text,longtext,integer,decimal,float,money,quantity,date,datetime,boolean,choice,reference,member,attachment" example:"date"`
 	Dimension   string                    `json:"dimension,omitempty" title:"Dimension" help:"For a quantity: physical dimension such as mass, length, area, volume, time, temperature_delta, electric_current, data, or count"`
 	UnitRef     string                    `json:"unitRef,omitempty" title:"Unit reference" help:"For a quantity: same-authority unit definition object"`
 	Choices     string                    `json:"choices,omitempty" help:"For a choice: the values, comma-separated; value:Label gives one a display name" example:"open:Open,done:Done"`
@@ -230,7 +230,7 @@ type Input struct {
 	Name        string                     `json:"name" field:"required" example:"to"`
 	Title       string                     `json:"title" field:"required" title:"Label" example:"Handed to"`
 	Help        string                     `json:"help,omitempty" help:"What to give, shown under the input" example:"Leave empty to create one from the lead"`
-	Type        string                     `json:"type" field:"required" choices:"text,longtext,integer,decimal,date,datetime,boolean,choice,reference,attachment,money,quantity,member"`
+	Type        string                     `json:"type" field:"required" choices:"text,longtext,integer,decimal,float,date,datetime,boolean,choice,reference,attachment,money,quantity,member"`
 	Dimension   string                     `json:"dimension,omitempty" title:"Dimension"`
 	UnitRef     string                     `json:"unitRef,omitempty" title:"Unit reference"`
 	Choices     string                     `json:"choices,omitempty" help:"For a choice: the values, comma-separated; value:Label gives one a display name"`
@@ -274,7 +274,7 @@ type PropertyType struct {
 	Name        string   `json:"name" field:"required,search"`
 	Title       string   `json:"title" field:"required,search"`
 	Description string   `json:"description" field:"required" type:"longtext"`
-	Type        string   `json:"type" field:"required" choices:"text,longtext,integer,decimal,date,datetime,boolean,attachment"`
+	Type        string   `json:"type" field:"required" choices:"text,longtext,integer,decimal,float,date,datetime,boolean,attachment"`
 	State       string   `json:"state" field:"readonly" choices:"draft,published"`
 	Version     int      `json:"version,omitempty" field:"readonly"`
 	Published   string   `json:"published,omitempty" field:"readonly,internal" type:"longtext"`
@@ -294,7 +294,7 @@ type ValueType struct {
 	Name        string                    `json:"name" field:"required,search"`
 	Title       string                    `json:"title" field:"required,search"`
 	Description string                    `json:"description" field:"required" type:"longtext"`
-	Base        string                    `json:"base" field:"required" choices:"text,longtext,integer,decimal,date,datetime"`
+	Base        string                    `json:"base" field:"required" choices:"text,longtext,integer,decimal,float,date,datetime"`
 	Constraints platform.InputConstraints `json:"constraints,omitzero" type:"json" field:"aside"`
 	Pattern     string                    `json:"pattern,omitempty" help:"An RE2 regular expression the text must match; anchor it with ^ and $ for the whole value"`
 	Choices     []string                  `json:"choices,omitempty" field:"aside" title:"Listed values"`

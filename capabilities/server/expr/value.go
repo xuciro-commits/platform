@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/big"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
+
+type approxFloat float64
 
 type money struct {
 	amount   *big.Rat
@@ -24,6 +27,37 @@ func decode(raw json.RawMessage) (any, error) {
 	d.UseNumber()
 	err := d.Decode(&v)
 	return v, err
+}
+func parseApproxFloat(v any, at string) (approxFloat, error) {
+	var text string
+	switch x := v.(type) {
+	case string:
+		text = x
+	case json.Number:
+		text = x.String()
+	default:
+		return 0, fail("type", at, "float value required")
+	}
+	if len(text) > 128 {
+		return 0, fail("budget", at, "numeric byte budget exceeded")
+	}
+	f, err := strconv.ParseFloat(text, 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+		return 0, fail("number", at, "finite IEEE-754 float required")
+	}
+	if f == 0 {
+		f = 0
+	}
+	return approxFloat(f), nil
+}
+func floatResultValue(f float64, at string) (Value, error) {
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return Value{}, fail("number", at, "finite IEEE-754 float required")
+	}
+	if f == 0 {
+		f = 0
+	}
+	return Present("float", strconv.FormatFloat(f, 'g', -1, 64)), nil
 }
 func rat(v any) (*big.Rat, error) {
 	var text string
@@ -49,6 +83,13 @@ func validateValue(v Value, at string) (any, error) {
 		return *v.frozenNumber, nil
 	}
 	if v.native != nil {
+		switch af := v.native.(type) {
+		case approxFloat:
+			if math.IsNaN(float64(af)) || math.IsInf(float64(af), 0) {
+				return nil, fail("number", at, "finite IEEE-754 float required")
+			}
+			return af, nil
+		}
 		if f, ok := v.native.(float64); ok && canonicalKind(v.Kind) == "decimal" {
 			return decimalFloat(f), nil
 		}
@@ -73,6 +114,8 @@ func validateValue(v Value, at string) (any, error) {
 			return nil, fail("predicate", at, err.Error())
 		}
 		return x, nil
+	case "float":
+		return parseApproxFloat(x, at)
 	case "decimal", "integer":
 		n, err := rat(x)
 		if err != nil {
@@ -202,10 +245,38 @@ func numericParts(x any) (*big.Rat, string) {
 }
 func compare(a, b any, at string) (int, error) {
 	switch x := a.(type) {
+	case approxFloat:
+		var yf float64
+		switch y := b.(type) {
+		case approxFloat:
+			yf = float64(y)
+		case *big.Rat:
+			yf, _ = y.Float64()
+		default:
+			return 0, fail("type", at, "comparison types differ")
+		}
+		xf := float64(x)
+		if xf < yf {
+			return -1, nil
+		}
+		if xf > yf {
+			return 1, nil
+		}
+		return 0, nil
 	case *big.Rat:
 		switch y := b.(type) {
 		case *big.Rat:
 			return x.Cmp(y), nil
+		case approxFloat:
+			xf, _ := x.Float64()
+			yf := float64(y)
+			if xf < yf {
+				return -1, nil
+			}
+			if xf > yf {
+				return 1, nil
+			}
+			return 0, nil
 		default:
 			return 0, fail("type", at, "comparison types differ")
 		}
@@ -357,6 +428,12 @@ func valueKey(x any) (string, bool) {
 		return "s" + v, true
 	case *big.Rat:
 		return "n" + v.RatString(), true
+	case approxFloat:
+		f := float64(v)
+		if f == 0 {
+			f = 0
+		}
+		return "f" + strconv.FormatUint(math.Float64bits(f), 16), true
 	case bool:
 		if v {
 			return "b1", true

@@ -35,7 +35,7 @@ func propertyValues(info platform.RecordTypeInfo, record any) (map[string]any, m
 			value = value.Elem()
 		}
 		names := (field.Type == "tags" || field.Type == "json") && value.Kind() == reflect.Slice && value.Type().Elem().Kind() == reflect.String && !value.IsNil()
-		if typ == "" && !names && !slices.Contains([]string{"reference", "date", "datetime", "money", "quantity", "attachment"}, field.Type) || (field.Type == "datetime" || field.Type == "quantity") && value.IsZero() {
+		if typ == "" && !names && !slices.Contains([]string{"reference", "date", "datetime", "money", "quantity", "attachment", "float"}, field.Type) || (field.Type == "datetime" || field.Type == "quantity") && value.IsZero() {
 			continue
 		}
 		if typ == "" {

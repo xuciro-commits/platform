@@ -7,34 +7,30 @@ import (
 	"strings"
 )
 
-const (
-	maxValueChoices = 64
-	maxValueChoice  = 256
+const maxValueChoices, maxValueChoice = 64, 256
+
+type (
+	Decimal  = values.Decimal
+	Quantity = values.Quantity
+	UnitSpec = values.UnitSpec
 )
 
-type Quantity = values.Quantity
-type UnitSpec = values.UnitSpec
-
-var valueBases = []string{"text", "longtext", "integer", "decimal", "date", "datetime"}
+var ParseDecimal, MustParseDecimal, DecimalFromInt64, DecimalFromRat = values.ParseDecimal, values.MustParseDecimal, values.DecimalFromInt64, values.DecimalFromRat
+var valueBases = []string{"text", "longtext", "integer", "decimal", "float", "date", "datetime"}
 
 type ValueType struct {
 	Name        string           `json:"name"`
 	Title       string           `json:"title"`
 	Description string           `json:"description"`
-	Base        string           `json:"base" enum:"text,longtext,integer,decimal,date,datetime"`
+	Base        string           `json:"base" enum:"text,longtext,integer,decimal,float,date,datetime"`
 	Constraints InputConstraints `json:"constraints,omitzero"`
 	Pattern     string           `json:"pattern,omitempty"`
 	Choices     []string         `json:"choices,omitempty"`
 }
 
 func valueInputType(base string) string {
-	switch base {
-	case "integer":
-		return "integer"
-	case "decimal":
-		return "number"
-	case "date", "datetime":
-		return base
+	if mapped := map[string]string{"integer": "integer", "decimal": "number", "float": "float", "date": "date", "datetime": "datetime"}[base]; mapped != "" {
+		return mapped
 	}
 	return "string"
 }
@@ -95,9 +91,7 @@ func (d Definition) ValueVersion(version string) *Definition {
 	if !ok {
 		return nil
 	}
-	d.Version = version
-	d.ValueType = &v
-	d.ValueVersions = nil
+	d.Version, d.ValueType, d.ValueVersions = version, &v, nil
 	return &d
 }
 
@@ -114,14 +108,13 @@ func ResolveValueTypes(fields []Field, resolve func(AssetBinding) (ValueType, bo
 	}
 	out := slices.Clone(fields)
 	for i, f := range out {
-		if f.ValueType == nil {
-			continue
+		if f.ValueType != nil {
+			v, ok := resolve(*f.ValueType)
+			if !ok || (valueInputType(v.Base) != f.Type && v.Base != f.Type) {
+				return nil, false
+			}
+			out[i].Constraints, out[i].Choices = v.Enforced()
 		}
-		v, ok := resolve(*f.ValueType)
-		if !ok || valueInputType(v.Base) != f.Type {
-			return nil, false
-		}
-		out[i].Constraints, out[i].Choices = v.Enforced()
 	}
 	return out, true
 }

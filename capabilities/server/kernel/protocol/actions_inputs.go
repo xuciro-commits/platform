@@ -1,15 +1,84 @@
 package protocol
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
+	"math/big"
 	valuechecks "platformserver/kernel/values"
 	"platformserver/platform"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf16"
 )
+
+func parseInputNumeric(kind string, v any) (*big.Rat, float64, bool) {
+	switch kind {
+	case "integer":
+		switch x := v.(type) {
+		case json.Number:
+			n, err := strconv.ParseInt(string(x), 10, 64)
+			if err != nil {
+				return nil, 0, false
+			}
+			return new(big.Rat).SetInt64(n), 0, true
+		case int64:
+			return new(big.Rat).SetInt64(x), 0, true
+		case int:
+			return new(big.Rat).SetInt64(int64(x)), 0, true
+		case float64:
+			if math.IsNaN(x) || math.IsInf(x, 0) || math.Trunc(x) != x || math.Abs(x) > 9007199254740991 {
+				return nil, 0, false
+			}
+			return new(big.Rat).SetInt64(int64(x)), 0, true
+		}
+	case "number", "decimal":
+		switch x := v.(type) {
+		case json.Number:
+			d, err := valuechecks.ParseDecimal(string(x))
+			if err != nil {
+				return nil, 0, false
+			}
+			return d.Rat(), 0, true
+		case platform.Decimal:
+			return x.Rat(), 0, true
+		case int64:
+			return new(big.Rat).SetInt64(x), 0, true
+		case int:
+			return new(big.Rat).SetInt64(int64(x)), 0, true
+		case float64:
+			if math.IsNaN(x) || math.IsInf(x, 0) {
+				return nil, 0, false
+			}
+			d, err := valuechecks.ParseDecimal(strconv.FormatFloat(x, 'g', -1, 64))
+			if err != nil {
+				return nil, 0, false
+			}
+			return d.Rat(), 0, true
+		}
+	case "float":
+		switch x := v.(type) {
+		case json.Number:
+			f, err := strconv.ParseFloat(string(x), 64)
+			if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+				return nil, 0, false
+			}
+			return nil, f, true
+		case float64:
+			if math.IsNaN(x) || math.IsInf(x, 0) {
+				return nil, 0, false
+			}
+			return nil, x, true
+		case int64:
+			return nil, float64(x), true
+		case int:
+			return nil, float64(x), true
+		}
+	}
+	return nil, 0, false
+}
 
 func InputIssues(fields []platform.Field, values map[string]any) []platform.FieldIssue {
 	issues := []platform.FieldIssue{}
@@ -21,6 +90,8 @@ func InputIssues(fields []platform.Field, values map[string]any) []platform.Fiel
 		}
 	}
 	valid := map[string]bool{}
+	parsedRats := map[string]*big.Rat{}
+	parsedFloats := map[string]float64{}
 	add := func(f platform.Field, code, message string, related string) {
 		if len(issues) >= 64 {
 			return
@@ -64,9 +135,16 @@ func InputIssues(fields []platform.Field, values map[string]any) []platform.Fiel
 		case "datetime":
 			_, err := time.Parse(time.RFC3339Nano, text)
 			bad = !isText || err != nil || !valuechecks.HasInstantFormat(text) || strings.HasPrefix(text, "0000-") || strings.HasSuffix(text, "-00:00")
-		case "integer", "number":
-			n, yes := v.(float64)
-			bad = !yes || math.IsNaN(n) || math.IsInf(n, 0) || f.Type == "integer" && (math.Trunc(n) != n || math.Abs(n) > 9007199254740991)
+		case "integer", "number", "decimal", "float":
+			r, fl, yes := parseInputNumeric(f.Type, v)
+			bad = !yes
+			if yes {
+				if r != nil {
+					parsedRats[f.Name] = r
+				} else {
+					parsedFloats[f.Name] = fl
+				}
+			}
 		case "boolean":
 			_, yes := v.(bool)
 			bad = !yes
@@ -100,17 +178,35 @@ func InputIssues(fields []platform.Field, values map[string]any) []platform.Fiel
 		if f.Type == "quantity" && (c.Min != nil || c.Max != nil) {
 			if q, empty, err := DecodeRawQuantity(v); err == nil && !empty {
 				if r, rErr := valuechecks.ParseBoundedRat(q.Amount, valuechecks.MaxQuantityFactorDigits, valuechecks.MaxQuantityRatBits); rErr == nil {
-					qf, _ := r.Float64()
-					if c.Min != nil && (qf < *c.Min || c.ExclusiveMin && qf == *c.Min) {
-						add(f, "min", fmt.Sprintf("Value must be %s %g.", map[bool]string{false: "at least", true: "greater than"}[c.ExclusiveMin], *c.Min), "")
+					if c.Min != nil {
+						bound, ok := valuechecks.RatFromFloat64Decimal(*c.Min)
+						if !ok || r.Cmp(bound) < 0 || c.ExclusiveMin && r.Cmp(bound) == 0 {
+							add(f, "min", fmt.Sprintf("Value must be %s %g.", map[bool]string{false: "at least", true: "greater than"}[c.ExclusiveMin], *c.Min), "")
+						}
 					}
-					if c.Max != nil && (qf > *c.Max || c.ExclusiveMax && qf == *c.Max) {
-						add(f, "max", fmt.Sprintf("Value must be %s %g.", map[bool]string{false: "at most", true: "less than"}[c.ExclusiveMax], *c.Max), "")
+					if c.Max != nil {
+						bound, ok := valuechecks.RatFromFloat64Decimal(*c.Max)
+						if !ok || r.Cmp(bound) > 0 || c.ExclusiveMax && r.Cmp(bound) == 0 {
+							add(f, "max", fmt.Sprintf("Value must be %s %g.", map[bool]string{false: "at most", true: "less than"}[c.ExclusiveMax], *c.Max), "")
+						}
 					}
 				}
 			}
 		}
-		if n, yes := v.(float64); yes {
+		if r, yes := parsedRats[f.Name]; yes {
+			if c.Min != nil {
+				bound, ok := valuechecks.RatFromFloat64Decimal(*c.Min)
+				if !ok || r.Cmp(bound) < 0 || c.ExclusiveMin && r.Cmp(bound) == 0 {
+					add(f, "min", fmt.Sprintf("Value must be %s %g.", map[bool]string{false: "at least", true: "greater than"}[c.ExclusiveMin], *c.Min), "")
+				}
+			}
+			if c.Max != nil {
+				bound, ok := valuechecks.RatFromFloat64Decimal(*c.Max)
+				if !ok || r.Cmp(bound) > 0 || c.ExclusiveMax && r.Cmp(bound) == 0 {
+					add(f, "max", fmt.Sprintf("Value must be %s %g.", map[bool]string{false: "at most", true: "less than"}[c.ExclusiveMax], *c.Max), "")
+				}
+			}
+		} else if n, yes := parsedFloats[f.Name]; yes {
 			if c.Min != nil && (n < *c.Min || c.ExclusiveMin && n == *c.Min) {
 				add(f, "min", fmt.Sprintf("Value must be %s %g.", map[bool]string{false: "at least", true: "greater than"}[c.ExclusiveMin], *c.Min), "")
 			}
@@ -148,21 +244,25 @@ func InputIssues(fields []platform.Field, values map[string]any) []platform.Fiel
 			}
 			v, other := values[f.Name], values[relation.name]
 			cmp := 0
-			switch x := v.(type) {
-			case string:
+			if ra, okA := parsedRats[f.Name]; okA {
+				if rb, okB := parsedRats[relation.name]; okB {
+					cmp = ra.Cmp(rb)
+				}
+			} else if fa, okA := parsedFloats[f.Name]; okA {
+				if fb, okB := parsedFloats[relation.name]; okB {
+					if fa < fb {
+						cmp = -1
+					} else if fa > fb {
+						cmp = 1
+					}
+				}
+			} else if x, isStr := v.(string); isStr {
 				y := other.(string)
 				cmp = strings.Compare(x, y)
 				if f.Type == "datetime" {
 					a, _ := time.Parse(time.RFC3339Nano, x)
 					b, _ := time.Parse(time.RFC3339Nano, y)
 					cmp = a.Compare(b)
-				}
-			case float64:
-				y := other.(float64)
-				if x < y {
-					cmp = -1
-				} else if x > y {
-					cmp = 1
 				}
 			}
 			if relation.before && cmp > 0 || !relation.before && cmp < 0 || cmp == 0 && !c.Inclusive {
@@ -185,8 +285,7 @@ func validMoney(v any, currencyOptional bool) bool {
 	if !ok {
 		return false
 	}
-	amount, ok := fields["amount"].(float64)
-	if !ok || math.Trunc(amount) != amount || math.Abs(amount) > 9007199254740991 {
+	if _, _, ok := parseInputNumeric("integer", fields["amount"]); !ok {
 		return false
 	}
 	currency, ok := fields["currency"].(string)

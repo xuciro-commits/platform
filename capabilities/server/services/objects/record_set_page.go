@@ -48,7 +48,7 @@ func (t *Owner) RecordSetPage(m platform.Member, root platform.RecordTypeInfo, i
 			continue
 		}
 		switch field.Type {
-		case "integer", "decimal", "money", "quantity":
+		case "integer", "decimal", "float", "money", "quantity":
 			fields = append(fields, field.Name)
 		}
 	}

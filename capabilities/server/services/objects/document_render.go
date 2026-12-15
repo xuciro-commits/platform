@@ -36,7 +36,7 @@ func parsePrintConfig(raw json.RawMessage) printLayoutConfig {
 
 func isNumericPrintField(f platform.FieldInfo) bool {
 	switch f.Type {
-	case "integer", "decimal", "money", "quantity":
+	case "integer", "decimal", "float", "money", "quantity":
 		return true
 	}
 	return false

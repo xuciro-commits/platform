@@ -166,8 +166,7 @@ func checkAction(c platform.Caller, manifest platform.Manifest, action platform.
 	}
 	result.Authorization = &decision
 	if len(sub.GetPayload()) != 0 {
-		var supplied map[string]any
-		json.Unmarshal(sub.GetPayload(), &supplied)
+		supplied, _ := decodeTxnValues(sub.GetPayload())
 		fields, ok := platform.ResolveValueTypes(action.Payload, c.ResolveValueType)
 		if !ok {
 			result.Message = unavailableAction

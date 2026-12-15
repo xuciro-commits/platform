@@ -236,8 +236,7 @@ func (l *authority) checked(c platform.Caller, s *pb.Submission, now time.Time, 
 	declared, _ := catalog.Action(s.GetSchema().GetName())
 	return func() (func(*pb.ChangeRecord), *platform.Error) {
 		if !c.Replaying {
-			var payload map[string]any
-			json.Unmarshal(s.GetPayload(), &payload)
+			payload, _ := decodeTxnValues(s.GetPayload())
 			fields, resolved := platform.ResolveValueTypes(declared.Payload, c.ResolveValueType)
 			if !resolved {
 				return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "A bound value type is unavailable")

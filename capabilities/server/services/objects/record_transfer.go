@@ -145,8 +145,10 @@ func fromCSV(f platform.FieldInfo, value, currency string, refer func(platform.F
 			return at.Round(time.Second).Format(time.RFC3339), nil
 		}
 	case "integer":
-		return strconv.Atoi(value)
+		return strconv.ParseInt(value, 10, 64)
 	case "decimal":
+		return platform.ParseDecimal(value)
+	case "float":
 		return strconv.ParseFloat(value, 64)
 	case "boolean":
 		return strconv.ParseBool(value)

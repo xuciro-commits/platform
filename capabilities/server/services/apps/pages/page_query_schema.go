@@ -48,8 +48,8 @@ func CheckQuerySchema(p platform.Page, q platform.PageQuery, object platform.Rec
 		switch field.Type {
 		case "boolean":
 			return typ == "boolean"
-		case "integer", "decimal":
-			return typ == "number" || typ == "decimal"
+		case "integer", "decimal", "float":
+			return typ == "number" || typ == "decimal" || typ == "float"
 		case "reference":
 			return typ == "string" || typ == "record" && recordVariableObject(p, value.Variable) == field.Ref
 		case "text", "choice", "date", "datetime":
@@ -231,7 +231,9 @@ func checkQueryFilter(p platform.Page, filter platform.Expr, object platform.Rec
 				case "text", "search":
 					kind = "text"
 				case "number":
-					if field.Type == "integer" || field.Type == "decimal" || field.Type == "boolean" {
+					if field.Type == "float" {
+						kind = "float"
+					} else if field.Type == "integer" || field.Type == "decimal" || field.Type == "boolean" {
 						kind = "decimal"
 					}
 				case "decimal":
@@ -246,7 +248,7 @@ func checkQueryFilter(p platform.Page, filter platform.Expr, object platform.Rec
 						kind = "text"
 					case "references", "tags":
 						kind = "set"
-					case "boolean", "money", "date", "datetime":
+					case "boolean", "float", "money", "date", "datetime":
 						kind = field.Type
 					}
 				}

@@ -674,7 +674,7 @@ func ExprGoValue(v platform.ExprValue) (any, error) {
 	if v.Status != "value" {
 		return nil, fmt.Errorf("rule value is %s", v.Status)
 	}
-	if v.Kind == "integer" || v.Kind == "decimal" || v.Kind == "number" {
+	if v.Kind == "integer" || v.Kind == "decimal" || v.Kind == "number" || v.Kind == "float" {
 		var text string
 		if json.Unmarshal(v.Data, &text) == nil {
 			return json.Number(text), nil

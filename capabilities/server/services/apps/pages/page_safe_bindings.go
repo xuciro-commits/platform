@@ -451,7 +451,7 @@ func checkCreateForm(p platform.Page, b platform.PageDataBinding, info platform.
 			if err != nil {
 				return fmt.Errorf("%s: form input %s: %w", where, name, err)
 			}
-			if source.Type != field.Type && !(source.Type == "integer" && field.Type == "decimal") || source.Type == "reference" && source.Ref != field.Ref {
+			if source.Type != field.Type && !(source.Type == "integer" && (field.Type == "decimal" || field.Type == "float")) || source.Type == "reference" && source.Ref != field.Ref {
 				return fmt.Errorf("%s: form input %s has incompatible source type %s", where, name, source.Type)
 			}
 		default:

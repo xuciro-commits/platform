@@ -273,8 +273,27 @@ func (s ValueSchema) validate(v any, path string) error {
 				return fmt.Errorf("%s requires a signed JSON integer", path)
 			}
 			value := new(big.Rat).SetInt64(integer)
-			if s.Minimum != nil && value.Cmp(new(big.Rat).SetFloat64(*s.Minimum)) < 0 || s.Maximum != nil && value.Cmp(new(big.Rat).SetFloat64(*s.Maximum)) > 0 {
-				return bad()
+			if s.Minimum != nil {
+				if bound, ok := RatFromFloat64Decimal(*s.Minimum); !ok || value.Cmp(bound) < 0 {
+					return bad()
+				}
+			}
+			if s.Maximum != nil {
+				if bound, ok := RatFromFloat64Decimal(*s.Maximum); !ok || value.Cmp(bound) > 0 {
+					return bad()
+				}
+			}
+		} else if dec, err := ParseDecimal(string(n)); err == nil {
+			value := dec.Rat()
+			if s.Minimum != nil {
+				if bound, ok := RatFromFloat64Decimal(*s.Minimum); !ok || value.Cmp(bound) < 0 {
+					return bad()
+				}
+			}
+			if s.Maximum != nil {
+				if bound, ok := RatFromFloat64Decimal(*s.Maximum); !ok || value.Cmp(bound) > 0 {
+					return bad()
+				}
 			}
 		} else {
 			number, err := strconv.ParseFloat(string(n), 64)

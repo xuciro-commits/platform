@@ -1,9 +1,11 @@
 package records
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"math"
+	"math/big"
 	ruleexpr "platformserver/expr"
 	persistence "platformserver/kernel/store"
 	"platformserver/platform"
@@ -94,7 +96,7 @@ func compileRowFilter(info platform.RecordTypeInfo, expr ruleexpr.Expr, sql []pe
 				if err != nil {
 					return err
 				}
-				typ, read, err := field.reader(view)
+				typ, read, err := field.reader(view, e.Kind)
 				if err != nil {
 					return err
 				}
@@ -160,7 +162,7 @@ func resolveDomainField(info platform.RecordTypeInfo, name string) (domainField,
 	}
 	class := classOther
 	switch f.Type {
-	case "integer", "decimal", "money", "boolean":
+	case "integer", "decimal", "float", "money", "boolean":
 		class = classNumber
 	case "datetime":
 		class = classTime
@@ -172,14 +174,71 @@ func resolveDomainField(info platform.RecordTypeInfo, name string) (domainField,
 	return domainField{name: name, typ: f.Type, class: class, info: f, read: read}, nil
 }
 
-func (d domainField) reader(view string) (ruleexpr.Type, func(reflect.Value) ruleexpr.Value, error) {
+func readExactRat(rawVal any, outKind string) ruleexpr.Value {
+	if rawVal == nil {
+		return ruleexpr.Null(outKind)
+	}
+	rv := reflect.ValueOf(rawVal)
+	for rv.Kind() == reflect.Pointer {
+		if rv.IsNil() {
+			return ruleexpr.Null(outKind)
+		}
+		rv = rv.Elem()
+	}
+	switch x := rv.Interface().(type) {
+	case platform.Decimal:
+		return ruleexpr.RatValue(outKind, x.Rat())
+	case platform.Money:
+		return ruleexpr.RatValue(outKind, new(big.Rat).SetInt64(x.Amount))
+	case bool:
+		if x {
+			return ruleexpr.RatValue(outKind, big.NewRat(1, 1))
+		}
+		return ruleexpr.RatValue(outKind, new(big.Rat))
+	}
+	switch rv.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return ruleexpr.RatValue(outKind, new(big.Rat).SetInt64(rv.Int()))
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return ruleexpr.RatValue(outKind, new(big.Rat).SetUint64(rv.Uint()))
+	case reflect.Float32, reflect.Float64:
+		f := rv.Float()
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return ruleexpr.Null(outKind)
+		}
+		return ruleexpr.FloatValue(f)
+	}
+	return ruleexpr.Null(outKind)
+}
+
+func readApproxFloat(rawVal any) ruleexpr.Value {
+	if rawVal == nil {
+		return ruleexpr.Null("float")
+	}
+	rv := reflect.ValueOf(rawVal)
+	for rv.Kind() == reflect.Pointer {
+		if rv.IsNil() {
+			return ruleexpr.Null("float")
+		}
+		rv = rv.Elem()
+	}
+	switch rv.Kind() {
+	case reflect.Float32, reflect.Float64:
+		f := rv.Float()
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return ruleexpr.Null("float")
+		}
+		return ruleexpr.ApproxFloatValue(f)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return ruleexpr.ApproxFloatValue(float64(rv.Int()))
+	}
+	return ruleexpr.Null("float")
+}
+
+func (d domainField) reader(view, wantKind string) (ruleexpr.Type, func(reflect.Value) ruleexpr.Value, error) {
 	text := ruleexpr.Type{Kind: "text"}
 	decimal := func(v reflect.Value) ruleexpr.Value {
-		x, ok := Comparable(d.read(v)).(float64)
-		if !ok || math.IsNaN(x) || math.IsInf(x, 0) {
-			return ruleexpr.Null("decimal")
-		}
-		return ruleexpr.FloatValue(x)
+		return readExactRat(d.read(v), "decimal")
 	}
 	switch view {
 	case "search":
@@ -187,20 +246,23 @@ func (d domainField) reader(view string) (ruleexpr.Type, func(reflect.Value) rul
 	case "text":
 		return text, func(v reflect.Value) ruleexpr.Value { return comparableText(Comparable(d.read(v))) }, nil
 	case "number":
+		if d.typ == "float" {
+			return ruleexpr.Type{Kind: "float"}, func(v reflect.Value) ruleexpr.Value { return readApproxFloat(d.read(v)) }, nil
+		}
 		return ruleexpr.Type{Kind: "decimal"}, decimal, nil
 	case "decimal":
-		if d.typ != "integer" && d.typ != "decimal" {
-			return ruleexpr.Type{Kind: "decimal"}, decimal, nil
-		}
-		return ruleexpr.Type{Kind: "decimal"}, func(v reflect.Value) ruleexpr.Value {
-			raw, err := json.Marshal(d.read(v))
-			if err != nil || string(raw) == "null" {
-				return ruleexpr.Null("decimal")
-			}
-			return ruleexpr.Value{Kind: "decimal", Status: "value", Data: raw}
-		}, nil
+		return ruleexpr.Type{Kind: "decimal"}, decimal, nil
 	case "":
 		switch d.typ {
+		case "integer":
+			if wantKind == "decimal" || wantKind == "number" {
+				return ruleexpr.Type{Kind: "decimal"}, decimal, nil
+			}
+			return ruleexpr.Type{Kind: "integer"}, func(v reflect.Value) ruleexpr.Value { return readExactRat(d.read(v), "integer") }, nil
+		case "decimal":
+			return ruleexpr.Type{Kind: "decimal"}, decimal, nil
+		case "float":
+			return ruleexpr.Type{Kind: "float"}, func(v reflect.Value) ruleexpr.Value { return readApproxFloat(d.read(v)) }, nil
 		case "boolean":
 			return ruleexpr.Type{Kind: "boolean"}, func(v reflect.Value) ruleexpr.Value {
 				value := d.read(v)
@@ -366,11 +428,13 @@ func lowerCondition(info platform.RecordTypeInfo, raw json.RawMessage) (ruleexpr
 		return ruleexpr.Expr{}, fmt.Errorf("invalid typed condition value")
 	}
 	var value any
-	if json.Unmarshal(term[2], &value) != nil {
+	dec := json.NewDecoder(bytes.NewReader(term[2]))
+	dec.UseNumber()
+	if dec.Decode(&value) != nil || dec.More() {
 		return ruleexpr.Expr{}, fmt.Errorf("bad value")
 	}
 	if b, ok := value.(bool); ok {
-		value = map[bool]float64{true: 1, false: 0}[b]
+		value = map[bool]json.Number{true: "1", false: "0"}[b]
 	}
 	if d.typ == "datetime" {
 		if s, ok := value.(string); ok {
@@ -388,7 +452,11 @@ func lowerCondition(info platform.RecordTypeInfo, raw json.RawMessage) (ruleexpr
 	var kind string
 	switch d.class {
 	case classNumber:
-		scalar, kind = ruleexpr.RefOf("decimal", name+"#number"), "decimal"
+		if d.typ == "float" {
+			scalar, kind = ruleexpr.RefOf("float", name+"#number"), "float"
+		} else {
+			scalar, kind = ruleexpr.RefOf("decimal", name+"#number"), "decimal"
+		}
 	case classTime:
 		scalar, kind = ruleexpr.RefOf("datetime", name), "datetime"
 	case classText:
@@ -412,7 +480,7 @@ func lowerCondition(info platform.RecordTypeInfo, raw json.RawMessage) (ruleexpr
 		return eq, nil
 	case "<", "<=", ">", ">=":
 		var guard []ruleexpr.Expr
-		if kind != "decimal" {
+		if kind != "decimal" && kind != "float" {
 			guard = append(guard, negate(compare("=", scalar, literal(kind, zeroOperand(kind)))))
 		}
 		lit, null := operand(kind, value)
@@ -486,9 +554,15 @@ func operand(kind string, b any) (any, bool) {
 		return nil, true
 	}
 	switch kind {
-	case "decimal":
-		n, _ := b.(float64)
-		return n, false
+	case "decimal", "float":
+		switch n := b.(type) {
+		case json.Number:
+			return n, false
+		case float64:
+			return n, false
+		default:
+			return json.Number("0"), false
+		}
 	case "datetime":
 		t, _ := b.(time.Time)
 		return t.UTC().Format(time.RFC3339Nano), false

@@ -22,7 +22,7 @@ func payloadColumns(columns []platform.FieldInfo) []platform.Field {
 		if column.ReadOnly {
 			continue
 		}
-		typ := map[string]string{"integer": "integer", "decimal": "number", "boolean": "boolean", "date": "date", "datetime": "datetime",
+		typ := map[string]string{"integer": "integer", "decimal": "number", "float": "float", "boolean": "boolean", "date": "date", "datetime": "datetime",
 			"references": "string[]", "tags": "string[]", "money": "money", "quantity": "quantity", "attachment": "attachment", "json": "json", "lines": "lines"}[column.Type]
 		if typ == "" {
 			typ = "string"
@@ -47,7 +47,7 @@ func EntityActions(e platform.RecordType) []platform.Action {
 		if f.ReadOnly || f.Supplemental {
 			continue
 		}
-		typ := map[string]string{"integer": "integer", "decimal": "number", "boolean": "boolean", "date": "date", "datetime": "datetime",
+		typ := map[string]string{"integer": "integer", "decimal": "number", "float": "float", "boolean": "boolean", "date": "date", "datetime": "datetime",
 			"references": "string[]", "tags": "string[]", "money": "money", "quantity": "quantity", "attachment": "attachment", "json": "json", "lines": "lines"}[f.Type]
 		if typ == "" {
 			typ = "string"
@@ -243,7 +243,7 @@ func defaultPayload(kind, raw string) []byte {
 		if raw == "true" || raw == "false" {
 			return []byte(raw)
 		}
-	case "integer", "decimal":
+	case "integer", "decimal", "float":
 		return []byte(raw)
 	}
 	return platform.Raw(raw)

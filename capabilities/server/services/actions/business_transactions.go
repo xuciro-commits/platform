@@ -163,8 +163,8 @@ func (b *Runtime) transactAttempt(c platform.Caller, receipt *pb.ChangeRecord, t
 	}
 	for _, transition := range transitions {
 		if transition.Name == strings.TrimPrefix(action, txn.Subject+".") && slices.ContainsFunc(transition.Rules, func(rule platform.ActionRule) bool { return rule.Transaction != nil && rule.Transaction.Spec != nil }) {
-			var submitted map[string]any
-			if json.Unmarshal(invocation.GetPayload(), &submitted) != nil {
+			submitted, submitErr := decodeTxnValues(invocation.GetPayload())
+			if submitErr != nil {
 				return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Invalid transaction inputs / 事务输入无效")
 			}
 			if issues := ruleprotocol.InputIssues(transition.Parameters, submitted); len(issues) > 0 {

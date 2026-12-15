@@ -79,7 +79,7 @@ var (
 )
 
 func hasCustomCodec(t reflect.Type) bool {
-	if t == timeType || t == moneyType || t == quantityType {
+	if t == timeType || t == decimalType || t == moneyType || t == quantityType {
 		return false
 	}
 	pt := reflect.PointerTo(t)
@@ -177,7 +177,7 @@ func resolvePushdownRef(info platform.RecordTypeInfo, ref string) (pushdownRef, 
 			return pushdownRef{path: path, kind: "decimal", nullable: nullable}, true
 		}
 	case "decimal":
-		if (elem.Kind() != reflect.Float64 && elem.Kind() != reflect.Float32) || (view != "" && view != "number" && view != "decimal") {
+		if (elem != decimalType && elem.Kind() != reflect.Float64 && elem.Kind() != reflect.Float32) || (view != "" && view != "number" && view != "decimal") {
 			return pushdownRef{}, false
 		}
 		return pushdownRef{path: path, kind: "decimal", nullable: nullable}, true
@@ -499,7 +499,7 @@ func (order SortOrder) StateSort(info platform.RecordTypeInfo) (persistence.Stat
 			return persistence.StateSort{Path: path, Kind: "number", Nullable: nullable}, key.desc, true
 		}
 	case "decimal":
-		if elem.Kind() == reflect.Float64 || elem.Kind() == reflect.Float32 {
+		if elem == decimalType || elem.Kind() == reflect.Float64 || elem.Kind() == reflect.Float32 {
 			return persistence.StateSort{Path: path, Kind: "number", Nullable: nullable}, key.desc, true
 		}
 	case "money":
