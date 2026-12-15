@@ -1017,7 +1017,8 @@ func readLocales(dir string) (map[string]*object, error) {
 	return out, nil
 }
 
-func expand(dir string, manifest *object, resources []resource, released bool, external map[string]map[string]exprField) ([]resource, error) {
+func expand(dir string, manifest *object, resources []resource, previous *platform.PackageDescriptor, version string, external map[string]map[string]exprField, migrationsOut *[]any) ([]resource, error) {
+	released := previous != nil && previous.Version == version
 	types := map[string]map[string]exprField{}
 	for name, fields := range external {
 		types[name] = fields
@@ -1172,6 +1173,13 @@ func expand(dir string, manifest *object, resources []resource, released bool, e
 			out = append(out, resource{ref: assetRef("page", name), path: "objects/" + text(body, "name") + "/page.yaml", body: standardPage(body, text(body, "plural"))})
 		}
 	}
+	migrations, migrationWords, err := readAndExpandMigrations(dir, manifest, previous, types)
+	if err != nil {
+		return nil, err
+	}
+	if migrationsOut != nil {
+		*migrationsOut = migrations
+	}
 	locales, err := readLocales(dir)
 	if err != nil {
 		return nil, err
@@ -1196,6 +1204,9 @@ func expand(dir string, manifest *object, resources []resource, released bool, e
 				continue
 			}
 			wording(r.body, "", "", wanted)
+		}
+		for w := range migrationWords {
+			wanted[w] = true
 		}
 		pkgLanguages := &object{}
 		if manifest != nil {

@@ -34,9 +34,35 @@ func Rebind(p platform.PackageDescriptor, namespace string) (platform.PackageDes
 		return p, nil
 	}
 	owned := map[string]bool{}
+	addOwned := func(full string) {
+		if rest, ok := strings.CutPrefix(full, from+"."); ok && rest != "" {
+			local, _, _ := strings.Cut(rest, ".")
+			if local != "" {
+				owned[local] = true
+			}
+		}
+	}
 	for _, asset := range p.Blueprint.Assets {
-		if _, name, typed := strings.Cut(asset.Ref.Name, "."); typed && asset.Ref.Kind == platform.AssetObject {
-			owned[name] = true
+		addOwned(asset.Ref.Name)
+	}
+	for _, rawMig := range p.Blueprint.Migrations {
+		var m struct {
+			Objects []struct {
+				Object string `json:"object"`
+			} `json:"objects"`
+			Work []struct {
+				From string `json:"from"`
+				To   string `json:"to"`
+			} `json:"work"`
+		}
+		if json.Unmarshal(rawMig, &m) == nil {
+			for _, om := range m.Objects {
+				addOwned(om.Object)
+			}
+			for _, wm := range m.Work {
+				addOwned(wm.From)
+				addOwned(wm.To)
+			}
 		}
 	}
 	r := rebinding{from: from, to: namespace, owned: owned}

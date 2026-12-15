@@ -59,8 +59,12 @@ func diff(dir string, out io.Writer) (built, error) {
 			needed = max(needed, bumpMinor)
 		}
 		for _, field := range change.Fields {
-			fmt.Fprintf(out, "          %s field %s\n", field.Change, field.Name)
-			if field.Change == "added" {
+			label := field.Change
+			if field.Migrated {
+				label = "migrated"
+			}
+			fmt.Fprintf(out, "          %s field %s\n", label, field.Name)
+			if field.Change == "added" || field.Migrated {
 				needed = max(needed, bumpMinor)
 			}
 			if field.Incompatible {

@@ -37,13 +37,13 @@ type PackageDescriptor struct {
 	Languages          Languages                       `json:"languages,omitempty"`
 }
 type PackageBlueprint struct {
-	Roots  []AssetRef        `json:"roots"`
-	Assets []ReleaseAsset    `json:"assets"`
-	Guide  string            `json:"guide,omitempty"`
-	Setup  *PackageSetup     `json:"setup,omitempty"`
-	Seed   []json.RawMessage `json:"seed,omitempty"`
+	Roots      []AssetRef        `json:"roots"`
+	Assets     []ReleaseAsset    `json:"assets"`
+	Guide      string            `json:"guide,omitempty"`
+	Setup      *PackageSetup     `json:"setup,omitempty"`
+	Seed       []json.RawMessage `json:"seed,omitempty"`
+	Migrations []json.RawMessage `json:"migrations,omitempty"`
 }
-
 type PackageSetup struct {
 	Roles []PackageSetupRole `json:"roles"`
 	Steps []PackageSetupStep `json:"steps"`

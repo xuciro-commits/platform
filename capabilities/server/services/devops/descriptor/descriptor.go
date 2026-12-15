@@ -158,5 +158,5 @@ func Validate(p platform.PackageDescriptor, withDependencies func(platform.Relea
 		}
 		seeded[key] = true
 	}
-	return nil
+	return CheckMigrations(p)
 }

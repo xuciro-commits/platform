@@ -405,6 +405,13 @@ func split(artifactPath, dir string) error {
 			}
 		}
 	}
+	if migrations, ok := blueprint.get("migrations"); ok {
+		doc := &object{}
+		doc.set("migrations", migrations)
+		if err := writeYAML(filepath.Join(dir, migrationsFile), doc); err != nil {
+			return err
+		}
+	}
 	if err := writeYAML(filepath.Join(dir, manifestFile), manifest); err != nil {
 		return err
 	}
@@ -510,7 +517,7 @@ func readResources(dir string) ([]resource, error) {
 			return err
 		}
 		rel, _ := filepath.Rel(dir, path)
-		if rel == manifestFile || rel == setupFile || rel == seedFile || rel == tryFile || strings.HasPrefix(filepath.ToSlash(rel), localesDir+"/") || strings.HasPrefix(filepath.ToSlash(rel), dataDir+"/") {
+		if rel == manifestFile || rel == setupFile || rel == seedFile || rel == migrationsFile || rel == tryFile || strings.HasPrefix(filepath.ToSlash(rel), localesDir+"/") || strings.HasPrefix(filepath.ToSlash(rel), dataDir+"/") {
 			return nil
 		}
 		kind, ok := classify(rel)
@@ -638,7 +645,8 @@ func build(dir string, previous *platform.PackageDescriptor) (built, error) {
 	if err != nil {
 		return built{}, err
 	}
-	if resources, err = expand(dir, manifest, resources, previous != nil && previous.Version == version, external); err != nil {
+	var migrations []any
+	if resources, err = expand(dir, manifest, resources, previous, version, external, &migrations); err != nil {
 		return built{}, err
 	}
 	resolver := host.PublicationResolver()
@@ -725,6 +733,9 @@ func build(dir string, previous *platform.PackageDescriptor) (built, error) {
 		list, _ := blueprint.get("seed")
 		items, _ := list.([]any)
 		blueprint.set("seed", append(items, data...))
+	}
+	if len(migrations) > 0 {
+		blueprint.set("migrations", migrations)
 	}
 	manifest.set("blueprint", blueprint)
 	if raw, present := manifest.get("contracts"); present {
@@ -849,7 +860,7 @@ func equivalent(released, rebuilt []byte) error {
 	}
 	slices.SortFunc(ab.Roots, publication.CompareAssetRef)
 	slices.SortFunc(bb.Roots, publication.CompareAssetRef)
-	if !sameJSON(ab.Roots, bb.Roots) || ab.Guide != bb.Guide || !sameJSON(ab.Setup, bb.Setup) || !sameJSON(ab.Seed, bb.Seed) {
+	if !sameJSON(ab.Roots, bb.Roots) || ab.Guide != bb.Guide || !sameJSON(ab.Setup, bb.Setup) || !sameJSON(ab.Seed, bb.Seed) || !sameJSON(ab.Migrations, bb.Migrations) {
 		return errors.New("roots, guide or setup differ")
 	}
 	index := map[platform.AssetRef]platform.ReleaseAsset{}

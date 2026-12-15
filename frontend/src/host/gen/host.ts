@@ -4693,6 +4693,7 @@ export type PackageBlueprint = {
   guide?: string;
   setup?: PackageSetup;
   seed?: unknown[];
+  migrations?: unknown[];
 };
 
 export type PackageCatalogEntry = {
@@ -4764,7 +4765,13 @@ export type PackageFieldChange = {
   before?: string;
   after?: string;
   incompatible?: boolean;
+  migrated?: boolean;
   reason?: string;
+};
+
+export type PackageFieldMigration = {
+  field: string;
+  expr: Expr;
 };
 
 export type PackageImpactConnection = {
@@ -4861,6 +4868,23 @@ export type PackageListingSource = {
   relation: string;
 };
 
+export type PackageMigration = {
+  from: string;
+  to?: string;
+  title?: string;
+  objects?: PackageObjectMigration[];
+  work?: PackageWorkMigration[];
+};
+
+export type PackageObjectMigration = {
+  object: string;
+  renameFields?: Record<string, string>;
+  fields?: PackageFieldMigration[];
+  dropFields?: string[];
+  states?: Record<string, string>;
+  choices?: Record<string, Record<string, string>>;
+};
+
 export type PackageOwnership = {
   id: string;
   version: string;
@@ -4931,6 +4955,7 @@ export type PackageReview = {
   id: string;
   version: string;
   changes: PackageResourceChange[];
+  migrations?: PackageMigration[];
   extensions: PackageImpactExtension[];
   removals: PackageRemovalImpact[];
   problems?: string[];
@@ -4978,6 +5003,14 @@ export type PackageView = {
   source: string;
   space?: string;
   kind?: string;
+};
+
+export type PackageWorkMigration = {
+  kind: string;
+  from: string;
+  policy: string;
+  to?: string;
+  reason?: string;
 };
 
 export type Page = {

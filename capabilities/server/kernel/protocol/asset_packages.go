@@ -74,6 +74,7 @@ type PackageFieldChange struct {
 	Before       string `json:"before,omitempty"`
 	After        string `json:"after,omitempty"`
 	Incompatible bool   `json:"incompatible,omitempty"`
+	Migrated     bool   `json:"migrated,omitempty"`
 	Reason       string `json:"reason,omitempty"`
 }
 

@@ -169,6 +169,9 @@ func CheckGovernance(packages []platform.PackageDescriptor, kinds map[string]str
 				}
 			}
 		}
+		if err := CheckMigrationsAgainstBaseline(prev, p); err != nil {
+			return err
+		}
 	}
 	return nil
 }

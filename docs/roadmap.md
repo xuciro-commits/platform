@@ -18,9 +18,6 @@
 
 目标：让产品版本升级从“只拦截不兼容变更”升级为“可声明、可审阅、可作为接受事实执行并可恢复的在途业务迁移”。
 
-- [ ] **2.1 包迁移声明契约与 `cmd/pkg check` 静态校验**
-  - 位置：`capabilities/server/kernel/protocol/`、`capabilities/server/services/devops/packages/`、`capabilities/server/cmd/pkg/`。
-  - 改动：定义版本间迁移声明（字段重命名/确定性表达式转换、生命周期旧状态到新状态映射、在途工作项/审批/自动化挂起或改绑规则）；`pkg check` 校验迁移表达式确定性、类型闭合及无未处置孤儿状态。
 - [ ] **2.2 升级审阅预览、接受日志落盘执行与失败恢复（`K88`）**
   - 位置：`capabilities/server/services/devops/`、`capabilities/server/services/resources/`、`frontend/src/pages/`（审阅对话框迁移影响展示）。
   - 改动：升级审阅列出受影响存量记录数、状态迁移映射表与在途任务处置预案；批准后迁移批次作为正式 `accepted-result` 执行（保留历史溯源、不篡改旧日志、失败停在确定性检查点可重试或回退），完成后旧废弃字段与旧状态可安全退役。

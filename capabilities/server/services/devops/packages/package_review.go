@@ -3,12 +3,12 @@ package packages
 import (
 	"encoding/json"
 	"platformserver/kernel/protocol"
-
 	"reflect"
 	"slices"
 	"strings"
 
 	"platformserver/platform"
+	packagedesc "platformserver/services/devops/descriptor"
 	"platformserver/services/resources/publication"
 )
 
@@ -16,6 +16,7 @@ type PackageReview struct {
 	ID         string                            `json:"id"`
 	Version    string                            `json:"version"`
 	Changes    []protocol.PackageResourceChange  `json:"changes"`
+	Migrations []protocol.PackageMigration       `json:"migrations,omitempty"`
 	Extensions []platform.PackageImpactExtension `json:"extensions"`
 	Removals   []PackageRemovalImpact            `json:"removals"`
 	Problems   []string                          `json:"problems,omitempty"`
@@ -103,6 +104,7 @@ func (rv Review) Of(views []protocol.PackageView, chosen *protocol.PackageView, 
 	answer := PackageReview{ID: chosen.Descriptor.ID, Version: chosen.Descriptor.Version, Changes: []protocol.PackageResourceChange{}, Extensions: []platform.PackageImpactExtension{}}
 	before, after := map[platform.AssetRef]platform.ReleaseAsset{}, map[platform.AssetRef]platform.ReleaseAsset{}
 	space := ""
+	var priorDesc *platform.PackageDescriptor
 	if held := chosen.Installed; held != nil && held.State != "retired" {
 		space = held.Space
 		for _, view := range views {
@@ -121,6 +123,11 @@ func (rv Review) Of(views []protocol.PackageView, chosen *protocol.PackageView, 
 				for _, asset := range assets {
 					before[asset.Ref] = asset
 				}
+				cp := desc
+				priorBlueprint := *desc.Blueprint
+				priorBlueprint.Assets = assets
+				cp.Blueprint = &priorBlueprint
+				priorDesc = &cp
 			}
 		}
 	}
@@ -136,16 +143,32 @@ func (rv Review) Of(views []protocol.PackageView, chosen *protocol.PackageView, 
 		if err != nil {
 			return answer, err
 		}
+		completeAssets := make([]platform.ReleaseAsset, 0, len(assets))
 		for _, asset := range assets {
 			complete, err := rv.Resolver.WithDependencies(asset)
 			if err != nil {
 				return answer, err
 			}
 			after[complete.Ref] = complete
+			completeAssets = append(completeAssets, complete)
 		}
+		cpBlueprint := *blueprint
+		cpBlueprint.Assets = completeAssets
+		chosenDesc.Blueprint = &cpBlueprint
 	}
 	if uninstall {
 		after = map[platform.AssetRef]platform.ReleaseAsset{}
+	}
+	var migCoverage packagedesc.MigrationCoverage
+	if !uninstall && !chosen.Downgrade && priorDesc != nil {
+		cov, migErr := packagedesc.AnalyzeUpgradeMigrations(priorDesc, chosenDesc)
+		if migErr != nil {
+			answer.Problems = append(answer.Problems, migErr.Error())
+		} else {
+			migCoverage = cov
+			answer.Migrations = cov.Chain
+			answer.Problems = append(answer.Problems, cov.Problems...)
+		}
 	}
 	next := make([]platform.ReleaseAsset, 0, len(after))
 	for _, asset := range after {
@@ -191,7 +214,7 @@ func (rv Review) Of(views []protocol.PackageView, chosen *protocol.PackageView, 
 		}
 		entry := protocol.PackageResourceChange{Ref: ref, Change: change, Before: old.SourceVersion, After: asset.SourceVersion}
 		if exists && ref.Kind == platform.AssetObject {
-			entry.Fields = diffObjectFields(ref.Name, old.Body, asset.Body, !chosen.Downgrade)
+			entry.Fields = diffObjectFields(ref.Name, old.Body, asset.Body, !chosen.Downgrade, migCoverage)
 			for _, field := range entry.Fields {
 				if field.Incompatible && field.Reason != "" {
 					answer.Problems = append(answer.Problems, field.Reason)
@@ -210,12 +233,22 @@ func (rv Review) Of(views []protocol.PackageView, chosen *protocol.PackageView, 
 }
 
 type reviewedObjectField struct {
-	Name     string          `json:"name"`
-	Type     string          `json:"type"`
-	Required bool            `json:"required"`
-	Ref      string          `json:"ref"`
-	Choices  any             `json:"choices"`
-	Title    json.RawMessage `json:"title"`
+	Name        string          `json:"name"`
+	Type        string          `json:"type"`
+	Required    bool            `json:"required"`
+	Ref         string          `json:"ref"`
+	Choices     any             `json:"choices"`
+	Title       json.RawMessage `json:"title"`
+	AliasOf     string          `json:"aliasOf"`
+	Formula     string          `json:"formula"`
+	FormulaExpr json.RawMessage `json:"formulaExpr"`
+	Live        json.RawMessage `json:"live"`
+}
+
+func (f reviewedObjectField) isComputed() bool {
+	return f.AliasOf != "" || strings.TrimSpace(f.Formula) != "" ||
+		(len(f.FormulaExpr) > 0 && string(f.FormulaExpr) != "null") ||
+		(len(f.Live) > 0 && string(f.Live) != "null")
 }
 
 func fieldTitle(raw json.RawMessage) string {
@@ -226,7 +259,11 @@ func fieldTitle(raw json.RawMessage) string {
 	return string(raw)
 }
 
-func diffObjectFields(object string, beforeRaw, afterRaw json.RawMessage, checkUpgrade bool) []protocol.PackageFieldChange {
+func diffObjectFields(object string, beforeRaw, afterRaw json.RawMessage, checkUpgrade bool, coverage ...packagedesc.MigrationCoverage) []protocol.PackageFieldChange {
+	var cov packagedesc.MigrationCoverage
+	if len(coverage) > 0 {
+		cov = coverage[0]
+	}
 	var oldDoc, newDoc struct {
 		Fields []reviewedObjectField `json:"fields"`
 	}
@@ -246,9 +283,13 @@ func diffObjectFields(object string, beforeRaw, afterRaw json.RawMessage, checkU
 		prev, exists := oldMap[field.Name]
 		if !exists {
 			item := protocol.PackageFieldChange{Name: field.Name, Change: "added", After: field.Type}
-			if checkUpgrade && field.Required {
-				item.Incompatible = true
-				item.Reason = "Adding required field " + object + "." + field.Name + " is incompatible with existing records"
+			if checkUpgrade && field.Required && !field.isComputed() {
+				if cov.CoveredAddedRequired[object][field.Name] {
+					item.Migrated = true
+				} else {
+					item.Incompatible = true
+					item.Reason = "Adding required field " + object + "." + field.Name + " is incompatible with existing records"
+				}
 			}
 			out = append(out, item)
 			continue
@@ -256,12 +297,16 @@ func diffObjectFields(object string, beforeRaw, afterRaw json.RawMessage, checkU
 		if prev.Type != field.Type || prev.Required != field.Required || prev.Ref != field.Ref || !reflect.DeepEqual(prev.Choices, field.Choices) {
 			item := protocol.PackageFieldChange{Name: field.Name, Change: "changed", Before: prev.Type, After: field.Type}
 			if checkUpgrade {
-				item.Incompatible = true
-				from, to := prev.Type, field.Type
-				if prev.Type == field.Type && prev.Ref != field.Ref {
-					from, to = prev.Type+" "+prev.Ref, field.Type+" "+field.Ref
+				if cov.CoveredChangedFields[object][field.Name] {
+					item.Migrated = true
+				} else {
+					item.Incompatible = true
+					from, to := prev.Type, field.Type
+					if prev.Type == field.Type && prev.Ref != field.Ref {
+						from, to = prev.Type+" "+prev.Ref, field.Type+" "+field.Ref
+					}
+					item.Reason = "Changing field " + object + "." + field.Name + " from " + from + " to " + to + " is incompatible with existing records"
 				}
-				item.Reason = "Changing field " + object + "." + field.Name + " from " + from + " to " + to + " is incompatible with existing records"
 			}
 			out = append(out, item)
 			continue
@@ -273,9 +318,13 @@ func diffObjectFields(object string, beforeRaw, afterRaw json.RawMessage, checkU
 	for _, prev := range oldDoc.Fields {
 		if _, exists := newMap[prev.Name]; !exists {
 			item := protocol.PackageFieldChange{Name: prev.Name, Change: "removed", Before: prev.Type}
-			if checkUpgrade {
-				item.Incompatible = true
-				item.Reason = "Removing field " + object + "." + prev.Name + " is incompatible with existing records"
+			if checkUpgrade && !prev.isComputed() {
+				if cov.CoveredRemovedFields[object][prev.Name] {
+					item.Migrated = true
+				} else {
+					item.Incompatible = true
+					item.Reason = "Removing field " + object + "." + prev.Name + " is incompatible with existing records"
+				}
 			}
 			out = append(out, item)
 		}
