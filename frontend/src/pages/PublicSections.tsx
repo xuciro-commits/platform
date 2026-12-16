@@ -32,6 +32,7 @@ import { PublicCaseStudyShowcase, PublicContactHub, PublicProcessBlueprint } fro
 import { PublicLiveSandbox } from "./PublicLiveSandbox";
 import { PublicMedia } from "./PublicMedia";
 import { PublicBentoSuites, PublicSpotlightReel } from "./PublicShowcaseReel";
+import { PublicViewStories } from "./PublicViewStories";
 
 const styles = stylex.create({
   artwork: { maxWidth: "56ch", width: "100%" },
@@ -355,6 +356,10 @@ export function PublicSectionBlock({ section, pageSlug, preview = false }: {
         <HeroMetricsStrip items={items} small={small} />
       </VStack>
     );
+  }
+
+  if (section.sourceRef === "view-stories" && items.length) {
+    return <PublicViewStories section={section} actions={actions} preview={preview} />;
   }
 
   const heading = (

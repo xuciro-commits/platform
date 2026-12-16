@@ -8,7 +8,7 @@ import type { PublicPortalMediaRef } from "../host";
 import { t, useLocale } from "../i18n";
 import { useIsDark } from "../shell/appearance";
 
-export type PublicMediaAspect = "auto" | "21:9" | "16:9" | "16:10" | "4:3" | "1:1";
+export type PublicMediaAspect = "auto" | "8:3" | "21:9" | "16:9" | "16:10" | "4:3" | "1:1";
 export type PublicMediaFit = "auto" | "cover" | "contain";
 
 const styles = stylex.create({
@@ -56,6 +56,7 @@ const styles = stylex.create({
     backgroundColor: colorVars["--color-background-muted"],
   },
   ratio21x9: { aspectRatio: "21 / 9" },
+  ratio8x3: { aspectRatio: "8 / 3" },
   ratio16x9: { aspectRatio: "16 / 9" },
   ratio16x10: { aspectRatio: "69 / 43" },
   ratioShot: { aspectRatio: "69 / 40" },
@@ -80,6 +81,16 @@ const styles = stylex.create({
     backgroundRepeat: "no-repeat",
   }),
 });
+
+const ratioStyles = {
+  auto: styles.ratioShot,
+  "8:3": styles.ratio8x3,
+  "21:9": styles.ratio21x9,
+  "16:9": styles.ratio16x9,
+  "16:10": styles.ratio16x10,
+  "4:3": styles.ratio4x3,
+  "1:1": styles.ratio1x1,
+};
 
 export function resolveMediaUrl(media: PublicPortalMediaRef | undefined, isDark: boolean, locale: string): string {
   if (!media) return "";
@@ -126,19 +137,7 @@ export function PublicMedia({
   if (!src) return null;
 
   const isMotion = src.includes("/motions/");
-  const resolvedAspect = inferAspectFromSrc(src, media?.track, aspect);
-  const ratioStyle =
-    resolvedAspect === "21:9"
-      ? styles.ratio21x9
-      : resolvedAspect === "16:9"
-        ? styles.ratio16x9
-        : resolvedAspect === "16:10"
-          ? styles.ratio16x10
-          : resolvedAspect === "4:3"
-            ? styles.ratio4x3
-            : resolvedAspect === "1:1"
-              ? styles.ratio1x1
-              : styles.ratioShot;
+  const ratioStyle = ratioStyles[inferAspectFromSrc(src, media?.track, aspect)];
 
   const useCover =
     fit === "cover" ||

@@ -2,6 +2,44 @@ import { createServer } from "node:http";
 import { expect, test } from "@playwright/test";
 import { expectRevision, signIn, submit } from "./support";
 
+test("Xirang product page: Smart Views show localized product captures without signing in", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.goto("/site/xirang");
+  await page.getByRole("link", { name: "See Smart Views", exact: true }).click();
+  await expect(page).toHaveURL(/\/site\/xirang#smart-views$/);
+  const gallery = page.locator("#smart-views");
+  await expect(gallery.getByRole("heading", { level: 2 })).toHaveText("Make the workspace yours.");
+  const panel = gallery.getByRole("tabpanel");
+  const tabs = gallery.getByRole("tablist", { name: "Smart view examples" });
+  const draft = tabs.getByRole("tab", { name: "Generate & save" });
+  await expect(draft).toHaveAttribute("aria-selected", "true");
+  await expect(panel.getByText("Product capture · Test model response")).toBeVisible();
+  const picture = panel.getByRole("img");
+  await expect(picture).toHaveCSS("background-image", /compose\.en\.light\.webp/);
+  await draft.focus();
+  await draft.press("ArrowRight");
+  const desk = tabs.getByRole("tab", { name: "Ticket desk" });
+  await expect(desk).toBeFocused();
+  await desk.press("Enter");
+  await expect(picture).toHaveCSS("background-image", /desk\.en\.light\.webp/);
+
+  await page.getByRole("button", { name: "Switch language", exact: true }).click();
+  await expect(gallery.getByRole("heading", { level: 2 })).toHaveText(/把你办事的方式，\s*做成界面。/);
+  await page.getByRole("button", { name: /Switch appearance|切换外观/ }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await gallery.getByRole("tab", { name: "工序工时" }).click();
+  await expect(picture).toHaveCSS("background-image", /routing\.zh\.dark\.webp/);
+  await expect(panel.getByText(/18\.5/)).toBeVisible();
+  expect(await gallery.evaluate(node => node.scrollWidth)).toBeLessThanOrEqual(390);
+  const enlarge = panel.getByRole("button", { name: "查看大图" });
+  await enlarge.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("img")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(enlarge).toBeFocused();
+});
+
 test.describe.serial("declarative public portal and same-origin knowledge base", () => {
   test("portal: public landing, live four-mode runtime sandbox, bilingual switch, and linked Markdown docs", async ({ page }) => {
     await page.goto("/welcome");
