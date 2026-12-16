@@ -51,7 +51,7 @@ function Group({ described, isOpen, onOpenChange }: { described: Described; isOp
   const entity = described.entity;
   const view = readView(entity.view == null ? null : JSON.stringify(entity.view), newView(described.columns.map((field) => field.name)));
   const sort = view.sort.map((item) => (item.direction === "descending" ? "-" : "") + item.sortKey).join(",");
-  const read = useRead<Api.RecordPage>(`/v1/records/${encodeURIComponent(entity.type)}?${new URLSearchParams(sort ? { limit: "200", sort } : { limit: "200" })}`);
+  const read = useRead<Api.RecordPage>(`/v1/records/${encodeURIComponent(entity.type)}?${new URLSearchParams(sort ? { limit: "200", actions: "1", sort } : { limit: "200", actions: "1" })}`);
   const [creating, setCreating] = useState(false);
   const [failure, setFailure] = useState("");
   const act = useAct(described);
@@ -213,7 +213,7 @@ export function SettingsTables({ title, types }: { title: string; types: string[
             <PageTitle
               title={t(title)}
               actions={<Button label={allOpen ? t("Collapse all") : t("Expand all")} variant="ghost" onClick={() => setClosed(allOpen ? new Set(types) : new Set())} />}>
-              <Text type="body" color="secondary">{t("Lists the rest of the application picks from. Changes apply to new and existing records at once.")}</Text>
+              <Text type="body" color="secondary">{t("Changes apply immediately to new operations; completed records keep their accepted snapshot.")}</Text>
             </PageTitle>
           </VStack>
         </LayoutHeader>

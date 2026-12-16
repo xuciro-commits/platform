@@ -246,16 +246,17 @@ export function Records(props: BlockProps & { order?: "groups" }) {
         })
       : [],
   );
+  const hasPrimary = props.operable && visible.some((row) => Boolean(projection.primaryAction?.(row)));
   if (actions.size) {
     columns.push({
       key: "__actions",
       header: "",
-      width: pixel(44),
+      width: pixel(hasPrimary ? 196 : 44),
       align: "end",
       renderCell: (cells) => {
         const menu = actions.get(cells[idKey]);
         return menu ? (
-          <HStack hAlign="end" xstyle={styles.quietAction}>
+          <HStack hAlign="end" xstyle={hasPrimary ? undefined : styles.quietAction}>
             {menu}
           </HStack>
         ) : null;

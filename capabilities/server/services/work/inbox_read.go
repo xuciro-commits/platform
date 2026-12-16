@@ -355,11 +355,38 @@ func (s InboxSources) items(fullClosed bool) ([]InboxListItem, *platform.Error) 
 				Open   map[string][]string
 			}
 		}
-		if json.Unmarshal(entity.View, &view) != nil || view.Inbox.Member == "" || view.Inbox.Due == "" {
+		if json.Unmarshal(entity.View, &view) != nil || view.Inbox.Member == "" {
 			continue
 		}
 		follow := view.Inbox
-		conditions := []any{[]any{follow.Member, "=", s.Member}, []any{follow.Due, "<=", s.Today}}
+		if follow.Due == "" && len(follow.Open) == 0 {
+			continue
+		}
+		warningStates := map[string]bool{}
+		lifecycleField := ""
+		if entity.Lifecycle != nil {
+			lifecycleField = cmp.Or(entity.Lifecycle.Field, "state")
+			for _, st := range entity.Lifecycle.States {
+				if st.Tone == "warning" {
+					warningStates[st.Name] = true
+				}
+			}
+		}
+		hasOpenWarning := false
+		if len(warningStates) > 0 {
+			if allowed, ok := follow.Open[lifecycleField]; ok {
+				for _, st := range allowed {
+					if warningStates[st] {
+						hasOpenWarning = true
+						break
+					}
+				}
+			}
+		}
+		conditions := []any{[]any{follow.Member, "=", s.Member}}
+		if follow.Due != "" && !hasOpenWarning {
+			conditions = append(conditions, []any{follow.Due, "<=", s.Today})
+		}
 		keys := []string{}
 		for field := range follow.Open {
 			keys = append(keys, field)
@@ -382,13 +409,28 @@ func (s InboxSources) items(fullClosed bool) ([]InboxListItem, *platform.Error) 
 				if err != nil {
 					return nil, err
 				}
+				due := ""
+				if follow.Due != "" {
+					if v := values[follow.Due]; v != nil {
+						due = fmt.Sprint(v)
+					}
+				}
+				if follow.Due != "" && hasOpenWarning {
+					stateVal := ""
+					if lifecycleField != "" && values[lifecycleField] != nil {
+						stateVal = fmt.Sprint(values[lifecycleField])
+					}
+					dueDay := due
+					if len(s.Today) == 10 && len(dueDay) >= 10 {
+						dueDay = dueDay[:10]
+					}
+					if !warningStates[stateVal] && (dueDay == "" || dueDay > s.Today) {
+						continue
+					}
+				}
 				title := head.ID
 				if v := values[entity.Display]; v != nil {
 					title = fmt.Sprint(v)
-				}
-				due := ""
-				if v := values[follow.Due]; v != nil {
-					due = fmt.Sprint(v)
 				}
 				items = append(items, InboxListItem{ID: entity.Type + "/" + head.ID, Kind: "record", Title: title, Ref: entity.Type + "/" + head.ID, From: cmp.Or(head.Created.By, entity.Title), SourceApp: entity.App, Intent: "follow-up", At: head.Changed.At, Open: true, Record: &InboxFollowUp{Type: entity.Type, ID: head.ID, Kind: entity.Title, Due: due}})
 			}

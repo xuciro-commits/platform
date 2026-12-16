@@ -268,5 +268,19 @@
   "Rows outside the assembly": "未能定位的明细",
   "Duplicate row number": "行号重复",
   "Invalid row number": "行号无效",
-  "This row changed. Check the refreshed values and try again.": "这行明细已更新，请核对后再试。"
+  "This row changed. Check the refreshed values and try again.": "这行明细已更新，请核对后再试。",
+  "Needs your action": "待我处理",
+  "Open workbench": "打开处理台",
+  "Workbenches": "专业处理台",
+  "Blocked or awaiting decision": "异常或待决事项",
+  "Edit rules": "调整规则",
+  "Business rules": "业务规则",
+  "Rules and thresholds": "规则与放行门槛",
+  "Changes apply immediately to new operations; completed records keep their accepted snapshot.": "修改保存后立即对新单据生效；已办结的历史单据保留当时的确认依据，不会被重算。",
+  "Focus actionable": "只看待我处理",
+  "Showing items needing your action": "已聚焦待你处理的事项",
+  "Why it needs attention": "阻塞与待办原因",
+  "Next step": "可执行动作",
+  "Open inbox": "打开收件箱",
+  "No urgent items waiting on you right now.": "当前没有急需你处理的阻塞或待办事项。"
 }

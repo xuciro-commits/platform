@@ -20,7 +20,9 @@ import * as stylex from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import { type Api, reread, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
+import { ActionRuleDialog, type EditableActionRow } from "./ActionRuleDialog";
 import { AccessDialog, ActionTypeDialog, type ActionTypeRow, TransitionDialog } from "./DefinitionActions";
+import { ObjectInboxCard } from "./ObjectInboxCard";
 import type { Described, Values } from "./describe";
 import { useListFlip } from "./motion";
 import { ConditionBuilder, ReferenceConditions, conditionSources } from "./ConditionBuilder";
@@ -29,7 +31,7 @@ import { ParameterInput } from "./ParameterInput";
 import { enterable } from "./fieldRules";
 import { present, shown } from "./values";
 
-type DefinitionRow = Values & { name?: string; title?: string; role?: string; from?: string[]; markings?: Api.MarkingSet; transaction?: Api.BusinessTxn };
+type DefinitionRow = EditableActionRow & { markings?: Api.MarkingSet };
 type Slot = "fields" | "states" | "actions" | "access";
 const fromStates = "from";
 const slots: Slot[] = ["fields", "states", "actions", "access"];
@@ -117,14 +119,27 @@ export function DefinitionRows({ described, source, entities, catalog, id, revis
               const accepted = await send(edit, id, { [slot]: rows }, revision);
               onAccepted(accepted.revision);
               reread();
+              return accepted.revision;
             } : undefined} />
         );
       })}
+      {!isExtension && (
+        <ObjectInboxCard
+          source={source}
+          fields={fields}
+          states={states}
+          editAction={edit}
+          objectId={id}
+          revision={revision}
+          refreshing={refreshing}
+          onAccepted={onAccepted}
+        />
+      )}
     </VStack>
   );
 }
 
-type SavedRows = Promise<void>;
+type SavedRows = Promise<number | void>;
 type SaveRows = (rows: DefinitionRow[]) => SavedRows;
 
 function DefinitionTable({ slot, field, rows, fields: objectFields, states, access, entities, subject, bound, isExtension, extendsType, catalog, objectId, objectRevision, refreshing, save }: {
@@ -136,6 +151,7 @@ function DefinitionTable({ slot, field, rows, fields: objectFields, states, acce
   const schema = metadata[slot];
   const title = t(schema.title);
   const [editing, setEditing] = useState<{ index: number; row: DefinitionRow }>();
+  const [editingRule, setEditingRule] = useState<{ index: number; row: DefinitionRow }>();
   const [removing, setRemoving] = useState<number>();
   const [failure, setFailure] = useState("");
   const [saving, setSaving] = useState(false);
@@ -151,6 +167,13 @@ function DefinitionTable({ slot, field, rows, fields: objectFields, states, acce
         name: item.definition?.name ?? item.name,
         title: item.definition?.title ?? item.title,
         from: item.definition?.from ?? [],
+        roles: item.definition?.roles,
+        inputs: item.definition?.inputs,
+        approval: item.definition?.approval,
+        transaction: item.definition?.transaction,
+        actionTypeId: item.id,
+        actionTypeRevision: item.revision,
+        actionTypeName: item.name,
       }))
     : [];
   const displayedRows = slot === "actions" && bound && rows.length === 0 ? linkedRows : rows;
@@ -259,13 +282,14 @@ function DefinitionTable({ slot, field, rows, fields: objectFields, states, acce
         <Table aria-label={title} density="balanced" dividers="rows">
           <TableHeader><TableRow>
             {schema.show.map((name) => <TableHeaderCell key={name}>{label(name)}</TableHeaderCell>)}
-            {canWrite && <TableHeaderCell>{t("Actions")}</TableHeaderCell>}
+            {(canWrite || (slot === "actions" && catalog.some((a) => a.schema === "build.actiontype.edit"))) && <TableHeaderCell>{t("Actions")}</TableHeaderCell>}
           </TableRow></TableHeader>
           <TableBody>
             {displayedRows.map((row, index) => {
               const rowKey = String(row.name ?? row.role ?? index);
               const rowTitle = String(row.title ?? row.name ?? row.role ?? index);
               const lockedBase = slot === "fields" && isExtension && row.name === "base";
+              const canEditLinkedRule = slot === "actions" && Boolean(row.actionTypeId && catalog.some((a) => a.schema === "build.actiontype.edit"));
               return (
                 <TableRow key={rowKey} data-flip-id={rowKey} draggable={canMove && !lockedBase}
                   onDragStart={(event) => { if (canMove && !lockedBase) { dragged.current = index; event.dataTransfer.setData("text/plain", String(index)); } }}
@@ -278,14 +302,16 @@ function DefinitionTable({ slot, field, rows, fields: objectFields, states, acce
                     dragged.current = undefined;
                   }}>
                   {schema.show.map((name) => <TableCell key={name}>{show(row, name)}</TableCell>)}
-                  {canWrite && (
+                  {(canWrite || canEditLinkedRule) && (
                     <TableCell><MoreMenu label={`${t("Row actions")}: ${rowTitle}`} items={[
-                      { label: t("Edit"), isDisabled: busy || lockedBase || (slot === "actions" && !targetOf(row)), onClick: () => { setFailure(""); setEditing({ index, row }); } },
+                      ...(slot === "actions"
+                        ? [{ label: t("Edit action rule"), isDisabled: busy, onClick: () => { setFailure(""); setEditingRule({ index, row }); } }]
+                        : [{ label: t("Edit"), isDisabled: busy || lockedBase, onClick: () => { setFailure(""); setEditing({ index, row }); } }]),
                       ...(canMove ? [
                         { label: t("Move up"), isDisabled: lockedBase || index === 0, onClick: () => move(index, index - 1) },
                         { label: t("Move down"), isDisabled: lockedBase || index === rows.length - 1, onClick: () => move(index, index + 1) },
                       ] : []),
-                      { label: t("Remove"), isDisabled: busy || lockedBase, onClick: () => { setFailure(""); setRemoving(index); } },
+                      ...(canWrite ? [{ label: t("Remove"), isDisabled: busy || lockedBase, onClick: () => { setFailure(""); setRemoving(index); } }] : []),
                     ]} /></TableCell>
                   )}
                 </TableRow>
@@ -352,6 +378,26 @@ function DefinitionTable({ slot, field, rows, fields: objectFields, states, acce
             setCreatingAction(false);
             reread();
             toast({ body: t("Action created.") });
+          }}
+        />
+      )}
+      {editingRule && (
+        <ActionRuleDialog
+          subject={subject}
+          row={editingRule.row}
+          fields={objectFields}
+          states={states}
+          access={access}
+          extendsType={extendsType}
+          entities={entities}
+          catalog={catalog}
+          objectId={objectId}
+          close={() => !busy && setEditingRule(undefined)}
+          saveInline={save ? (updated) => save(rows.map((current, idx) => (idx === editingRule.index ? updated : current))) : undefined}
+          done={() => {
+            setEditingRule(undefined);
+            reread();
+            toast({ body: t("Rule updated and published.") });
           }}
         />
       )}

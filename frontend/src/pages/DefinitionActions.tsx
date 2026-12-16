@@ -9,12 +9,12 @@ import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/Segme
 import { Selector } from "@astryxdesign/core/Selector";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { type Api, request, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
-import { ConditionBuilder, type ConditionSource, conditionSources } from "./ConditionBuilder";
-import { describe, type Values } from "./describe";
-import { useOptions } from "./options";
+import { buildActionGuard, type ActionApprovalDraft, useActionConditionSources } from "./ActionRuleDialog";
+import { ConditionBuilder } from "./ConditionBuilder";
+import type { Values } from "./describe";
 
 export type ActionTypeRow = {
   id: string;
@@ -23,12 +23,28 @@ export type ActionTypeRow = {
   title: string;
   object: string;
   state: string;
-  definition?: { name?: string; title?: string; from?: string[]; roles?: string[] };
+  definition?: {
+    name?: string;
+    title?: string;
+    from?: string[];
+    roles?: string[];
+    inputs?: unknown[];
+    approval?: ActionApprovalDraft;
+    transaction?: Api.BusinessTxn;
+  };
 };
 
 type DefinitionRow = Values & { name?: string; title?: string; role?: string; read?: string; create?: boolean; edit?: boolean; archive?: boolean };
 
 const cleanName = (raw: string) => raw.toLowerCase().replace(/[^a-z0-9]+/g, "");
+
+function deriveName(rawTitle: string, fallbackPrefix = "rule") {
+  const ascii = cleanName(rawTitle);
+  if (ascii.length >= 2) return ascii.slice(0, 28);
+  let hash = 0;
+  for (const ch of rawTitle.trim()) hash = ((hash << 5) - hash + ch.charCodeAt(0)) | 0;
+  return rawTitle.trim() ? `${fallbackPrefix}${Math.abs(hash).toString(36).slice(0, 6)}` : "";
+}
 
 function exprKindOf(type?: string) {
   if (type === "integer") return "integer";
@@ -40,47 +56,6 @@ function exprKindOf(type?: string) {
   if (type === "choice") return "choice";
   if (type === "reference" || type === "member") return "reference";
   return "text";
-}
-
-function buildActionGuard(
-  when: string,
-  fields: DefinitionRow[],
-  baseEntity: Api.EntityInfo | undefined,
-  sources: ConditionSource[],
-): { guard: Api.Expr; message: string } | undefined {
-  const at = when.indexOf("=");
-  if (at < 0) return undefined;
-  const key = when.slice(0, at).trim();
-  const rawValues = when.slice(at + 1).split(",").map((item) => item.trim()).filter(Boolean);
-  if (!key || rawValues.length === 0) return undefined;
-  const isBase = key.startsWith("base.");
-  const fieldName = isBase ? key.slice(5) : key;
-  const fieldType = isBase
-    ? (fieldName === "state" ? "choice" : baseEntity?.fields.find((field) => field.name === fieldName)?.type)
-    : fields.find((field) => field.name === fieldName)?.type;
-  const kind = fieldType === "boolean"
-    ? "boolean"
-    : fieldType === "choice"
-      ? "choice"
-      : fieldType === "reference"
-        ? "reference"
-        : "text";
-  const left: Api.Expr = isBase
-    ? { op: "path", kind, args: [{ op: "", ref: "base", kind: "reference" }], path: [fieldName] }
-    : { op: "", ref: fieldName, kind };
-  const comparisons: Api.Expr[] = rawValues.map((val) => ({
-    op: "=",
-    kind: "boolean",
-    args: [
-      left,
-      { op: "", kind, lit: { value: kind === "boolean" ? val === "true" : val } },
-    ],
-  }));
-  const guard = comparisons.reduce((acc, next) => ({ op: "or", kind: "boolean", args: [acc, next] }));
-  const matchedSource = sources.find((src) => src.name === key);
-  const valueLabels = rawValues.map((val) => matchedSource?.values.find((opt) => opt.value === val)?.label ?? val);
-  const message = `${matchedSource?.title ?? key}: ${valueLabels.join(", ")}`;
-  return { guard, message };
 }
 
 export function TransitionDialog({ subject, objectId, objectRevision, states, catalog, close, done }: {
@@ -97,6 +72,7 @@ export function TransitionDialog({ subject, objectId, objectRevision, states, ca
   const candidates = available.status === "ready" ? (available.data.records as ActionTypeRow[]) : [];
   const [selected, setSelected] = useState("");
   const [name, setName] = useState("activate");
+  const [customName, setCustomName] = useState(false);
   const [title, setTitle] = useState("");
   const [from, setFrom] = useState(String(states[0]?.name ?? ""));
   const [to, setTo] = useState(String(states[1]?.name ?? ""));
@@ -107,8 +83,9 @@ export function TransitionDialog({ subject, objectId, objectRevision, states, ca
   const objectEdit = catalog.find((action) => action.schema === "build.object.edit");
   const stateOptions = states.flatMap((state) => (state.name ? [{ value: state.name, label: t(state.title ?? state.name) }] : []));
   const current = candidates.find((candidate) => candidate.id === selected);
-  const actionName = current?.name ?? `${subject}.${name}`;
-  const missing = !publishAction || (!current && (!createAction || !name || !title || from === to)) || (!current && !objectEdit);
+  const effectiveName = name || deriveName(title, "step");
+  const actionName = current?.name ?? `${subject}.${effectiveName}`;
+  const missing = !publishAction || (!current && (!createAction || !effectiveName || !title || from === to)) || (!current && !objectEdit);
 
   const apply = async () => {
     setBusy(true);
@@ -121,7 +98,7 @@ export function TransitionDialog({ subject, objectId, objectRevision, states, ca
         const transaction = {
           subject,
           steps: [{
-            name,
+            name: effectiveName,
             kind: "update",
             target: { type: subject, id: "$subject" },
             changes: [{ field: "state", expr: { op: "", kind: "choice", lit: { value: to } } }],
@@ -130,7 +107,7 @@ export function TransitionDialog({ subject, objectId, objectRevision, states, ca
         const created = await send(createAction, actionId, {
           name: actionName,
           object: subject,
-          definition: { name, title, from: [from], transaction },
+          definition: { name: effectiveName, title, from: [from], transaction },
         }, 0);
         await send(publishAction, actionId, {}, created.revision);
       } else if (action.state !== "published") {
@@ -176,8 +153,22 @@ export function TransitionDialog({ subject, objectId, objectRevision, states, ca
               <Text type="body">{current.title}</Text>
             ) : (
               <>
-                <TextInput label={t("Name")} value={name} onChange={(next) => setName(cleanName(next))} />
-                <TextInput label={t("What people call it")} value={title} onChange={setTitle} />
+                <TextInput
+                  label={t("What people call it")}
+                  value={title}
+                  onChange={(next) => {
+                    setTitle(next);
+                    if (!customName) setName(deriveName(next, "step") || "activate");
+                  }}
+                />
+                <TextInput
+                  label={t("Name")}
+                  value={name}
+                  onChange={(next) => {
+                    setCustomName(true);
+                    setName(cleanName(next));
+                  }}
+                />
                 <Selector label={t("From state")} value={from} onChange={setFrom} options={stateOptions} />
                 <Selector label={t("To state")} value={to} onChange={setTo} options={stateOptions} />
               </>
@@ -209,6 +200,7 @@ export function ActionTypeDialog({ subject, fields, states, access, extendsType,
 }) {
   const writableFields = fields.filter((field) => field.name && field.name !== "base" && !field.readOnly);
   const [name, setName] = useState("");
+  const [customName, setCustomName] = useState(false);
   const [title, setTitle] = useState("");
   const [targetField, setTargetField] = useState(String(writableFields[0]?.name ?? ""));
   const [mode, setMode] = useState<"input" | "fixed">("input");
@@ -222,41 +214,12 @@ export function ActionTypeDialog({ subject, fields, states, access, extendsType,
   const createAction = catalog.find((action) => action.schema === "build.actiontype.create");
   const publishAction = catalog.find((action) => action.schema === "build.actiontype.publish");
   const chosenField = writableFields.find((field) => field.name === targetField) ?? writableFields[0];
-  const roleOptions = access.flatMap((entry) => (entry.role ? [{ value: String(entry.role), label: String(entry.role) }] : []));
+  const roleOptions = access.flatMap((entry) => (entry.role ? [{ value: String(entry.role), label: t(String(entry.role)) }] : []));
   const stateOptions = states.flatMap((state) => (state.name ? [{ value: state.name, label: t(state.title ?? state.name) }] : []));
-  const baseEntity = useMemo(
-    () => (extendsType ? entities.find((entity) => entity.type === extendsType) : undefined),
-    [entities, extendsType],
-  );
-  const baseDescribed = useMemo(
-    () => (baseEntity ? describe(baseEntity, catalog) : undefined),
-    [baseEntity, catalog],
-  );
-  const baseReferenceFields = useMemo(
-    () => (baseDescribed ? baseDescribed.lanes.filter((field) => field.type === "reference").map((field) => field.name) : []),
-    [baseDescribed],
-  );
-  const baseReferenceOptions = useOptions(baseDescribed, baseReferenceFields);
+  const { sources: whenSources, baseEntity } = useActionConditionSources(fields, [], extendsType, entities, catalog);
+  const effectiveName = name || deriveName(title, "act");
 
-  const whenSources = useMemo<ConditionSource[]>(() => {
-    const ownSources = conditionSources(fields, [], undefined);
-    if (!baseEntity) return ownSources;
-    const baseChoiceSources = conditionSources(baseEntity.fields, baseEntity.lifecycle?.states ?? [], undefined).map((source) => ({
-      name: `base.${source.name}`,
-      title: `${t(baseEntity.title)} · ${source.title}`,
-      values: source.values,
-    }));
-    const baseLaneSources: ConditionSource[] = (baseDescribed?.lanes ?? [])
-      .filter((field) => field.type === "reference" && (baseReferenceOptions[field.name]?.length ?? 0) > 0)
-      .map((field) => ({
-        name: `base.${field.name}`,
-        title: `${t(baseEntity.title)} · ${t(field.title)}`,
-        values: (baseReferenceOptions[field.name] ?? []).map((opt) => ({ value: opt.value, label: opt.label })),
-      }));
-    return [...ownSources, ...baseLaneSources, ...baseChoiceSources];
-  }, [baseDescribed, baseEntity, baseReferenceOptions, fields]);
-
-  const missing = !createAction || !publishAction || !name || !title.trim() || !chosenField?.name ||
+  const missing = !createAction || !publishAction || !effectiveName || !title.trim() || !chosenField?.name ||
     (mode === "fixed" && !fixedValue.trim()) || (states.length > 0 && from.length === 0);
 
   const apply = async () => {
@@ -272,11 +235,17 @@ export function ActionTypeDialog({ subject, fields, states, access, extendsType,
         title: String(chosenField.title || fieldName),
         type: fieldType,
         required: true,
+        ...(chosenField.sourceType
+          ? { sourceType: String(chosenField.sourceType) }
+          : fieldType === "text" || fieldType === "longtext"
+            ? { sourceType: "user-input" }
+            : {}),
         ...(chosenField.choices ? { choices: String(chosenField.choices) } : {}),
         ...(chosenField.ref ? { ref: String(chosenField.ref) } : {}),
       }] : [];
-      const parsedLiteral: unknown = fieldType === "integer" ? Number.parseInt(fixedValue, 10)
-        : fieldType === "decimal" || fieldType === "float" ? Number(fixedValue)
+      const parsedLiteral: unknown = fieldType === "integer" || fieldType === "decimal"
+        ? fixedValue.trim()
+        : fieldType === "float" ? Number(fixedValue)
         : fieldType === "boolean" ? fixedValue.trim() === "true"
         : fixedValue.trim();
       const change = mode === "input"
@@ -284,7 +253,7 @@ export function ActionTypeDialog({ subject, fields, states, access, extendsType,
         : { field: fieldName, expr: { op: "", kind: exprKindOf(fieldType), lit: { value: parsedLiteral } } };
       const guardSpec = when ? buildActionGuard(when, fields, baseEntity, whenSources) : undefined;
       const definition: Record<string, unknown> = {
-        name,
+        name: effectiveName,
         title: title.trim(),
         from: states.length > 0 ? from : [],
         ...(inputs.length > 0 ? { inputs } : {}),
@@ -293,7 +262,7 @@ export function ActionTypeDialog({ subject, fields, states, access, extendsType,
           subject,
           ...(guardSpec ? { guard: guardSpec.guard, message: guardSpec.message } : {}),
           steps: [{
-            name,
+            name: effectiveName,
             kind: "update",
             target: { type: subject, id: "$subject" },
             changes: [change],
@@ -301,7 +270,7 @@ export function ActionTypeDialog({ subject, fields, states, access, extendsType,
         },
       };
       const created = await send(createAction, actionId, {
-        name: `${subject}.${name}`,
+        name: `${subject}.${effectiveName}`,
         object: subject,
         definition,
       }, 0);
@@ -328,8 +297,24 @@ export function ActionTypeDialog({ subject, fields, states, access, extendsType,
             </SegmentedControl>
             <FormLayout defaultOptionality="optional">
               {failure && <Banner status="error" title={t("Not saved")} description={failure} />}
-              <TextInput label={t("API name")} isRequired value={name} onChange={(next) => setName(cleanName(next))} />
-              <TextInput label={t("What people call it")} isRequired value={title} onChange={setTitle} />
+              <TextInput
+                label={t("What people call it")}
+                isRequired
+                value={title}
+                onChange={(next) => {
+                  setTitle(next);
+                  if (!customName) setName(deriveName(next, "act"));
+                }}
+              />
+              <TextInput
+                label={t("API name")}
+                isRequired
+                value={name}
+                onChange={(next) => {
+                  setCustomName(true);
+                  setName(cleanName(next));
+                }}
+              />
               <Selector
                 label={t("Field to update")}
                 isRequired

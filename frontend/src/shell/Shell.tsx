@@ -181,7 +181,7 @@ export function Shell() {
     : Entry ? <Entry key={`${app.id}/${item.id}`} />
     : item.kind === "note" ? <NotePage key={`${app.id}/${item.id}`} title={item.label} body={item.body ?? ""} />
     : item.kind === "canvas" && item.view ? <CustomViewCanvasPage key={`${app.id}/${item.id}`} packageId={app.packageId} namespace={app.id} viewName={item.view} title={item.label} object={item.object} />
-    : app.dashboard && (item.id === "dashboard" || item.kind === "dashboard") ? <AppDashboard key={app.id} title={item.label} blocks={app.dashboard} listOf={(type) => listOf(app, type)} />
+    : app.dashboard && (item.id === "dashboard" || item.kind === "dashboard") ? <AppDashboard key={app.id} app={app} title={item.label} blocks={app.dashboard} listOf={(type) => listOf(app, type)} />
     : app.group === "installed" && item.settings ? <SettingsTables key={`${app.id}/${item.id}`} title={item.label} types={item.settings.map((setting) => setting.type)} />
     : app.group === "installed" && item.object && listPath ? <Records key={`${app.id}/${item.id}`} declared={{ title: item.label, about: item.description ?? "", type: item.object }} listPath={listPath} id={segments[3]} report={item.report} />
     : null;

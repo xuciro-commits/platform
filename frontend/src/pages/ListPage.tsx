@@ -10,7 +10,7 @@ import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Section } from "@astryxdesign/core/Section";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
-import { Table, useTableSelection, useTableSelectionState, useTableSortable, useTableStickyColumns } from "@astryxdesign/core/Table";
+import { pixel, Table, useTableSelection, useTableSelectionState, useTableSortable, useTableStickyColumns } from "@astryxdesign/core/Table";
 import type { TablePlugin } from "@astryxdesign/core/Table";
 import { ToggleButton } from "@astryxdesign/core/ToggleButton";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
@@ -22,6 +22,7 @@ import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useSta
 import { HostRefusal, type Read, reread } from "../host";
 import { t } from "../i18n";
 import { navigate, usePath, useSearch } from "../router";
+import { hasWorkbenchLens, workbenchHref } from "./expression/data";
 import { PageTitle, useGutter } from "./frame";
 import { motionStyles } from "./motion";
 import { useListWindow } from "./ListWindow";
@@ -70,18 +71,21 @@ type ListViewProps<Answer, Row> = {
   read: Read<Answer>;
   primary?: ReactNode;
   smartActions?: ListProjection["actions"];
+  primaryRowAction?: ListProjection["primaryAction"];
+  rowSignal?: ListProjection["rowSignal"];
   canEditSmartCell?: (row: Record<string, unknown>, key: string) => boolean;
   back?: { href: string; label: string };
   exportRef?: { current: (() => { headers: string[]; rows: string[][] }) | null };
 };
 
-export function ListView<Answer, Row>({ definition, read, primary, smartActions, canEditSmartCell, back, exportRef }: ListViewProps<Answer, Row>) {
+export function ListView<Answer, Row>({ definition, read, primary, smartActions, primaryRowAction, rowSignal, canEditSmartCell, back, exportRef }: ListViewProps<Answer, Row>) {
   const currentPath = usePath();
   const currentSearch = useSearch();
   const gutter = useGutter();
   const compactSurface = useMediaQuery(compactQuery);
   const [power, setPower] = useState(false);
   const [viewsOpen, setViewsOpen] = useState(false);
+  const [onlyActionable, setOnlyActionable] = useState(false);
   const [active, setActive] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; key: string } | null>(null);
   const fallback = useMemo(() => {
@@ -95,6 +99,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
     const changed: ViewState = { ...view, ...next, version: 1 };
     if (JSON.stringify(changed) === JSON.stringify(view)) return;
     const params = new URLSearchParams(currentSearch);
+    params.delete("lens");
     params.set("view", JSON.stringify(changed));
     navigate(currentPath + "?" + params, history.state);
   };
@@ -151,35 +156,40 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
     [read, definition, group, subGroup, board, smart, lanes, calendar, gantt, dateField, currentSearch, view],
   );
   const rowOf = useMemo(() => new Map(all.map((entry) => [entry.cells[idKey], entry.row])), [all]);
+  const actionableTotal = useMemo(
+    () => (rowSignal ? all.filter((entry) => rowSignal(entry.row as RawRow)?.needsMe).length : 0),
+    [all, rowSignal],
+  );
+  useEffect(() => {
+    if (onlyActionable && actionableTotal === 0) setOnlyActionable(false);
+  }, [onlyActionable, actionableTotal]);
 
-  const shown = useMemo(() => {
+  const baseShown = useMemo(() => {
     if (definition.remote === "all") return sortPreparedRows(all, view.sort, group?.order, subGroup?.order);
     const query = definition.remote === "search" ? "" : view.search.trim().toLowerCase();
     const searched = query ? all.filter((entry) => definition.columns.some((column) => (entry.cells[column.key] ?? "").toLowerCase().includes(query))) : all;
     const passing = new Set((applyFilters(view.filters, searched.map((entry) => entry.raw) as never) as RawRow[]).map((raw) => raw[idKey]));
     return sortPreparedRows(searched.filter((entry) => passing.has(entry.cells[idKey])), view.sort, group?.order, subGroup?.order);
   }, [all, view.filters, view.search, view.sort, group, subGroup, applyFilters, definition.columns, definition.remote]);
+
+  const shown = useMemo(() => {
+    if (!onlyActionable || !rowSignal || activeLayout === "smart") return baseShown;
+    return baseShown
+      .filter((cells) => rowSignal(rowOf.get(cells[idKey]) as RawRow)?.needsMe)
+      .sort((a, b) => (rowSignal(rowOf.get(b[idKey]) as RawRow)?.urgency ?? 0) - (rowSignal(rowOf.get(a[idKey]) as RawRow)?.urgency ?? 0));
+  }, [baseShown, onlyActionable, rowSignal, activeLayout, rowOf]);
+
   if (exportRef) exportRef.current = () => ({ headers: orderedColumns.map((column) => t(column.header)), rows: shown.map((cells) => orderedColumns.map((column) => cells[column.key] ?? "")) });
   const primaryGroup = useMemo(() => group ? { label: group.label, of: (cells: Cells) => cells.__group, order: group.order } : undefined, [group]);
   const secondaryGroup = useMemo(() => subGroup ? { label: subGroup.label, of: (cells: Cells) => cells.__subGroup, order: subGroup.order } : undefined, [subGroup]);
   const getRowKey = useCallback((cells: Cells) => cells[idKey], []);
   const grouped = useNestedGroupedRows<Cells>({
-    data: shown,
-    primary: primaryGroup,
-    secondary: secondaryGroup,
-    collapsedGroups: collapsed,
-    onToggleGroup: (key) =>
-      setCollapsed((previous) => {
-        const next = new Set(previous);
-        if (!next.delete(key)) {
-          next.add(key);
-          for (const childKey of grouped.childrenOf(key)) next.add(childKey);
-        }
-        return next;
-      }),
-    getRowKey,
-    firstColumnKey: orderedColumns[0]?.key,
-    hasSelection: Boolean(definition.bulk),
+    data: shown, primary: primaryGroup, secondary: secondaryGroup, collapsedGroups: collapsed, getRowKey, firstColumnKey: orderedColumns[0]?.key, hasSelection: Boolean(definition.bulk),
+    onToggleGroup: (key) => setCollapsed((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(key)) { next.add(key); for (const childKey of grouped.childrenOf(key)) next.add(childKey); }
+      return next;
+    }),
   });
   const isHeader = grouped.isHeader;
 
@@ -238,6 +248,9 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
       ? <CellProperty edit={column.edit} row={row} close={() => setEditing(null)} onTab={(shift) => advanceCell(cells[idKey], column.key, shift)} />
       : <ListCell column={column} cells={cells} first={position === 0} />;
   });
+  if (primaryRowAction && shown.some((c) => Boolean(rowOf.get(c[idKey]) && primaryRowAction(rowOf.get(c[idKey]) as RawRow)))) {
+    columns.push({ key: "__primary", header: "", width: pixel(176), align: "end", renderCell: (c) => (group && isHeader(c) ? null : rowOf.get(c[idKey]) ? <HStack hAlign="end">{primaryRowAction(rowOf.get(c[idKey]) as RawRow)}</HStack> : null) });
+  }
   const sortIndicator: TablePlugin<Cells> = {
     transformHeaderCell: (props) => ({ ...props, xstyle: [...props.xstyle, stylex.defaultMarker()] }),
   };
@@ -269,13 +282,15 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
 
   const saved = useSavedViews({ entity: definition.savedViews ?? "", view, fallback, columnCount: definition.columns.length, filterLabel, compact: compactSurface });
   const params = new URLSearchParams(currentSearch);
-  const dirty = hasFilters(view, params.get("domain"));
+  const currentLens = params.get("lens") ?? "";
+  const dirty = hasFilters(view, params.get("domain")) || onlyActionable;
   const total = definition.page?.total ?? all.length;
   const unfiltered = definition.remote ? definition.unfiltered : definition.page?.hasMore ? undefined : all.length;
-  const matched = definition.remote === "all" || !dirty ? total : shown.length;
+  const matched = (definition.remote === "all" && !onlyActionable) || !dirty ? total : shown.length;
   const count = dirty && unfiltered !== undefined ? `${matched} / ${unfiltered}`
     : `${matched}${definition.page?.hasMore && definition.remote !== "all" ? "+" : ""}`;
   const clearAll = () => {
+    setOnlyActionable(false);
     params.delete("domain");
     params.set("view", JSON.stringify({ ...view, filters: [], search: "" }));
     void navigate(currentPath + "?" + params, history.state);
@@ -308,6 +323,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
   const hasAlternateViews = Boolean(lanes || definition.calendar?.fields.length || definition.gantt || definition.summary || definition.plan || definition.custom || definition.smart);
   const toolbar = definition.columns.length > 0 && read.status !== "error" && read.status !== "refused"
     && (!empty || dirty || definition.remote === "search" || hasAlternateViews);
+  const canJumpWorkbench = Boolean(definition.smart && hasWorkbenchLens(definition.smart.described) && !(activeLayout === "smart" && currentLens === "workbench"));
 
   const activeCells = active ? shown.find((cells) => cells[idKey] === active) : undefined;
   const activeUnscheduled = Boolean(active && gantt?.unscheduled.some((item) => item.id === active));
@@ -352,6 +368,15 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
                         ) : filterBar}
                       </StackItem>
                       <HStack gap={2} vAlign="center" wrap="wrap" xstyle={styles.toolbarEnd}>
+                        {activeLayout !== "smart" && actionableTotal > 0 && (
+                          <ToggleButton size="sm" label={t("Focus actionable")} isPressed={onlyActionable} onPressedChange={setOnlyActionable}>
+                            {`${t("Needs your action")} · ${actionableTotal}`}
+                          </ToggleButton>
+                        )}
+                        {canJumpWorkbench && definition.smart && (
+                          <Button size="sm" variant="secondary" icon={<Icon icon={SquaresPlusIcon} size="sm" />} label={t("Open workbench")}
+                            onClick={() => void navigate(workbenchHref(currentPath, definition.smart!.described, currentSearch), history.state)} />
+                        )}
                         <IconButton label={t("Refresh")} tooltip={t("Refresh")} variant="ghost" size="sm" icon={<Icon icon={ArrowPathIcon} size="sm" />} onClick={reread} />
                         {powerToggle}
                         <Divider orientation="vertical" />
@@ -440,18 +465,9 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
             {read.status === "refused" && <EmptyState headingLevel={2} title={t("You cannot see this list")} description={read.reason || t("Ask an administrator of this workspace for access.")} />}
             {ready && shown.length === 0 && !dirty && !calendar && !board && !gantt && !summary && !plan && !custom && !smart && <EmptyState headingLevel={2} title={t("Nothing here yet")} description={t(definition.about)} actions={definition.emptyActions ?? primary} />}
             {ready && shown.length === 0 && dirty && !calendar && !board && !gantt && !summary && !plan && !custom && !smart && (
-              <EmptyState
-                headingLevel={2}
-                icon={<Icon icon={MagnifyingGlassIcon} size="lg" />}
-                title={t("No matches")}
+              <EmptyState headingLevel={2} icon={<Icon icon={MagnifyingGlassIcon} size="lg" />} title={t("No matches")}
                 description={t("Try clearing a filter, or switch to advanced search to build a broader query.")}
-                actions={
-                  <>
-                    <Button label={t("Clear all")} onClick={clearAll} />
-                    <Button label={t("Advanced search")} variant="secondary" onClick={() => setPower(true)} />
-                  </>
-                }
-              />
+                actions={<><Button label={t("Clear all")} onClick={clearAll} /><Button label={t("Advanced search")} variant="secondary" onClick={() => setPower(true)} /></>} />
             )}
             {ready && definition.banner && (
               <VStack paddingInline={gutter} paddingBlockEnd={3}>
@@ -474,8 +490,12 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
                   columns={board.lanes}
                   page={definition.page}
                   total={board.total?.label}
-                  cards={shown.map(cells => boardCard(cells, cells[orderedColumns[0].key],
-                    orderedColumns.slice(1, 5).filter(c => c.key !== board.key), definition.columns, cells.__lane))}
+                  cards={shown.map(cells => {
+                    const card = boardCard(cells, cells[orderedColumns[0].key], orderedColumns.slice(1, 5).filter(c => c.key !== board.key), definition.columns, cells.__lane);
+                    const raw = rowOf.get(cells[idKey]);
+                    const actNode = primaryRowAction && raw ? primaryRowAction(raw as RawRow) : undefined;
+                    return actNode ? { ...card, actions: actNode } : card;
+                  })}
                   accepts={board.accepts}
                   onCreate={board.create}
                   onMove={board.move && ((id, to) => { setFailure(""); return board.move?.(id, to).catch((err: Error) => { moveFailed(err); throw err; }); })}
@@ -529,7 +549,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
               <Suspense fallback={<VStack gap={2} paddingInline={gutter}><Skeleton height={240} /></VStack>}>
                 <SmartView described={smart.described} rows={rawShownRecords} refs={smart.refs} options={smart.options} activeId={active} onSelect={setActive} page={definition.page}
                   projection={{ columns: definition.columns, cells: smartCells, loading: !ready, compact: compactSurface, density: view.density,
-                    plugins: { sortable, sortIndicator, activation }, sort: view.sort, actions: smartActions, editCell: editSmartCell,
+                    plugins: { sortable, sortIndicator, activation }, sort: view.sort, actions: smartActions, primaryAction: primaryRowAction, rowSignal, editCell: editSmartCell,
                     total: lanes?.total, partial: definition.page?.hasMore }}
                   ledger={(smart.described.entity.ledger?.balances?.length || smart.described.entity.balanceOf) && definition.summary ? (
                     <SummaryView described={definition.summary.described} listPath={definition.summary.listPath} view={view}

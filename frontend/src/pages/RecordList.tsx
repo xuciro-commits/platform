@@ -260,7 +260,7 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
   const unscheduledActions = unscheduledRead.status === "ready" ? unscheduledRead.data.actions : undefined;
   const kept = records.answer.records as Row[];
   const act = useAct(described);
-  const smartActions = useRecordListActions(view.layout === "smart" ? described : undefined, records.read);
+  const smartActions = useRecordListActions(!id ? described : undefined, records.read);
   const lifecycle = (described?.lifecycle?.states.length ?? 0) > 1 ? described?.lifecycle : undefined;
   const laneField = (view.lanes ? described?.lanes.find((field) => field.name === view.lanes) : undefined) ?? (lifecycle ? described?.field(lifecycle.field) : described?.lanes[0]);
   const allowed = (id: string, schema: string) => (records.answer.actions?.[id] ?? unscheduledActions?.[id])?.some((action) => action.schema === schema && action.allowed);
@@ -553,7 +553,7 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
       {extensions.length > 0 && (
         <ExtensionListLoaders extensions={extensions} activeTypes={activeExtTypes} baseIds={baseIds} onPage={onExtPage} />
       )}
-      <ListView smartActions={smartActions.actions} canEditSmartCell={smartActions.canEditCell}
+      <ListView smartActions={smartActions.actions} primaryRowAction={smartActions.primaryAction} rowSignal={smartActions.rowSignal} canEditSmartCell={smartActions.canEditCell}
         key={(described?.type ?? declared.type) + "/" + JSON.stringify(described?.entity.view ?? {})}
         definition={definition}
         read={read}

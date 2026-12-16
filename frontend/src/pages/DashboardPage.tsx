@@ -36,7 +36,7 @@ export type DashboardDefinition<Answer> = {
 };
 
 export function dashboardPage<Answer>(definition: DashboardDefinition<Answer>) {
-  return function DashboardEntry() {
+  return function DashboardEntry({ lead }: { lead?: import("react").ReactNode } = {}) {
     const read = useRead<Answer>(definition.read);
     const gutter = useGutter();
     return (
@@ -49,6 +49,7 @@ export function dashboardPage<Answer>(definition: DashboardDefinition<Answer>) {
                 title={t(definition.title)}
                 actions={<IconButton label={t("Refresh")} tooltip={t("Refresh")} variant="ghost" size="sm" icon={<Icon icon={ArrowPathIcon} size="sm" />} onClick={reread} />}
               />
+              {lead}
               {read.status === "loading" && (
                 <Grid columns={{ minWidth: 200, max: 4 }} gap={4}>
                   {definition.metrics.map((metric, index) => (

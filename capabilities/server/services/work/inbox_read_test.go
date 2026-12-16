@@ -4,8 +4,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"platformserver/kernel/protocol"
 	"platformserver/platform"
+	"slices"
 	"testing"
 	"time"
 )
@@ -142,5 +144,140 @@ func TestInboxEnterpriseTriageShardingAndSearch(t *testing.T) {
 	unreadSearch := inboxFilteredPage(items, "all", inboxCursor{}, 40, true, "contract", nil)
 	if len(unreadSearch.Items) != 1 || unreadSearch.Items[0].ID != "n-read-reopened" {
 		t.Fatalf("expected unread search to match reopened contract mention, got %+v", unreadSearch.Items)
+	}
+}
+
+func TestInboxUnifiedEntityDutyAndWarningStates(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	today := "2026-12-16"
+
+	entities := []platform.RecordTypeInfo{
+		{
+			Type:    "ops.holditem",
+			Title:   "Hold item",
+			App:     "ops",
+			Display: "title",
+			View:    json.RawMessage(`{"inbox":{"member":"owner","due":"dueon","open":{"state":["onhold","active"]}}}`),
+			Lifecycle: &platform.LifecycleInfo{
+				Field: "state",
+				States: []platform.State{
+					{Name: "onhold", Title: "On hold", Tone: "warning"},
+					{Name: "active", Title: "Active", Tone: "info"},
+					{Name: "done", Title: "Done", Tone: "success"},
+				},
+			},
+		},
+		{
+			Type:    "ops.directqueue",
+			Title:   "Direct queue",
+			App:     "ops",
+			Display: "title",
+			View:    json.RawMessage(`{"inbox":{"member":"assignee","open":{"state":["open"]}}}`),
+			Lifecycle: &platform.LifecycleInfo{
+				Field: "state",
+				States: []platform.State{
+					{Name: "open", Title: "Open", Tone: "warning"},
+					{Name: "resolved", Title: "Resolved", Tone: "success"},
+				},
+			},
+		},
+	}
+
+	allRows := map[string][]map[string]any{
+		"ops.holditem": {
+			{"id": "H-WARN-FUTURE", "title": "Held batch due in 2 days", "owner": "sup-a", "state": "onhold", "dueon": "2026-12-18", "changed": map[string]any{"at": now}},
+			{"id": "H-INFO-FUTURE", "title": "Normal active item due next year", "owner": "sup-a", "state": "active", "dueon": "2027-02-15", "changed": map[string]any{"at": now}},
+			{"id": "H-INFO-DUE", "title": "Active item due today", "owner": "sup-a", "state": "active", "dueon": "2026-12-16", "changed": map[string]any{"at": now}},
+			{"id": "H-OTHER-OWNER", "title": "Held batch owned by sup-b", "owner": "sup-b", "state": "onhold", "dueon": "2026-12-16", "changed": map[string]any{"at": now}},
+		},
+		"ops.directqueue": {
+			{"id": "Q-OPEN-A", "title": "Open queue item for sup-a", "assignee": "sup-a", "state": "open", "changed": map[string]any{"at": now}},
+			{"id": "Q-DONE-A", "title": "Resolved item for sup-a", "assignee": "sup-a", "state": "resolved", "changed": map[string]any{"at": now}},
+			{"id": "Q-OPEN-B", "title": "Open queue item for sup-b", "assignee": "sup-b", "state": "open", "changed": map[string]any{"at": now}},
+		},
+	}
+
+	matchDomain := func(row map[string]any, rawDomain json.RawMessage) bool {
+		var clauses [][]any
+		if err := json.Unmarshal(rawDomain, &clauses); err != nil {
+			return false
+		}
+		for _, c := range clauses {
+			field := fmt.Sprint(c[0])
+			op := fmt.Sprint(c[1])
+			val := fmt.Sprint(row[field])
+			switch op {
+			case "=":
+				if val != fmt.Sprint(c[2]) {
+					return false
+				}
+			case "<=":
+				if val > fmt.Sprint(c[2]) {
+					return false
+				}
+			case "in":
+				allowed, _ := c[2].([]any)
+				hit := false
+				for _, a := range allowed {
+					if val == fmt.Sprint(a) {
+						hit = true
+						break
+					}
+				}
+				if !hit {
+					return false
+				}
+			}
+		}
+		return true
+	}
+
+	queryFor := func(member string) []string {
+		src := InboxSources{
+			Member:   member,
+			Today:    today,
+			Now:      now,
+			Entities: func() []platform.RecordTypeInfo { return entities },
+			Read: func(name string) (any, *platform.Error) {
+				return []any{}, nil
+			},
+			Records: func(typ string, q platform.Query) (InboxRecords, *platform.Error) {
+				var matched []any
+				for _, row := range allRows[typ] {
+					if matchDomain(row, q.Domain) {
+						matched = append(matched, row)
+					}
+				}
+				return InboxRecords{Records: matched, Total: len(matched)}, nil
+			},
+			Say: func(s string) string { return s },
+		}
+		page, err := src.Page(url.Values{"tab": []string{"todo"}})
+		if err != nil {
+			t.Fatalf("unexpected error for %s: %v", member, err)
+		}
+		var ids []string
+		for _, it := range page.Items {
+			ids = append(ids, it.ID)
+		}
+		slices.Sort(ids)
+		return ids
+	}
+
+	supA := queryFor("sup-a")
+	wantA := []string{"ops.directqueue/Q-OPEN-A", "ops.holditem/H-INFO-DUE", "ops.holditem/H-WARN-FUTURE"}
+	if !slices.Equal(supA, wantA) {
+		t.Fatalf("sup-a todo mismatch: got %v, want %v", supA, wantA)
+	}
+
+	supB := queryFor("sup-b")
+	wantB := []string{"ops.directqueue/Q-OPEN-B", "ops.holditem/H-OTHER-OWNER"}
+	if !slices.Equal(supB, wantB) {
+		t.Fatalf("sup-b todo mismatch: got %v, want %v", supB, wantB)
+	}
+
+	clerk := queryFor("clerk-1")
+	if len(clerk) != 0 {
+		t.Fatalf("unassigned clerk should have 0 todos, got %v", clerk)
 	}
 }

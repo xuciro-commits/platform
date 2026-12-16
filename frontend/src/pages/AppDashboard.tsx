@@ -20,6 +20,8 @@ import { motionStyles, motionTimings, prefersReducedMotion } from "./motion";
 import { useOptions } from "./options";
 import { present } from "./values";
 import { ErrorBoundary } from "../shell/ErrorBoundary";
+import type { App } from "../apps";
+import { WorkDesk } from "./WorkDesk";
 
 type Hue = "blue" | "orange" | "green" | "purple" | "teal" | "pink" | "cyan" | "red";
 type Point = { key: string; value: unknown; label: string; amount: number; href?: string; hue: Hue };
@@ -43,7 +45,7 @@ const styles = stylex.create({
   },
 });
 
-export function AppDashboard({ title, blocks, listOf }: { title: string; blocks: Api.DashboardBlock[]; listOf: (object: string) => string | undefined }) {
+export function AppDashboard({ app, title, blocks, listOf }: { app?: App; title: string; blocks: Api.DashboardBlock[]; listOf: (object: string) => string | undefined }) {
   const gutter = useGutter();
   const entities = useRead<Api.EntityInfo[]>("/v1/entities");
   const entityOf = (block: Api.DashboardBlock) => (entities.status === "ready" ? entities.data.find((entity) => entity.type === block.object) : undefined);
@@ -56,6 +58,7 @@ export function AppDashboard({ title, blocks, listOf }: { title: string; blocks:
         <LayoutContent role="main" padding={0}>
           <VStack gap={6} padding={gutter} paddingBlockStart={3}>
             <PageTitle title={t(title)} />
+            {app && <WorkDesk apps={[app]} appId={app.id} />}
             <Grid columns={{ minWidth: 200, max: 4 }} gap={4}>
               {metrics.map((block) => <ErrorBoundary key={block.title} compact><Block block={block} entity={entityOf(block)} list={listOf(block.object)} /></ErrorBoundary>)}
             </Grid>

@@ -2,9 +2,10 @@ import type { Api } from "../../host";
 import { t } from "../../i18n";
 import { dimension, firstBlock, slots, temporal, type Block, type Kind, type Plan } from "../../host/viewPlan";
 import type { Described } from "../describe";
-import type { ListProjection } from "../listModel";
+import type { ListProjection, RowActionSignal } from "../listModel";
 import type { Options } from "../options";
 import { plain, present } from "../values";
+import { newView, readView } from "../view";
 import { detectConservation, rollupRows, type ConservationBalance } from "./exactMath";
 import { valueKey, type Slice } from "./focus";
 import type { MetricItem } from "./primitives";
@@ -46,13 +47,43 @@ export function primaryMeasureOf(described: Described, fields: readonly Field[])
   );
 }
 
+export function actionableCountOf(rows: readonly Row[], signalOf?: (row: Row) => RowActionSignal | undefined): number {
+  if (!signalOf) return 0;
+  let count = 0;
+  for (const row of rows) {
+    if (signalOf(row)?.needsMe) count += 1;
+  }
+  return count;
+}
+
+export function rankWorkbenchRows(rows: readonly Row[], signalOf?: (row: Row) => RowActionSignal | undefined): Row[] {
+  if (!signalOf || rows.length < 2) return [...rows];
+  const scored = rows.map((row, index) => {
+    const signal = signalOf(row);
+    const rank = (signal?.needsMe ? 100 : 0) + (signal?.urgency ?? 0);
+    return { row, index, rank };
+  });
+  if (!scored.some((item) => item.rank > 0)) return [...rows];
+  scored.sort((a, b) => b.rank - a.rank || a.index - b.index);
+  return scored.map((item) => item.row);
+}
+
 export function overviewSummary(surface: Surface, fields: readonly Field[]): {
   items: MetricItem[];
   conservation?: ConservationBalance;
 } {
-  const { rows, described } = surface;
+  const { rows, described, projection } = surface;
   if (!rows.length) return { items: [] };
   const items: MetricItem[] = [];
+  const actionable = actionableCountOf(rows, projection.rowSignal);
+  if (actionable > 0) {
+    items.push({
+      key: "needs-action",
+      label: t("Needs your action"),
+      text: String(actionable),
+      tone: "warning",
+    });
+  }
   const moneyFields = fields.filter((f) => f.type === "money" && !nonAdditiveName.test(f.name)).slice(0, 2);
   const measures = moneyFields.length ? moneyFields : [primaryMeasureOf(described, fields)].filter((f): f is Field => Boolean(f));
   for (const field of measures) {
@@ -79,7 +110,7 @@ export function overviewSummary(surface: Surface, fields: readonly Field[]): {
     }
   }
   const conservation = detectConservation(rows, fields);
-  return { items: items.slice(0, 3), conservation };
+  return { items: items.slice(0, 4), conservation };
 }
 
 export function labelOf(kind: Kind) {
@@ -184,6 +215,20 @@ function layoutFields(described: Described, fields: Field[]) {
 
 export function initialPlan(fields: Field[], described: Described): Plan {
   return layoutFields(described, fields).overview;
+}
+
+export function hasWorkbenchLens(described: Described): boolean {
+  const fields = described.table;
+  return fields.length > 0 && layoutFields(described, fields).workbench.length > 0;
+}
+
+export function workbenchHref(listPath: string, described: Described, currentSearch = ""): string {
+  const columns = described.columns.map((field) => field.name);
+  const base = described.entity.view == null ? newView(columns) : readView(JSON.stringify(described.entity.view), newView(columns));
+  const params = new URLSearchParams(currentSearch);
+  params.set("view", JSON.stringify({ ...base, layout: "smart", version: 1 }));
+  params.set("lens", "workbench");
+  return `${listPath}?${params}`;
 }
 
 export function hasSmartSemantics(described: Described): boolean {

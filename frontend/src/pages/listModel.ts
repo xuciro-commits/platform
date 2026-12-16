@@ -67,6 +67,13 @@ export function stuck(edge: StickyEdge, keys: string[], fromEnd: boolean) {
   return count === 0 ? [] : fromEnd ? keys.slice(-count) : keys.slice(0, count);
 }
 
+export type RowActionSignal = {
+  urgency: number;
+  needsMe: boolean;
+  blockedReason?: string;
+  primaryLabel?: string;
+};
+
 export type ListProjection = {
   columns: Column[];
   cells: ReadonlyMap<string, Cells>;
@@ -78,6 +85,8 @@ export type ListProjection = {
   partial?: boolean;
   loading: boolean;
   actions?: (row: Record<string, unknown>, onDone?: () => void, open?: () => void) => ReactNode;
+  primaryAction?: (row: Record<string, unknown>, onDone?: () => void) => ReactNode;
+  rowSignal?: (row: Record<string, unknown>) => RowActionSignal | undefined;
   editCell?: (id: string, field: string, onSaved?: () => void) => ReactNode;
 };
 

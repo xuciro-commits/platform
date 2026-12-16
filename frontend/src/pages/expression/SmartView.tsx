@@ -4,6 +4,7 @@ import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { ScrollableArea } from "@astryxdesign/core/ScrollableArea";
 import { Tab, TabList } from "@astryxdesign/core/TabList";
 import { Text } from "@astryxdesign/core/Text";
+import { ToggleButton } from "@astryxdesign/core/ToggleButton";
 import { BookmarkIcon, PlusIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
 import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
@@ -13,7 +14,7 @@ import { t } from "../../i18n";
 import { useSearch } from "../../router";
 import { useGutter } from "../frame";
 import { Composer } from "./Composer";
-import { builtinViews, type Field, overviewSummary, type Surface } from "./data";
+import { actionableCountOf, builtinViews, type Field, overviewSummary, rankWorkbenchRows, type Surface } from "./data";
 import { Hierarchy } from "./Hierarchy";
 import { PlanPanel } from "./PlanPanel";
 import { MetricStrip } from "./primitives";
@@ -57,7 +58,9 @@ function Workspace(props: Props & { local: Field[]; fields: Field[]; prefix: str
   const gutter = useGutter();
   const panelId = useId();
   const search = useSearch();
-  const urlSaved = new URLSearchParams(search).get("saved") ?? "";
+  const searchParams = new URLSearchParams(search);
+  const urlSaved = searchParams.get("saved") ?? "";
+  const urlLens = searchParams.get("lens") ?? "";
   const interaction = {
     onSelect: (id: string) => props.onSelect(id),
     projection: {
@@ -66,16 +69,23 @@ function Workspace(props: Props & { local: Field[]; fields: Field[]; prefix: str
       editCell: (id: string, field: string) => props.projection.editCell?.(id, field),
     },
   };
-  const [active, setActive] = useState(() => (urlSaved.startsWith("smart:") ? urlSaved : "overview"));
+  const [active, setActive] = useState(() => (urlSaved.startsWith("smart:") ? urlSaved : urlLens || "overview"));
+  const [focusActionable, setFocusActionable] = useState(false);
   useEffect(() => {
     if (urlSaved.startsWith("smart:")) setActive(urlSaved);
-  }, [urlSaved]);
+    else if (urlLens) setActive(urlLens);
+  }, [urlSaved, urlLens]);
 
   const [pending, setDraft] = useState<Draft>();
   const draft = prefix && pending?.id.startsWith(prefix + ":") ? pending : undefined;
   const [accepted, accept] = useState<Record<string, SavedLayout>>({});
   const builtins = useMemo(() => builtinViews(props, local, Boolean(ledger)), [local, described, rows, Boolean(ledger)]);
-  const summary = useMemo(() => overviewSummary(props, local), [rows, described, local]);
+  const summary = useMemo(() => overviewSummary(props, local), [rows, described, local, props.projection.rowSignal]);
+  const actionableCount = useMemo(() => actionableCountOf(rows, props.projection.rowSignal), [rows, props.projection.rowSignal]);
+  useEffect(() => {
+    if (focusActionable && actionableCount === 0) setFocusActionable(false);
+  }, [focusActionable, actionableCount]);
+
   const byId = new Map(props.saved.map((v) => [v.id, v]));
   for (const v of Object.values(accepted)) {
     if (prefix && (v.id === prefix || v.id.startsWith(prefix + ":")) && (byId.get(v.id)?.revision ?? 0) < v.revision) byId.set(v.id, v);
@@ -85,6 +95,16 @@ function Workspace(props: Props & { local: Field[]; fields: Field[]; prefix: str
   const builtin = builtins.find((b) => b.id === active);
   const chosen = working || builtin ? active : builtins[0]?.id ?? "overview";
   const shown = builtin ?? builtins[0];
+  const effectiveRows = useMemo(() => {
+    const filtered = focusActionable && !working && props.projection.rowSignal
+      ? rows.filter((row) => props.projection.rowSignal?.(row)?.needsMe)
+      : rows;
+    if (!working && (shown.id === "workbench" || focusActionable) && props.projection.sort.length === 0) {
+      return rankWorkbenchRows(filtered, props.projection.rowSignal);
+    }
+    return filtered;
+  }, [rows, focusActionable, working, shown.id, props.projection.sort, props.projection.rowSignal]);
+
   const tabs = [
     ...builtins.map((b) => ({ id: b.id, title: b.title })),
     ...Array.from(byId.values(), (v) => ({ id: v.id, title: v.title })),
@@ -138,6 +158,17 @@ function Workspace(props: Props & { local: Field[]; fields: Field[]; prefix: str
               ))}
             </TabList>
           </StackItem>
+          {!working && actionableCount > 0 && (
+            <ToggleButton
+              size="sm"
+              label={t("Focus actionable")}
+              isPressed={focusActionable}
+              xstyle={styles.button}
+              onPressedChange={setFocusActionable}
+            >
+              {`${t("Needs your action")} · ${actionableCount}`}
+            </ToggleButton>
+          )}
           {partialScope}
           {!!fields.length &&
             (draft && active === draft.id ? (
@@ -181,11 +212,11 @@ function Workspace(props: Props & { local: Field[]; fields: Field[]; prefix: str
               onSaved={savedLayout}
             />
           ) : shown.parent ? (
-            <Hierarchy key={shown.id} {...props} {...interaction} parent={shown.parent} />
+            <Hierarchy key={shown.id} {...props} rows={effectiveRows} {...interaction} parent={shown.parent} />
           ) : shown.id === "ledger" ? (
             ledger
           ) : (
-            <PlanPanel key={shown.id} {...props} {...interaction} fields={local} plan={shown.plan ?? []} />
+            <PlanPanel key={shown.id} {...props} rows={effectiveRows} {...interaction} fields={local} plan={shown.plan ?? []} />
           )}
         </VStack>
       </VStack>
