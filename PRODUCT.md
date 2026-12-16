@@ -8,49 +8,97 @@ web
 
 ## Users
 
-- **Enterprise business operators, industrial engineers, and team managers** across SMEs and mid-to-large manufacturing and service organizations who work in the workspace daily managing operations across ERP, MES, WMS, CRM, finance, support, and master data.
-- **Independent package developers, system integrators, and tenant builders** who model domain types, lifecycles, WASM/service capabilities, governed data migrations, and specialized industrial views as versioned packages without modifying Xirang core code.
+面向中小企业和大中型工业、服务企业。角色可以由同一个人兼任，也可能分散在多家公司、工厂与团队中。产品按责任分清权限，不把某一种组织层级写死。
+
+- **一线人员**要把手头这件事办对。仓管员收货时要知道签收多少、差异交给谁；不必理解版本号、权限模型或消息队列。
+- **业务负责人**要能改变做法。财务经理调低免审额度，必须知道哪些单从何时起需要审批，谁能例外，旧账会不会动。
+- **实施者与产品开发者**要把一种做法交到第二家企业。可以换组织、数据、界面与算法，不必复制平台，也不要求客户放弃自己的改动。
+- **运维与审计人员**要能接手。即使原开发者、模型和供应商都不在，也能解释一笔业务、恢复服务、判断还有哪些结果待核实。
 
 ## Product Purpose
 
-**Xirang** (**息壤**, developed under the direction of **Xu Qiang (许强)**, with **Xinger (形而科技)** as the planned business brand) is a free-to-use (Xirang Free Use License 1.0), evolutionary, metadata-driven enterprise runtime environment guided by **"converged kernel, stable boundaries, open periphery"**. It provides a minimal, unbypassable authority kernel for facts, consistency, exact numeric semantics, permissions, and auditability, while opening expression (declarative pages + sandboxed custom industrial views), computation (Expr rules + WASM/connectors/managed services), and data consumption (transactional + governed analytical SQL/columnar projections).
+**息壤让企业自己决定如何运转，也让每次改变都能交代清楚。**
+
+例如，工厂原先按件验收，明天起改按净重结算。难点不在多加一个重量字段，而在同一天里，三批货可能分别适用三种处理办法。
+
+| 现场 | 企业要决定 | 产品要交代 |
+|---|---|---|
+| 已经结清 | 保留原约定，差错走更正 | 原单据、原单位、原依据及后续更正都查得到 |
+| 已到未签 | 继续按件，或经双方确认转成称重 | 哪些单受影响、谁确认、缺少重量时交给谁；不得把件数直接当重量 |
+| 新到一批 | 按新约定验收 | 毛重 1,020 kg，皮重 20 kg，净重 1,000 kg；哪次测量有效，签收后库存凭什么增加 |
+
+这是检验产品方向的业务题，不代表现成的交付承诺。**做成的标志是换规则后有人能继续上班，月底仍能对账。**
+
+### 把工厂换成软件团队
+
+同一套判断也要经得住另一种业务。以下是软件发布的验收题，不预设企业使用哪套代码托管、构建或部署工具。
+
+| 问题 | 收货 | 软件发布 |
+|---|---|---|
+| 这次决定针对什么？ | 一张单、一个批次、这次称量 | 一个不可变的候选制品、目标环境与变更范围 |
+| 有哪些证据？ | 有效读数、换算依据与复称差异 | 对应候选的测试结果、依赖与迁移预演 |
+| 谁可以放行？ | 有权核验该仓库的人 | 有权批准该环境变更的人；AI 写出补丁不代表它能上线 |
+| 原依据改变了呢？ | 换批或复称后重新核对 | 重新构建后摘要不同，即使版本名相同也不能套用原批准 |
+| 何时算完？ | 签收、入账、标签交接各有结果 | 审批通过、部署请求发出、目标环境正在运行该版本分别确认 |
+| 出错后怎么办？ | 先核实实物，已入账的错误留更正 | 先核对实际运行版本。回退程序不代表数据迁移和对外通知已撤销 |
+
+相同的是责任、依据、授权和结果。不同的是谁能签字、何种证据有效、什么必须一起改变。仓库不需要“部署”字段，发布系统也不需要“皮重”字段。
 
 ## Positioning
 
-- **Unified UI runtime with open professional views**: One web runtime (`frontend/`) auto-generates standard lists, boards, calendars, Gantt timelines, 2D spatial plans, dashboards, and forms from host contracts using Astryx by default, while allowing packages to mount sandboxed custom views (e.g., AGV maps, routing editors, APS canvases) over the same governed read/action/stream APIs.
-- **Exact numeric & governed mutations by construction**: Every write (including package data migrations) passes through typed actions (`POST /v1/submissions`) with exact numeric semantics (`integer`, `decimal`, `float`, `money`, `quantity`), field/row RBAC and markings, approvals, and deterministic fact replay across versioned format epochs.
-- **Evolvable declarative & extensible packages**: Industry products ship as SHA-256 verified versioned packages (`platform-packages` and third-party ecosystems) with explicit authority boundaries, governed schema/state/in-flight business migrations, and clean separation between platform capabilities and commercial product lines.
+息壤（Xirang）是免费使用、开放扩展的企业业务运行时。企业把对象、关系、可做的动作和限制说清楚，平台据此提供工作区、接口和执行规则。行业知识由可安装、可升级的产品包交付。
+
+- **标准工作有现成入口。** 同一份定义支撑列表、表单、详情、看板和日历。专业场景可以用排产画布或空间图，仍由同一业务动作改变结果。
+- **计算有选择，责任有归属。** 人、AI、求解器或设备都可以给出证据和建议。谁能采纳、哪些条件仍须成立、结果在哪里核对，由企业决定。
+- **经营变化不靠重装。** 第二个客户不复制第一个客户的数据库。交付产品、配置与迁移办法，分清供应商维护的内容和租户自己的数据及扩展。
+
+不把聊天窗口当作产品本身；不靠生成更多页面衡量价值；不为了覆盖一个行业把它的例外写进所有企业共用的内核。
 
 ## Operating Context
 
-- Desktop-first web workspace (`frontend/`, React + TypeScript + Vite) with narrow-viewport responsiveness and bilingual English / Simplified Chinese (`zh-CN`) per member profile.
-- Live incremental updates via `/v1/changes` SSE and out-of-lane authorized telemetry streams (`/v1/observations/stream`).
-- Single Go binary + PostgreSQL deployment supporting SaaS and on-premise hosting, local fixture dev (`make frontend-host` + `:8496`), full local stack (`make local` on `:8495`), and Playwright PostgreSQL trunk verification.
+- 日常工作以桌面 Web 为主，同时照顾窄屏。连续操作保留筛选、位置和未保存内容。切换成员或租户后，上一身份看到的内容不能沿用。
+- 现场设计要求能够应对断网、交班和重试。区分“本机已记录”“企业已接受”“外部已完成”。同事接班时能查到卡在哪一步，不必翻找原操作者的聊天记录。
+- 优先交付多租户托管服务；同一产品也支持企业自托管。界面、进程和存储可以因环境不同而变化，客户数据的含义、权限与恢复承诺不随部署方式变化。
 
 ## Capabilities and Constraints
 
-- **Confirmed capabilities**: Generic list/table, Kanban, calendar, Gantt, tree table, 2D spatial `PlanView`, record peek & detail, dashboards, omnichannel messaging & AI copilot/delegation (`/mcp`, `ask` questions, batch solver proposals), A4 managed PDF rendering (`document.render/1`), public portal & knowledge base, and marketplace lifecycle management.
-- **Technical constraints**: All network reads and writes go exclusively through `frontend/src/host/`; built-in UI surfaces use `@astryxdesign/core` (`@astryxdesign/theme-neutral` and StyleX tokens); governed custom views run inside isolated view sandboxes bound to `src/host/` contracts; all visible built-in strings use `t()` with `zh-CN` translations; static gates run via `make check` and `make check-frontend`.
-- **Undecided product facts**: Commercial pricing tiers and flagship paying industrial customer selection remain owner decisions.
+**从观察到结果，始终回答这四个问题：**
+
+1. **我看到了什么？** 显示数量、单位、来源和时点。实时读数、预测值和已入账数量分别标明；缺少数据不写成零。
+2. **我能做什么？** 给出当前可执行的动作。受限时说明可公开的原因和处理人；不能在提示中泄露本来无权读取的内容。
+3. **这次会改变什么？** 提交前指出受影响的记录、金额、外部动作与不能撤销的部分。批准针对具体内容；内容或条件变了，重新核对。
+4. **结果是什么？** 成功给凭据，拒绝说明补救办法，待审批能查进度，结果不明能核实。批量部分成功时能单独处理余项，不重做成功项。
+
+默认视图使用 Astryx，所有内置网络访问经 `frontend/src/host/`。专业视图只接收授权数据和动作。内置文案使用 `t()` 并提供完整简体中文翻译。实现约束见[前端](docs/frontend.md)与[架构](docs/architecture.md)。
 
 ## Brand Commitments
 
-- **Three-tier brand separation**:
-  - **Planned Company & Brand**: **形而科技 / Xinger** is the planned business brand. The current first-party copyright holder is Xu Qiang (许强), to the extent of his lawful rights; any future corporate ownership requires a documented transfer. See [COPYRIGHT](COPYRIGHT).
-  - **Product (Enterprise Runtime Platform)**: **息壤** / **Xirang** (replacing working engineering names `Platform` / `EIDOS` across user-facing surfaces while keeping internal protocol/wire identifiers such as `platform.*`, `Platform-Tenant`, and `PLATFORM_HOST` stable). Tagline: *开放土壤，允许万物生长。 / Open the soil. Let everything grow.*
-  - **Tenant Workspace & Customer Zero (`xinger`)**: Customer workspaces display their own enterprise identity; Xinger is intended to operate as Customer Zero on Xirang after incorporation, managing its legal entity, tax ID, business scope, licenses, and IP/trademarks via `corporate` (`surface: master-data`) and its multi-brand portals (`Xinger` corporate + `Xirang` product) via `portal`.
-- **Bilingual voice**: Clear, concise, direct operational copy in English and Simplified Chinese without mixing locales or exposing raw internal IDs/UUIDs as headings.
-- **Default design system**: Built-in workspace views use Astryx (`@astryxdesign/core`), `@astryxdesign/theme-neutral`, and Heroicons outline (`@heroicons/react`), per `docs/frontend.md` and `docs/design.md`.
+- **形而科技 / Xinger** 是筹备中的企业品牌。许强（Xu Qiang）主导研发，现有第一方权属以 [COPYRIGHT](COPYRIGHT) 为准；转让给未来公司须有书面依据。
+- **息壤 / Xirang** 是产品。开放土壤，允许万物生长。 / Open the soil. Let everything grow. 免费使用的范围见 [Xirang Free Use License 1.0](LICENSE)，不要宣传为开源许可。
+- **客户工作区**显示客户自己的企业身份。形而计划作为零号租户，用 `corporate` 管理主体、税务、证照及知识产权，用 `portal` 运营企业与产品门户。自用案例不等于外部客户背书。
+- 旧工程名不作对客品牌；保留 `platform.*`、`Platform-Tenant`、`PLATFORM_HOST` 等兼容标识。内置界面默认采用 Astryx Core、Neutral 主题和 Heroicons outline。
+- 英语与简体中文分别自然表达，不混排界面文案，不翻译客户数据。标题写业务名称，不写内部标识。没有经确认的价格、客户、评价和性能数字就不展示。
 
 ## Evidence on Hand
 
-- **Official package catalog** (`xuciro-commits/platform-packages`, 25 packages on `v0.6.0` baseline): 14 applications (`crm`, `sales`, `purchasing`, `inventory`, `quality`, `manufacturing`, `accounting`, `hr-core`, `assets`, `projects`, `helpdesk`, `erp-settings`, `portal`, `phone`), 6 capability contracts (`stock-contract`, `gl-contract`, `plan-contract`, `lead-contract`, `messaging-contract`, `call`), and 5 master-data packages (`corporate`, `geo`, `party`, `uom`, `item-master`).
-- **Absences (do not fabricate)**: No external paying customer testimonials, production customer logos, or published pricing exist yet; never invent them.
+下面只说明代码能验证什么。[复核关键承诺](docs/README.md#复核关键承诺)提供运行方法。版本与未交付项目见[规划](docs/plan.md)；案例和测试都不是生产客户证明。
+
+| 可以核对的问题 | 可执行证据 |
+|---|---|
+| 定义一个业务对象、办完一件事，重启后结果还在吗？ | [对象与动作的发布、执行、恢复](capabilities/server/host/transaction_authoring_invariants_test.go) |
+| 过期的机器提案能否覆盖人刚才的改动？ | [提案、修订条件与回放](capabilities/server/host/batch_proposal_invariants_test.go) |
+| 编辑产品标题后，已经发布的版本会跟着变化吗？ | [候选范围与版本冻结](capabilities/server/host/product_chain_invariants_test.go) |
+| 外部调用结果不明，恢复会再发一次吗？ | [连接器请求与回放](capabilities/server/host/capability_call_invariants_test.go) |
+| 换包版本时，审批与在途工作怎么办？ | [升级中业务状态的处置](capabilities/server/host/package_migration_invariants_test.go) |
+| 从输入到汇总会丢精度吗？ | [精确数值的求值、比较、下推与投影](capabilities/server/host/numeric_types_invariants_test.go) |
+| 专业界面和分析副本能读到什么？ | [视图隔离](capabilities/server/host/custom_view_invariants_test.go) · [投影](capabilities/server/host/analytical_projection_invariants_test.go) |
 
 ## Product Principles
 
-1. **Unify laws, open implementations**: Freeze business semantics, exact numerics, authority submission, and governance while keeping storage projections, compute engines, and specialized views evolvable.
-2. **Operate with calm precision**: Treat the workspace as an eight-hour daily operational tool where exact numbers, alignment, and one clear primary action come first.
-3. **Governance without friction**: Enforce roles, markings, approvals, and audit trails at the single kernel boundary with clear, actionable refusal reasons.
-4. **Evolvable package lifecycle**: Support both zero-risk demo exploration and governed Day-2 business schema/workflow migrations without stranding customer data.
-5. **Bilingual and verifiable by default**: Ship complete English and Simplified Chinese interfaces backed by deterministic invariants and PostgreSQL trunk verification.
+交付时让不参与开发的人验收，问三次：
+
+1. **换个人。** 让下一班同事接手一件中断的工作。能否凭业务记录判断该继续、核实还是停止？记录完成时间、求助次数与误操作。
+2. **换家企业。** 换一套组织、单位和审批规则，安装同一个包，再升级已有租户。记录必须修改的内核代码、人工改库步骤和无人接手的在途单，逐项追问原因。
+3. **换个年代。** 替换模型或求解器，撤掉旧服务，恢复一笔已经结算的业务。旧账、批准内容和对外回执不能因此改变；尚未完成的工作必须能交回给人。
+
+让普通工作少一步，让关键决定多一份可以核对的依据。如何处理冲突见[意图](docs/intent.md)。

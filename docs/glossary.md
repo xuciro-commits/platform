@@ -85,14 +85,15 @@
 | Exploration | 探索 | 保存的对象查询 | 本体 |
 | Object set | 对象集 | ObjectSet 读取代数的结果 | domain |
 | Expression | 表达式 | Expr 语言的谓词或计算 | domain |
-| Agent | 智能体 | 可调用工具的模型配置 | AI |
+| Agent | 智能体 | 依据目标选择工具和提出行动的程序调用者；调用范围来自身份与委派，模型本身不授予权限 | AI |
 | Retrieval source | 检索源 | 智能体可检索的文档与对象 | AI |
 | Evaluation set | 评估集 | 智能体或函数的评测样例 | AI |
 | Work item | 工作项 | 指派给成员或团队的任务或审批 | 通知 |
 | Approval | 审批 | 带批准与驳回动作的工作项 | 通知 |
 | Notification | 通知 | 投递给成员的消息 | 通知 |
 | Branch | 分支 | main 之外的定义空间 | domain |
-| Proposal | 提案 | 请求把分支合并到 main | domain |
+| Proposal | 合并提案 | 请求把分支合并到 main；尚未改变生效定义 | domain |
+| Batch proposal | 批量提案 | 对一组记录拟做的变更及依据，须按当前状态核对后才可采纳；不同于合并提案 | domain |
 | Working state | 工作状态 | 构建者个人尚未保存的编辑，别人看不到 | domain |
 | Product | 产品 | 可交付的资源集合 | 交付 |
 | Candidate | 候选 | 产品的待审阅快照；不指内核中未提交的决定 | 交付 |
@@ -137,7 +138,9 @@
 | Note page | 说明页 | 只有标题与一段文字的菜单项，不对应对象 | ux |
 | Tool surface | 工具面 | 由已发布的动作与可读类型生成的智能体工具；助手、外部 MCP 客户端与被委派的智能体共用 | architecture |
 | Delegation | 委派 | 资源：什么发生时交给哪个智能体、以谁的名义、能调哪些动作 | architecture |
-| Receipt | 回执 | 智能体一轮的全部写入、提问与复查，一次接受生效 | architecture |
+| Receipt | 运行回执 | 接单程序报告一轮的写入、提问与复查；不是外部系统已完成实物交付的凭证 | architecture |
+| Dispatch | 派发 | 根据已接受的请求尝试外部动作。发出、收到答复和业务结算是不同阶段 | architecture |
+| Unknown outcome | 结果待核实 | 不能证明外部动作成功或失败。在确认之前，不能把未知视为可重试的失败 | architecture |
 | Ask-first | 先问 | 动作声明 `ask`：智能体调用时变成收件箱里的提问，成员批准后才执行 | architecture |
 | Question | 提问 | 收件箱里带选项、原参数与推荐的事项（`work.question`）；回答只算第一次 | 通知 |
 | Hops | 跳数 | 写入引起新事件的层数；超过 8 记下不派发 | architecture |
@@ -166,16 +169,23 @@
 | Service | 服务 | 拥有一组资源类型或记录、对其写入作出决定的 Go 包 | backend |
 | Submission | 提交 | 请求一次权威写入的协议消息 | architecture |
 | Decision | 决定 | 服务对一次提交算出的待提交结果（编辑、意图或拒绝），带基准位置 | architecture |
-| Accepted result | 接受结果 | 权威写入的唯一形式 | architecture |
+| Accepted result | 接受结果 | 已封存、供应用和重放的决定，可能记载成功，也可能记载业务拒绝；不等同于目标已经办成 | architecture |
+| Idempotency key | 幂等键 | 在规定范围内标识一次请求；同键同内容找原答案，不是货单号或业务唯一约束 | architecture |
+| Expected revision | 预期修订 | 提交依据的对象版本；版本改变时须重新判断，不靠换幂等键解决 | architecture |
+| Business key | 业务键 | 由业务界定的唯一身份，例如同一供应商在约定期间的送货单号 | domain |
+| Replay | 重放 | 按顺序应用历史接受结果，不重新求解、决策或投递 | architecture |
+| Observation | 观测 | 某来源、某时点的读数或信号；并不说明业务已认可 | 数据 |
+| Job evidence | 作业证据 | 能关联具体操作、来源、时点与有效条件的核验材料，是否采纳由业务决定 | domain |
 | Format epoch | 格式纪元 | 宿主当前写入的存储格式代际；自 `FrozenEpoch = 1` 起的旧纪元经注册迁移按步升级读入 | architecture |
 | Float | 浮点数 | IEEE-754 近似数值类型，仅用于传感器测量与科学近似计算，不用于精确十进制业务与账本 | domain |
 | Authority domain | 权威域 | 共享原子一致提交边界的一组对象与账本；跨包关联读取不等于跨权威域同步写依赖 | architecture |
 | Package migration | 业务迁移 | 产品包升级声明的字段转换、状态映射与在途任务处置，经审阅作为接受结果落盘 | domain |
 | Custom view | 专业视图 | 产品包交付的沙箱隔离工业交互视图，经统一界面运行时读取授权数据与提交动作 | frontend |
 | Analytical projection | 分析投影 | 由接受结果单向派生的强类型 SQL 或列式只读存储，保留血缘、精确数值与标记裁剪 | architecture |
-| Self-hosting | 自举 | 行业应用与内置应用都只用平台自己的工具构建，并经市场安装 | intent |
+| Self-hosting | 自托管 | 企业在自己的环境部署和运营息壤，承担运维与恢复责任 | architecture |
+| Bootstrapping | 自举 | 平台自身的应用也使用对外开放的构建、交付和升级能力，不享受隐藏特权 | intent |
 | System product | 系统产品包 | 随宿主预装、交付内置应用的产品 | plan |
-| Lane | 车道 | 每个租户唯一的提交序列锁，可取消、按到达排队 | architecture |
+| Lane | 车道 | 当前按租户串行完成提交的临界区；等待可取消，不是业务权威域，亦不承诺先到先办 | architecture |
 | Read image | 读取映像 | 某个已应用位置上读取所需租户状态的不可变快照 | architecture |
 | Type description | 类型描述 | 宿主给出的一个类型的形状：字段、字段类型、选项、显示字段、标准动作、状态 | frontend |
 | View definition | 视图定义 | 一个类型的列表怎样呈现：列、筛选、排序、分组与布局 | frontend |
