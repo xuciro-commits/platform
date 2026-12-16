@@ -10,17 +10,17 @@ import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Section } from "@astryxdesign/core/Section";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
-import { Table, proportional, useTableSelection, useTableSelectionState, useTableSortable, useTableStickyColumns } from "@astryxdesign/core/Table";
-import type { TableColumn, TablePlugin } from "@astryxdesign/core/Table";
+import { Table, useTableSelection, useTableSelectionState, useTableSortable, useTableStickyColumns } from "@astryxdesign/core/Table";
+import type { TablePlugin } from "@astryxdesign/core/Table";
 import { ToggleButton } from "@astryxdesign/core/ToggleButton";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
-import { AdjustmentsHorizontalIcon, ArrowPathIcon, ArrowsPointingInIcon, ArrowsPointingOutIcon, Bars3BottomLeftIcon, CalendarDaysIcon, ChartBarIcon, MagnifyingGlassIcon, MapIcon, SquaresPlusIcon, TableCellsIcon, ViewColumnsIcon } from "@heroicons/react/24/outline";
+import { AdjustmentsHorizontalIcon, ArrowPathIcon, ArrowsPointingInIcon, ArrowsPointingOutIcon, Bars3BottomLeftIcon, CalendarDaysIcon, ChartBarIcon, MagnifyingGlassIcon, MapIcon, SparklesIcon, SquaresPlusIcon, TableCellsIcon, ViewColumnsIcon } from "@heroicons/react/24/outline";
 import { AdjustmentsHorizontalIcon as AdjustmentsHorizontalSolidIcon } from "@heroicons/react/24/solid";
 import * as stylex from "@stylexjs/stylex";
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { HostRefusal, type Read, reread } from "../host";
-import { dayText, t } from "../i18n";
+import { t } from "../i18n";
 import { navigate, usePath, useSearch } from "../router";
 import { PageTitle, useGutter } from "./frame";
 import { motionStyles } from "./motion";
@@ -28,8 +28,8 @@ import { useListWindow } from "./ListWindow";
 import { CellProperty } from "./PropertyField";
 import { FilterBar } from "./ListFilters";
 import { ListOptions } from "./ListOptions";
-import { type Cells, dotOf, idKey, ListCell, ListDetail, rawOf, targetOf, typeOf } from "./ListDetail";
-import { buildFilterChips, columnWidthSpec, formatFilterLabel, prepareRows, type RawRow, sortPreparedRows, stuck } from "./listModel";
+import { type Cells, idKey, ListCell, ListDetail } from "./ListDetail";
+import { boardCard, buildFilterChips, tableColumns, formatFilterLabel, prepareRows, type ListProjection, type RawRow, sortPreparedRows, stuck } from "./listModel";
 import { useSavedViews } from "./SavedViews";
 import type { Dot } from "./Transitions";
 import { useNestedGroupedRows } from "./useNestedGroupedRows";
@@ -44,9 +44,9 @@ const GanttView = lazy(() => import("./GanttView").then((module) => ({ default: 
 const SummaryView = lazy(() => import("./SummaryView").then((module) => ({ default: module.SummaryView })));
 const PlanView = lazy(() => import("./PlanView").then((module) => ({ default: module.PlanView })));
 const CustomViewSurface = lazy(() => import("./CustomViewSurface").then((module) => ({ default: module.CustomViewSurface })));
+const SmartView = lazy(() => import("./expression/SmartView").then((module) => ({ default: module.SmartView })));
 
 const textKey = "__text";
-const fillKey = "__fill";
 const compactQuery = "(max-width: 768px), (max-width: 1024px) and (pointer: coarse) and (hover: none)";
 
 const styles = stylex.create({
@@ -69,11 +69,13 @@ type ListViewProps<Answer, Row> = {
   definition: ListShape<Answer, Row>;
   read: Read<Answer>;
   primary?: ReactNode;
+  smartActions?: ListProjection["actions"];
+  canEditSmartCell?: (row: Record<string, unknown>, key: string) => boolean;
   back?: { href: string; label: string };
   exportRef?: { current: (() => { headers: string[]; rows: string[][] }) | null };
 };
 
-export function ListView<Answer, Row>({ definition, read, primary, back, exportRef }: ListViewProps<Answer, Row>) {
+export function ListView<Answer, Row>({ definition, read, primary, smartActions, canEditSmartCell, back, exportRef }: ListViewProps<Answer, Row>) {
   const currentPath = usePath();
   const currentSearch = useSearch();
   const gutter = useGutter();
@@ -107,7 +109,6 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
   const subGroup = group && view.subGroup !== "none" && view.subGroup !== group.key ? definition.groups?.find((candidate) => candidate.key === view.subGroup) : undefined;
   const activeGroup = group?.key ?? "none";
   const activeSubGroup = subGroup?.key ?? "none";
-  const effectiveView = useMemo(() => ({ ...view, group: activeGroup, subGroup: activeSubGroup }), [view, activeGroup, activeSubGroup]);
   const lanes = definition.board;
   const board = view.layout === "board" ? lanes : undefined;
   const calendar = view.layout === "calendar" && definition.calendar?.fields.length ? definition.calendar : undefined;
@@ -115,6 +116,8 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
   const summary = view.layout === "summary" && definition.summary ? definition.summary : undefined;
   const plan = view.layout === "plan" && definition.plan ? definition.plan : undefined;
   const custom = view.layout === "custom" && definition.custom ? definition.custom : undefined;
+  const smart = view.layout === "smart" && definition.smart ? definition.smart : undefined;
+  const activeLayout: ViewState["layout"] = board ? "board" : calendar ? "calendar" : gantt ? "gantt" : summary ? "summary" : plan ? "plan" : custom ? "custom" : smart ? "smart" : "table";
   const dateField = calendar ? (calendar.fields.find((field) => field.key === view.dates) ?? calendar.fields[0]).key : "";
   const orderedColumns = useMemo(() => {
     const ordered = view.columns.flatMap((key) => definition.columns.find((column) => column.key === key) ?? []);
@@ -144,8 +147,8 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
   const filterLabel = (filter: PowerSearchFilter) => formatFilterLabel(definition.columns, filter);
 
   const all = useMemo(
-    () => (read.status === "ready" ? prepareRows({ data: read.data, definition, group, subGroup, board, calendar, gantt, dateField, currentSearch, view }) : []),
-    [read, definition, group, subGroup, board, calendar, gantt, dateField, currentSearch, view],
+    () => (read.status === "ready" ? prepareRows({ data: read.data, definition, group, subGroup, board: smart ? lanes : board, calendar, gantt, dateField, currentSearch, view }) : []),
+    [read, definition, group, subGroup, board, smart, lanes, calendar, gantt, dateField, currentSearch, view],
   );
   const rowOf = useMemo(() => new Map(all.map((entry) => [entry.cells[idKey], entry.row])), [all]);
 
@@ -198,7 +201,7 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
           tabIndex: 0,
           "aria-current": open ? true : undefined,
           onClick: (event) => {
-            if ((event.target as HTMLElement).closest("input, button, a, select, textarea")) return;
+            if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target) || event.target.closest("input, button, a, select, textarea, [role=menuitem]")) return;
             setActive(id);
           },
           onKeyDown: (event) => {
@@ -228,29 +231,13 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
   };
 
   const groupDepth = subGroup ? 2 : group ? 1 : 0;
-  const sizedColumns = orderedColumns.map((column, position) => ({
-    column,
-    position,
-    sizing: columnWidthSpec(column, position, compactSurface, groupDepth),
-  }));
-  const hasFlexColumn = sizedColumns.some((entry) => entry.sizing.flex);
-  const columns: TableColumn<Cells>[] = [
-    ...sizedColumns.map(({ column, position, sizing }): TableColumn<Cells> => ({
-      key: column.key,
-      header: t(column.header),
-      width: sizing.spec,
-      sortable: true,
-      align: column.kind === "number" || column.kind === "money" || column.kind === "percent" || column.kind === "quantity" || column.kind === "time" || column.kind === "date" ? "end" : undefined,
-      renderCell: (cells) => {
-        if (group && isHeader(cells)) return null;
-        const row = rowOf.get(cells[idKey]);
-        return column.edit && row && editing?.id === cells[idKey] && editing.key === column.key
-          ? <CellProperty edit={column.edit} row={row} close={() => setEditing(null)} onTab={(shift) => advanceCell(cells[idKey], column.key, shift)} />
-          : <ListCell column={column} cells={cells} first={position === 0} />;
-      },
-    })),
-    ...(hasFlexColumn ? [] : [{ key: fillKey, header: "", width: proportional(1, { minWidth: 0 }), renderCell: () => null }]),
-  ];
+  const columns = tableColumns(orderedColumns, shown, compactSurface, groupDepth, (column, cells, position) => {
+    if (group && isHeader(cells)) return null;
+    const row = rowOf.get(cells[idKey]);
+    return column.edit && row && editing?.id === cells[idKey] && editing.key === column.key
+      ? <CellProperty edit={column.edit} row={row} close={() => setEditing(null)} onTab={(shift) => advanceCell(cells[idKey], column.key, shift)} />
+      : <ListCell column={column} cells={cells} first={position === 0} />;
+  });
   const sortIndicator: TablePlugin<Cells> = {
     transformHeaderCell: (props) => ({ ...props, xstyle: [...props.xstyle, stylex.defaultMarker()] }),
   };
@@ -318,14 +305,27 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
   const bulk = definition.bulk?.(chosen, () => setSelected(new Set()));
   const ready = read.status === "ready";
   const empty = ready && shown.length === 0;
+  const hasAlternateViews = Boolean(lanes || definition.calendar?.fields.length || definition.gantt || definition.summary || definition.plan || definition.custom || definition.smart);
   const toolbar = definition.columns.length > 0 && read.status !== "error" && read.status !== "refused"
-    && (!empty || dirty || definition.remote === "search" || Boolean(lanes) || Boolean(definition.calendar?.fields.length) || Boolean(definition.gantt) || Boolean(definition.plan) || Boolean(definition.custom));
+    && (!empty || dirty || definition.remote === "search" || hasAlternateViews);
 
   const activeCells = active ? shown.find((cells) => cells[idKey] === active) : undefined;
   const activeUnscheduled = Boolean(active && gantt?.unscheduled.some((item) => item.id === active));
   useEffect(() => {
     if (active && ready && !activeCells && !activeUnscheduled) setActive(null);
   }, [active, ready, activeCells, activeUnscheduled]);
+
+  const smartCells = useMemo(() => new Map(smart ? shown.map(cells => [cells[idKey], cells]) : []), [smart, shown]);
+  const editSmartCell: ListProjection["editCell"] = canEditSmartCell && read.status === "ready" ? (id, key, onSaved) => {
+    const row = rowOf.get(id);
+    const edit = definition.columns.find(column => column.key === key)?.edit;
+    return row && edit && canEditSmartCell(row as Record<string, unknown>, key)
+      ? <CellProperty edit={edit} row={row} open={false} onSaved={onSaved} /> : null;
+  } : undefined;
+  const rawShownRecords = useMemo(
+    () => (custom || plan || smart ? shown.flatMap((cells) => { const r = rowOf.get(cells[idKey]); return r ? [r as Record<string, unknown>] : []; }) : []),
+    [custom, plan, smart, shown, rowOf],
+  );
 
   return (
     <>
@@ -339,7 +339,7 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
               {definition.page?.loading && <ProgressBar label={t("Loading…")} isLabelHidden isIndeterminate xstyle={styles.progress} />}
               <Section variant="transparent" padding={gutter} paddingBlockStart={3} paddingBlockEnd={3} xstyle={styles.toolbarContainer}>
                 <VStack gap={4}>
-                  <PageTitle title={t(definition.title)} back={back && { href: back.href, label: t(back.label) }} actions={(!empty || dirty || Boolean(board) || Boolean(calendar) || Boolean(gantt) || Boolean(plan) || Boolean(custom)) && primary} />
+                  <PageTitle title={t(definition.title)} back={back && { href: back.href, label: t(back.label) }} actions={(!empty || dirty || Boolean(board) || Boolean(calendar) || Boolean(gantt) || Boolean(plan) || Boolean(custom) || Boolean(smart)) && primary} />
                   {toolbar && (
                     <HStack gap={3} vAlign="center" wrap="wrap" minHeight={32}>
                       <StackItem size="fill" xstyle={styles.toolbarPrimary}>
@@ -356,18 +356,19 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
                         {powerToggle}
                         <Divider orientation="vertical" />
                         <HStack gap={1} vAlign="center" wrap="wrap" role="group" aria-label={t("View options")}>
-                          {(lanes || Boolean(definition.calendar?.fields.length) || Boolean(definition.gantt) || Boolean(definition.summary) || Boolean(definition.plan) || Boolean(definition.custom)) && (
-                            <SegmentedControl size="sm" label={t("Layout")} value={view.layout} onChange={(layout) => update({ layout: layout as ViewState["layout"], lanes: lanes?.key ?? view.lanes })}>
+                          {hasAlternateViews && (
+                            <SegmentedControl size="sm" label={t("Layout")} value={activeLayout} onChange={(layout) => update({ layout: layout as ViewState["layout"], lanes: lanes?.key ?? view.lanes })}>
+                              {definition.custom && <SegmentedControlItem value="custom" label={definition.custom.descriptor.title || t("Custom view")} icon={<Icon icon={SquaresPlusIcon} size="sm" />} />}
+                              {definition.smart && <SegmentedControlItem value="smart" label={t("Smart")} icon={<Icon icon={SparklesIcon} size="sm" />} />}
                               <SegmentedControlItem value="table" label={t("Table")} icon={<Icon icon={TableCellsIcon} size="sm" />} />
                               {lanes && <SegmentedControlItem value="board" label={t("Board")} icon={<Icon icon={ViewColumnsIcon} size="sm" />} />}
-                              {Boolean(definition.calendar?.fields.length) && <SegmentedControlItem value="calendar" label={t("Calendar")} icon={<Icon icon={CalendarDaysIcon} size="sm" />} />}
                               {Boolean(definition.gantt) && <SegmentedControlItem value="gantt" label={t("Gantt")} icon={<Icon icon={Bars3BottomLeftIcon} size="sm" />} />}
+                              {Boolean(definition.calendar?.fields.length) && <SegmentedControlItem value="calendar" label={t("Calendar")} icon={<Icon icon={CalendarDaysIcon} size="sm" />} />}
                               {Boolean(definition.plan) && <SegmentedControlItem value="plan" label={t("Plan")} icon={<Icon icon={MapIcon} size="sm" />} />}
-                              {definition.custom && <SegmentedControlItem value="custom" label={definition.custom.descriptor.title || t("Custom view")} icon={<Icon icon={SquaresPlusIcon} size="sm" />} />}
                               {Boolean(definition.summary) && <SegmentedControlItem value="summary" label={t("Summary")} icon={<Icon icon={ChartBarIcon} size="sm" />} />}
                             </SegmentedControl>
                           )}
-                          {group && grouped.l1Keys.length > 0 && view.layout === "table" && (
+                          {group && grouped.l1Keys.length > 0 && activeLayout === "table" && (
                             <Button
                               label={allGroupsCollapsed ? t("Expand all") : t("Collapse all")}
                               variant="ghost"
@@ -424,7 +425,7 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
             ) : undefined}
             content={
               <LayoutContent role="main" padding={0} label={t(definition.title)}>
-            {read.status === "loading" && (
+            {read.status === "loading" && !smart && (
               <VStack gap={2} paddingInline={gutter}>
                 {[0, 1, 2, 3, 4, 5].map((index) => (
                   <Skeleton key={index} height={36} index={index} />
@@ -437,8 +438,8 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
               </VStack>
             )}
             {read.status === "refused" && <EmptyState headingLevel={2} title={t("You cannot see this list")} description={read.reason || t("Ask an administrator of this workspace for access.")} />}
-            {ready && shown.length === 0 && !dirty && !calendar && !board && !gantt && !summary && !plan && !custom && <EmptyState headingLevel={2} title={t("Nothing here yet")} description={t(definition.about)} actions={definition.emptyActions ?? primary} />}
-            {ready && shown.length === 0 && dirty && !calendar && !board && !gantt && !summary && !plan && !custom && (
+            {ready && shown.length === 0 && !dirty && !calendar && !board && !gantt && !summary && !plan && !custom && !smart && <EmptyState headingLevel={2} title={t("Nothing here yet")} description={t(definition.about)} actions={definition.emptyActions ?? primary} />}
+            {ready && shown.length === 0 && dirty && !calendar && !board && !gantt && !summary && !plan && !custom && !smart && (
               <EmptyState
                 headingLevel={2}
                 icon={<Icon icon={MagnifyingGlassIcon} size="lg" />}
@@ -473,31 +474,8 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
                   columns={board.lanes}
                   page={definition.page}
                   total={board.total?.label}
-                  cards={shown.map((cells) => {
-                    const ownerCol = definition.columns.find((column) => column.kind === "member" && cells[column.key]);
-                    const timeCol = definition.columns.find((column) => column.kind === "time" && cells[column.key]);
-                    return {
-                      id: cells[idKey],
-                      column: cells.__lane,
-                      title: cells[orderedColumns[0].key],
-                      href: cells.__href,
-                      lines: orderedColumns.slice(1, 5).filter((column) => column.key !== board.key && column.kind !== "time" && column.key !== ownerCol?.key && cells[column.key]).map((column) => ({
-                        label: t(column.header),
-                        value: column.kind === "date" ? dayText(cells[column.key]) : cells[column.key],
-                        kind: column.kind,
-                        raw: cells[rawOf(column.key)],
-                        refType: cells[typeOf(column.key)],
-                        refId: cells[targetOf(column.key)],
-                        dot: cells[dotOf(column.key)] as Dot | undefined,
-                      })),
-                      amount: cells.__amount === undefined ? undefined : Number(cells.__amount),
-                      currency: cells.__currency,
-                      owner: ownerCol ? cells[ownerCol.key] : undefined,
-                      ownerId: ownerCol ? cells[targetOf(ownerCol.key)] : undefined,
-                      updated: timeCol ? cells[timeCol.key] : undefined,
-                      related: cells.__related || undefined,
-                    };
-                  })}
+                  cards={shown.map(cells => boardCard(cells, cells[orderedColumns[0].key],
+                    orderedColumns.slice(1, 5).filter(c => c.key !== board.key), definition.columns, cells.__lane))}
                   accepts={board.accepts}
                   onCreate={board.create}
                   onMove={board.move && ((id, to) => { setFailure(""); return board.move?.(id, to).catch((err: Error) => { moveFailed(err); throw err; }); })}
@@ -538,16 +516,28 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
             )}
             {ready && plan && (
               <Suspense fallback={<VStack gap={2} paddingInline={gutter}><Skeleton height={240} /></VStack>}>
-                <PlanView described={plan.described} rows={shown.flatMap((cells) => { const r = rowOf.get(cells[idKey]); return r ? [r as Record<string, unknown>] : []; })}
+                <PlanView described={plan.described} rows={rawShownRecords}
                   refs={plan.refs} rowActions={plan.rowActions} observations={plan.observations} options={plan.options} activeId={active} onSelect={setActive} />
               </Suspense>
             )}
             {ready && custom && (
               <Suspense fallback={<VStack gap={2} paddingInline={gutter}><Skeleton height={240} /></VStack>}>
-                <VStack paddingInline={gutter}><CustomViewSurface descriptor={custom.descriptor} surface="list" described={custom.described} actions={custom.actions} observations={custom.observations} activeId={active} onSelect={setActive} records={shown.flatMap((cells) => { const r = rowOf.get(cells[idKey]); return r ? [r as Record<string, unknown>] : []; })} /></VStack>
+                <VStack height="100%" paddingInline={gutter} paddingBlockEnd={gutter}><CustomViewSurface descriptor={custom.descriptor} surface="list" described={custom.described} actions={custom.actions} observations={custom.observations} activeId={active} onSelect={setActive} records={rawShownRecords} /></VStack>
               </Suspense>
             )}
-            {ready && shown.length > 0 && !board && !calendar && !gantt && !summary && !plan && !custom && (
+            {(ready || read.status === "loading") && smart && (
+              <Suspense fallback={<VStack gap={2} paddingInline={gutter}><Skeleton height={240} /></VStack>}>
+                <SmartView described={smart.described} rows={rawShownRecords} refs={smart.refs} options={smart.options} activeId={active} onSelect={setActive} page={definition.page}
+                  projection={{ columns: definition.columns, cells: smartCells, loading: !ready, compact: compactSurface, density: view.density,
+                    plugins: { sortable, sortIndicator, activation }, sort: view.sort, actions: smartActions, editCell: editSmartCell,
+                    total: lanes?.total, partial: definition.page?.hasMore }}
+                  ledger={(smart.described.entity.ledger?.balances?.length || smart.described.entity.balanceOf) && definition.summary ? (
+                    <SummaryView described={definition.summary.described} listPath={definition.summary.listPath} view={view}
+                      baseDomain={definition.summary.baseDomain} options={definition.summary.options} update={update} />
+                  ) : undefined} />
+              </Suspense>
+            )}
+            {ready && shown.length > 0 && !board && !calendar && !gantt && !summary && !plan && !custom && !smart && (
               <VStack key="table" height="100%" paddingInline={gutter} xstyle={motionStyles.fadeEnter}>
                 <Table
                   data={rows.slice(first, last)}
@@ -569,16 +559,8 @@ export function ListView<Answer, Row>({ definition, read, primary, back, exportR
         }
       />
       {compactSurface && (
-        <ListDetail
-          recordType={definition.peekType}
-          activeId={active}
-          columns={definition.columns}
-          title={orderedColumns[0]}
-          cells={activeCells}
-          actions={activeCells ? definition.detail?.(activeCells[idKey]) : undefined}
-          surface="drawer"
-          onClose={() => setActive(null)}
-        />
+        <ListDetail recordType={definition.peekType} activeId={active} columns={definition.columns} title={orderedColumns[0]}
+          cells={activeCells} actions={activeCells ? definition.detail?.(activeCells[idKey]) : undefined} surface="drawer" onClose={() => setActive(null)} />
       )}
       {saved.dialogs}
     </>

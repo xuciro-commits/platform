@@ -4,6 +4,7 @@ import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Table, TableBody, TableCell, TableFooter, TableHeader, TableHeaderCell, TableRow } from "@astryxdesign/core/Table";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import { TrashIcon } from "@heroicons/react/24/outline";
@@ -13,6 +14,10 @@ import { type Api, reasonOf, reread, useRead } from "../host";
 import { currentCurrency, t } from "../i18n";
 import { useAct } from "./act";
 import type { Described } from "./describe";
+import { bindAssembly } from "./expression/assembly";
+import { AssemblyLines } from "./expression/AssemblyLines";
+import { bindSteps } from "./expression/steps";
+import { StepLines } from "./expression/StepLines";
 import { enterable } from "./fieldRules";
 import { PropertyField } from "./PropertyField";
 import { EditorConflict, useEditor } from "./RecordFields";
@@ -49,6 +54,7 @@ const styles = stylex.create({
 export function RecordLines({ parent, id, set, child, parentView, canAddRows, canEditRows }: { parent: string; id: string; set: Api.RecordSet; child: Described; parentView?: unknown; canAddRows: boolean; canEditRows: boolean }) {
   const read = useRead<Api.RecordSetResult>(`/v1/record-sets/${parent}/${encodeURIComponent(id)}/${encodeURIComponent(set.name)}`);
   const me = useRead<Api.MeView>("/v1/me");
+  const [layout, setLayout] = useState("structure");
   const [drafts, setDrafts] = useState<DraftLine[]>([]);
   const draftsRef = useRef<DraftLine[]>([]);
   const [active, setActive] = useState<CellPos | null>(null);
@@ -283,6 +289,11 @@ export function RecordLines({ parent, id, set, child, parentView, canAddRows, ca
     if (active?.row === key) setActive(null);
   };
 
+  const linked = via && answer?.object === child.type && savedRows.length > 0 ? via : undefined;
+  const binding = linked && bindAssembly(child.entity, linked, fields);
+  const steps = linked && !binding && bindSteps(child.entity, linked, fields);
+  const structured = (binding || steps) && layout === "structure" && drafts.length === 0;
+  const partial = Boolean(answer?.partial || answer?.authorization?.filtered);
   const hasRows = savedRows.length > 0 || drafts.length > 0;
   const showActions = Boolean(archive || drafts.length > 0);
   const tableMinWidth = columnWidths.reduce((sum, width) => sum + width, showActions ? actionsMinWidth : 0);
@@ -305,11 +316,23 @@ export function RecordLines({ parent, id, set, child, parentView, canAddRows, ca
       {read.status === "refused" && <Banner status="warning" title={t("You cannot see these rows")} description={read.reason} />}
       {refusal && <Banner status="error" title={t("Not done")} description={refusal} />}
       {banner && <Banner status="error" title={banner} />}
-      {answer?.partial && <Banner status="warning" title={t("Some rows are unavailable")} />}
+      {partial && !structured && <Banner status="warning" title={t("Some rows are unavailable")} />}
       {answer && !hasRows && (
         <EmptyState headingLevel={4} title={t("No rows yet")} description={create ? t("Paste from spreadsheet or press Enter to add rows") : undefined} />
       )}
-      {answer && hasRows && (
+      {(binding || steps) && (
+        <SegmentedControl size="sm" label={t("Structure")} value={structured ? "structure" : "items"} onChange={setLayout} isDisabled={drafts.length > 0}>
+          <SegmentedControlItem value="structure" label={binding ? t("Assembly structure") : t("Step times")} />
+          <SegmentedControlItem value="items" label={t("Line items")} />
+        </SegmentedControl>
+      )}
+      {answer && binding && structured && (
+        <AssemblyLines key={id} binding={binding} child={savedChild} id={id} rows={savedRows} withheld={withheld} refs={answer.refs} partial={partial} />
+      )}
+      {answer && steps && structured && (
+        <StepLines key={id} binding={steps} child={savedChild} id={id} rows={savedRows} withheld={withheld} refs={answer.refs} partial={partial} />
+      )}
+      {answer && hasRows && !structured && (
         <Table aria-label={title} density="compact" xstyle={styles.minWidth(tableMinWidth)}>
           <TableHeader>
             <TableRow>

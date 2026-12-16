@@ -1,5 +1,4 @@
 import { DraftButton } from "./DraftButton";
-import { dependentReferences } from "./fieldRules";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
@@ -12,10 +11,11 @@ import { useRecordHref } from "../recordRoutes";
 import { navigate, usePath, useSearch } from "../router";
 import { balanceDrillOf } from "./listModel";
 import { pageSize, useRecordPages } from "./recordPages";
+import { useRecordListActions } from "./recordListActions";
 import { ActionDialog } from "./ActionDialog";
 import { type Intent, stepIntent, useAct } from "./act";
 import { type ListShape, ListView, type Move } from "./ListPage";
-import { enterable } from "./fieldRules";
+import { dependentReferences, enterable } from "./fieldRules";
 
 const ImportWizard = lazy(() => import("./ImportWizard").then((module) => ({ default: module.ImportWizard })));
 const CustomViewSurface = lazy(() => import("./CustomViewSurface").then((module) => ({ default: module.CustomViewSurface })));
@@ -28,7 +28,7 @@ import { type Dot, dots, Transitions } from "./Transitions";
 import { isCodeField, isEmailField, isPercentField, isPhoneField, isUrlField, parseQuantity } from "../semantic";
 import { readPlanDeclaration } from "./planModel";
 import { money, plain, present } from "./values";
-import { domainOf, ganttSpan, monthSpan, newView, parseDomain, readView, reportView, shownMonth, type ViewState } from "./view";
+import { domainOf, ganttSpan, monthSpan, newView, parseDomain, readView, reportView, shownMonth } from "./view";
 
 type Row = Record<string, unknown>;
 type Creator = ComponentType<{ onClose: () => void; onDone: (id: string) => void }>;
@@ -71,7 +71,7 @@ function keyOf(field: Api.FieldInfo | undefined, title: string) {
 
 type RecordShape = ListShape<Api.RecordPage, Row>;
 
-function shape(described: Described, declared: Declared, listPath: string, extra?: Pick<RecordShape, "board" | "calendar" | "gantt" | "bulk" | "detail" | "summary" | "plan" | "custom">, options: Options = {}, drill?: { href: string; keys: string[]; measures: Set<string> }): RecordShape {
+function shape(described: Described, declared: Declared, listPath: string, extra?: Pick<RecordShape, "board" | "calendar" | "gantt" | "bulk" | "detail" | "summary" | "plan" | "custom" | "smart">, options: Options = {}, drill?: { href: string; keys: string[]; measures: Set<string> }): RecordShape {
   const lifecycle = described.lifecycle;
   const states = lifecycle?.states ?? [];
   const linked = (field: Api.FieldInfo, row: Row) => described.members(field).find((member) => row[member.name]) ?? field;
@@ -80,6 +80,9 @@ function shape(described: Described, declared: Declared, listPath: string, extra
     const label = (row[referenced] as Api.RecordPage["refs"])?.[field.name]?.[String(row[field.name])];
     if (field.type === "member") return row[field.name] ? label ?? t("Unnamed member") : "";
     if (label) return label;
+    if (field.type === "reference" && row[field.name]) {
+      return options[field.name]?.find(option => option.value === String(row[field.name]))?.label ?? t("Unnamed reference");
+    }
     return field.name === lifecycle?.field ? t(described.state(row)?.title ?? present(field, row[field.name])) : present(field, row[field.name]);
   };
   const dot = (field: Api.FieldInfo) => (row: Row) => {
@@ -105,6 +108,7 @@ function shape(described: Described, declared: Declared, listPath: string, extra
   const kindOf = (field: Api.FieldInfo) =>
     field.type === "choice" ? ("enum" as const)
     : field.type === "money" ? ("money" as const)
+    : field.type === "quantity" ? ("quantity" as const)
     : isPercentField(field) ? ("percent" as const)
     : numeric.has(field.type) ? ("number" as const)
     : field.type === "tags" ? ("tags" as const)
@@ -148,7 +152,7 @@ function shape(described: Described, declared: Declared, listPath: string, extra
         memberId: field.type === "member" ? (row: Row) => (row[field.name] ? String(row[field.name]) : undefined) : undefined,
         raw: (row: Row) => {
           const val = plain(row[field.name]);
-          if (field.type === "money" || field.type === "tags" || field.type === "attachment" || isPercentField(field) || numeric.has(field.type) || isUrlField(field, val) || parseQuantity(val)) {
+          if (field.type === "date" || field.type === "datetime" || field.type === "money" || field.type === "tags" || field.type === "attachment" || isPercentField(field) || numeric.has(field.type) || isUrlField(field, val) || parseQuantity(val)) {
             return val;
           }
           return undefined;
@@ -158,7 +162,8 @@ function shape(described: Described, declared: Declared, listPath: string, extra
           return ref && row[target.name] ? { type: String(ref), id: String(row[target.name]) } : undefined;
         } : undefined,
         href: drill?.measures.has(field.name) ? (row: Row) => `${drill.href}?domain=${encodeURIComponent(JSON.stringify(drill.keys.map((k) => [k, "=", plain(row[k]) ?? ""])))}` : undefined,
-        value: numeric.has(field.type) ? (row: Row) => field.type === "money" ? money(row[field.name])?.amount : plain(row[field.name]) : undefined,
+        value: numeric.has(field.type) || field.type === "date" || field.type === "datetime"
+          ? (row: Row) => field.type === "money" ? money(row[field.name])?.amount : plain(row[field.name]) : undefined,
         edit: cellEdit(field),
       })),
       { key: "changed", header: "Updated", width: 116, kind: "time" as const, text: (row: Row) => (row.changed as Stamp | undefined)?.at ?? "" },
@@ -218,10 +223,12 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
     .map((field) => ({ ext, field, key: ext.type + ":" + field.name }))), [extensions]);
   const extDate = view.layout === "calendar" ? extensionDates.find((entry) => entry.key === view.dates) ?? (!dateFields.length ? extensionDates[0] : undefined) : undefined;
   const dateField = view.layout === "calendar" && !extDate ? dateFields.find((field) => field.name === view.dates) ?? dateFields[0] : undefined;
-  const hasGantt = Boolean(fallback.until || view.until || view.layout === "gantt");
-  const ganttStartField = hasGantt && dateFields.length >= 2 ? dateFields.find((field) => field.name === view.dates) ?? dateFields[0] : undefined;
-  const ganttEndField = ganttStartField ? dateFields.find((field) => field.name === view.until) ?? dateFields.find((field) => field.name !== ganttStartField.name) ?? dateFields[1] : undefined;
-  const ganttAfterField = view.after && described ? described.entity.fields.find((field) => field.name === view.after && field.type === "reference" && field.ref === described.type) : undefined;
+  const autoStart = useMemo(() => dateFields.find((f) => /(?:^|_)(?:start|begin|from|planned_?start|scheduled_?start)/i.test(f.name)), [dateFields]);
+  const autoEnd = useMemo(() => (autoStart ? dateFields.find((f) => f.name !== autoStart.name && /(?:^|_)(?:end|finish|until|to|due|planned_?end|scheduled_?end)/i.test(f.name)) : undefined), [dateFields, autoStart]);
+  const hasGantt = Boolean(fallback.until || view.until || view.layout === "gantt" || (autoStart && autoEnd));
+  const ganttStartField = hasGantt && dateFields.length >= 2 ? dateFields.find((field) => field.name === view.dates) ?? autoStart ?? dateFields[0] : undefined;
+  const ganttEndField = ganttStartField ? dateFields.find((field) => field.name === view.until) ?? (autoEnd && autoEnd.name !== ganttStartField.name ? autoEnd : undefined) ?? dateFields.find((field) => field.name !== ganttStartField.name) ?? dateFields[1] : undefined;
+  const ganttAfterField = described ? described.entity.fields.find((field) => (view.after ? field.name === view.after : /(?:after|depend|predecessor)/i.test(field.name)) && field.type === "reference" && field.ref === described.type) : undefined;
   const span = monthSpan(shownMonth(view));
   const ganttWindow = ganttSpan(shownMonth(view), view.scale);
   const extCalendar = useRecordPages(extDate?.ext.type ?? declared.type, { ...view, filters: [], sort: [], search: "" }, Boolean(extDate && !id), (_field, value) => value, "",
@@ -252,6 +259,7 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
   const unscheduledActions = unscheduledRead.status === "ready" ? unscheduledRead.data.actions : undefined;
   const kept = records.answer.records as Row[];
   const act = useAct(described);
+  const smartActions = useRecordListActions(view.layout === "smart" ? described : undefined, records.read);
   const lifecycle = (described?.lifecycle?.states.length ?? 0) > 1 ? described?.lifecycle : undefined;
   const laneField = (view.lanes ? described?.lanes.find((field) => field.name === view.lanes) : undefined) ?? (lifecycle ? described?.field(lifecycle.field) : described?.lanes[0]);
   const allowed = (id: string, schema: string) => (records.answer.actions?.[id] ?? unscheduledActions?.[id])?.some((action) => action.schema === schema && action.allowed);
@@ -339,6 +347,7 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
       && create.payload.some((parameter) => parameter.name === laneField.name && enterable(parameter))
       ? (lane) => setCreating({ [laneField.name]: lane }) : undefined,
     total: numericField && {
+      key: numericField.name,
       label: numericField.title,
       value: (row) => {
         const value = row[numericField.name];
@@ -491,7 +500,12 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
       observations: entityObservations,
       actions: actions.data,
     } : undefined;
-    const baseShape = shape(effective, declared, listPath, { board, calendar, gantt, bulk, detail, summary, plan, custom }, options, balanceDrill);
+    const smart: RecordShape["smart"] = described.table.length > 0 ? {
+      described,
+      options,
+      refs: records.answer.refs,
+    } : undefined;
+    const baseShape = shape(effective, declared, listPath, { board, calendar, gantt, bulk, detail, summary, plan, custom, smart }, options, balanceDrill);
     const extColumns = extensions.length > 0
       ? extensionListColumns(extensions, extPages, new Set(baseShape.columns.map((column) => column.header)))
       : [];
@@ -542,7 +556,7 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
       {extensions.length > 0 && (
         <ExtensionListLoaders extensions={extensions} activeTypes={activeExtTypes} baseIds={baseIds} onPage={onExtPage} />
       )}
-      <ListView
+      <ListView smartActions={smartActions.actions} canEditSmartCell={smartActions.canEditCell}
         key={(described?.type ?? declared.type) + "/" + JSON.stringify(described?.entity.view ?? {})}
         definition={definition}
         read={read}
@@ -562,7 +576,7 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
       />
       {exportFailure && <Banner status="error" title={t("Not done")} description={exportFailure} />}
       {importing && described && <Suspense fallback={null}><ImportWizard described={described} onClose={() => setImporting(false)} /></Suspense>}
-      {act.element}
+      {act.element}{smartActions.dialog}
       {creating && create && described && declared.creator && (
         <declared.creator onClose={() => setCreating(false)} onDone={(created) => navigate(`${listPath}/${encodeURIComponent(created)}`, { fresh: created })} />
       )}

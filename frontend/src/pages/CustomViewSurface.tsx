@@ -1,8 +1,10 @@
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
-import { Layout, LayoutContent, LayoutHeader, VStack } from "@astryxdesign/core/Layout";
+import { Layout, LayoutContent, LayoutHeader, Stack, VStack } from "@astryxdesign/core/Layout";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
+import { colorVars, radiusVars } from "@astryxdesign/core/theme/tokens.stylex";
+import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type Api,
@@ -28,6 +30,34 @@ import { type Described, describe } from "./describe";
 import { enterable } from "./fieldRules";
 import { PageTitle, useGutter } from "./frame";
 import { plain } from "./values";
+
+const styles = stylex.create({
+  root: { flexGrow: 1, minHeight: 0 },
+  stageWrap: {
+    position: "relative",
+    width: "100%",
+    flexGrow: 1,
+    overflow: "hidden",
+    borderRadius: radiusVars["--radius-container"],
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: colorVars["--color-border"],
+    backgroundColor: colorVars["--color-background-surface"],
+  },
+  stageFull: { minHeight: 540 },
+  stageRecord: { minHeight: 440 },
+  skeletonOverlay: {
+    position: "absolute",
+    inset: 0,
+    zIndex: 1,
+    padding: 16,
+    backgroundColor: colorVars["--color-background-surface"],
+  },
+  frameHost: {
+    flexGrow: 1,
+    minHeight: "100%",
+  },
+});
 
 export type CustomViewSurfaceProps = {
   descriptor: Api.CustomViewDescriptor;
@@ -193,7 +223,7 @@ export function CustomViewSurface({
   }, [locale, dark, recordId, activeId, records, record]);
 
   return (
-    <VStack gap={3} width="100%" height="100%">
+    <VStack gap={3} width="100%" height="100%" xstyle={styles.root}>
       {failure && (
         <Banner
           status="error"
@@ -202,8 +232,15 @@ export function CustomViewSurface({
           endContent={<Button label={t("Retry")} variant="ghost" size="sm" onClick={() => setAttempt((n) => n + 1)} />}
         />
       )}
-      {!ready && !failure && <Skeleton height={180} />}
-      <VStack ref={setContainer} width="100%" height={540} />
+      <Stack xstyle={[styles.stageWrap, surface === "record" ? styles.stageRecord : styles.stageFull]}>
+        {!ready && !failure && (
+          <VStack gap={2} xstyle={styles.skeletonOverlay}>
+            <Skeleton height={36} index={0} />
+            <Skeleton height={280} index={1} />
+          </VStack>
+        )}
+        <VStack ref={setContainer} width="100%" height="100%" xstyle={styles.frameHost} />
+      </Stack>
       {act.element}
     </VStack>
   );

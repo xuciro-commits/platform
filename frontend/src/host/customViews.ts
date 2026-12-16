@@ -63,31 +63,52 @@ export type CustomViewSandboxHandle = {
 };
 
 const tokenVarNames = [
+  "--color-background-body",
   "--color-background-surface",
+  "--color-background-card",
+  "--color-background-popover",
   "--color-background-muted",
-  "--color-background-elevated",
   "--color-text-primary",
   "--color-text-secondary",
-  "--color-border-primary",
-  "--color-accent-primary",
-  "--color-status-success",
-  "--color-status-warning",
-  "--color-status-error",
+  "--color-text-accent",
+  "--color-text-success",
+  "--color-text-warning",
+  "--color-text-error",
+  "--color-border",
+  "--color-border-emphasized",
+  "--color-accent",
+  "--color-accent-muted",
+  "--color-success",
+  "--color-warning",
+  "--color-error",
+  "--font-family-body",
+  "--font-family-code",
 ];
 
 export function collectThemeTokens(dark: boolean): Record<string, string> {
   const out: Record<string, string> = {};
   if (typeof window === "undefined") return out;
-  const computed = window.getComputedStyle(document.documentElement);
+  const themeRoot = document.querySelector("[data-astryx-theme]") ?? document.documentElement;
+  const computed = window.getComputedStyle(themeRoot);
   for (const name of tokenVarNames) {
     const val = computed.getPropertyValue(name).trim();
     if (val) out[name] = val;
   }
+  if (out["--color-background-card"]) out["--color-background-elevated"] = out["--color-background-card"];
+  if (out["--color-border"]) out["--color-border-primary"] = out["--color-border"];
+  if (out["--color-accent"]) out["--color-accent-primary"] = out["--color-accent"];
+  if (out["--color-success"]) out["--color-status-success"] = out["--color-success"];
+  if (out["--color-warning"]) out["--color-status-warning"] = out["--color-warning"];
+  if (out["--color-error"]) out["--color-status-error"] = out["--color-error"];
   if (out["--color-background-surface"]) out["--xirang-bg"] = out["--color-background-surface"];
   if (out["--color-background-muted"]) out["--xirang-muted"] = out["--color-background-muted"];
   if (out["--color-text-primary"]) out["--xirang-fg"] = out["--color-text-primary"];
-  if (out["--color-border-primary"]) out["--xirang-border"] = out["--color-border-primary"];
-  if (out["--color-accent-primary"]) out["--xirang-accent"] = out["--color-accent-primary"];
+  if (out["--color-text-secondary"]) out["--xirang-fg-muted"] = out["--color-text-secondary"];
+  if (out["--color-border"]) out["--xirang-border"] = out["--color-border"];
+  if (out["--color-accent"]) out["--xirang-accent"] = out["--color-accent"];
+  if (out["--color-success"]) out["--xirang-success"] = out["--color-success"];
+  if (out["--color-warning"]) out["--xirang-warning"] = out["--color-warning"];
+  if (out["--color-error"]) out["--xirang-error"] = out["--color-error"];
   out["--xirang-scheme"] = dark ? "dark" : "light";
   return out;
 }

@@ -96,12 +96,22 @@ export type CellEdit<Row> = {
   save(row: Row, value: unknown): Promise<unknown>;
 };
 
-export function CellProperty<Row>({ edit, row, close, onTab }: { edit: CellEdit<Row>; row: Row; close: () => void; onTab?: (shift: boolean) => void }) {
+export function CellProperty<Row>({ edit, row, close, onTab, open = true, onSaved }: {
+  edit: CellEdit<Row>; row: Row; close?: () => void; onTab?: (shift: boolean) => void; open?: boolean; onSaved?: () => void;
+}) {
+  const original = useRef<Row | undefined>(open ? row : undefined);
   const value = edit.value(row);
   const field = edit.described?.fields.find((candidate) => candidate.name === edit.parameter.name) ??
     { name: edit.parameter.name, title: edit.parameter.label ?? edit.parameter.name, type: "text" as const };
-  return <PropertyField field={field} parameter={edit.parameter} described={edit.described} value={value} form={edit.form?.(row)} name={edit.name?.(row)} labelHidden open
-    onCommit={(next) => (blank(next) && blank(value)) || next === value ? undefined : edit.save(row, next)} onClose={close} onTab={onTab} />;
+  return <PropertyField field={field} parameter={edit.parameter} described={edit.described} value={value} form={edit.form?.(row)} name={edit.name?.(row)} labelHidden open={open}
+    onBegin={() => { original.current = row; }}
+    onCommit={async (next) => {
+      const basis = original.current ?? row;
+      const previous = edit.value(basis);
+      if ((blank(next) && blank(previous)) || next === previous) return;
+      await edit.save(basis, next);
+      onSaved?.();
+    }} onClose={() => { original.current = undefined; close?.(); }} onTab={onTab} />;
 }
 
 type PropertyFieldProps = {
@@ -123,6 +133,7 @@ type PropertyFieldProps = {
   recordRevision?: number;
   onReferenceName?: (label: string) => void;
   onChange?: (value: unknown) => void;
+  onBegin?: () => void;
   onCommit?(value: unknown): Promise<unknown> | void;
   onClose?: () => void;
   onTab?: (shift: boolean) => void;
@@ -147,6 +158,7 @@ export function PropertyField(props: PropertyFieldProps) {
   const control = useRef<HTMLButtonElement>(null);
   const pressable = usePressFeedback();
   const begin = () => {
+    props.onBegin?.();
     initial.current = value;
     latest.current = value;
     setDraft(value);

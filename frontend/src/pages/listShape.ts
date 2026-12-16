@@ -46,6 +46,8 @@ export type ListColumn<Row> = {
   edit?: CellEdit<Row>;
 };
 
+export type DisplayColumn = Pick<ListColumn<unknown>, "key" | "header" | "kind" | "width" | "flex" | "boolean" | "integer">;
+
 type Done = Promise<unknown>;
 export type ListGroup<Row> = { key: string; label: string; of: (row: Row) => string; order?: string[] };
 export type Move = (id: string, to: string) => Done;
@@ -56,7 +58,7 @@ export type ListBoard<Row> = {
   of: (row: Row) => string;
   accepts?: (id: string, to: string) => boolean;
   move?: Move;
-  total?: { label: string; value: (row: Row) => { amount: number; currency?: string } | undefined };
+  total?: { key: string; label: string; value: (row: Row) => { amount: number; currency?: string; exactMinor?: string } | undefined };
   related?: (row: Row) => string | undefined;
   create?: (lane: string) => void;
 };
@@ -103,6 +105,12 @@ export type ListCustomView = {
   actions: Api.Action[];
 };
 
+export type ListSmartView = {
+  described: Described;
+  options: Options;
+  refs?: Api.RecordPage["refs"];
+};
+
 export type ListShape<Answer, Row> = {
   title: string;
   about: string;
@@ -117,6 +125,7 @@ export type ListShape<Answer, Row> = {
   summary?: ListSummary;
   plan?: ListPlan;
   custom?: ListCustomView;
+  smart?: ListSmartView;
   notices?: string[];
   bulk?: (ids: string[], clear: () => void) => ReactNode;
   detail?: (id: string) => ReactNode;

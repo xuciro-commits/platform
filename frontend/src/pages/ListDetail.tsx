@@ -22,7 +22,7 @@ import {
   TemporalValue,
   UrlValue,
 } from "../semantic";
-import type { ListColumnKind } from "./listShape";
+import type { DisplayColumn as Column } from "./listShape";
 import { PeekDrawer, type PeekSurfaceMode, RecordPeek } from "./RecordPeek";
 import type { Dot } from "./Transitions";
 
@@ -35,8 +35,6 @@ export const targetOf = (key: string) => `__target:${key}`;
 export const hrefOf = (key: string) => `__href:${key}`;
 export const rawOf = (key: string) => `__raw:${key}`;
 
-type Column = { key: string; header: string; kind?: ListColumnKind; boolean?: boolean; integer?: boolean };
-
 function parseSerialized(raw?: string): unknown {
   if (!raw) return undefined;
   try {
@@ -46,18 +44,24 @@ function parseSerialized(raw?: string): unknown {
   }
 }
 
-export function ListCell({ column, cells, first }: { column: Column; cells: Cells; first: boolean }) {
+export function ListCell({ column, cells, first, onSelect, surface = "cell" }: {
+  column: Column; cells: Cells; first?: boolean; onSelect?: (id: string) => void; surface?: "cell" | "card";
+}) {
+  const card = surface === "card";
+  const size = card ? "xs" : "sm";
+  const color = card ? "secondary" : undefined;
+  const align = card ? "start" : "end";
   const value = cells[column.key] ?? "";
   const dot = cells[dotOf(column.key)] as Dot | undefined;
   const tone = cells[toneOf(column.key)] || undefined;
   const targetId = cells[targetOf(column.key)] || undefined;
   const rawJson = cells[rawOf(column.key)];
 
-  if (first && cells.__href) {
+  if (first && (cells.__href || onSelect)) {
     return (
-      <Link href={cells.__href} color="primary" weight="normal" maxLines={1}>
+      <Link href={onSelect ? undefined : cells.__href} onClick={onSelect ? () => onSelect(cells[idKey]) : undefined} color="primary" weight="normal" maxLines={1}>
         {(column.kind === "member" || column.kind === "person") && value ? (
-          <PersonValue id={targetId} name={value} size="sm" card={false} />
+          <PersonValue id={targetId} name={value} size={size} card={false} />
         ) : (
           value || cells[idKey]
         )}
@@ -66,84 +70,85 @@ export function ListCell({ column, cells, first }: { column: Column; cells: Cell
   }
 
   if (dot && value) {
-    return <StatusValue label={value} dot={dot} tone={tone} size="sm" appearance="dot" />;
+    return <StatusValue label={value} dot={dot} tone={tone} size={size} color={color} appearance="dot" />;
   }
 
   if (cells[typeOf(column.key)] && targetId) {
-    return <ReferenceValue type={cells[typeOf(column.key)]} id={targetId} name={value} size="sm" />;
+    return <ReferenceValue type={cells[typeOf(column.key)]} id={targetId} name={value} size={size} color={color} />;
   }
 
   if ((column.kind === "member" || column.kind === "person") && (value || targetId)) {
-    return <PersonValue id={targetId} name={value || undefined} size="sm" />;
+    return <PersonValue id={targetId} name={value || undefined} size={size} color={color} />;
   }
 
   if (column.boolean) {
+    if (!rawJson && !value) return null;
     const checked = rawJson ? rawJson === "true" : value === t("Yes");
-    return <BooleanValue value={checked} size="sm" surface="cell" />;
+    return <BooleanValue value={checked} size={size} surface={surface} />;
   }
 
   const cellHref = cells[hrefOf(column.key)] || undefined;
-  const linkNum = (node: ReactNode) => (cellHref ? <HStack hAlign="end"><Link href={cellHref}>{node}</Link></HStack> : node);
+  const linkNum = (node: ReactNode) => (cellHref ? <HStack hAlign={align}><Link href={cellHref}>{node}</Link></HStack> : node);
   if (column.kind === "money") {
     const parsed = parseSerialized(rawJson);
-    if (parsed) return linkNum(<MoneyValue value={parsed} size="sm" align="end" />);
+    if (parsed) return linkNum(<MoneyValue value={parsed} size={size} align={align} weight={card ? "medium" : undefined} />);
     return value ? linkNum(<Text type="body" hasTabularNumbers maxLines={1}>{value}</Text>) : null;
   }
 
   if (column.kind === "percent") {
     const parsed = parseSerialized(rawJson);
-    if (parsed != null && parsed !== "") return <PercentValue value={parsed} size="sm" />;
+    if (parsed != null && parsed !== "") return <PercentValue value={parsed} size={size} />;
     return value ? <Text type="body" hasTabularNumbers maxLines={1}>{value}</Text> : null;
   }
 
   if (column.kind === "quantity") {
     const parsed = parseSerialized(rawJson);
-    if (parsed) return <QuantityValue value={parsed} size="sm" />;
+    if (parsed) return <QuantityValue value={parsed} size={size} />;
   }
 
   if (column.kind === "number" && rawJson !== undefined && rawJson !== "") {
     const parsed = parseSerialized(rawJson);
-    if (typeof parsed === "number" && Number.isFinite(parsed)) {
-      return linkNum(<NumberValue value={parsed} integer={column.integer} size="sm" align="end" />);
+    if (typeof parsed === "number" || typeof parsed === "string") {
+      return linkNum(<NumberValue value={parsed} integer={column.integer} size={size} align={align} />);
     }
   }
 
   if (column.kind === "tags" && rawJson) {
     const parsed = parseSerialized(rawJson);
-    if (Array.isArray(parsed)) return <TagListValue items={parsed.map(String)} size="sm" max={2} />;
+    if (Array.isArray(parsed)) return <TagListValue items={parsed.map(String)} size={size} max={2} />;
   }
 
   if (column.kind === "attachment" && rawJson) {
-    return <AttachmentValue value={parseSerialized(rawJson)} size="sm" />;
+    return <AttachmentValue value={parseSerialized(rawJson)} size={size} />;
   }
 
   if (column.kind === "url" && (rawJson || value)) {
-    return <UrlValue value={parseSerialized(rawJson) ?? value} size="sm" surface="cell" interactive={false} />;
+    return <UrlValue value={parseSerialized(rawJson) ?? value} size={size} surface={surface} interactive={false} />;
   }
 
   if ((column.kind === "email" || column.kind === "phone") && value) {
-    return <ContactValue kind={column.kind} value={value} size="sm" surface="cell" interactive={false} />;
+    return <ContactValue kind={column.kind} value={value} size={size} surface={surface} interactive={false} />;
   }
 
   if (column.kind === "code" && value) {
-    return <CodeValue value={value} size="sm" />;
+    return <CodeValue value={value} size={size} />;
   }
 
   if (column.kind === "enum" && value) {
-    return <ChoiceValue value={value} tone={tone} size="sm" />;
+    return <ChoiceValue value={value} tone={tone} size={size} />;
   }
 
   if (column.kind === "date" && value) {
-    return <TemporalValue value={value} kind="date" size="sm" surface="cell" />;
+    return <TemporalValue value={parseSerialized(rawJson) ?? value} kind="date" size={size} surface={surface} />;
   }
 
   if (column.kind === "time" && value) {
-    return <TemporalValue value={value} kind="datetime" mode="relative" size="sm" surface="cell" />;
+    return <TemporalValue value={parseSerialized(rawJson) ?? value} kind="datetime" mode={rawJson ? "absolute" : "relative"} size={size} surface={surface} />;
   }
 
   if (!value) return null;
   return (
-    <Text type="body" maxLines={1} hasTabularNumbers={column.kind === "number"}>
+    <Text type={card ? "supporting" : "body"} color={color} maxLines={1} hasTabularNumbers={column.kind === "number"}>
       {value}
     </Text>
   );

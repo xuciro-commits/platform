@@ -1,5 +1,6 @@
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
+import { ClickableCard } from "@astryxdesign/core/ClickableCard";
 import { HStack, Layout, LayoutContent, LayoutHeader, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Link } from "@astryxdesign/core/Link";
 import { Heading, Text } from "@astryxdesign/core/Text";
@@ -9,125 +10,95 @@ import { PlusIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
 import { Fragment, type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { t, useFormatConfig } from "../i18n";
-import {
-  MoneyValue,
-  NumberValue,
-  PercentValue,
-  PersonValue,
-  ReferenceValue,
-  StatusValue,
-  TemporalValue,
-} from "../semantic";
+import { MoneyValue, NumberValue } from "../semantic";
+import { type Cells, ListCell } from "./ListDetail";
+import type { DisplayColumn } from "./listShape";
 import { dragStyles, useDrag } from "./drag";
 import { useGutter } from "./frame";
+import { motionStyles } from "./motion";
 import type { Dot } from "./Transitions";
 import { DotMark } from "./DotMark";
-
-export type BoardLine =
-  | string
-  | {
-      label: string;
-      value: string;
-      kind?: string;
-      raw?: string;
-      refType?: string;
-      refId?: string;
-      dot?: Dot;
-    };
 
 export type BoardCard = {
   id: string;
   column: string;
   title: string;
-  href: string;
-  lines: BoardLine[];
-  amount?: number;
-  currency?: string;
-  owner?: string;
-  ownerId?: string;
-  updated?: string;
-  related?: string;
+  cells: Cells;
+  lines: DisplayColumn[];
+  owner?: DisplayColumn;
+  updated?: DisplayColumn;
+  actions?: ReactNode;
 };
 
 type MoveResult = Promise<unknown> | void;
 type BoardProps = {
-  columns: { key: string; label: string; dot?: Dot }[];
+  columns: { key: string; label: string; dot?: Dot; control?: ReactNode; signal?: string }[];
   cards: BoardCard[];
   total?: string;
+  partial?: boolean;
+  solo?: boolean;
   onMove?: (id: string, to: string) => MoveResult;
   accepts?: (id: string, to: string) => boolean;
   onCreate?: (column: string) => void;
+  onSelect?: (id: string) => void;
+  selectedId?: string | null;
   page?: { hasMore: boolean; loading: boolean; loadMore: () => void };
 };
 const columnWidth = 300;
 
 const styles = stylex.create({
   columns: { overflowX: "auto", overflowY: "hidden", height: "100%" },
+  embedded: (height: number) => ({ height, maxHeight: "clamp(288px, 49dvh, 540px)" }),
+  solo: { maxHeight: "max(320px, calc(100dvh - 248px))" },
+  fluidColumn: { flexGrow: 1, flexBasis: 266 },
   column: { flexShrink: 0, flexBasis: columnWidth, height: "100%" },
   cardBody: { minWidth: 0 },
+  lane: (color: string) => ({
+    backgroundColor: "color-mix(in srgb, " + color + " 7%, var(--color-background-surface))",
+    borderTopStyle: "solid", borderTopWidth: 3, borderTopColor: color,
+  }),
 });
 
-function parseRaw(raw?: string): unknown {
-  if (!raw) return undefined;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return undefined;
-  }
-}
-
-function CardBody({ card }: { card: BoardCard }) {
+export function CardBody({ card, onSelect }: { card: BoardCard; onSelect?: (id: string) => void }) {
   return (
     <VStack gap={2} xstyle={styles.cardBody}>
       <VStack gap={1} xstyle={styles.cardBody}>
-        <Heading level={4}>
-          <Link href={card.href} maxLines={1}>{card.title || card.id}</Link>
-        </Heading>
-        {card.lines.map((line, position) => {
-          if (typeof line === "string") {
-            return <Text key={position} type="supporting" color="secondary" maxLines={1}>{line}</Text>;
-          }
-          if (line.refType && line.refId) {
-            return <ReferenceValue key={position} type={line.refType} id={line.refId} name={line.value} size="xs" color="secondary" />;
-          }
-          if (line.dot) {
-            return <StatusValue key={position} label={line.value} dot={line.dot} size="xs" color="secondary" />;
-          }
-          if (line.kind === "money") {
-            const parsed = parseRaw(line.raw);
-            if (parsed) return <MoneyValue key={position} value={parsed} size="xs" weight="medium" />;
-            return <Text key={position} type="supporting" color="primary" weight="medium" hasTabularNumbers maxLines={1}>{line.value}</Text>;
-          }
-          if (line.kind === "percent") {
-            const parsed = parseRaw(line.raw);
-            return (
-              <HStack key={position} gap={1.5} vAlign="center">
-                <Text type="supporting" color="secondary" maxLines={1}>{line.label}</Text>
-                {parsed != null ? <PercentValue value={parsed} size="xs" /> : <Text type="supporting" hasTabularNumbers>{line.value}</Text>}
-              </HStack>
-            );
-          }
-          if (line.kind === "number") {
-            const parsed = parseRaw(line.raw);
-            return (
-              <HStack key={position} gap={1.5} vAlign="center">
-                <Text type="supporting" color="secondary" maxLines={1}>{line.label}</Text>
-                {typeof parsed === "number" ? <NumberValue value={parsed} size="xs" /> : <Text type="supporting" color="primary" hasTabularNumbers maxLines={1}>{line.value}</Text>}
-              </HStack>
-            );
-          }
-          return <Text key={position} type="supporting" color="secondary" maxLines={1}>{line.value}</Text>;
+        <HStack gap={1} vAlign="center">
+          <StackItem size="fill" xstyle={styles.cardBody}>
+            <Heading level={4}>
+              <Link href={onSelect ? undefined : card.cells.__href} onClick={onSelect ? () => onSelect(card.id) : undefined} maxLines={card.actions ? 2 : 1}>{card.title || card.id}</Link>
+            </Heading>
+          </StackItem>
+          {card.actions}
+        </HStack>
+        {card.lines.map(column => {
+          const labeled = column.boolean || ["percent", "number", "date", "time", "quantity"].includes(column.kind ?? "");
+          return (
+            <HStack key={column.key} gap={1.5} vAlign="center">
+              {labeled && <Text type="supporting" color="secondary" maxLines={1}>{t(column.header)}</Text>}
+              <ListCell column={column} cells={card.cells} surface="card" />
+            </HStack>
+          );
         })}
-        {card.related && <Text type="supporting" color="secondary" maxLines={1}>{card.related}</Text>}
+        {card.cells.__related && <Text type="supporting" color="secondary" maxLines={1}>{card.cells.__related}</Text>}
       </VStack>
       {(card.owner || card.updated) && (
         <HStack gap={2} vAlign="center">
-          {card.owner && <PersonValue id={card.ownerId} name={card.owner} size="xs" color="secondary" />}
+          {card.owner && <ListCell column={card.owner} cells={card.cells} surface="card" />}
           <StackItem size="fill" />
-          {card.updated && <TemporalValue value={card.updated} kind="datetime" mode="relative" size="xs" surface="card" />}
+          {card.updated && <ListCell column={card.updated} cells={card.cells} surface="card" />}
         </HStack>
       )}
     </VStack>
+  );
+}
+
+export function InteractiveCard({ card, onSelect, selected }: { card: BoardCard; onSelect: (id: string) => void; selected: boolean }) {
+  return (
+    <ClickableCard padding={3} variant={selected ? "blue" : "default"} xstyle={[styles.cardBody, motionStyles.pressable]}
+      label={card.title} onClick={() => onSelect(card.id)}>
+      <CardBody card={card} onSelect={onSelect} />
+    </ClickableCard>
   );
 }
 
@@ -144,9 +115,10 @@ const sortColumn = (items: BoardCard[], ids?: string[]) => {
   });
 };
 
-export function BoardView({ columns, cards, onMove, accepts, onCreate, page, total }: BoardProps) {
+export function BoardView({ columns, cards, onMove, accepts, onCreate, onSelect, selectedId, page, total, solo, partial = page?.hasMore }: BoardProps) {
   useFormatConfig();
-  const gutter = useGutter();
+  const shellGutter = useGutter();
+  const gutter = onSelect ? 0 : shellGutter;
   const columnsScroll = useRef<HTMLDivElement | null>(null);
   const [optimistic, setOptimistic] = useState<Record<string, string>>({});
   const [order, setOrder] = useState<Record<string, string[]>>({});
@@ -214,22 +186,31 @@ export function BoardView({ columns, cards, onMove, accepts, onCreate, page, tot
   const { drag, press, floating, landing, target, item } = useDrag(handleMove, accepts, columnsScroll);
 
   const lifted = drag ? shownCards.find((card) => card.id === drag.id) : undefined;
+  const heights = new Map<string, number>();
+  if (onSelect) for (const card of shownCards) {
+    const height = (card.actions ? 80 : 56) + card.lines.length * 24 + (card.owner || card.updated ? 28 : 0);
+    heights.set(card.column, (heights.get(card.column) ?? 0) + height);
+  }
+  const peekHeight = (total ? 96 : 60) + Math.max(144, ...heights.values());
   const missing = shownCards.filter((card) => !known.has(card.column));
 
-  const column = ({ key, label, dot }: BoardProps["columns"][number]): ReactNode => {
+  const column = ({ key, label, dot, control, signal }: BoardProps["columns"][number]): ReactNode => {
     const raw = key ? shownCards.filter((card) => card.column === key) : missing;
     const own = sortColumn(raw, order[key]);
     const resting = drag ? own.filter((card) => card.id !== drag.id) : own;
     const ghostIndex = drag?.target === key ? Math.max(0, Math.min(drag.index, resting.length)) : -1;
-    const sums = new Map<string, number>();
+    const amounts = new Map<string, bigint>();
+    let numeric: number | undefined;
     for (const card of own) {
-      if (card.amount === undefined) continue;
-      const currency = card.currency ?? "";
-      sums.set(currency, (sums.get(currency) ?? 0) + card.amount);
+      const { __amount: amount, __currency: currency } = card.cells;
+      if (!total || amount === undefined) continue;
+      if (currency) amounts.set(currency, (amounts.get(currency) ?? 0n) + BigInt(amount));
+      else numeric = (numeric ?? 0) + Number(amount);
     }
-    const subtotalEntries = [...sums];
+    const subtotalEntries: [string, string | number][] = [...amounts].map(([currency, amount]) => [currency, String(amount)]);
+    if (numeric !== undefined) subtotalEntries.push(["", numeric]);
     return (
-      <Card key={key} variant="muted" padding={0} xstyle={styles.column}>
+      <Card key={key} variant="muted" padding={0} xstyle={[styles.column, Boolean(onSelect) && styles.fluidColumn, signal ? styles.lane(signal) : false]}>
         <Layout
           height="fill"
           header={
@@ -238,11 +219,11 @@ export function BoardView({ columns, cards, onMove, accepts, onCreate, page, tot
                 <HStack hAlign="between" vAlign="center">
                   <HStack gap={2} vAlign="center">
                     {dot && <DotMark dot={dot} label={label} />}
-                    <Heading level={4}>{label}</Heading>
+                    {control ?? <Heading level={4}>{label}</Heading>}
                   </HStack>
                   <HStack gap={1} vAlign="center">
                     <NumberValue value={own.length} integer size="xs" color="secondary" />
-                    {page?.hasMore && <Text type="supporting" color="secondary">+</Text>}
+                    {partial && <Text type="supporting" color="secondary">+</Text>}
                     {onCreate && key && (
                       <IconButton label={t("New in {column}").replace("{column}", label)} tooltip={t("New in {column}").replace("{column}", label)}
                         variant="ghost" size="sm" icon={<Icon icon={PlusIcon} size="sm" />} onClick={() => onCreate(key)} />
@@ -252,7 +233,7 @@ export function BoardView({ columns, cards, onMove, accepts, onCreate, page, tot
                 {total && subtotalEntries.length > 0 && (
                   <HStack gap={1} vAlign="center" wrap="wrap">
                     <Text type="supporting" color="secondary">
-                      {t(total)} · {page?.hasMore ? t("Loaded subtotal") : t("Total")} ·
+                      {t(total)} · {partial ? t("Loaded subtotal") : t("Total")} ·
                     </Text>
                     {subtotalEntries.map(([currency, amount], idx) => (
                       <Fragment key={currency || idx}>
@@ -277,17 +258,20 @@ export function BoardView({ columns, cards, onMove, accepts, onCreate, page, tot
               xstyle={[dragStyles.target, drag?.target === key && dragStyles.targetOver]}
               ref={target(key)}>
               <VStack gap={2}>
-                {own.length === 0 && ghostIndex < 0 && <Text type="supporting" color="secondary">{t("Nothing in this column yet")}</Text>}
+                {own.length === 0 && ghostIndex < 0 && !control && <Text type="supporting" color="secondary">{t("Nothing in this column yet")}</Text>}
                 {resting.map((card, index) => (
                   <Fragment key={card.id}>
                     {drag && ghostIndex === index && <VStack ref={landing} xstyle={dragStyles.ghost(drag.height)} />}
-                    <Card
-                      padding={3}
-                      xstyle={[dragStyles.item, drag && dragStyles.dragging, !onMove && dragStyles.fixed]}
-                      ref={item(card.id, key)}
-                      onPointerDown={(event: ReactPointerEvent) => press(event, card.id, card.column)}>
-                      <CardBody card={card} />
-                    </Card>
+                    {onSelect && !onMove ? <InteractiveCard card={card} onSelect={onSelect} selected={card.id === selectedId} /> : (
+                      <Card
+                        padding={3}
+                        variant={selectedId === card.id ? "blue" : "default"}
+                        xstyle={[dragStyles.item, drag && dragStyles.dragging, !onMove && dragStyles.fixed]}
+                        ref={item(card.id, key)}
+                        onPointerDown={(event: ReactPointerEvent) => press(event, card.id, card.column)}>
+                        <CardBody card={card} onSelect={onSelect} />
+                      </Card>
+                    )}
                   </Fragment>
                 ))}
                 {drag && ghostIndex === resting.length && <VStack ref={landing} xstyle={dragStyles.ghost(drag.height)} />}
@@ -302,7 +286,7 @@ export function BoardView({ columns, cards, onMove, accepts, onCreate, page, tot
 
   return (
     <>
-      <HStack gap={4} paddingInline={gutter} paddingBlockEnd={gutter} ref={columnsScroll} xstyle={styles.columns}>
+      <HStack gap={onSelect ? 2 : 4} paddingInline={gutter} paddingBlockEnd={gutter} ref={columnsScroll} xstyle={[styles.columns, Boolean(onSelect) && styles.embedded(peekHeight), solo && styles.solo]}>
         {columns.map(column)}
         {missing.length > 0 && column({ key: "", label: t("None") })}
       </HStack>

@@ -37,12 +37,27 @@ export type Intent = {
   danger?: boolean;
   publishProblem?: string;
   reversible: boolean;
+  confirm?: boolean;
   undoAction?: Api.Action;
   perform?: (payload: Values) => Performed;
   onRefused: (reason: string) => void;
   onDone?: () => void;
   onCancel?: () => void;
 };
+
+export function recordSteps(described: Described, values: Values, allowed?: Api.RecordAction[]) {
+  const current = described.lifecycle ? String(plain(values[described.lifecycle.field]) ?? "") : "";
+  const verdicts = new Map(allowed?.map(entry => [entry.schema, entry]));
+  const offered = described.steps.flatMap(step => {
+    const verdict = verdicts.get(step.action.schema);
+    return verdict && step.transition.from.includes(current) ? [{ step, verdict }] : [];
+  });
+  const more = described.other.flatMap(action => {
+    const verdict = verdicts.get(action.schema);
+    return verdict ? [{ action, verdict }] : [];
+  });
+  return { current, offered, more };
+}
 
 export function stepIntent(
   described: Described,
@@ -91,6 +106,7 @@ export function useAct(described?: Described) {
   };
 
   const fire = async (intent: Intent) => {
+    if (firing.current) return;
     intent.onRefused("");
     firing.current = true;
     setBusy(true);
@@ -133,12 +149,13 @@ export function useAct(described?: Described) {
 
   const asked = (intent: Intent) => intent.action.payload.some((parameter) => enterable(parameter) && !(parameter.name in (intent.fixed ?? {})));
   const run = (intent: Intent) => {
-    if (intent.action.schema === "build.object.publish" || intent.action.needsApproval || asked(intent) || intent.danger || !(intent.reversible || intent.action.reverse)) setPending(intent);
+    if (intent.confirm || intent.action.schema === "build.object.publish" || intent.action.needsApproval || asked(intent) || intent.danger || !(intent.reversible || intent.action.reverse)) setPending(intent);
     else fire(intent);
   };
 
   const consequenceOf = (intent: Intent) => {
     if (intent.consequence) return intent.consequence;
+    if (intent.confirm && intent.reversible) return intent.targetState ? `${t("Status")} · ${intent.targetState}` : intent.label;
     if (intent.targetState) return t("This moves the record to {state} and cannot be undone directly.").replace("{state}", intent.targetState);
     return t("This action takes effect immediately and cannot be undone directly.");
   };

@@ -1,12 +1,14 @@
 import type { Api } from "../host";
-import { pixel, proportional } from "@astryxdesign/core/Table";
+import { pixel, proportional, type TableColumn, type TablePlugin } from "@astryxdesign/core/Table";
 import type { PowerSearchFilter } from "@astryxdesign/core/PowerSearch";
 import { t } from "../i18n";
 import { formatTenantNumber } from "../semantic";
 import { type Cells, dotOf, hrefOf, idKey, rawOf, targetOf, toneOf, typeOf } from "./ListDetail";
-import type { ListBoard, ListCalendar, ListColumn, ListGantt, ListGroup, ListShape } from "./listShape";
+import type { DisplayColumn as Column, ListBoard, ListCalendar, ListColumn, ListGantt, ListGroup, ListShape } from "./listShape";
 import type { Chip } from "./ListFilters";
-import type { StickyEdge, ViewSort, ViewState } from "./view";
+import type { ReactNode } from "react";
+import type { BoardCard } from "./BoardView";
+import type { Density, StickyEdge, ViewSort, ViewState } from "./view";
 
 export type RawRow = Record<string, unknown>;
 export type PreparedRow<Row> = { cells: Cells; raw: RawRow; row: Row };
@@ -65,7 +67,48 @@ export function stuck(edge: StickyEdge, keys: string[], fromEnd: boolean) {
   return count === 0 ? [] : fromEnd ? keys.slice(-count) : keys.slice(0, count);
 }
 
-export function columnWidthSpec<Row>(column: ListColumn<Row>, position: number, compact: boolean, groupDepth = 0) {
+export type ListProjection = {
+  columns: Column[];
+  cells: ReadonlyMap<string, Cells>;
+  density: Density;
+  compact: boolean;
+  sort: ViewSort[];
+  plugins: Record<"sortable" | "sortIndicator" | "activation", TablePlugin<Cells>>;
+  total?: { key: string; label: string };
+  partial?: boolean;
+  loading: boolean;
+  actions?: (row: Record<string, unknown>, onDone?: () => void, open?: () => void) => ReactNode;
+  editCell?: (id: string, field: string, onSaved?: () => void) => ReactNode;
+};
+
+export function tableColumns<C extends Column>(columns: C[], rows: Cells[], compact: boolean, groupDepth: number,
+  render: (column: C, cells: Cells, position: number) => ReactNode,
+): TableColumn<Cells>[] {
+  let hasFlex = false;
+  const result = columns.map((column, position): TableColumn<Cells> => {
+    const sizing = columnWidthSpec(column, position, compact, groupDepth, rows);
+    hasFlex ||= sizing.flex;
+    return {
+      key: column.key,
+      header: t(column.header),
+      width: sizing.spec,
+      sortable: column.key !== idKey,
+      align: numericColKinds.has(column.kind ?? "") || column.kind === "time" || column.kind === "date" ? "end" : undefined,
+      renderCell: cells => render(column, cells, position),
+    };
+  });
+  if (!hasFlex) result.push({ key: "__fill", header: "", width: proportional(1, { minWidth: 0 }), renderCell: () => null });
+  return result;
+}
+
+export function boardCard(cells: Cells, title: string, details: Column[], metadata: Column[], column: string): BoardCard {
+  const owner = metadata.find(c => c.kind === "member" && cells[c.key]);
+  const updated = metadata.find(c => c.key === "changed" && cells[c.key]);
+  const lines = details.filter(c => c.key !== updated?.key && c.key !== owner?.key && cells[c.key]);
+  return { id: cells[idKey], column, title, cells, lines, owner, updated };
+}
+
+function columnWidthSpec(column: Column, position: number, compact: boolean, groupDepth: number, rows: Cells[]) {
   const minHeader = headerWidth(t(column.header));
   if (column.flex != null) {
     return { flex: true, spec: proportional(column.flex, { minWidth: Math.max(column.width ?? 160, minHeader) }) };
@@ -94,7 +137,11 @@ export function columnWidthSpec<Row>(column: ListColumn<Row>, position: number, 
     return { flex: true, spec: proportional(1.05, { minWidth: Math.max(124, minHeader) }) };
   }
   if (kind === "money") {
-    return { flex: true, spec: proportional(1.1, { minWidth: Math.max(148, minHeader) }) };
+    const sample = rows.slice(0, 36).map(row => headerWidth(row[column.key] || "") + (row[dotOf(column.key)] ? 20 : 6));
+    return { flex: true, spec: proportional(1.1, { minWidth: Math.max(148, minHeader, Math.min(280, Math.max(0, ...sample))) }) };
+  }
+  if (kind === "date" || kind === "time") {
+    return { flex: true, spec: proportional(1, { minWidth: Math.max(kind === "date" ? 154 : 186, minHeader) }) };
   }
   if (numericColKinds.has(kind)) {
     return { flex: true, spec: proportional(1.0, { minWidth: Math.max(120, minHeader) }) };
@@ -201,8 +248,8 @@ export function prepareRows<Answer, Row>({
     if (board?.related) cells.__related = board.related(row) ?? "";
     if (board?.total) {
       const amount = board.total.value(row);
-      if (amount) {
-        cells.__amount = String(amount.amount);
+      if (amount && (!amount.currency || amount.exactMinor || Number.isSafeInteger(amount.amount))) {
+        cells.__amount = amount.exactMinor ?? String(amount.amount);
         cells.__currency = amount.currency ?? "";
       }
     }

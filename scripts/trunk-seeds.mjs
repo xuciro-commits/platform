@@ -17,6 +17,7 @@ const SCENARIOS = {
   business: {
     crm: { tenants: ["crm"] },
     "crm-records": { tenants: ["acceptance"], acceptanceCrm: true },
+    "smart-view": { tenants: ["acceptance"], acceptanceCrm: true },
     phone: { tenants: ["phone"] },
     connector: { tenants: ["acceptance"] },
     data: { tenants: ["acceptance"] },

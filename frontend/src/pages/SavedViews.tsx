@@ -70,7 +70,7 @@ export function useSavedViews({ entity, view, fallback, columnCount, filterLabel
   const activeOverride = prefOverride && (pref?.revision ?? 0) <= prefOverride.baseRevision ? prefOverride : null;
   const isPinned = (viewId: string) => activeOverride?.view === viewId ? activeOverride.pinned : Boolean(pref?.pinned?.includes(viewId));
   const isPreferred = (viewId: string) => activeOverride?.view === viewId ? activeOverride.preferred : pref?.default === viewId;
-  const visible = views.status === "ready" ? views.data.filter((candidate) => candidate.entity === entity) : [];
+  const visible = views.status === "ready" ? views.data.filter((candidate) => candidate.entity === entity && !candidate.id.startsWith("smart:")) : [];
   const ordered = [...visible].sort((left, right) => Number(isPinned(right.id)) - Number(isPinned(left.id)));
   const current = ordered.find((candidate) => candidate.id === selected);
   const owned = current?.owner === principal;

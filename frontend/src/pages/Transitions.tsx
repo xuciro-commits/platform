@@ -6,7 +6,7 @@ import type { Api } from "../host";
 import { t } from "../i18n";
 import { navigate } from "../router";
 import { usePageCommands } from "../commandScope";
-import { isDangerAction, stepIntent, useAct } from "./act";
+import { isDangerAction, recordSteps, stepIntent, useAct } from "./act";
 import type { Described, Step, Values } from "./describe";
 import type { ContributedAction } from "./RecordExtensions";
 
@@ -43,20 +43,11 @@ export function Transitions({ described, id, values, revision, title, instances,
   const act = useAct(described);
   const busy = act.busy || Boolean(refreshing) || Boolean(renderingPdf);
   const lifecycle = described.lifecycle;
-  const current = lifecycle ? String(values[lifecycle.field] ?? "") : "";
-  const verdicts = new Map(allowed?.map((entry) => [entry.schema, entry]));
-  const offered = described.steps.flatMap((step) => {
-    const verdict = verdicts.get(step.action.schema);
-    return verdict && step.transition.from.includes(current) ? [{ step, verdict }] : [];
-  });
+  const { current, offered, more: offeredMore } = recordSteps(described, values, allowed);
   const link = instances && typeof values[instances.field] === "string" && values[instances.field] ? `${instances.path}/${encodeURIComponent(String(values[instances.field]))}` : undefined;
 
   const click = (step: Step, verdict: Api.RecordAction) => act.run({ ...stepIntent(described, step, current, { id, revision, name: title }, { onRefused: onFailure }), publishProblem, prefill: verdict.inputs as Values | undefined });
 
-  const offeredMore = described.other.flatMap((action) => {
-    const verdict = verdicts.get(action.schema);
-    return verdict ? [{ action, verdict }] : [];
-  });
   const declared = new Set(lifecycle?.transitions.filter((transition) => transition.from.includes(current)).map((transition) => transition.schema));
   const lead = offered.length ? undefined : offeredMore.find(({ action }) => declared.has(action.schema));
   const run = (action: Api.Action, verdict: Api.RecordAction) => act.run({

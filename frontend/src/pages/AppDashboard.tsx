@@ -14,6 +14,7 @@ import { currentCurrency, t, useFormatConfig, useLocale } from "../i18n";
 import { formatMoneyValue, formatTenantNumber, MoneyValue, NumberValue } from "../semantic";
 import { navigate } from "../router";
 import { describe } from "./describe";
+import { ProportionBar } from "./expression";
 import { PageTitle, useGutter } from "./frame";
 import { motionStyles, motionTimings, prefersReducedMotion } from "./motion";
 import { useOptions } from "./options";
@@ -37,6 +38,9 @@ const styles = stylex.create({
     flexShrink: 0,
     backgroundColor: `var(--color-data-categorical-${hue})`,
   }),
+  sliceCard: {
+    minWidth: 132,
+  },
 });
 
 export function AppDashboard({ title, blocks, listOf }: { title: string; blocks: Api.DashboardBlock[]; listOf: (object: string) => string | undefined }) {
@@ -204,9 +208,10 @@ function Share({ shown }: { shown: Shown }) {
       </ResponsiveContainer>
       <HStack gap={4} wrap="wrap">
         {slices.map((point) => (
-          <VStack key={point.key} gap={0}>
+          <VStack key={point.key} gap={1} xstyle={styles.sliceCard}>
             {point.href ? <Link href={point.href}><Swatch hue={point.hue} label={point.label} /></Link> : <Swatch hue={point.hue} label={point.label} />}
-            <Text type="supporting" color="secondary">{`${shown.format(point.amount)} · ${Math.round((point.amount / total) * 100)}%`}</Text>
+            <Text type="supporting" color="secondary" hasTabularNumbers>{`${shown.format(point.amount)} · ${Math.round((point.amount / total) * 100)}%`}</Text>
+            <ProportionBar ratio={point.amount / total} tone="accent" size="hairline" />
           </VStack>
         ))}
       </HStack>
