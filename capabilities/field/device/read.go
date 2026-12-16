@@ -13,13 +13,14 @@ import (
 )
 
 type Reader struct {
-	DataSet  DataSet  `json:"dataset,omitempty"`
-	Protocol string   `json:"protocol"`
-	Endpoint string   `json:"endpoint"`
-	PollMS   int      `json:"pollMs,omitempty"`
-	Register Register `json:"register,omitempty"`
-	Topic    string   `json:"topic,omitempty"`
-	Baud     int      `json:"baud,omitempty"`
+	Preview  func(field.Sample, bool) `json:"-"`
+	DataSet  DataSet                  `json:"dataset,omitempty"`
+	Protocol string                   `json:"protocol"`
+	Endpoint string                   `json:"endpoint"`
+	PollMS   int                      `json:"pollMs,omitempty"`
+	Register Register                 `json:"register,omitempty"`
+	Topic    string                   `json:"topic,omitempty"`
+	Baud     int                      `json:"baud,omitempty"`
 }
 
 type Port interface {
@@ -102,7 +103,11 @@ func (d Reader) Capture(op field.Operation, b field.Binding) (field.Result, erro
 		} else if s.AtUS > now || s.AtUS < now-op.Need.MaxGapUS {
 			s.Quality = field.UnknownClock
 		}
-		if c.Observe(s) {
+		done := c.Observe(s)
+		if d.Preview != nil && (!done || c.Result().State == field.Captured) {
+			d.Preview(s, done)
+		}
+		if done {
 			return c.Result(), nil
 		}
 		deadline = until(s.AtUS)

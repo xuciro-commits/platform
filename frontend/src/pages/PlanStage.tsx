@@ -14,6 +14,10 @@ import { planStyles as styles } from "./planStyles";
 
 export function epistemicTokenMeta(state: PlanEpistemicState): { label: string; color: TokenColor } {
   switch (state) {
+    case "measuring":
+      return { label: t("Reading changing"), color: "yellow" };
+    case "measured":
+      return { label: t("Reading stable"), color: "blue" };
     case "confirmed":
       return { label: t("Confirmed presence"), color: "green" };
     case "reserved":
@@ -59,6 +63,7 @@ export function PlanStage({ zones, activeSubjects, viewport, activeId, onSelect 
           const zoneAssigned = activeSubjects.filter((s) => s.zoneId === zone.id);
           const hasConfirmed = zoneAssigned.some((s) => s.epistemic === "confirmed");
           const hasDiscrepancy = activeSubjects.some((s) => s.actualZoneId === zone.id || (s.zoneId === zone.id && s.epistemic === "discrepancy"));
+          const readings = zoneAssigned.filter((s) => s.reading);
           const reservedOnly = zoneAssigned.filter((s) => s.epistemic === "reserved");
 
           return (
@@ -81,6 +86,8 @@ export function PlanStage({ zones, activeSubjects, viewport, activeId, onSelect 
                   <Token label={t("Zone discrepancy")} color="red" size="sm" />
                 ) : hasConfirmed ? (
                   <Token label={t("Confirmed presence")} color="green" size="sm" />
+                ) : readings.length > 0 ? (
+                  <Token label={t("Live measurement")} color="blue" size="sm" />
                 ) : reservedOnly.length > 0 ? (
                   <Token label={t("Reserved · Awaiting arrival")} color="yellow" size="sm" />
                 ) : (
@@ -88,6 +95,9 @@ export function PlanStage({ zones, activeSubjects, viewport, activeId, onSelect 
                 )}
               </HStack>
 
+              {readings.map((sub) => (
+                <Text key={sub.id} type="label" hasTabularNumbers>{sub.reading}</Text>
+              ))}
               {reservedOnly.map((sub) => (
                 <HStack
                   key={`res-${sub.id}`}

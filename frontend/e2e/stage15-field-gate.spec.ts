@@ -69,9 +69,32 @@ async function capture(page: Page, type: string, action: string, principal: stri
     const wrong = run(bin, ["capture", "-job", job, "-pending", pending]);
     wrong.child.stdin!.end("wrong-pallet\n");
     await expect(wrong).rejects.toThrow(/scanned identity/);
-    const capture = run(bin, ["capture", "-job", job, "-pending", pending]);
+    const preview = type === "fieldtrial.measurement";
+    if (preview) {
+      await page.goto("/fieldtrial/" + type);
+      await expect(page.getByText("Live stream", { exact: true })).toBeVisible();
+    }
+    const observationArgs = preview ? ["-observe", "livenet", "-tenant", "blank", "-host", host] : [];
+    const capture = run(bin, ["capture", "-job", job, "-pending", pending, ...observationArgs], { env });
     capture.child.stdin!.end(pallet + "\n");
-    expect(JSON.parse((await capture).stdout)).toMatchObject({ state: "captured", last: { value: "50000" } });
+    const output = await capture;
+    expect(output.stderr).toBe("");
+    expect(JSON.parse(output.stdout)).toMatchObject({ state: "captured", last: { value: "50000" } });
+    if (preview) {
+      const inspector = page.getByRole("complementary", {name: "Spatial subjects"});
+      await expect(inspector.getByText("50000 g", {exact: true})).toBeVisible();
+      await expect(inspector.getByText("Reading stable", {exact: true})).toBeVisible();
+      await hostJSON(page, "/v1/observations/build/livenet/samples", {
+        samples: [{ device: "A/out", value: "49995", at: new Date().toISOString(), quality: "uncertain", reason: "collecting" }],
+      });
+      await expect(inspector.getByText("49995 g", {exact: true})).toBeVisible();
+      await expect(inspector.getByText("Reading changing", {exact: true})).toBeVisible();
+      await expect(inspector.getByText("Reading stable", {exact: true})).toHaveCount(0);
+      await expect(inspector.getByText("Telemetry gap", { exact: true })).toBeVisible();
+      await expect(inspector.getByText("49995 g", { exact: true })).toHaveCount(0);
+      const before = await hostJSON<{record: { revision: number }}>(page, "/v1/records/" + type + "/" + id);
+      expect(before.record.revision).toBe(revision);
+    }
     expect(readdirSync(pending)).toHaveLength(1);
     const sync = (origin: string) => run(bin, ["sync", "-pending", pending, "-tenant", "blank", "-host", origin], { env });
     await expect(sync("http://127.0.0.1:1")).rejects.toThrow();
@@ -112,6 +135,7 @@ test("Meridian: standalone Go acquisition resends one measurement through the au
   await submit(page, "build.app.create", "build.app", project, { name: project, title: "Measurement trial" }, 0);
   await submit(page, "build.object.create", "build.object", "MEASUREMENT", {
     project, name: "measurement", title: "Measurement", plural: "Measurements", display: "pallet",
+    view: { version: 1, layout: "plan", plan: { zoneField: "station" } },
     fields: [
       ...["pallet", "binding", "station", "source", "proof"].map(name => ({name, title: name, type: "text"})),
       {name: "capturedat", title: "Captured at", type: "datetime"},
@@ -119,8 +143,32 @@ test("Meridian: standalone Go acquisition resends one measurement through the au
     ],
   });
   await submit(page, "build.object.publish", "build.object", "MEASUREMENT", {});
-  const created = await submit(page, type + ".create", type, id, { pallet });
-  await capture(page, type, "edit", "admin-1", created.record.revision, async () => { await restartHost("replay"); });
+  await submit(page, "build.connection.create", "build.connection", "FIELD-RING", {
+    project, name: "fieldring", title: "Field display", kind: "http", address: "https://telemetry.platform.internal",
+  });
+  await submit(page, "build.connection.check", "build.connection", "FIELD-RING", {});
+  await submit(page, "build.observation.create", "build.observation", "FIELD-LIVE", {
+    project, name: "livenet", title: "Live measurement", connection: "FIELD-RING", object: type, deviceField: "source",
+    signal: "net", unit: "g", path: "/internal/net", windowSeconds: 60, expectedRetentionSeconds: 600, expectedGranularitySeconds: 1, roles: ["*"],
+  });
+  await submit(page, "build.observation.publish", "build.observation", "FIELD-LIVE", {});
+  await submit(page, "build.app.edit", "build.app", project, {
+    pages: [type], groups: [{id: "field", title: "Field", pages: [type]}],
+  });
+  await submit(page, "build.app.publish", "build.app", project, {});
+  const created = await submit(page, type + ".create", type, id, { pallet, source: "A/out", station });
+  await capture(page, type, "edit", "admin-1", created.record.revision, async () => {
+    const origin = "http://127.0.0.1:" + process.env.PLATFORM_TRUNK_HOST_PORT;
+    const stream = await fetch(origin + "/v1/observations/stream?app=build&name=livenet&records=" + id, {
+      headers: await sessionHeaders(page), signal: AbortSignal.timeout(15_000),
+    });
+    expect(stream.status).toBe(200);
+    const reader = stream.body!.getReader();
+    expect((await reader.read()).done).toBe(false);
+    await restartHost("replay");
+    expect((await reader.read()).done).toBe(true);
+    await expect(page.getByText("Live stream", { exact: true })).toBeVisible();
+  });
   const result = await hostJSON<{ record: {proof: string} }>(page, "/v1/records/" + type + "/" + id);
   expect(JSON.parse(result.record.proof)).toMatchObject({ state: "captured", last: { value: "50000" } });
 });

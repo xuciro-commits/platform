@@ -25,6 +25,8 @@ export {
 export type PlanTemporalMode = "live" | "audit" | "postmortem";
 
 export type PlanEpistemicState =
+  | "measuring"
+  | "measured"
   | "confirmed"
   | "reserved"
   | "uncertain"
@@ -46,6 +48,7 @@ export type PlanSubject = {
   pose?: PlanPose;
   device?: string;
   segments?: Api.ObservationSegment[];
+  reading?: string;
   sampleAt?: string;
   receivedAt?: string;
   unknownReason?: string;
@@ -166,6 +169,18 @@ export function classifyPlanSubjects(params: {
     const pose = extractPose(sample?.value);
     const device = frame?.device || sample?.device;
     const liveBase = { ...base, pose, device, sampleAt: sample?.at, receivedAt: sample?.receivedAt };
+    if (sample?.type === "decimal" && typeof sample.value === "string") {
+      const stable = frame.status === "ok" && sample.reason === "stable";
+      const changing = frame.status === "uncertain" && sample.reason === "collecting";
+      if (stable || changing) {
+        return {
+          ...liveBase,
+          reading: [sample.value, sample.unit].filter(Boolean).join(" "),
+          epistemic: stable ? "measured" : "measuring",
+          canEvaluate: false,
+        };
+      }
+    }
     const alreadyConfirmed = CONFIRMED_STATES.has(stateLower);
 
     if (alreadyConfirmed && (!frame || frame.status === "unbound" || (frame.status === "gap" && !sample))) {

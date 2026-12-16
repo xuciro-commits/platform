@@ -359,6 +359,10 @@ export function PlanView({
                     {segmentChain && <Text type="supporting" color="secondary" hasTabularNumbers>{`${t("Device")}: ${segmentChain}`}</Text>}
                   </HStack>
 
+                  {subject.reading && (
+                    <Text type="label" hasTabularNumbers>{subject.reading}</Text>
+                  )}
+
                   {subject.pose && (
                     <Text type="supporting" color="secondary" hasTabularNumbers>
                       {`(${subject.pose.x.toFixed(1)}, ${subject.pose.y.toFixed(1)}) ±${subject.pose.accuracy.toFixed(1)} m`}

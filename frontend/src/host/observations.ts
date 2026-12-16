@@ -80,6 +80,7 @@ export function useObservationStream(options: {
       const reconnect = () => {
         timer = window.setTimeout(() => void connect(Math.min(delayMs * 2, 4000)), delayMs);
       };
+      setFrames({});
       setStatus("connecting");
       const controller = new AbortController();
       active = controller;
@@ -127,7 +128,11 @@ export function useObservationStream(options: {
         if (closed) return;
         setStatus("error");
       }
-      if (owns()) reconnect();
+      if (owns()) {
+        setStatus("connecting");
+        setFrames({});
+        reconnect();
+      }
     };
 
     void connect(300);

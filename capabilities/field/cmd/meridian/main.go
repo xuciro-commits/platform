@@ -61,6 +61,7 @@ func run(args []string) error {
 			Result     field.Result `json:"result"`
 		}{true, result})
 	}
+	observe := flags.String("observe", "", "authorized display-only observation name")
 	watch := flags.Bool("watch", false, "keep checking the evidence directory after sync")
 	stationFile := flags.String("station", "", "local station profile to resolve from the host")
 	jobFile := flags.String("job", "", "path to the assigned operation")
@@ -198,6 +199,15 @@ func run(args []string) error {
 		}
 		j.Operation.FromUS = time.Now().UnixMicro()
 		j.Operation.UntilUS = j.Operation.FromUS + int64(j.DurationMS)*1000
+	}
+	if *observe != "" {
+		if err := h.validate(); err != nil {
+			return err
+		}
+		if h.Tenant != j.Target.Tenant || j.Target.Origin != "" && j.Target.Origin != h.URL {
+			return errors.New("display origin or tenant mismatch")
+		}
+		defer h.preview(&j, *observe)()
 	}
 	r, err := j.Reader.Capture(j.Operation, j.Binding)
 	if err != nil {
