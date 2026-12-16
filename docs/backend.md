@@ -48,6 +48,7 @@
 | `cmd/*` | 二进制入口、契约生成器、受控的辅助进程；只做装配 |
 
 - [经纬](../capabilities/field/DESIGN.md) 是独立的 `capabilities/field` 模块，不导入宿主。单个采集实例按来源串行推进，单位、有效区间与能力要求在打开时确定，逐点路径禁用 I/O、无界缓存和堆分配。
+  `device` 只管设备帧与连接，`cmd/meridian` 负责扫码、采集、暂存与提交。解码耗时与内存判断分测，不能把 JSON 传输称作零分配。
   `make test-field` 守住换绑、精确测量、时间缺口、单次输出和百万样本分配预算，随 `make check` 执行。
 - 语音网关不在这里：`capabilities/voice/`（自有 go.mod，模块 `platformvoice`，入口 `cmd/voice-gateway`）管 SIP 中继注册、来电信令与媒体。
   它不导入 `capabilities/server`，只经宿主公开接口读写；`make check` 第 1 步一并编译检查，语音竞态测试仅按需手动执行 `make test-voice`，不属于固定验收。

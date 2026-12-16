@@ -11,6 +11,7 @@ const specs = readdirSync(resolve(root, "frontend/e2e"))
 
 const ALL = "all";
 const rules = [
+  [/^capabilities\/field\/.*\.go$/, ["stage15-field-gate"]],
   [/^(docs|study|idea|\.github)\//, []],
   [/\.md$/, []],
   [/^\.(githooks|claude|grepai|codegraph)\//, []],

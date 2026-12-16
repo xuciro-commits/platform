@@ -52,6 +52,7 @@ const (
 	Unknown Quality = iota
 	Good
 	UnknownClock
+	Dynamic
 )
 
 // Sample is local to an ordered adapter stream. AtUS is Unix time in microseconds.
@@ -155,7 +156,7 @@ func (c *Capture) Advance(atUS int64) bool {
 	}
 	c.watermarkUS = atUS
 	last := r.Operation.FromUS
-	if r.Count > 0 {
+	if r.Last.Sequence != 0 {
 		last = r.Last.AtUS
 	}
 	if atUS-last > r.Operation.Need.MaxGapUS {
@@ -175,13 +176,13 @@ func (c *Capture) Observe(s Sample) bool {
 	if s.Quality == UnknownClock {
 		return c.review(UntrustedClock)
 	}
-	if s.Quality != Good {
+	if s.Quality != Good && s.Quality != Dynamic {
 		return c.review(BadQuality)
 	}
 	if s.Sequence == 0 {
 		return c.review(SequenceConflict)
 	}
-	if r.Count > 0 && s.Sequence <= r.Last.Sequence {
+	if r.Last.Sequence != 0 && s.Sequence <= r.Last.Sequence {
 		if s == r.Last {
 			return false
 		}
@@ -190,7 +191,7 @@ func (c *Capture) Observe(s Sample) bool {
 	if c.Advance(s.AtUS) {
 		return true
 	}
-	if r.Count > 0 {
+	if r.Last.Sequence != 0 {
 		if s.AtUS <= r.Last.AtUS {
 			return c.review(InvalidTime)
 		}
@@ -203,6 +204,10 @@ func (c *Capture) Observe(s Sample) bool {
 	}
 	if s.Value%r.Binding.Step != 0 {
 		return c.review(OffStep)
+	}
+	if s.Quality == Dynamic {
+		r.First, r.Last, r.Count = Sample{}, s, 0
+		return false
 	}
 	if r.Count == 0 || s.Value != r.Last.Value {
 		r.First = s

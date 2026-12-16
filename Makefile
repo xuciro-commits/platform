@@ -22,7 +22,7 @@ export GOTOOLCHAIN ?= auto
 PLATFORM_WAL_ARCHIVE_MODE ?= off
 infra local docker local-update: export PLATFORM_WAL_ARCHIVE_MODE := $(PLATFORM_WAL_ARCHIVE_MODE)
 
-.PHONY: _check _check-contract _check-frontend _test-pg _verify help hooks bootstrap setup local docker infra infra-down build-compute dev dev-light host lite build bundle contract local-update packages fast check check-frontend audit-capabilities verify verify-sql load-sql frontend-host frontend-dev trunk trunk-special trunk-changed test test-fast test-runner test-pg test-security-pg test-voice test-field
+.PHONY: _check _check-contract _check-frontend _test-pg _verify help hooks bootstrap setup local docker infra infra-down build-compute dev dev-light host lite build bundle contract local-update packages fast check check-frontend audit-capabilities verify verify-sql load-sql frontend-host frontend-dev trunk trunk-special trunk-changed test test-fast test-runner test-pg test-security-pg test-voice test-field field-gate
 
 help:
 	@bash -c '\
@@ -43,6 +43,7 @@ help:
 	printf "  %s%-18s%s %s\n" "$$C" "audit-capabilities" "$$R" "常态化体检：零耦合、minPlatformVersion、协议闭环、原语覆盖率与孤儿代码"; \
 	printf "  %s%-18s%s %s  %s%s%s\n" "$$C" "test-fast" "$$R" "秒级核心不变量验收（Small <=1s + 内核子包）" "$$D" "RUN=K13 可缩窄" "$$R"; \
 	printf "  %s%-18s%s %s\n" "$$C" "test-field" "$$R" "经纬现场采样与证据演练（离线）"; \
+	printf "  %s%-18s%s %s\n" "$$C" "field-gate" "$$R" "经纬 + 独立仓储包真实月台流程（PG、浏览器、模拟秤）"; \
 	printf "  %s%-18s%s %s  %s%s%s\n" "$$C" "test" "$$R" "服务端测试（6 分片并行，含非宿主包）" "$$D" "RUN=K13 只跑指定编号" "$$R"; \
 	printf "  %s%-18s%s %s  %s%s%s\n" "$$C" "trunk" "$$R" "PostgreSQL 浏览器主干验收（常驻池、隔离数据库）" "$$D" "SPEC=crm 或 LAYER=runtime，HEADED=1 可看过程" "$$R"; \
 	printf "  %s%-18s%s %s  %s%s%s\n" "$$C" "trunk-changed" "$$R" "只跑已明确映射的主干用例文件" "$$D" "BASE=origin/main 连同已提交的改动" "$$R"; \
@@ -213,8 +214,19 @@ test-fast:
 test:
 	@GO="$(GO)" $(TIMED) test $(PACKAGE_INPUTS_FOR_RUN) node scripts/check-invariants.mjs '$(RUN)'
 
+FIELD_SOURCE ?= $(CURDIR)/../platform-packages/packages
+field-gate:
+	@set -eu; \
+	  out=$$(mktemp -d); \
+	  trap 'rm -rf -- "$$out"' EXIT; \
+	  (cd capabilities/server && $(GO) build -o "$$out/pkg" ./cmd/pkg); \
+	  for name in uom item-master gl-contract stock-contract inventory; do \
+	    "$$out/pkg" build -o "$$out/$$name.json" "$(FIELD_SOURCE)/$$name"; \
+	  done; \
+	  FIELD_PACKAGES="$$out" $(MAKE) --no-print-directory trunk SPEC=stage15-field-gate
+
 test-field:
-	@$(TIMED) test-field bash -c 'cd capabilities/field && $(GO) test -timeout=30s -count=1 ./...'
+	@$(TIMED) test-field bash -c 'cd capabilities/field && CGO_ENABLED=0 $(GO) test -timeout=30s -count=1 ./...'
 
 test-voice:
 	@$(TIMED) test-voice bash -c 'cd capabilities/voice && $(GO) test -race -count=1 ./...'

@@ -1,0 +1,16 @@
+{
+  "durationMs": 30000,
+  "operation": {
+    "id": "DOCK-27",
+    "slot": {"station": "Z-DOCK-01", "purpose": "net"},
+    "need": {"contract":"measure.mass/1","unit":"g","min":"0","max":"60000","maxStep":"10","holdUs":300000,"maxGapUs":1000000}
+  },
+  "binding": {
+    "id": 7,
+    "slot": {"station": "Z-DOCK-01", "purpose": "net"},
+    "source":"A/out", "generation":"boot-4", "fromUs":1700000000000000,
+    "contract":"measure.mass/1","unit":"g","min":"0","max":"100000","step":"5"
+  },
+  "reader": {"protocol":"sics","endpoint":"tcp://127.0.0.1:9011","pollMs":50},
+  "target": {"tenant":"blank","principal":"user-1","type":"inventory.dockvisit","revision":4,"action":"weigh","scanField":"pallet","scan":"P-06"}
+}

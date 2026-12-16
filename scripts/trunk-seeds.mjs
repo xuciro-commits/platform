@@ -37,6 +37,7 @@ const SCENARIOS = {
     "package-apps": { tenants: ["publisher"] },
     "custom-views": { tenants: ["blank"] },
     "stage14-industrial-gate": { tenants: ["blank"], seed: [] },
+    "stage15-field-gate": { tenants: ["blank"], seed: [] },
     portal: { tenants: ["acceptance"] },
   },
   security: {

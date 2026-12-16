@@ -234,3 +234,19 @@ func TestFieldRates(t *testing.T) {
 		t.Logf("%d Hz: %d input samples, %d stable samples, %d result", hz, 60*hz, r.Count, emitted)
 	}
 }
+
+func TestDynamicBreaksStableInterval(t *testing.T) {
+	op, b := fixture()
+	c, err := Open(op, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, q := range []Quality{Good, Dynamic, Good, Good, Good} {
+		if c.Observe(Sample{7, uint64(i + 1), 100 + int64(i)*10, 50, q}) != (i == 4) {
+			t.Fatalf("sample %d: %+v", i, c.Result())
+		}
+	}
+	if c.Result().Count != 3 {
+		t.Fatal("dynamic sample counted as stable")
+	}
+}

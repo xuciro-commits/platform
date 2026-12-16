@@ -1,0 +1,90 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+
+	"platformfield"
+)
+
+func TestPending(t *testing.T) {
+	dir := t.TempDir()
+	target := Target{Tenant: "acme", Principal: "meter", Type: "test.reading", Action: "weigh", Revision: 3, Scan: "P-1", ScanField: "pallet"}
+	r := field.Result{Operation: field.Operation{ID: "V1", Slot: field.Slot{Station: "Z", Purpose: "net"}}, Binding: field.Binding{ID: 7, Source: "A", Unit: "g"}, State: field.Captured, Last: field.Sample{Value: 9007199254740993, AtUS: 1800000000000000}}
+	if err := save(dir, target, r); err != nil {
+		t.Fatal(err)
+	}
+	r.Last.Value++
+	if err := save(dir, target, r); err == nil {
+		t.Fatal("pending file overwritten")
+	}
+	var sent []string
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Header.Get("Authorization") != "Bearer test" || req.Header.Get("Platform-Tenant") != "acme" {
+			t.Error("identity")
+		}
+		switch req.URL.Path {
+		case "/v1/me":
+			io.WriteString(w, `{"tenantId":"acme","principalId":"meter"}`)
+		case "/v1/actions":
+			io.WriteString(w, `[{"schema":"test.reading.weigh","target":"test.reading","schemaVersion":{"family":1,"version":"v1"}}]`)
+		case "/v1/declarations":
+			io.WriteString(w, `[{"dataClass":"test.reading","authorityId":"build"}]`)
+		case "/v1/submissions":
+			body, _ := io.ReadAll(req.Body)
+			sent = append(sent, string(body))
+			var msg struct {
+				Payload          []byte
+				ExpectedRevision int
+				IdempotencyKey   string
+			}
+			if json.Unmarshal(body, &msg) != nil || msg.ExpectedRevision != 3 || msg.IdempotencyKey == "" {
+				t.Error("submission")
+			}
+			var p struct{ Net struct{ Amount string } }
+			if json.Unmarshal(msg.Payload, &p) != nil || p.Net.Amount != "9007199254740993" {
+				t.Error("precision")
+			}
+			if len(sent) == 1 {
+				http.Error(w, "uncertain", 503)
+				return
+			}
+			io.WriteString(w, `{"record":{"changeId":"accepted"}}`)
+		default:
+			t.Error("unexpected request")
+		}
+	}))
+	defer host.Close()
+	h := Host{URL: host.URL, Tenant: "acme", Token: "test"}
+	if err := h.sync(dir); err == nil {
+		t.Fatal("lost receipt")
+	}
+	if err := h.sync(dir); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 2 || sent[0] != sent[1] {
+		t.Fatal("retry was not identical")
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 0 {
+		t.Fatal("accepted item not cleared")
+	}
+}
+
+func TestManualReviewStaysLocal(t *testing.T) {
+	dir := t.TempDir()
+	target := Target{Tenant: "acme", Principal: "meter", Type: "test.reading", Action: "weigh", Revision: 1}
+	r := field.Result{State: field.Review, Reason: field.MissingSamples}
+	if err := save(dir, target, r); err != nil {
+		t.Fatal(err)
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil || len(files) != 1 || !strings.HasPrefix(files[0].Name(), "review-") {
+		t.Fatal(files, err)
+	}
+}

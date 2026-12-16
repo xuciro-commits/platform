@@ -77,3 +77,61 @@ go test -run '^$' -bench BenchmarkFieldMoving -benchmem -count=3
 - 无新点时调用方按来源时间推进 `Advance`，超过允许间隔或到达截止时结束。重演不读取机器当前时间。输入结束尚无结论时返回 `collecting`，不能当成完成。
 - `captured` 只证明采集段稳定，空秤也可能稳定。上货识别、皮重、容差与业务唯一性归作业发起方和业务包。一次采集终结后不自动重启。
 - 基准只测不断变化的内存样本判断。驱动解析、网络、存储、证据编码与业务提交须分开计量。
+
+## 7. 纯 Go 现场进程
+
+`cmd/meridian` 是单次作业工具。标准库实现，关闭 CGO 可构建。按需运行，无常驻中央采样服务。当前选择的动作、输入映射和绑定快照由受信任的工位配置提供，宿主按实际登录成员独立授权。样例只供本地演练。
+
+| 输入或输出 | 当前实现范围 | 拒绝或限制 |
+|---|---|---|
+| 扫码 | 标准输入、串口、TCP、TLS，UTF-8 单行，LF 或 CRLF | 空值、截断、控制字符、超过 256 字节、托盘不符 |
+| MT-SICS | `sics` 主动轮询 SI，S S 稳定，S D 中断稳定段。kg 到 g、mg 或 g 到 mg 精确换算 | 不四舍五入，超量程、单位或分度不符不能进入稳定段 |
+| Modbus | `modbus-tcp` 核对 MBAP 与事务号，`modbus-rtu` 核对 CRC。只读 03、04，单或双寄存器，大端高字在前，可选有符号 | 只接受设备已按绑定单位输出的整数。异常响应、错站、错长度停止采集，不写寄存器 |
+| MQTT | `mqtt`，3.1.1 清洁会话、单一准确主题、QoS 0。载荷为 `正序号,Unix微秒,整数值,单位` | 不接收保留快照作为作业事件。需要已有允许该连接的代理。无账号协议扩展、无模糊订阅 |
+| OPC UA | `opcua-json`，通过 MQTT 订阅 PubSub JSON。单发布者、单写入器、单数据集数组、完整关键帧、正序号、时间戳和整数原始字段 | 不含 UA-TCP 会话、浏览或写入。拒绝错误来源、非正常状态和增量帧，单位跟随工位映射 |
+| ZPL | `label` 由单号生成一张 Code 128 标签的 ZPL 字节，仅输出到标准输出 | 限字母、数字、短横线、下划线，最多 26 字符。不会自动发给打印机，生成不能证明已出纸 |
+
+网络端点为 `tcp://主机:端口` 或 `tls://主机:端口`。TLS 使用系统信任根和主机名校验。明文仅用于隔离现场网络。macOS、Linux 支持独占使用的 `serial:///dev/设备名`，8N1，9600、19200、38400、57600 或 115200 波特。其他系统可用串口网桥。RTU 网桥须透明转发原帧和 CRC。
+
+[工位示例](testdata/station.json) 以换绑编号 `7:boot-4` 和当前月台单修订执行。填写实际单号、托盘、工位、设备成员和来源。扫码后的相对采集窗口 `durationMs` 与绝对起止时间二选一。读取 MQTT 需要原始来源可信时钟。串口和轮询设备采用现场适配器收帧时间，序号只证明本次轮询顺序。
+
+更换样例中的 `reader` 即可切换同等能力的提供方。以下为格式示例，地址和寄存器必须按设备手册核对。
+
+```json
+{"protocol":"sics","endpoint":"serial:///dev/ttyUSB0","baud":9600,"pollMs":100}
+{"protocol":"modbus-rtu","endpoint":"serial:///dev/ttyUSB1","baud":19200,"pollMs":100,"register":{"unit":1,"function":4,"address":8}}
+{"protocol":"modbus-tcp","endpoint":"tcp://127.0.0.1:1502","pollMs":100,"register":{"unit":1,"function":3,"address":0,"wide":true,"signed":true}}
+{"protocol":"mqtt","endpoint":"tls://broker.example:8883","topic":"dock/2/net"}
+{"protocol":"opcua-json","endpoint":"tls://broker.example:8883","topic":"dock/2/data","dataset":{"publisher":"A","writer":1,"field":"net_g"}}
+```
+
+### 本地执行与恢复
+
+在本目录构建，前三个操作可在无宿主情况下运行。示例 `capture` 需要指定的设备端点在线。未给 `-pending` 时只输出观测结论，不生成待交文件。
+
+```sh
+CGO_ENABLED=0 go build -o ../../.build/meridian ./cmd/meridian
+printf 'P-06\n' | ../../.build/meridian scan
+printf 'DOCK-27\n' | ../../.build/meridian label
+printf 'P-06\n' | ../../.build/meridian capture -job testdata/station.json
+../../.build/meridian capture -job testdata/station.json -scanner serial:///dev/ttyUSB2 -baud 9600 -pending ../../.build/field-out
+../../.build/meridian status -pending ../../.build/field-out
+../../.build/meridian sync -pending ../../.build/field-out -tenant blank -host https://host.example
+```
+
+- 每个宿主、租户和设备成员使用各自受保护的本地目录，单进程写。文件系统须支持硬链接与目录同步。单次测量结束才写临时文件，同步后原子挂入，已存在的证据不覆盖。目录上限 4096 项，达到上限拒绝写入，禁止把失败当已交。
+- `field-*.json` 待交，`review-*.json` 留给人工核验，`.writing-*` 是中断痕迹。断线和解码错误直接报错，未完成的内存段不续算。现场应保留待查文件并重新核验实物，不直接改写文件。
+- `sync` 由调用环境注入 `MERIDIAN_TOKEN`，只向显式指定的 HTTPS 宿主发送，回环测试允许 HTTP。核对租户、成员与动作声明，按原修订和稳定请求键提交。只在收到接受编号后移除文件，失败即停止并保留未交内容。补交不会触发设备动作。
+- 仓储包 `inventory@0.6.0` 的验秤与解绑由仓管确认，`meter` 角色按指定成员、作业、工位、设备来源和事件时间提交测量。证据来自受信设备成员，当前没有硬件签名保证。复核者独立输入毛重与皮重。差异走人工核验，卸货过账后扫码交接。
+
+### 与宿主联合验收
+
+仓库根 `make trunk SPEC=stage15-field-gate` 用空租户、独立 Go 进程、TCP 模拟秤、真实 PostgreSQL 和浏览器验证提交与丢回执重交。运行 `make field-gate` 还会从 `FIELD_SOURCE`（默认同级 `platform-packages/packages`）构建五个包，验证旧秤离线、新秤激活、旧证据补交、守恒过账与重启交接。两项均不接生产设备。
+
+## 8. 中间件取舍
+
+默认没有独立 MQ 和时序库。一次作业的少量待交证据只需本地暂存和宿主接受回执。客户已有 MQTT 代理可作为设备来源，不能成为业务权威。只有多消费者需要独立重放或现场积压实测超过单机恢复预算时才评估共享消息系统。
+
+即时显示使用有界观测，持久业务证据随接受结果保存。客户明确需要长期原始波形、跨设备时段检索或工艺追溯时，再按通道数、采样率、保留期、查询延迟选择外部时序存储。不能从降采样结果还原未保存的原始点。
+
+协议依据见 [Modbus 应用协议](https://www.modbus.org/docs/Modbus_Application_Protocol_V1_1b3.pdf)、[MT-SICS 的 SI 命令](https://www.mt.com/dam/P5/labtec/04_Micro_And_Ultra_Micro_Balances/03_Documentations/06_Guides/Reference_Manual_MT-SICS-XPR_EN.pdf#page=54)、[MQTT 3.1.1](https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/mqtt-v3.1.1.html)、[OPC UA Part 14 JSON 映射](https://reference.opcfoundation.org/specs/OPC-10000-14/7.2.5) 和 [ZPL Code 128](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-bc.html)。仅实现上表列出的子集。
