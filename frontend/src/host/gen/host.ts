@@ -2679,6 +2679,15 @@ export type Field = {
   manual?: boolean;
 };
 
+export type FieldAnswer = {
+  binding?: string;
+  station?: string;
+  source?: string;
+  from?: number;
+  jobs?: FieldJob[];
+  change?: string;
+};
+
 export type FieldChange = {
   field: string;
   before?: unknown;
@@ -2765,6 +2774,11 @@ export type FieldIssue = {
   relatedPaths?: string[][];
 };
 
+export type FieldJob = {
+  id: string;
+  scan: string;
+};
+
 export type FieldPermission = {
   name: string;
   title: string;
@@ -2777,6 +2791,18 @@ export type FieldRef = {
   path?: string[];
   slot?: string;
   transform?: string;
+};
+
+export type FieldRequest = {
+  kind: string;
+  job?: string;
+  scan?: string;
+  value?: string;
+  stable?: boolean;
+  started?: number;
+  captured?: number;
+  first?: number;
+  last?: number;
 };
 
 export type FlowDefinition = {

@@ -587,6 +587,20 @@ func (p *Program) eval(e Expr, c Context, at string, reasons *[]Issue) (Value, e
 		return out(n)
 	case "diff-days":
 		return out((values[0].(time.Time).Unix() - values[1].(time.Time).Unix()) / 86400)
+	case "diff-millis":
+		end, start := values[0].(time.Time), values[1].(time.Time)
+		// Sub saturates beyond about 292 years. Split seconds from the
+		// fractional part and truncate only after taking the difference.
+		seconds := end.Unix() - start.Unix()
+		ns := int64(end.Nanosecond() - start.Nanosecond())
+		if seconds > 0 && ns < 0 {
+			seconds--
+			ns += 1e9
+		} else if seconds < 0 && ns > 0 {
+			seconds++
+			ns -= 1e9
+		}
+		return out(seconds*1000 + ns/1e6)
 	case "diff-hours":
 		return out((values[0].(time.Time).Unix() - values[1].(time.Time).Unix()) / 3600)
 	case "date-part":

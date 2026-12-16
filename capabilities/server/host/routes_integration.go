@@ -11,10 +11,24 @@ import (
 	aigateway "platformserver/services/ai/gateway"
 	dataowner "platformserver/services/data"
 	"platformserver/services/data/lineage"
+	controlowner "platformserver/services/security/control"
 	"strings"
 )
 
 func (h *Host) routesIntegration(rt *routes) {
+	pairs := controlowner.NewFieldPairs()
+	rt.public(transport.Route{Pattern: "POST /v1/field/claim", Summary: "Exchange a one-use field pairing code for a channel credential", Body: map[string]string{}, Answer: map[string]string{}}, pairs.Claim(h.Now))
+	rt.handle(transport.Route{Pattern: "POST /v1/field/pair/{id}/{binding}", Summary: "Pair the current operator's dedicated instrument grant", Answer: map[string]string{}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) (map[string]string, *platform.Error) {
+		binding := r.PathValue("binding")
+		if err := dataowner.PairBinding(r.Context(), t, m, binding, h.Now()); err != nil {
+			return nil, err
+		}
+		code, err := pairs.Start(consoleOf(t), t.ID, m, r.PathValue("id"), binding, h.Now())
+		return map[string]string{"code": code}, err
+	}))
+	rt.handle(transport.Route{Pattern: "POST /v1/field/channel", Summary: "Poll assigned field work, display a point or deliver a measurement", Body: dataowner.FieldRequest{}, Answer: dataowner.FieldAnswer{}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) (dataowner.FieldAnswer, *platform.Error) {
+		return dataowner.FieldChannel(r, m, t, h.Now())
+	}))
 	rt.handle(transport.Route{Pattern: "GET /v1/observations", Summary: "Declared external observation sources available through original member and model permissions", Answer: []dataowner.ObservationInfo{}}, translating(func(_ *http.Request, m platform.Member, t *Tenant) ([]dataowner.ObservationInfo, *platform.Error) {
 		return t.Observations(m)
 	}))
@@ -45,16 +59,9 @@ func (h *Host) routesIntegration(rt *routes) {
 		})
 	}))
 	rt.handle(transport.Route{Pattern: "POST /v1/listeners/{path}", Summary: "Deliver an inbound webhook as the connector member with X-Listener-Secret verification", Body: json.RawMessage{}, Answer: SubmissionAnswer{}}, func(w http.ResponseWriter, r *http.Request, m platform.Member, t *Tenant) {
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			Reply(w, nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT})
-			return
-		}
-		scheme := "http"
-		if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
-			scheme = "https"
-		}
-		out, refusal := t.listenerInput(r.Context(), m, r.PathValue("path"), r.Header.Get("X-Listener-Secret"), scheme+"://"+r.Host, body, h.Now())
+		out, refusal := dataowner.ReceiveListener(r, func(path, secret, origin string, body []byte) (any, *platform.Error) {
+			return t.listenerInput(r.Context(), m, path, secret, origin, body, h.Now())
+		})
 		record, _ := out.(*pb.ChangeRecord)
 		Reply(w, record, refusal)
 	})

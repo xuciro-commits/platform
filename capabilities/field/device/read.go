@@ -57,68 +57,74 @@ func (d Reader) Capture(op field.Operation, b field.Binding) (field.Result, erro
 	if err != nil {
 		return field.Result{}, err
 	}
-	driver, ok := drivers[d.Protocol]
-	if !ok {
-		return field.Result{}, errors.New("unknown measurement protocol")
-	}
-	if driver.poll && (d.PollMS <= 0 || d.PollMS > 3600000 || int64(d.PollMS)*1000 >= op.Need.MaxGapUS) {
-		return field.Result{}, errors.New("poll interval outside sampling policy")
-	}
 	end := op.UntilUS
 	if b.UntilUS != 0 {
 		end = min(end, b.UntilUS)
-	}
-	until := func(at int64) time.Time {
-		return time.UnixMicro(at + min(op.Need.MaxGapUS, end-at))
 	}
 	now := time.Now().UnixMicro()
 	if c.Advance(now) {
 		return c.Result(), nil
 	}
-	deadline := until(op.FromUS)
+	err = d.Stream(b, op.FromUS, end, op.Need.MaxGapUS, func(s field.Sample) bool {
+		done := c.Observe(s)
+		if d.Preview != nil && (!done || c.Result().State == field.Captured) {
+			d.Preview(s, done)
+		}
+		return !done
+	})
+	if err != nil && !c.Advance(time.Now().UnixMicro()) {
+		return field.Result{}, err
+	}
+	return c.Result(), nil
+}
+
+// Stream owns one physical connection. The consumer attaches and detaches
+// work without renegotiating the protocol or restarting device sequencing.
+func (d Reader) Stream(b field.Binding, start, end, gap int64, observe func(field.Sample) bool) error {
+	driver, ok := drivers[d.Protocol]
+	if !ok {
+		return errors.New("unknown measurement protocol")
+	}
+	if driver.poll && (d.PollMS <= 0 || d.PollMS > 3600000 || int64(d.PollMS)*1000 >= gap) {
+		return errors.New("poll interval outside sampling policy")
+	}
+	until := func(at int64) time.Time {
+		return time.UnixMicro(at + min(gap, end-at))
+	}
+	deadline := until(start)
 	conn, err := Connect(d.Endpoint, d.Baud, deadline)
 	if err != nil {
-		return field.Result{}, fmt.Errorf("connect %s: %w", b.Source, err)
+		return fmt.Errorf("connect %s: %w", b.Source, err)
 	}
 	defer conn.Close()
 	if err = conn.SetDeadline(deadline); err != nil {
-		return field.Result{}, err
+		return err
 	}
 	read, err := driver.open(d, conn, b)
 	if err != nil {
-		return field.Result{}, err
+		return err
 	}
 	for i := uint64(1); ; i++ {
 		s := field.Sample{Binding: b.ID, Sequence: i, Quality: field.Good}
 		err = read(&s)
 		if err != nil {
-			if c.Advance(time.Now().UnixMicro()) {
-				return c.Result(), nil
-			}
-			return field.Result{}, fmt.Errorf("%s read: %w", d.Protocol, err)
+			return fmt.Errorf("%s read: %w", d.Protocol, err)
 		}
-		now = time.Now().UnixMicro()
+		now := time.Now().UnixMicro()
 		if driver.poll {
 			s.AtUS = now
-		} else if s.AtUS > now || s.AtUS < now-op.Need.MaxGapUS {
+		} else if s.AtUS > now || s.AtUS < now-gap {
 			s.Quality = field.UnknownClock
 		}
-		done := c.Observe(s)
-		if d.Preview != nil && (!done || c.Result().State == field.Captured) {
-			d.Preview(s, done)
-		}
-		if done {
-			return c.Result(), nil
+		if !observe(s) {
+			return nil
 		}
 		deadline = until(s.AtUS)
 		if err = conn.SetDeadline(deadline); err != nil {
-			return field.Result{}, err
+			return err
 		}
 		if driver.poll {
 			time.Sleep(min(time.Duration(d.PollMS)*time.Millisecond, time.Until(deadline)))
-			if c.Advance(time.Now().UnixMicro()) {
-				return c.Result(), nil
-			}
 		}
 	}
 }

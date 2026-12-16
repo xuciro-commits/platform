@@ -3,7 +3,7 @@ package host
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+
 	"net/http"
 	"slices"
 	"time"
@@ -26,18 +26,7 @@ type ObservationEvaluation struct {
 }
 
 func (t *Tenant) Observations(m platform.Member) ([]dataowner.ObservationInfo, *platform.Error) {
-	return recordRead(t, context.Background(), func(t *Tenant) ([]dataowner.ObservationInfo, *platform.Error) { return t.scopedObservations(m) })
-}
-
-func (t *Tenant) scopedObservations(m platform.Member) ([]dataowner.ObservationInfo, *platform.Error) {
-	if refusal := t.Admits(m); refusal != nil {
-		return nil, refusal
-	}
-	definitions, err := t.observationDefinitions(m)
-	if err != nil {
-		return nil, dataowner.ObservationUnavailable(err)
-	}
-	return dataowner.ObservationInfos(definitions), nil
+	return recordRead(t, context.Background(), func(t *Tenant) ([]dataowner.ObservationInfo, *platform.Error) { return t.observationSources().Infos(m) })
 }
 
 func (t *Tenant) observationDefinitions(m platform.Member) ([]platform.Definition, error) {
@@ -60,7 +49,7 @@ func (t *Tenant) ReadObservation(ctx context.Context, m platform.Member, ref pla
 func (t *Tenant) IngestObservationSamples(ctx context.Context, m platform.Member, ref platform.AssetRef, req dataowner.ObservationIngestRequest, now time.Time) (dataowner.ObservationIngestAnswer, *platform.Error) {
 	return t.observationSources().Ingest(req, now, func() (dataowner.ObservationIngestPlan, *platform.Error) {
 		return recordRead(t, ctx, func(t *Tenant) (dataowner.ObservationIngestPlan, *platform.Error) {
-			return t.observationSources().PrepareIngest(m, ref, now)
+			return t.observationSources().PrepareIngest(m, ref, req, now)
 		})
 	})
 }
@@ -106,15 +95,7 @@ func (t *Tenant) observationSources() dataowner.Observations {
 		},
 		DataOwner: t.DataOwner, CredentialHeader: t.CredentialHeader,
 		ActionSchemaVersion: func(ref platform.AssetRef) (platform.SchemaVersion, error) {
-			owner := t.App(ref.App)
-			if owner == nil {
-				return platform.SchemaVersion{}, fmt.Errorf("observation decision owner is unavailable")
-			}
-			action, exists := owner.Manifest().Actions.Action(ref.Name)
-			if !exists {
-				return platform.SchemaVersion{}, fmt.Errorf("observation decision action is unavailable")
-			}
-			return t.actionSchemaVersion(owner, action)
+			return dataowner.ObservationSchema(ref, t.App, t.actionSchemaVersion)
 		},
 		Send:  func(r *http.Request, allowPrivate bool) (*http.Response, error) { return t.sender()(r, allowPrivate) },
 		Rules: func() platform.RuleEngine { return t.services.Rules },
@@ -229,4 +210,12 @@ func (t *Tenant) observationSchedule() dataowner.ObservationSchedule {
 			_, refusal := t.EvaluateObservation(context.Background(), member, ref, query, at)
 			return refusal
 		}}
+}
+
+func (t *Tenant) FieldRows(ctx context.Context, m platform.Member, typ string, q platform.Query, at time.Time) ([]any, *platform.Error) {
+	page, err := t.Records(ctx, m, typ, q, at)
+	if err == nil && (page.Partial || page.Total != len(page.Records)) {
+		return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_CONFLICT}
+	}
+	return page.Records, err
 }

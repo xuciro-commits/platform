@@ -1,6 +1,8 @@
 package data
 
 import (
+	"io"
+	"net/http"
 	"net/url"
 
 	pb "platformkernel/gen/platform/kernel/v1alpha1"
@@ -47,4 +49,16 @@ func TenantSourceRefusal(fixed Connection, credential func() string) *platform.E
 		return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "The tenant source needs an available connection credential")
 	}
 	return nil
+}
+
+func ReceiveListener(r *http.Request, input func(string, string, string, []byte) (any, *platform.Error)) (any, *platform.Error) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
+	}
+	scheme := "http"
+	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		scheme = "https"
+	}
+	return input(r.PathValue("path"), r.Header.Get("X-Listener-Secret"), scheme+"://"+r.Host, body)
 }

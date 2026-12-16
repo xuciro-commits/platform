@@ -463,9 +463,9 @@ func check(e Expr, s Schema, at string, depth int, nodes *int, mode int) (Type, 
 		good = good && (e.Op != "add-hours" || args[0].Kind == "datetime")
 	case "workdays":
 		good = arity(2, 2) && args[0].Kind == "date" && args[1].Kind == "date" && e.Kind == "integer"
-	case "diff-days", "diff-hours":
+	case "diff-days", "diff-hours", "diff-millis":
 		good = arity(2, 2) && same(args[0].Kind, args[1].Kind) && (args[0].Kind == "date" || args[0].Kind == "datetime") && e.Kind == "integer"
-		good = good && (e.Op != "diff-hours" || args[0].Kind == "datetime")
+		good = good && (e.Op == "diff-days" || args[0].Kind == "datetime")
 	case "before", "after":
 		good = arity(2, 2) && same(args[0].Kind, args[1].Kind) && (args[0].Kind == "date" || args[0].Kind == "datetime") && e.Kind == "boolean"
 	case "within-period":

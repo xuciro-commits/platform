@@ -12,7 +12,9 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"platformfield"
@@ -36,7 +38,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("expected prepare, capture, simulate, sync, scan, label or status")
+		return errors.New("expected pair, serve, capture, simulate, sync, scan, label or status")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	if args[0] == "simulate" {
@@ -62,10 +64,23 @@ func run(args []string) error {
 		}{true, result})
 	}
 	observe := flags.String("observe", "", "authorized display-only observation name")
-	watch := flags.Bool("watch", false, "keep checking the evidence directory after sync")
-	stationFile := flags.String("station", "", "local station profile to resolve from the host")
-	jobFile := flags.String("job", "", "path to the assigned operation")
-	dir := flags.String("pending", "", "dedicated local evidence directory (omit for observation only)")
+	home := flags.String("home", "meridian-data", "directory for one paired instrument")
+	var d device.Reader
+	flags.StringVar(&d.Protocol, "protocol", "sics", "scale protocol")
+	flags.StringVar(&d.Endpoint, "endpoint", "", "serial, tcp or tls endpoint")
+	flags.IntVar(&d.PollMS, "poll-ms", 50, "polling interval in milliseconds")
+	flags.IntVar(&d.Baud, "scale-baud", 9600, "scale baud rate")
+	flags.StringVar(&d.Topic, "topic", "", "MQTT topic")
+	flags.StringVar(&d.DataSet.Publisher, "publisher", "", "OPC UA publisher")
+	flags.StringVar(&d.DataSet.Field, "field", "", "OPC UA mass field in grams")
+	var writer, unit, function, register uint
+	flags.UintVar(&writer, "writer", 0, "OPC UA writer id")
+	flags.UintVar(&unit, "unit", 1, "Modbus unit id")
+	flags.UintVar(&function, "function", 3, "Modbus read function")
+	flags.UintVar(&register, "register", 0, "Modbus grams register")
+	flags.BoolVar(&d.Register.Wide, "wide", false, "two-register mass")
+	flags.BoolVar(&d.Register.Signed, "signed", false, "signed register")
+	jobFile := flags.String("job", "", "offline capture fixture")
 	host := flags.String("host", "", "Xirang HTTPS origin")
 	tenant := flags.String("tenant", "", "workspace identifier")
 	address := flags.String("scanner", "", "scanner endpoint (default: standard input)")
@@ -76,30 +91,35 @@ func run(args []string) error {
 	if flags.NArg() != 0 {
 		return errors.New("unexpected positional arguments")
 	}
-	h := Host{URL: strings.TrimSuffix(*host, "/"), Tenant: *tenant, Token: os.Getenv("MERIDIAN_TOKEN")}
-	if *stationFile != "" && *jobFile != "" {
-		return errors.New("choose station or job, not both")
-	}
-	if *watch && args[0] != "sync" {
-		return errors.New("watch requires sync")
-	}
+	h := Host{URL: strings.TrimSuffix(*host, "/"), Tenant: *tenant}
+	dir := filepath.Join(*home, "pending")
+	link := filepath.Join(*home, "link.json")
 	switch args[0] {
-	case "sync":
-		if *dir == "" {
-			return errors.New("sync requires -pending")
+	case "sync", "serve":
+		raw, err := os.ReadFile(link)
+		if err == nil {
+			if err = json.Unmarshal(raw, &h); err != nil {
+				return err
+			}
+			if err = h.validate(); err != nil {
+				return err
+			}
+			if h.Binding == "" || h.Token == "" {
+				return errors.New("missing paired channel")
+			}
+			if args[0] == "sync" {
+				return h.sync(dir)
+			}
+		} else if !os.IsNotExist(err) || args[0] == "sync" {
+			return err
 		}
-
-		if *watch {
-			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-			defer stop()
-			return h.watch(ctx, *dir, 2*time.Second)
+		if writer > 65535 || register > 65535 || unit > 255 || function > 255 || d.Endpoint == "" {
+			return errors.New("invalid instrument settings")
 		}
-		return h.sync(*dir)
+		d.DataSet.Writer = uint16(writer)
+		d.Register.Unit, d.Register.Function, d.Register.Address = byte(unit), byte(function), uint16(register)
 	case "status":
-		if *dir == "" {
-			return errors.New("status requires -pending")
-		}
-		files, err := os.ReadDir(*dir)
+		files, err := os.ReadDir(dir)
 		if err != nil {
 			return err
 		}
@@ -117,48 +137,24 @@ func run(args []string) error {
 		}
 		fmt.Printf("pending=%d review=%d partial=%d entries=%d limit=%d\n", pending, review, partial, len(files), maxEntries)
 		return nil
-	case "prepare", "capture", "scan", "label":
+	case "pair", "capture", "scan", "label":
 	default:
 		return errors.New("unknown command")
 	}
 	var j Job
-	if args[0] == "capture" || args[0] == "prepare" {
-		var station Station
-		var into any = &j
-		path := *jobFile
-		if *stationFile != "" {
-			path, into = *stationFile, &station
-		}
-		if args[0] == "prepare" && *stationFile == "" {
-			return errors.New("prepare requires -station")
-		}
-		f, err := os.Open(path)
+	if args[0] == "capture" {
+		f, err := os.Open(*jobFile)
 		if err != nil {
 			return err
 		}
 		defer f.Close()
 		dec := json.NewDecoder(f)
 		dec.DisallowUnknownFields()
-		if err = dec.Decode(into); err != nil {
+		if err = dec.Decode(&j); err != nil {
 			return err
 		}
-		if dec.Decode(new(any)) != io.EOF {
-			return errors.New("expected exactly one job")
-		}
-		if *stationFile != "" {
-			j, err = h.prepare(station)
-			if err != nil {
-				return err
-			}
-			if args[0] == "prepare" {
-				return json.NewEncoder(os.Stdout).Encode(j)
-			}
-		}
-		if j.Target.Scan == "" {
-			return errors.New("expected an assigned scan")
-		}
-		if *dir != "" && (j.Target.Tenant == "" || j.Target.Principal == "" || j.Target.Revision <= 0 || j.Target.Type == "" || j.Target.Action == "" || j.Target.ScanField == "") {
-			return errors.New("missing submission identity, revision or field mapping")
+		if dec.Decode(new(any)) != io.EOF || j.Target.Scan == "" {
+			return errors.New("expected one scan assignment")
 		}
 	}
 	var input io.Reader = os.Stdin
@@ -169,12 +165,71 @@ func run(args []string) error {
 			return err
 		}
 		defer scanner.Close()
+		if args[0] == "serve" {
+			deadline = time.Time{}
+		}
 		if err = scanner.SetDeadline(deadline); err != nil {
 			return err
 		}
 		input = scanner
 	}
-	code, err := device.Scan(bufio.NewReader(input))
+	scanner := bufio.NewReader(input)
+	if args[0] == "pair" || args[0] == "serve" && h.Token == "" {
+		var err error
+		if err = h.validate(); err != nil {
+			return err
+		}
+		if err = os.MkdirAll(dir, 0700); err != nil {
+			return err
+		}
+		if _, err = os.Stat(link); !os.IsNotExist(err) {
+			return errors.New("use a fresh home for each assignment")
+		}
+		fmt.Fprintln(os.Stderr, "scan pairing code")
+		code, err := device.Scan(scanner)
+		if err != nil {
+			return err
+		}
+		body, _ := json.Marshal(map[string]string{"tenant": h.Tenant, "code": code})
+		var answer struct{ Credential string }
+		if err = h.request("/v1/field/claim", body, &answer); err != nil {
+			return err
+		}
+		h.Token = answer.Credential
+		a, err := h.poll()
+		if err != nil {
+			return err
+		}
+		h.Binding = a.Binding
+		f, err := os.CreateTemp(*home, ".link-")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(f.Name())
+		err = json.NewEncoder(f).Encode(h)
+		if err == nil {
+			err = f.Sync()
+		}
+		if closeErr := f.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			return err
+		}
+		if err = os.Link(f.Name(), link); err != nil {
+			return err
+		}
+		fmt.Println("paired", a.Station, a.Source, a.Binding)
+		if args[0] == "pair" {
+			return nil
+		}
+	}
+	if args[0] == "serve" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return h.serve(ctx, dir, d, scanner)
+	}
+	code, err := device.Scan(scanner)
 	if err != nil {
 		return err
 	}
@@ -201,6 +256,10 @@ func run(args []string) error {
 		j.Operation.UntilUS = j.Operation.FromUS + int64(j.DurationMS)*1000
 	}
 	if *observe != "" {
+		h.Token = os.Getenv("MERIDIAN_TOKEN")
+		if h.Token == "" {
+			return errors.New("missing preview token")
+		}
 		if err := h.validate(); err != nil {
 			return err
 		}
@@ -212,11 +271,6 @@ func run(args []string) error {
 	r, err := j.Reader.Capture(j.Operation, j.Binding)
 	if err != nil {
 		return err
-	}
-	if *dir != "" {
-		if err = save(*dir, j.Target, r); err != nil {
-			return err
-		}
 	}
 	if err = json.NewEncoder(os.Stdout).Encode(r); err != nil {
 		return err

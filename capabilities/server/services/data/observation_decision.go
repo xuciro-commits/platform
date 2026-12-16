@@ -185,3 +185,26 @@ func (o Observations) Read(ctx context.Context, q ObservationRead, now time.Time
 	}
 	return result, nil
 }
+
+func (o Observations) Infos(m platform.Member) ([]ObservationInfo, *platform.Error) {
+	if _, refusal := o.host.ObservationMember(m); refusal != nil {
+		return nil, refusal
+	}
+	definitions, err := o.host.ObservationDefinitions(m)
+	if err != nil {
+		return nil, ObservationUnavailable(err)
+	}
+	return ObservationInfos(definitions), nil
+}
+
+func ObservationSchema(ref platform.AssetRef, app func(string) platform.Service, schema func(platform.Service, platform.Action) (platform.SchemaVersion, error)) (platform.SchemaVersion, error) {
+	owner := app(ref.App)
+	if owner == nil {
+		return platform.SchemaVersion{}, fmt.Errorf("observation decision owner is unavailable")
+	}
+	action, exists := owner.Manifest().Actions.Action(ref.Name)
+	if !exists {
+		return platform.SchemaVersion{}, fmt.Errorf("observation decision action is unavailable")
+	}
+	return schema(owner, action)
+}

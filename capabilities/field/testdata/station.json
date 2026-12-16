@@ -12,5 +12,5 @@
     "contract":"measure.mass/1","unit":"g","min":"0","max":"100000","step":"5"
   },
   "reader": {"protocol":"sics","endpoint":"tcp://127.0.0.1:9011","pollMs":50},
-  "target": {"tenant":"blank","principal":"user-1","type":"inventory.dockvisit","revision":4,"action":"weigh","scanField":"pallet","scan":"P-06"}
+  "target": {"tenant":"blank","scan":"P-06"}
 }

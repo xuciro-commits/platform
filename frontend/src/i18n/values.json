@@ -1,4 +1,11 @@
 {
+  "Field devices": "现场设备",
+  "Pair a verified instrument or revoke its access.": "配对已校验的设备，或撤销设备访问权限。",
+  "Instrument assignment": "设备绑定",
+  "Pairing code": "配对码",
+  "Generate pairing code": "生成配对码",
+  "No verified instruments assigned to you.": "尚未分配已校验的设备。",
+  "Scan or enter this code on the device within 3 minutes. It works once.": "请在设备端扫码或输入配对码。3 分钟内有效，仅可使用一次。",
   "Live measurement": "实时测量",
   "Reading changing": "读数变化中",
   "Reading stable": "读数已稳定",

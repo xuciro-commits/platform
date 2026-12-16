@@ -88,6 +88,14 @@ func consoleOf(t *Tenant) runtimeprotocol.IdentitySessions { return t.IdentityOw
 const TenantHeader, chatMaxBytes = "Platform-Tenant", 1 << 20
 
 func (h *Host) member(r *http.Request) (platform.Member, *Tenant, bool) {
+	if r.URL.Path == "/v1/field/channel" {
+		t := h.tenantByID(r.Header.Get(TenantHeader))
+		if t == nil {
+			return platform.Member{}, nil, false
+		}
+		m, ok := controlowner.FieldMember(consoleOf(t), t.ID, bearer(r), h.Now())
+		return m, t, ok
+	}
 	if tok, ok := strings.CutPrefix(strings.TrimSpace(r.Header.Get("Authorization")), "Bearer "); ok && strings.HasPrefix(tok, "dmcp_") {
 		wantTenant := strings.TrimSpace(r.Header.Get(TenantHeader))
 		for _, t := range h.currentTenants() {

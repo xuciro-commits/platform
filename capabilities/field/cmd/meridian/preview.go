@@ -47,7 +47,7 @@ func (p *preview) publish(h Host, name string, b field.Binding) error {
 			Decision  json.RawMessage
 		}
 	}
-	if err := h.request("/v1/observations", nil, "", &list); err != nil {
+	if err := h.request("/v1/observations", nil, &list); err != nil {
 		return err
 	}
 	allowed := false
@@ -75,7 +75,7 @@ func (p *preview) publish(h Host, name string, b field.Binding) error {
 			return err
 		}
 		var answer struct{ Accepted int }
-		if err = h.request(path, body, "", &answer); err != nil {
+		if err = h.request(path, body, &answer); err != nil {
 			return err
 		}
 		if answer.Accepted != 1 {

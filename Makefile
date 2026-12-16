@@ -220,7 +220,7 @@ field-gate:
 	  out=$$(mktemp -d); \
 	  trap 'rm -rf -- "$$out"' EXIT; \
 	  (cd capabilities/server && $(GO) build -o "$$out/pkg" ./cmd/pkg); \
-	  for name in uom item-master gl-contract stock-contract inventory; do \
+	  for name in uom item-master gl-contract stock-contract field-contract field inventory; do \
 	    "$$out/pkg" build -o "$$out/$$name.json" "$(FIELD_SOURCE)/$$name"; \
 	  done; \
 	  FIELD_PACKAGES="$$out" $(MAKE) --no-print-directory trunk SPEC=stage15-field-gate

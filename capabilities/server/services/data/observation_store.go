@@ -39,7 +39,8 @@ type ObservationSampleInput struct {
 }
 
 type ObservationIngestRequest struct {
-	Samples []ObservationSampleInput `json:"samples"`
+	fieldDisplay bool                     // Set only after resolving the paired instrument and its source.
+	Samples      []ObservationSampleInput `json:"samples"`
 }
 
 type ObservationIngestAnswer struct {
@@ -497,7 +498,7 @@ type ObservationIngestPlan struct {
 	Owner      *Owner
 }
 
-func (o Observations) PrepareIngest(m platform.Member, ref platform.AssetRef, at time.Time) (ObservationIngestPlan, *platform.Error) {
+func (o Observations) PrepareIngest(m platform.Member, ref platform.AssetRef, req ObservationIngestRequest, at time.Time) (ObservationIngestPlan, *platform.Error) {
 	var plan ObservationIngestPlan
 	m, refusal := o.host.ObservationMember(m)
 	if refusal != nil {
@@ -506,7 +507,12 @@ func (o Observations) PrepareIngest(m platform.Member, ref platform.AssetRef, at
 	if ref.Kind != platform.AssetObservation || ref.Check() != nil {
 		return plan, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Choose a declared observation source")
 	}
-	if refusal := o.host.AuthorizeObservation(m, App, ref.Name+".ingest", "action", []string{Builder, Integrator}, at); refusal != nil {
+	if req.fieldDisplay {
+		_, refusal = o.host.AuthorizeRead(m, App, platform.AuthzRequest{Principal: m.ID, Tenant: m.Tenant, Kind: "action", Type: "field.measurement", Action: "field.measurement.capture"}, at)
+	} else {
+		refusal = o.host.AuthorizeObservation(m, App, ref.Name+".ingest", "action", []string{Builder, Integrator}, at)
+	}
+	if refusal != nil {
 		return plan, refusal
 	}
 	definitions, err := o.host.ObservationDefinitions(m)
@@ -520,6 +526,12 @@ func (o Observations) PrepareIngest(m platform.Member, ref platform.AssetRef, at
 			}
 			plan.Info = ObservationInfo{Ref: ref, Version: definition.Version, Definition: *definition.Observation}
 			break
+		}
+	}
+	if req.fieldDisplay {
+		d := plan.Info.Definition
+		if d.Scheduled || d.Decision != nil || d.Unit != "g" || d.Object.Name != "field.station" || d.SubjectBinding == nil || d.SubjectBinding.Object.Name != "field.binding" {
+			return plan, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED}
 		}
 	}
 	if plan.Info.Version == "" {
