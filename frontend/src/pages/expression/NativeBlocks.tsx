@@ -1,32 +1,34 @@
 import { Grid } from "@astryxdesign/core/Grid";
-import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { VStack } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
 import { ToggleButton } from "@astryxdesign/core/ToggleButton";
-import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
+import { borderVars, colorVars, fontWeightVars } from "@astryxdesign/core/theme/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useMemo } from "react";
+import { dateText, t, useFormatConfig } from "../../i18n";
 import { BoardView, InteractiveCard } from "../BoardView";
 import { dotOf } from "../ListDetail";
 import { boardCard } from "../listModel";
 import type { Dot } from "../Transitions";
-import { dateText, t, useFormatConfig } from "../../i18n";
 import { plain } from "../values";
 import { buckets, type BlockProps, type Field, type Row } from "./data";
-import { paint } from "./Facets";
 import { selected } from "./focus";
 import { useWindowed } from "./Pager";
 
 const styles = stylex.create({
   day: {
-    borderInlineStartWidth: 2, borderInlineStartStyle: "solid",
-    borderInlineStartColor: colorVars["--color-border-emphasized"], minWidth: 0,
+    borderInlineStartWidth: borderVars["--border-width"],
+    borderInlineStartStyle: "solid",
+    borderInlineStartColor: colorVars["--color-border"],
+    minWidth: 0,
   },
+  laneHeader: { fontWeight: fontWeightVars["--font-weight-medium"] },
 });
 
 function cardProjector({ projection, described, operable }: BlockProps, fields: Field[]) {
   const display = described.entity.display;
-  const details = fields.flatMap(f => projection.columns.find(c => c.key === f.name && c.key !== display) ?? []);
-  const metadata = [...details.filter(c => c.kind === "member"), ...projection.columns.filter(c => c.key === "changed")];
+  const details = fields.flatMap((f) => projection.columns.find((c) => c.key === f.name && c.key !== display) ?? []);
+  const metadata = [...details.filter((c) => c.kind === "member"), ...projection.columns.filter((c) => c.key === "changed")];
   return (row: Row, column: string) => {
     const id = String(row.id);
     const cells = projection.cells.get(id)!;
@@ -41,11 +43,13 @@ function Entry({ surface, row, fields }: { surface: BlockProps; row: Row; fields
 }
 
 export function Cards(props: BlockProps) {
-  const { visible, pager } = useWindowed(props.rows, 9, t("Records"), JSON.stringify(props.filters));
+  const { visible, pager } = useWindowed(props.rows, 12, t("Records"), JSON.stringify(props.filters));
   return (
     <VStack gap={2}>
       <Grid columns={{ minWidth: 232, max: 3 }} gap={2}>
-        {visible.map(row => <Entry key={String(row.id)} surface={props} row={row} fields={props.fields} />)}
+        {visible.map((row) => (
+          <Entry key={String(row.id)} surface={props} row={row} fields={props.fields} />
+        ))}
       </Grid>
       {pager}
     </VStack>
@@ -55,33 +59,54 @@ export function Cards(props: BlockProps) {
 export function FlowBoard(props: BlockProps) {
   const [field, ...details] = props.fields;
   const baseline = buckets({ ...props, rows: props.universe }, field);
-  const colors = new Map(baseline.map((group, i) => [group.key, paint(props, group, i)]));
   const shown = new Set(props.rows);
   const groups = props.rows === props.universe || (!props.projection.compact && baseline.length <= 4) ? baseline : buckets(props, field);
-  const rank = props.described.lifecycle?.field === field.name
-    ? props.described.lifecycle.states.map(s => JSON.stringify(s.name))
-    : field.choices?.map(c => JSON.stringify(c)) ?? props.options[field.name]?.map(option => JSON.stringify(option.value));
+  const rank =
+    props.described.lifecycle?.field === field.name
+      ? props.described.lifecycle.states.map((s) => JSON.stringify(s.name))
+      : field.choices?.map((c) => JSON.stringify(c)) ?? props.options[field.name]?.map((option) => JSON.stringify(option.value));
   if (rank?.length) {
     const order = new Map(rank.map((key, index) => [key, index]));
     groups.sort((a, b) => (order.get(a.key) ?? rank.length) - (order.get(b.key) ?? rank.length) || a.label.localeCompare(b.label));
   }
   const { visible, pager } = useWindowed(groups, 8, t("Groups"), JSON.stringify(props.filters));
   const { projection } = props;
-  const columns = visible.map(group => {
+  const columns = visible.map((group) => {
     const { key, label, rows } = group;
-    const enabled = rows.some(row => shown.has(row));
+    const enabled = rows.some((row) => shown.has(row));
+    const active = selected(props.filters, [group]);
     return {
-      key, label, signal: enabled ? colors.get(key) : undefined, dot: projection.cells.get(String(rows[0].id))?.[dotOf(field.name)] as Dot | undefined,
-      control: <ToggleButton size="sm" label={t(field.title) + " · " + label} isPressed={selected(props.filters, [group])}
-        isDisabled={!enabled} onPressedChange={() => props.drill([group])}>{label}</ToggleButton>,
+      key,
+      label,
+      dot: projection.cells.get(String(rows[0].id))?.[dotOf(field.name)] as Dot | undefined,
+      control: (
+        <ToggleButton
+          size="sm"
+          label={t(field.title) + " · " + label}
+          isPressed={active}
+          isDisabled={!enabled}
+          xstyle={!active ? styles.laneHeader : undefined}
+          onPressedChange={() => props.drill([group])}
+        >
+          {label}
+        </ToggleButton>
+      ),
     };
   });
   const card = cardProjector(props, details);
-  const cards = visible.flatMap(group => group.rows.filter(row => shown.has(row)).map(row => card(row, group.key)));
-  const total = details.some(f => f.name === projection.total?.key && f.type === "money") ? projection.total?.label : undefined;
+  const cards = visible.flatMap((group) => group.rows.filter((row) => shown.has(row)).map((row) => card(row, group.key)));
+  const total = details.some((f) => f.name === projection.total?.key && f.type === "money") ? projection.total?.label : undefined;
   return (
     <VStack gap={2}>
-      <BoardView solo={props.solo} columns={columns} cards={cards} total={total} partial={projection.partial} onSelect={props.onSelect} selectedId={props.activeId} />
+      <BoardView
+        solo={props.solo}
+        columns={columns}
+        cards={cards}
+        total={total}
+        partial={projection.partial}
+        onSelect={props.onSelect}
+        selectedId={props.activeId}
+      />
       {pager}
     </VStack>
   );
@@ -111,16 +136,18 @@ export function Agenda(props: BlockProps) {
     return [...groups].sort(([a], [b]) => (a || "\uffff").localeCompare(b || "\uffff")).flatMap(([key, rows]) => {
       const label = key ? dateText(new Date(key + "T12:00:00"), { weekday: "short", month: "short", day: "numeric", year: "numeric" }) : t("Not set");
       if (key && field.type === "datetime") rows.sort((a, b) => Date.parse(String(plain(a[field.name]))) - Date.parse(String(plain(b[field.name]))));
-      return rows.map(row => ({ key, row, date: label, count: rows.length }));
+      return rows.map((row) => ({ key, row, date: label, count: rows.length }));
     });
   }, [field, props.rows, locale, zone]);
-  const { visible, pager } = useWindowed(days, 9, t("Records"), JSON.stringify(props.filters));
+  const { visible, pager } = useWindowed(days, 12, t("Records"), JSON.stringify(props.filters));
   return (
     <VStack gap={2}>
       {visible.map((item, i) => (
         <VStack gap={1} key={String(item.row.id)} paddingInlineStart={3} xstyle={styles.day}>
           {visible[i - 1]?.key !== item.key && (
-            <Text type="supporting" color="secondary" weight="semibold">{item.date} · {item.count}</Text>
+            <Text type="supporting" color="secondary" weight="medium">
+              {item.date} · {item.count}
+            </Text>
           )}
           <Entry surface={props} row={item.row} fields={details} />
         </VStack>

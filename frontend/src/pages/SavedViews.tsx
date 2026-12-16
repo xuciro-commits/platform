@@ -70,7 +70,7 @@ export function useSavedViews({ entity, view, fallback, columnCount, filterLabel
   const activeOverride = prefOverride && (pref?.revision ?? 0) <= prefOverride.baseRevision ? prefOverride : null;
   const isPinned = (viewId: string) => activeOverride?.view === viewId ? activeOverride.pinned : Boolean(pref?.pinned?.includes(viewId));
   const isPreferred = (viewId: string) => activeOverride?.view === viewId ? activeOverride.preferred : pref?.default === viewId;
-  const visible = views.status === "ready" ? views.data.filter((candidate) => candidate.entity === entity && !candidate.id.startsWith("smart:")) : [];
+  const visible = views.status === "ready" ? views.data.filter((candidate) => candidate.entity === entity && !candidate.archived && (!candidate.id.startsWith("smart:") || candidate.owner === principal)) : [];
   const ordered = [...visible].sort((left, right) => Number(isPinned(right.id)) - Number(isPinned(left.id)));
   const current = ordered.find((candidate) => candidate.id === selected);
   const owned = current?.owner === principal;
@@ -179,7 +179,7 @@ export function useSavedViews({ entity, view, fallback, columnCount, filterLabel
         <Text type="body">{t(state.density === "compact" ? "Compact" : state.density === "spacious" ? "Spacious" : "Balanced")}</Text>
       </MetadataListItem>
       <MetadataListItem label={t("Layout")}>
-        <Text type="body">{t(state.layout === "board" ? "Board" : "Table")}</Text>
+        <Text type="body">{t(state.layout === "smart" ? "Smart" : state.layout === "board" ? "Board" : "Table")}</Text>
       </MetadataListItem>
     </MetadataList>
   );

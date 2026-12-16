@@ -45,7 +45,7 @@ function explanation(kind: Kind) {
   switch (kind) {
     case "bars": return t("See the size of each category.");
     case "coverage": return t("Check how often a field has a value.");
-    case "matrix": return t("Compare counts across two fields.");
+    case "matrix": return t("Compare totals and counts across two fields.");
     case "groups": return t("Read records together by category.");
     case "records": return t("Read individual values in a dense table.");
     case "timeline": return t("Read dated records in chronological order.");

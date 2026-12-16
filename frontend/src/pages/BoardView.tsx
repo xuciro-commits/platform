@@ -32,7 +32,7 @@ export type BoardCard = {
 
 type MoveResult = Promise<unknown> | void;
 type BoardProps = {
-  columns: { key: string; label: string; dot?: Dot; control?: ReactNode; signal?: string }[];
+  columns: { key: string; label: string; dot?: Dot; control?: ReactNode }[];
   cards: BoardCard[];
   total?: string;
   partial?: boolean;
@@ -53,10 +53,6 @@ const styles = stylex.create({
   fluidColumn: { flexGrow: 1, flexBasis: 266 },
   column: { flexShrink: 0, flexBasis: columnWidth, height: "100%" },
   cardBody: { minWidth: 0 },
-  lane: (color: string) => ({
-    backgroundColor: "color-mix(in srgb, " + color + " 7%, var(--color-background-surface))",
-    borderTopStyle: "solid", borderTopWidth: 3, borderTopColor: color,
-  }),
 });
 
 export function CardBody({ card, onSelect }: { card: BoardCard; onSelect?: (id: string) => void }) {
@@ -194,7 +190,7 @@ export function BoardView({ columns, cards, onMove, accepts, onCreate, onSelect,
   const peekHeight = (total ? 96 : 60) + Math.max(144, ...heights.values());
   const missing = shownCards.filter((card) => !known.has(card.column));
 
-  const column = ({ key, label, dot, control, signal }: BoardProps["columns"][number]): ReactNode => {
+  const column = ({ key, label, dot, control }: BoardProps["columns"][number]): ReactNode => {
     const raw = key ? shownCards.filter((card) => card.column === key) : missing;
     const own = sortColumn(raw, order[key]);
     const resting = drag ? own.filter((card) => card.id !== drag.id) : own;
@@ -210,7 +206,7 @@ export function BoardView({ columns, cards, onMove, accepts, onCreate, onSelect,
     const subtotalEntries: [string, string | number][] = [...amounts].map(([currency, amount]) => [currency, String(amount)]);
     if (numeric !== undefined) subtotalEntries.push(["", numeric]);
     return (
-      <Card key={key} variant="muted" padding={0} xstyle={[styles.column, Boolean(onSelect) && styles.fluidColumn, signal ? styles.lane(signal) : false]}>
+      <Card key={key} variant="muted" padding={0} xstyle={[styles.column, Boolean(onSelect) && styles.fluidColumn]}>
         <Layout
           height="fill"
           header={

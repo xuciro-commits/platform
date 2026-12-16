@@ -14,6 +14,7 @@ import { pageSize, useRecordPages } from "./recordPages";
 import { useRecordListActions } from "./recordListActions";
 import { ActionDialog } from "./ActionDialog";
 import { type Intent, stepIntent, useAct } from "./act";
+import { hasSmartSemantics } from "./expression/data";
 import { type ListShape, ListView, type Move } from "./ListPage";
 import { dependentReferences, enterable } from "./fieldRules";
 
@@ -500,11 +501,7 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
       observations: entityObservations,
       actions: actions.data,
     } : undefined;
-    const smart: RecordShape["smart"] = described.table.length > 0 ? {
-      described,
-      options,
-      refs: records.answer.refs,
-    } : undefined;
+    const smart: RecordShape["smart"] = hasSmartSemantics(described) || view.layout === "smart" ? { described, options, refs: records.answer.refs } : undefined;
     const baseShape = shape(effective, declared, listPath, { board, calendar, gantt, bulk, detail, summary, plan, custom, smart }, options, balanceDrill);
     const extColumns = extensions.length > 0
       ? extensionListColumns(extensions, extPages, new Set(baseShape.columns.map((column) => column.header)))

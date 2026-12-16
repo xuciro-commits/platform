@@ -126,8 +126,8 @@ test("built-in smart lenses stay stable; opt-in generation saves independently n
   const smartRow = body.getByRole("row").filter({ hasText: account });
   await expect(smartRow.getByRole("link", territory)).toHaveAttribute("href", href);
   await expect(smartRow.getByText(money, { exact: true })).toBeVisible();
-  await tab("Count matrix").click();
-  const intersection = body.getByRole("table", { name: "Count matrix" }).getByRole("button").first();
+  await tab("Pivot matrix").click();
+  const intersection = body.getByRole("table", { name: "Pivot matrix" }).getByRole("button").first();
   await intersection.click();
   await expect(intersection).toHaveAttribute("aria-pressed", "true");
   await expect(body.getByRole("table", { name: "Records", exact: true })).toHaveCount(1);
@@ -171,8 +171,8 @@ test("built-in smart lenses stay stable; opt-in generation saves independently n
   expect(context.entity).toBe("crm.account");
   expect(context.fields.length).toBeLessThanOrEqual(36);
   expect(request.messages.map(m => m.content).join("")).not.toMatch(/C-1001|Northwind|245000|demo-account/i);
-  await expect(body.getByText("Field coverage", { exact: true })).toBeVisible();
-  await expect(body.getByText("Flow board", { exact: true })).toBeVisible();
+  await expect(body.getByText("Completeness", { exact: true })).toBeVisible();
+  await expect(body.getByRole("button", { name: "Relationship · Customer", exact: true })).toBeVisible();
   await expect(smartRow.getByRole("link", territory)).toHaveAttribute("href", href);
   await expect(smartRow.getByText(money, { exact: true })).toBeVisible();
   await expect(lane.getByRole("heading", { name: account })).toBeVisible();
@@ -193,7 +193,7 @@ test("built-in smart lenses stay stable; opt-in generation saves independently n
   await body.getByRole("button", { name: "Edit layout" }).click();
   await expect(body.getByText("Layout order", { exact: true }).filter({ visible: true })).toBeVisible();
   await body.getByRole("button", { name: "Add block", exact: true }).click();
-  await expect(body.getByText("Compare counts across two fields.", { exact: true })).toBeVisible();
+  await expect(body.getByText("Compare totals and counts across two fields.", { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("editor.png") });
   await body.getByRole("button", { name: "Preview full view", exact: true }).click();
   await body.getByRole("textbox", { name: "Describe the view" }).fill("Show more detail");
@@ -207,7 +207,7 @@ test("built-in smart lenses stay stable; opt-in generation saves independently n
   await body.getByRole("button", { name: "Save as new tab" }).click();
   await expect(tab("Customers by relationship")).toHaveAttribute("aria-selected", "true");
   await expect(body.getByText("Saved for me")).toBeVisible();
-  await tab("Count matrix").click();
+  await tab("Pivot matrix").click();
   await panel.getByRole("button", { name: "New smart view" }).click();
   await body.getByRole("textbox", { name: "View name" }).fill("Territory review");
   await body.getByRole("button", { name: "Save as new tab" }).click();
@@ -231,7 +231,7 @@ test("built-in smart lenses stay stable; opt-in generation saves independently n
   expect(requests).toHaveLength(2);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(nodes.first()).toBeHidden();
-  await expect(body.getByText("Relationship map", { exact: true })).toBeVisible();
+  await expect(body.getByText("Relationship", { exact: true }).first()).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("personal-mobile.png") });
 });
 test("Helpdesk: the package's inbox opens a usable workbench and saves a personal copy without a model", async ({ page, browser }, testInfo) => {
@@ -265,10 +265,7 @@ test("Helpdesk: the package's inbox opens a usable workbench and saves a persona
   const queue = filter("Technical support");
   const records = body.getByRole("table", { name: "Records", exact: true });
   const top = await queue.evaluate(el => el.getBoundingClientRect().top);
-  const audio = filter("Sound effects");
-  await expect(audio).toHaveAttribute("aria-pressed", "false");
-  await audio.click();
-  await expect(audio).toHaveAttribute("aria-pressed", "true");
+  await expect(body.getByRole("button", { name: "Sound effects" })).toHaveCount(0);
   await queue.click();
   await expect(queue).toHaveAttribute("aria-pressed", "true");
   expect(await queue.evaluate(el => el.getBoundingClientRect().top)).toBeCloseTo(top, 0);
@@ -303,8 +300,6 @@ test("Helpdesk: the package's inbox opens a usable workbench and saves a persona
   await body.getByRole("textbox", { name: "View name" }).fill("My service desk");
   await body.getByRole("button", { name: "Save as new tab" }).click();
   await expect(personal).toHaveAttribute("aria-selected", "true");
-  await audio.click();
-  await expect(audio).toHaveAttribute("aria-pressed", "false");
   await page.reload();
   await expect(builtin).toBeVisible();
   await personal.click();
