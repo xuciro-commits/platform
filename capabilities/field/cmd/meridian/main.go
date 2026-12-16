@@ -34,9 +34,31 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("expected capture, sync, scan, label or status")
+		return errors.New("expected capture, simulate, sync, scan, label or status")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	if args[0] == "simulate" {
+		scenario := flags.String("scenario", "normal", "normal, gap, clock, changed, drift")
+		value := flags.Int64("grams", 50000, "virtual reading in grams")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		if flags.NArg() != 0 {
+			return errors.New("unexpected simulation arguments")
+		}
+		slot := field.Slot{Station: "demo", Purpose: "net"}
+		need := field.Requirement{Contract: "measure.mass/1", Unit: "g", Max: 100000, MaxStep: 1, HoldUS: 300000, MaxGapUS: 100000}
+		op := field.Operation{ID: "simulation", Slot: slot, FromUS: 1, UntilUS: 30000001, Need: need}
+		b := field.Binding{ID: 1, Slot: slot, Source: "virtual", Generation: "simulation", FromUS: 1, Contract: need.Contract, Unit: need.Unit, Max: need.Max, Step: 1}
+		result, err := device.Simulate(op, b, *value, *scenario)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(struct {
+			Simulation bool         `json:"simulation"`
+			Result     field.Result `json:"result"`
+		}{true, result})
+	}
 	jobFile := flags.String("job", "", "path to the assigned operation")
 	dir := flags.String("pending", "", "dedicated local evidence directory (omit for observation only)")
 	host := flags.String("host", "", "Xirang HTTPS origin")

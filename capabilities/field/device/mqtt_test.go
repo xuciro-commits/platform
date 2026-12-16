@@ -44,7 +44,11 @@ func TestMQTT(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seq, at, v, err := m.Next("g")
+	data, err := m.publish()
+	if err != nil {
+		t.Fatal(err)
+	}
+	seq, at, v, err := parseSample(data, "g")
 	if err != nil || seq != 3 || at != 1800000000000000 || v != 50000 {
 		t.Fatal(seq, at, v, err)
 	}

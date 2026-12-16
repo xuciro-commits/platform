@@ -70,7 +70,7 @@ go test -run '^$' -bench BenchmarkFieldMoving -benchmem -count=3
 [样例](testdata/dock.jsonl) 是隔离的离线输入。第一行给出已经选定的作业和一份绑定快照，其余各行是适配器输出的有序样本。JSON 只供演练，不定义宿主传输格式。生产来源不能自行指定租户、作业和绑定。
 
 - 激活前核对工位、用途、契约、单位、量程、分辨率和有效期。数值以同一单位的整数倍表示，步长以零为基准。样例以克计，值、量程和步长用十进制整数字符串。不同单位未归一化时拒绝匹配。
-- 时间为 Unix 微秒。标识和来源代次在打开时固定，短绑定号关联这一次映射。序号自任意正数起连续递增，质量 1 为可信、2 为时钟不可信，其余按不可用处理。
+- 时间为 Unix 微秒。标识和来源代次在打开时固定，短绑定号关联这一次映射。序号自任意正数起连续递增，质量 1 为可信、2 为时钟不可信、3 为动态读数（重新计稳定时长），其余按不可用处理。
 - 第一份样本距开始、相邻样本间隔均不得超过 `maxGapUs`。同值连续覆盖 `holdUs` 后形成一次测量。只忽略最后一帧的原样重传。不同序同时间、倒序、跳号、越界或失信都转核验。
 - 无新点时调用方按来源时间推进 `Advance`，超过允许间隔或到达截止时结束。重演不读取机器当前时间。输入结束尚无结论时返回 `collecting`，不能当成完成。
 - `captured` 只证明采集段稳定，空秤也可能稳定。上货识别、皮重、容差与业务唯一性归作业发起方和业务包。一次采集终结后不自动重启。
@@ -104,6 +104,12 @@ go test -run '^$' -bench BenchmarkFieldMoving -benchmem -count=3
 {"protocol":"mqtt","endpoint":"tls://broker.example:8883","topic":"dock/2/net"}
 {"protocol":"opcua-json","endpoint":"tls://broker.example:8883","topic":"dock/2/data","dataset":{"publisher":"A","writer":1,"field":"net_g"}}
 ```
+
+### 独立驱动与免设备演练
+
+`meridian simulate -grams 50000` 在虚拟时钟上运行真实稳定段判断。可选 `-scenario normal|gap|clock|changed|drift`，分别演练稳定、缺号、时钟不可信、换绑和持续不稳定。结果标注 `simulation: true`，独立命令不加载工位、网络、待交目录或生产令牌。
+
+伙伴可独立运行只读适配器，在现场端指定 `{"protocol":"driver/1","endpoint":"tcp://127.0.0.1:9012"}`。外部连接按部署选择 TLS。工位在建立连接后发一行 `meridian/1 measure.mass/1 g A one`，依次指定接口、契约、单位、来源和代次，参数不含空白或逗号，行尾 LF。适配器只在匹配时输出连续的 `正序号,Unix微秒,整数值,单位`，每行一帧。精度不足、来源不符或状态未知应中断本次测量，不得缓存旧读数充当新帧。适配器不接收业务对象、授权令牌或执行命令。参照 [TCP 驱动验收](device/driver_test.go)。
 
 ### 本地执行与恢复
 

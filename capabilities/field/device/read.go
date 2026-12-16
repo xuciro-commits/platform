@@ -1,7 +1,6 @@
 package device
 
 import (
-	"bufio"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -57,15 +56,12 @@ func (d Reader) Capture(op field.Operation, b field.Binding) (field.Result, erro
 	if err != nil {
 		return field.Result{}, err
 	}
-	switch d.Protocol {
-	case "sics", "modbus-tcp", "modbus-rtu":
-		if d.PollMS <= 0 || d.PollMS > 3600000 || int64(d.PollMS) >= op.Need.MaxGapUS/1000 {
-			return field.Result{}, errors.New("poll interval outside sampling policy")
-		}
-		d.Register.RTU = d.Protocol == "modbus-rtu"
-	case "mqtt", "opcua-json":
-	default:
+	driver, ok := drivers[d.Protocol]
+	if !ok {
 		return field.Result{}, errors.New("unknown measurement protocol")
+	}
+	if driver.poll && (d.PollMS <= 0 || d.PollMS > 3600000 || int64(d.PollMS)*1000 >= op.Need.MaxGapUS) {
+		return field.Result{}, errors.New("poll interval outside sampling policy")
 	}
 	end := op.UntilUS
 	if b.UntilUS != 0 {
@@ -87,48 +83,24 @@ func (d Reader) Capture(op field.Operation, b field.Binding) (field.Result, erro
 	if err = conn.SetDeadline(deadline); err != nil {
 		return field.Result{}, err
 	}
-	var mqtt *Subscription
-	if d.Protocol == "mqtt" || d.Protocol == "opcua-json" {
-		mqtt, err = Subscribe(conn, d.Topic)
-		if err != nil {
-			return field.Result{}, err
-		}
+	read, err := driver.open(d, conn, b)
+	if err != nil {
+		return field.Result{}, err
 	}
-	r := bufio.NewReader(conn)
 	for i := uint64(1); ; i++ {
 		s := field.Sample{Binding: b.ID, Sequence: i, Quality: field.Good}
-		switch d.Protocol {
-		case "mqtt", "opcua-json":
-			if d.Protocol == "mqtt" {
-				s.Sequence, s.AtUS, s.Value, err = mqtt.Next(b.Unit)
-			} else {
-				var payload []byte
-				payload, err = mqtt.publish()
-				if err == nil {
-					s.Sequence, s.AtUS, s.Value, err = d.DataSet.Decode(payload)
-				}
-			}
-			now = time.Now().UnixMicro()
-			if s.AtUS > now || s.AtUS < now-op.Need.MaxGapUS {
-				s.Quality = field.UnknownClock
-			}
-		case "sics":
-			var stable bool
-			s.Value, stable, err = ReadSICS(conn, r, b.Unit)
-			if !stable {
-				s.Quality = field.Dynamic
-			}
-		default:
-			s.Value, err = d.Register.Read(conn, uint16(i))
-		}
+		err = read(&s)
 		if err != nil {
 			if c.Advance(time.Now().UnixMicro()) {
 				return c.Result(), nil
 			}
 			return field.Result{}, fmt.Errorf("%s read: %w", d.Protocol, err)
 		}
-		if mqtt == nil {
-			s.AtUS = time.Now().UnixMicro()
+		now = time.Now().UnixMicro()
+		if driver.poll {
+			s.AtUS = now
+		} else if s.AtUS > now || s.AtUS < now-op.Need.MaxGapUS {
+			s.Quality = field.UnknownClock
 		}
 		if c.Observe(s) {
 			return c.Result(), nil
@@ -137,7 +109,7 @@ func (d Reader) Capture(op field.Operation, b field.Binding) (field.Result, erro
 		if err = conn.SetDeadline(deadline); err != nil {
 			return field.Result{}, err
 		}
-		if mqtt == nil {
+		if driver.poll {
 			time.Sleep(min(time.Duration(d.PollMS)*time.Millisecond, time.Until(deadline)))
 			if c.Advance(time.Now().UnixMicro()) {
 				return c.Result(), nil

@@ -84,17 +84,12 @@ func (m *Subscription) publish() ([]byte, error) {
 	}
 }
 
-// Next reads sequence,UnixMicro,value,unit. Retained snapshots are never events.
-func (m *Subscription) Next(unit string) (uint64, int64, int64, error) {
-	data, err := m.publish()
-	if err != nil {
-		return 0, 0, 0, err
-	}
+func parseSample(data []byte, unit string) (uint64, int64, int64, error) {
 	seqText, data, _ := bytes.Cut(data, []byte(","))
 	atText, data, _ := bytes.Cut(data, []byte(","))
 	valueText, u, ok := bytes.Cut(data, []byte(","))
 	if !ok || string(u) != unit {
-		return 0, 0, 0, errors.New("MQTT sample needs sequence,time,value,unit")
+		return 0, 0, 0, errors.New("sample needs sequence,time,value,unit")
 	}
 	seq, err := strconv.ParseUint(string(seqText), 10, 64)
 	if err != nil {
