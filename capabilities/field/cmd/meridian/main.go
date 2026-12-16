@@ -4,12 +4,14 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
 	"time"
 
@@ -34,7 +36,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("expected capture, simulate, sync, scan, label or status")
+		return errors.New("expected prepare, capture, simulate, sync, scan, label or status")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	if args[0] == "simulate" {
@@ -59,6 +61,8 @@ func run(args []string) error {
 			Result     field.Result `json:"result"`
 		}{true, result})
 	}
+	watch := flags.Bool("watch", false, "keep checking the evidence directory after sync")
+	stationFile := flags.String("station", "", "local station profile to resolve from the host")
 	jobFile := flags.String("job", "", "path to the assigned operation")
 	dir := flags.String("pending", "", "dedicated local evidence directory (omit for observation only)")
 	host := flags.String("host", "", "Xirang HTTPS origin")
@@ -71,12 +75,25 @@ func run(args []string) error {
 	if flags.NArg() != 0 {
 		return errors.New("unexpected positional arguments")
 	}
+	h := Host{URL: strings.TrimSuffix(*host, "/"), Tenant: *tenant, Token: os.Getenv("MERIDIAN_TOKEN")}
+	if *stationFile != "" && *jobFile != "" {
+		return errors.New("choose station or job, not both")
+	}
+	if *watch && args[0] != "sync" {
+		return errors.New("watch requires sync")
+	}
 	switch args[0] {
 	case "sync":
 		if *dir == "" {
 			return errors.New("sync requires -pending")
 		}
-		return (Host{URL: strings.TrimSuffix(*host, "/"), Tenant: *tenant, Token: os.Getenv("MERIDIAN_TOKEN")}).sync(*dir)
+
+		if *watch {
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+			defer stop()
+			return h.watch(ctx, *dir, 2*time.Second)
+		}
+		return h.sync(*dir)
 	case "status":
 		if *dir == "" {
 			return errors.New("status requires -pending")
@@ -99,24 +116,42 @@ func run(args []string) error {
 		}
 		fmt.Printf("pending=%d review=%d partial=%d entries=%d limit=%d\n", pending, review, partial, len(files), maxEntries)
 		return nil
-	case "capture", "scan", "label":
+	case "prepare", "capture", "scan", "label":
 	default:
 		return errors.New("unknown command")
 	}
 	var j Job
-	if args[0] == "capture" {
-		f, err := os.Open(*jobFile)
+	if args[0] == "capture" || args[0] == "prepare" {
+		var station Station
+		var into any = &j
+		path := *jobFile
+		if *stationFile != "" {
+			path, into = *stationFile, &station
+		}
+		if args[0] == "prepare" && *stationFile == "" {
+			return errors.New("prepare requires -station")
+		}
+		f, err := os.Open(path)
 		if err != nil {
 			return err
 		}
 		defer f.Close()
 		dec := json.NewDecoder(f)
 		dec.DisallowUnknownFields()
-		if err = dec.Decode(&j); err != nil {
+		if err = dec.Decode(into); err != nil {
 			return err
 		}
 		if dec.Decode(new(any)) != io.EOF {
 			return errors.New("expected exactly one job")
+		}
+		if *stationFile != "" {
+			j, err = h.prepare(station)
+			if err != nil {
+				return err
+			}
+			if args[0] == "prepare" {
+				return json.NewEncoder(os.Stdout).Encode(j)
+			}
 		}
 		if j.Target.Scan == "" {
 			return errors.New("expected an assigned scan")

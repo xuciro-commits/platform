@@ -41,13 +41,31 @@ async function capture(page: Page, type: string, action: string, principal: stri
     const fromUs = Date.now() * 1000;
     const slot = { station, purpose: "net" };
     const measurement = { contract: "measure.mass/1", unit: "g", min: "0", max: "100000" };
-    writeFileSync(job, JSON.stringify({
-      durationMs: 30_000,
-      operation: { id, slot, need: { ...measurement, maxStep: "10", holdUs: 100_000, maxGapUs: 2_000_000 } },
-      binding: { ...measurement, id: 7, slot, source: "A/out", generation: "boot-4", fromUs, step: "5" },
-      target: { tenant: "blank", principal, type, action, revision, scan: pallet, scanField: "pallet" },
-      reader: { protocol: "sics", endpoint: "tcp://127.0.0.1:" + addr.port, pollMs: 10 },
-    }));
+    const env = { ...process.env, MERIDIAN_TOKEN: (await sessionHeaders(page)).Authorization.slice(7) };
+    const host = "http://127.0.0.1:" + process.env.PLATFORM_TRUNK_HOST_PORT;
+    const need = { ...measurement, maxStep: "10", holdUs: 100_000, maxGapUs: 2_000_000 };
+    const binding = { ...measurement, slot, source: "A/out", step: "5" };
+    const reader = { protocol: "sics", endpoint: "tcp://127.0.0.1:" + addr.port, pollMs: 10 };
+    const profile = join(work, "station.json");
+    const prepare = () => run(bin, ["prepare", "-station", profile, "-host", host, "-tenant", "blank"], { env });
+    if (type === "inventory.dockvisit") {
+      writeFileSync(profile, JSON.stringify({
+        durationMs: 30_000, binding, need, reader, type, action,
+        state: "weighing", scanField: "pallet", stationField: "activezone", bindingType: "inventory.weighpoint",
+      }));
+      const prepared = (await prepare()).stdout;
+      expect(JSON.parse(prepared)).toMatchObject({
+        operation: { id }, binding: { id: 7, generation: "boot-4" }, target: { principal, revision, scan: pallet },
+      });
+      expect(prepared).not.toContain(env.MERIDIAN_TOKEN);
+      writeFileSync(job, prepared);
+    } else {
+      writeFileSync(job, JSON.stringify({
+        durationMs: 30_000, operation: { id, slot, need },
+        binding: { ...binding, id: 7, generation: "boot-4", fromUs },
+        target: { tenant: "blank", principal, type, action, revision, scan: pallet, scanField: "pallet" }, reader,
+      }));
+    }
     const wrong = run(bin, ["capture", "-job", job, "-pending", pending]);
     wrong.child.stdin!.end("wrong-pallet\n");
     await expect(wrong).rejects.toThrow(/scanned identity/);
@@ -55,8 +73,6 @@ async function capture(page: Page, type: string, action: string, principal: stri
     capture.child.stdin!.end(pallet + "\n");
     expect(JSON.parse((await capture).stdout)).toMatchObject({ state: "captured", last: { value: "50000" } });
     expect(readdirSync(pending)).toHaveLength(1);
-    const env = { ...process.env, MERIDIAN_TOKEN: (await sessionHeaders(page)).Authorization.slice(7) };
-    const host = "http://127.0.0.1:" + process.env.PLATFORM_TRUNK_HOST_PORT;
     const sync = (origin: string) => run(bin, ["sync", "-pending", pending, "-tenant", "blank", "-host", origin], { env });
     await expect(sync("http://127.0.0.1:1")).rejects.toThrow();
     expect(readdirSync(pending)).toHaveLength(1);
@@ -66,7 +82,14 @@ async function capture(page: Page, type: string, action: string, principal: stri
     const denied = { ...env, MERIDIAN_TOKEN: "invalid-test-token" };
     await expect(run(bin, ["sync", "-pending", pending, "-tenant", "blank", "-host", host], {env: denied})).rejects.toThrow();
     expect(readFileSync(path)).toEqual(saved);
-    const first = await sync(host);
+    if (type === "inventory.dockvisit") await expect(prepare()).rejects.toThrow(/exactly one/);
+    const watching = run(bin, ["sync", "-watch", "-pending", pending, "-tenant", "blank", "-host", host], { env, timeout: 20_000 });
+    try {
+      await expect.poll(() => readdirSync(pending)).toHaveLength(0);
+    } finally {
+      watching.child.kill("SIGINT");
+    }
+    const first = await watching;
     expect(readdirSync(pending)).toHaveLength(0);
     // Simulate a lost acceptance response, including a new client process.
     writeFileSync(path, saved);

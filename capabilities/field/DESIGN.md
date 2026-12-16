@@ -127,8 +127,22 @@ printf 'P-06\n' | ../../.build/meridian capture -job testdata/station.json
 
 - 每个宿主、租户和设备成员使用各自受保护的本地目录，单进程写。文件系统须支持硬链接与目录同步。单次测量结束才写临时文件，同步后原子挂入，已存在的证据不覆盖。目录上限 4096 项，达到上限拒绝写入，禁止把失败当已交。
 - `field-*.json` 待交，`review-*.json` 留给人工核验，`.writing-*` 是中断痕迹。断线和解码错误直接报错，未完成的内存段不续算。现场应保留待查文件并重新核验实物，不直接改写文件。
-- `sync` 只向显式指定的 HTTPS 宿主发送（回环测试允许 HTTP），核对租户、成员与能力契约声明，按稳定请求键提交；只在收到宿主接受编号后移除本地待交文件，失败即停止并保留未交内容，补交绝不触发设备下行动作。常驻守护态在网络恢复后后台自动执行该补交流程。
+- `sync` 只向显式指定的 HTTPS 宿主发送（回环测试允许 HTTP）。收到接受编号才删除待交文件。宿主明确拒绝的修订冲突、输入与约束错误、动作版本变化转为 `review-*`，其余证据继续提交。网络、身份、权限、回执不明等错误保留原件，不将失败推断为拒绝。
 - 阶段 15.1 原型暂借 `inventory@0.6.0` 内置的 `weighpoint` 与直连动作跑通单托守恒链路；阶段 15.2 起须将工位台账、验秤校准与换绑迁出业务包归入共享设备与观测底座，改为通过 `measure.mass/1`、`label.print/1` 能力契约跨仓储、制造与质检统一复用。
+
+### 按工位领取与自动补交（联调）
+
+[工位配置](testdata/profile.json) 只提供能力要求、采集端点和宿主对象映射。通过既有授权记录接口选择有效绑定，再选择唯一匹配的作业。空结果、歧义、权限裁剪或绑定失效均不得启动设备。每次领取从宿主取得作业 ID、修订、扫码值、设备代次、成员和动作版本。领取是读取快照，不锁库存。
+
+```sh
+../../.build/meridian prepare -station testdata/profile.json -host https://host.example -tenant blank
+../../.build/meridian capture -station testdata/profile.json -host https://host.example -tenant blank -pending ../../.build/field-out
+../../.build/meridian sync -watch -host https://host.example -tenant blank -pending ../../.build/field-out
+```
+
+在线采集可直接用 `-station`。如需离线，在受保护目录保存 `prepare` 的成功输出，交给 `capture -job`。领取与补交从环境读 `MERIDIAN_TOKEN`，预取文件不含令牌。预取作业只能向原宿主、租户、成员、权威与动作版本提交。换秤不能重新匹配旧记录。
+
+`sync -watch` 每两秒检查本地目录，空目录不访问宿主。失败后逐步退避至一分钟，只在错误变化或恢复时提示。一个目录只运行一个补交进程。补交进程不连接设备、不触发打印。此命令不负责生产配对或凭据轮换。
 
 ### 与宿主联合验收
 
