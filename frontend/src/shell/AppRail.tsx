@@ -1,13 +1,16 @@
 import { useAppShellMobile } from "@astryxdesign/core/AppShell";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Button } from "@astryxdesign/core/Button";
 import { Divider } from "@astryxdesign/core/Divider";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { Kbd } from "@astryxdesign/core/Kbd";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
+import { Text } from "@astryxdesign/core/Text";
 import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
-import { ChatBubbleLeftRightIcon, ChevronDoubleRightIcon, MagnifyingGlassIcon, SparklesIcon } from "@heroicons/react/24/outline";
+import { ChatBubbleLeftRightIcon, MagnifyingGlassIcon, SparklesIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
 import { Fragment, type ReactElement, type ReactNode, useState } from "react";
 import { type App, pathOf, type RailGroup } from "../apps";
@@ -19,13 +22,23 @@ import { motionStyles } from "../pages/motion";
 import { EntityAvatar } from "../semantic";
 import { BellPopover } from "./BellPopover";
 import { MemberMenu } from "./MemberMenu";
+import { PRODUCT_MAJOR_VERSION } from "./useAppRailDrawer";
 
 const styles = stylex.create({
-  rail: { backgroundColor: colorVars["--color-background-body"] },
+  rail: {
+    width: "100%",
+    backgroundColor: colorVars["--color-background-body"],
+  },
   middle: { minHeight: 0, scrollbarWidth: "none" },
-  dividerWrap: { width: "60%", paddingBlock: 2 },
+  dividerWrap: { width: "100%", paddingInline: 4, paddingBlock: 2 },
   anchor: { position: "relative" },
+  anchorFull: { position: "relative", width: "100%" },
   unread: { position: "absolute", insetBlockStart: 0, insetInlineEnd: 0, pointerEvents: "none" },
+  trailing: { position: "absolute", insetBlock: 0, insetInlineEnd: 8, pointerEvents: "none" },
+  expandedButton: { justifyContent: "flex-start", paddingInline: 8 },
+  expandedAvatarButton: { justifyContent: "flex-start", paddingInlineStart: 4, paddingInlineEnd: 8 },
+  expandedButtonWithTrailing: { paddingInlineEnd: 44 },
+  expandedButtonWithKbd: { paddingInlineEnd: 52 },
 });
 
 const middle: RailGroup[] = ["installed", "build", "run"];
@@ -49,14 +62,14 @@ function Tip({ label, keys, below, children }: { label: string; keys?: string; b
 export function AppRail({
   current,
   compact,
+  expanded,
   apps,
-  collapsed,
   onExpand,
 }: {
   current: App;
   compact?: boolean;
+  expanded?: boolean;
   apps: App[];
-  collapsed?: boolean;
   onExpand?: () => void;
 }) {
   const searchScope = useCommandSearch();
@@ -64,7 +77,23 @@ export function AppRail({
   const unreadMessages = messagesSummary.unreadChannels + messagesSummary.unreadDirect + messagesSummary.unreadMentions;
   const urgentMessages = messagesSummary.unreadMentions + messagesSummary.unreadDirect;
   const { closeMobileNav } = useAppShellMobile();
-  const search = (
+  const [asking, setAsking] = useState(false);
+
+  const search = expanded && !compact ? (
+    <VStack xstyle={styles.anchorFull}>
+      <Button
+        width="100%"
+        label={t("Search")}
+        variant="ghost"
+        icon={<Icon icon={MagnifyingGlassIcon} />}
+        onClick={() => searchScope?.openSearch()}
+        xstyle={[styles.expandedButton, styles.expandedButtonWithKbd]}
+      />
+      <HStack vAlign="center" xstyle={styles.trailing}>
+        <Kbd keys="mod+k" />
+      </HStack>
+    </VStack>
+  ) : (
     <Tip label={t("Search")} keys="mod+k" below={compact}>
       <IconButton
         label={t("Search")}
@@ -77,25 +106,38 @@ export function AppRail({
       />
     </Tip>
   );
-  const [asking, setAsking] = useState(false);
+
   const assistant = (
     <>
-      <Tip label={t("Assistant")} below={compact}>
-        <IconButton
+      {expanded && !compact ? (
+        <Button
+          width="100%"
           label={t("Assistant")}
           variant={asking ? "secondary" : "ghost"}
           icon={<Icon icon={SparklesIcon} />}
-          onClick={() => {
-            if (compact) closeMobileNav();
-            setAsking(!asking);
-          }}
+          onClick={() => setAsking(!asking)}
+          xstyle={styles.expandedButton}
         />
-      </Tip>
+      ) : (
+        <Tip label={t("Assistant")} below={compact}>
+          <IconButton
+            label={t("Assistant")}
+            variant={asking ? "secondary" : "ghost"}
+            icon={<Icon icon={SparklesIcon} />}
+            onClick={() => {
+              if (compact) closeMobileNav();
+              setAsking(!asking);
+            }}
+          />
+        </Tip>
+      )}
       <AssistantPanel isOpen={asking} onOpenChange={setAsking} />
     </>
   );
-  const notifications = <BellPopover compact={compact} onNavigate={compact ? closeMobileNav : undefined} />;
-  const member = <MemberMenu compact={compact} />;
+
+  const notifications = <BellPopover compact={compact} expanded={expanded} onNavigate={compact ? closeMobileNav : undefined} />;
+  const member = <MemberMenu compact={compact} expanded={expanded} />;
+
   if (compact) {
     return (
       <HStack gap={1} vAlign="center">
@@ -124,18 +166,52 @@ export function AppRail({
       </HStack>
     );
   }
+
   const link = (app: App, icon: ReactNode) => {
     const isMessages = app.id === "messages";
+    const active = app.id === current.id;
+    if (expanded) {
+      return (
+        <VStack key={app.id} xstyle={styles.anchorFull}>
+          <Button
+            width="100%"
+            label={t(app.label)}
+            variant={active ? "secondary" : "ghost"}
+            icon={app.badge ? undefined : icon}
+            href={pathOf(app)}
+            onClick={onExpand}
+            aria-current={active ? "page" : undefined}
+            xstyle={[
+              app.badge ? styles.expandedAvatarButton : styles.expandedButton,
+              isMessages && unreadMessages > 0 && styles.expandedButtonWithTrailing,
+            ]}
+          >
+            {app.badge ? (
+              <HStack gap={2} vAlign="center">
+                {icon}
+                <Text type="body" maxLines={1}>{t(app.label)}</Text>
+              </HStack>
+            ) : undefined}
+          </Button>
+          {isMessages && unreadMessages > 0 && (
+            <HStack gap={1} vAlign="center" xstyle={styles.trailing}>
+              {urgentMessages > 0 && <StatusDot variant="accent" label={t("Unread")} />}
+              <Badge variant="neutral" label={String(unreadMessages)} />
+            </HStack>
+          )}
+        </VStack>
+      );
+    }
     const tipLabel = isMessages && unreadMessages > 0 ? `${t(app.label)} (${unreadMessages})` : t(app.label);
     const btn = (
       <Tip key={app.id} label={tipLabel}>
         <IconButton
           label={t(app.label)}
-          variant={app.id === current.id ? "secondary" : "ghost"}
+          variant={active ? "secondary" : "ghost"}
           icon={icon}
           href={pathOf(app)}
           onClick={onExpand}
-          aria-current={app.id === current.id ? "page" : undefined}
+          aria-current={active ? "page" : undefined}
         />
       </Tip>
     );
@@ -153,6 +229,7 @@ export function AppRail({
       </VStack>
     );
   };
+
   const of = (group: RailGroup) =>
     apps
       .filter((app) => app.group === group)
@@ -160,8 +237,26 @@ export function AppRail({
         link(app, app.badge ? <EntityAvatar name={t(app.label)} size="sm" shape="square" /> : <Icon icon={app.icon} />),
       );
   const groups = middle.map(of).filter((links) => links.length);
-  const logo = (
-    <Tip label={t("Xirang")}>
+
+  const logo = expanded ? (
+    <Button
+      width="100%"
+      label={t("Xirang")}
+      variant="ghost"
+      href="/home/overview"
+      onClick={onExpand}
+      xstyle={styles.expandedAvatarButton}
+    >
+      <HStack gap={2} vAlign="center">
+        <EntityAvatar src="/media/logo.svg" name={t("Xirang")} size="sm" shape="rounded" />
+        <HStack gap={1.5} vAlign="center">
+          <Text type="body" weight="semibold" maxLines={1}>{t("Xirang")}</Text>
+          <Text type="supporting" color="secondary">{PRODUCT_MAJOR_VERSION}</Text>
+        </HStack>
+      </HStack>
+    </Button>
+  ) : (
+    <Tip label={`${t("Xirang")} ${PRODUCT_MAJOR_VERSION}`}>
       <IconButton
         label={t("Xirang")}
         variant="ghost"
@@ -171,42 +266,36 @@ export function AppRail({
       />
     </Tip>
   );
+
   return (
-    <VStack padding={2} paddingBlockStart={3} gap={3} hAlign="center" height="100%" xstyle={styles.rail}>
-      <VStack gap={3} hAlign="center">
+    <VStack padding={2} paddingBlockStart={3} gap={3} hAlign="stretch" height="100%" xstyle={styles.rail}>
+      <VStack gap={3} hAlign="stretch">
         {logo}
-        <VStack gap={1} hAlign="center">
+        <VStack gap={1} hAlign="stretch">
           {of("start")}
           {search}
           {assistant}
         </VStack>
       </VStack>
       <StackItem size="fill">
-        <VStack gap={3} hAlign="center" isScrollable height="100%" xstyle={styles.middle}>
+        <VStack gap={3} hAlign="stretch" isScrollable height="100%" xstyle={styles.middle}>
           {groups.map((links, index) => (
             <Fragment key={index}>
               <HStack xstyle={styles.dividerWrap}>
                 <Divider />
               </HStack>
-              <VStack gap={1} hAlign="center">
+              <VStack gap={1} hAlign="stretch">
                 {links}
               </VStack>
             </Fragment>
           ))}
         </VStack>
       </StackItem>
-      <VStack gap={2} hAlign="center">
+      <VStack gap={2} hAlign="stretch">
         <HStack xstyle={styles.dividerWrap}>
           <Divider />
         </HStack>
-        <VStack gap={1} hAlign="center">
-          {collapsed && (
-            <VStack xstyle={motionStyles.popEnter}>
-              <Tip label={t("Show sidebar")} keys="mod+b">
-                <IconButton label={t("Show sidebar")} variant="ghost" icon={<Icon icon={ChevronDoubleRightIcon} />} onClick={onExpand} />
-              </Tip>
-            </VStack>
-          )}
+        <VStack gap={1} hAlign="stretch">
           {notifications}
           {of("manage")}
           {member}

@@ -33,7 +33,11 @@ import { openSettingsPanel } from "./MemberMenu";
 
 const styles = stylex.create({
   anchor: { position: "relative" },
+  anchorFull: { position: "relative", width: "100%" },
   unread: { position: "absolute", insetBlockStart: 0, insetInlineEnd: 0, pointerEvents: "none" },
+  trailing: { position: "absolute", insetBlock: 0, insetInlineEnd: 8, pointerEvents: "none" },
+  expandedButton: { justifyContent: "flex-start", paddingInline: 8 },
+  expandedButtonWithTrailing: { paddingInlineEnd: 44 },
   feed: { maxHeight: 340, overflowY: "auto" },
 });
 
@@ -51,7 +55,15 @@ function previewPath(scope: Scope) {
   return "/v1/inbox/items?tab=all&limit=8";
 }
 
-export function BellPopover({ compact, onNavigate }: { compact?: boolean; onNavigate?: () => void }) {
+export function BellPopover({
+  compact,
+  expanded,
+  onNavigate,
+}: {
+  compact?: boolean;
+  expanded?: boolean;
+  onNavigate?: () => void;
+}) {
   const summary = useInboxSummaryData();
   const [isOpen, setIsOpen] = useState(false);
   const [scope, setScope] = useState<Scope>("unread");
@@ -191,18 +203,36 @@ export function BellPopover({ compact, onNavigate }: { compact?: boolean; onNavi
       label={t("Notifications")}
       content={content}
     >
-      <VStack xstyle={styles.anchor}>
-        <Tooltip content={bellTip} placement={compact ? "below" : "end"}>
-          <IconButton label={t("Notifications")} variant={isOpen ? "secondary" : "ghost"} icon={<Icon icon={BellIcon} />} />
-        </Tooltip>
-        {unread > 0 && (
-          <StatusDot
-            variant={summary.alerts > 0 ? "error" : "accent"}
-            label={t("Unread")}
-            xstyle={[styles.unread, motionStyles.popEnter]}
+      {expanded && !compact ? (
+        <VStack xstyle={styles.anchorFull}>
+          <Button
+            width="100%"
+            label={t("Notifications")}
+            variant={isOpen ? "secondary" : "ghost"}
+            icon={<Icon icon={BellIcon} />}
+            xstyle={[styles.expandedButton, unread > 0 && styles.expandedButtonWithTrailing]}
           />
-        )}
-      </VStack>
+          {unread > 0 && (
+            <HStack gap={1} vAlign="center" xstyle={styles.trailing}>
+              {summary.alerts > 0 && <StatusDot variant="error" label={t("Unread")} />}
+              <Badge variant="neutral" label={String(unread)} />
+            </HStack>
+          )}
+        </VStack>
+      ) : (
+        <VStack xstyle={styles.anchor}>
+          <Tooltip content={bellTip} placement={compact ? "below" : "end"}>
+            <IconButton label={t("Notifications")} variant={isOpen ? "secondary" : "ghost"} icon={<Icon icon={BellIcon} />} />
+          </Tooltip>
+          {unread > 0 && (
+            <StatusDot
+              variant={summary.alerts > 0 ? "error" : "accent"}
+              label={t("Unread")}
+              xstyle={[styles.unread, motionStyles.popEnter]}
+            />
+          )}
+        </VStack>
+      )}
     </Popover>
   );
 }

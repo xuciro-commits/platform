@@ -26,11 +26,17 @@ type Props = {
   sidebar: MessagesSidebarView | undefined;
   activeChannel: string;
   order: OrderController;
-  resolveOpenKey: (scope: string, activeKey: string, defaultOpenKey: string, validKeys: string[]) => string;
-  setAccordionItem: (scope: string, targetKey: string, nextCollapsed: boolean) => void;
+  resolveToggleCollapsed: (key: string, containsActive: boolean, defaultCollapsed: boolean) => boolean;
+  setToggleCollapsed: (key: string, nextCollapsed: boolean) => void;
 };
 
-export function MessagesSidebarSection({ sidebar, activeChannel, order, resolveOpenKey, setAccordionItem }: Props) {
+export function MessagesSidebarSection({
+  sidebar,
+  activeChannel,
+  order,
+  resolveToggleCollapsed,
+  setToggleCollapsed,
+}: Props) {
   const { orderMap, activeDrag, containerRef, slotRef, startDrag, preventNativeDrag } = order;
   const joinedChannels = useMemo(
     () => (sidebar ? sidebar.channels.filter((ch) => ch.joined || ch.kind === "open") : []),
@@ -50,23 +56,9 @@ export function MessagesSidebarSection({ sidebar, activeChannel, order, resolveO
   }, [joinedChannels]);
   const directs = orderSidebarItems(sidebar ? sidebar.directs : [], (dm) => dm.channelId, orderMap["msg:directs"]);
 
-  const msgGroupKeys = [
-    ...(starredChannels.length > 0 ? ["msg:starred"] : []),
-    ...groupedChannels.map(([groupName]) => `msg:custom:${groupName}`),
-    "msg:channels",
-    "msg:directs",
-  ];
-  const matchedCustomGroup = groupedChannels.find(([, list]) => list.some((ch) => ch.id === activeChannel));
-  const activeMsgGroup = starredChannels.some((ch) => ch.id === activeChannel)
-    ? "msg:starred"
-    : matchedCustomGroup
-      ? `msg:custom:${matchedCustomGroup[0]}`
-      : directs.some((dm) => dm.channelId === activeChannel)
-        ? "msg:directs"
-        : activeChannel
-          ? "msg:channels"
-          : "";
-  const openMsgGroupKey = resolveOpenKey("messages", activeMsgGroup, "msg:channels", msgGroupKeys);
+  const starredContainsActive = starredChannels.some((ch) => ch.id === activeChannel);
+  const channelsContainsActive = regularChannels.some((ch) => ch.id === activeChannel);
+  const directsContainsActive = directs.some((dm) => dm.channelId === activeChannel);
 
   return (
     <>
@@ -79,8 +71,8 @@ export function MessagesSidebarSection({ sidebar, activeChannel, order, resolveO
               label={t("Starred")}
               icon={BookmarkIcon}
               collapsible={{
-                isCollapsed: openMsgGroupKey !== "msg:starred",
-                onCollapsedChange: (next) => setAccordionItem("messages", "msg:starred", next),
+                isCollapsed: resolveToggleCollapsed("msg:starred", starredContainsActive, false),
+                onCollapsedChange: (next) => setToggleCollapsed("msg:starred", next),
               }}
             >
               <VStack gap={0.5} data-nav-child="true" ref={containerRef("msg:starred")} xstyle={sidebarOrderStyles.container}>
@@ -115,7 +107,8 @@ export function MessagesSidebarSection({ sidebar, activeChannel, order, resolveO
             const scope = `msg:custom:${groupName}`;
             const groupItems = orderSidebarItems(rawGroupItems, (ch) => ch.id, orderMap[scope]);
             const ids = groupItems.map((ch) => ch.id);
-            const customCollapsed = openMsgGroupKey !== scope;
+            const groupContainsActive = groupItems.some((ch) => ch.id === activeChannel);
+            const customCollapsed = resolveToggleCollapsed(scope, groupContainsActive, false);
             const GroupIcon = sidebarGroupIcon(groupName, groupItems, customCollapsed);
             return (
               <SideNavItem
@@ -125,7 +118,7 @@ export function MessagesSidebarSection({ sidebar, activeChannel, order, resolveO
                 icon={GroupIcon}
                 collapsible={{
                   isCollapsed: customCollapsed,
-                  onCollapsedChange: (next) => setAccordionItem("messages", scope, next),
+                  onCollapsedChange: (next) => setToggleCollapsed(scope, next),
                 }}
               >
                 <VStack gap={0.5} data-nav-child="true" ref={containerRef(scope)} xstyle={sidebarOrderStyles.container}>
@@ -161,8 +154,8 @@ export function MessagesSidebarSection({ sidebar, activeChannel, order, resolveO
             label={t("Channels")}
             icon={HashtagIcon}
             collapsible={{
-              isCollapsed: openMsgGroupKey !== "msg:channels",
-              onCollapsedChange: (next) => setAccordionItem("messages", "msg:channels", next),
+              isCollapsed: resolveToggleCollapsed("msg:channels", channelsContainsActive, false),
+              onCollapsedChange: (next) => setToggleCollapsed("msg:channels", next),
             }}
             actions={
               <Stack data-nav-action="true">
@@ -209,8 +202,8 @@ export function MessagesSidebarSection({ sidebar, activeChannel, order, resolveO
             label={t("Direct messages")}
             icon={UserIcon}
             collapsible={{
-              isCollapsed: openMsgGroupKey !== "msg:directs",
-              onCollapsedChange: (next) => setAccordionItem("messages", "msg:directs", next),
+              isCollapsed: resolveToggleCollapsed("msg:directs", directsContainsActive, false),
+              onCollapsedChange: (next) => setToggleCollapsed("msg:directs", next),
             }}
             actions={
               <Stack data-nav-action="true">

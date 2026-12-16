@@ -102,6 +102,11 @@ const popIn = stylex.keyframes({
   to: { opacity: 1, transform: "none" },
 });
 
+const relayFromSidebar = stylex.keyframes({
+  from: { opacity: 0, transform: "translate3d(-10px, 0, 0) scale(0.88)" },
+  to: { opacity: 1, transform: "none" },
+});
+
 const shakeNudge = stylex.keyframes({
   "0%": { transform: "translate3d(0, 0, 0)" },
   "25%": { transform: "translate3d(-3px, 0, 0)" },
@@ -186,6 +191,13 @@ export const motionStyles = stylex.create({
     animationFillMode: "backwards",
     "@media (prefers-reduced-motion: reduce)": { animationName: "none" },
   },
+  sidebarRelayEnter: {
+    animationName: relayFromSidebar,
+    animationDuration: "240ms",
+    animationTimingFunction: "var(--ease-spring)",
+    animationFillMode: "backwards",
+    "@media (prefers-reduced-motion: reduce)": { animationName: "none" },
+  },
   shakeError: {
     animationName: shakeNudge,
     animationDuration: "var(--motion-fluid)",
@@ -195,38 +207,9 @@ export const motionStyles = stylex.create({
   pageSlot: {
     flexGrow: 1,
     minWidth: 0,
+    minHeight: 0,
     width: "100%",
     height: "100%",
-  },
-  sidebarShell: {
-    display: "grid",
-    gridTemplateColumns: "1fr",
-    flexShrink: 0,
-    height: "100%",
-    overflow: "hidden",
-    opacity: 1,
-    transform: "translate3d(0, 0, 0)",
-    transitionProperty: "grid-template-columns, opacity, transform",
-    transitionDuration: "var(--motion-fluid)",
-    transitionTimingFunction: "var(--ease-apple-out)",
-    "@media (prefers-reduced-motion: reduce)": { transitionDuration: "0.01ms" },
-  },
-  sidebarCollapsed: {
-    gridTemplateColumns: "0fr",
-    opacity: 0,
-    transform: "translate3d(-8px, 0, 0)",
-    pointerEvents: "none",
-  },
-  sidebarInner: {
-    overflow: "hidden",
-    minWidth: 0,
-    height: "100%",
-    display: "flex",
-  },
-  sidebarContent: {
-    flexShrink: 0,
-    height: "100%",
-    display: "flex",
   },
   collapseGrid: {
     display: "grid",

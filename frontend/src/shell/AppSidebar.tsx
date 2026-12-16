@@ -1,13 +1,10 @@
 import { Badge } from "@astryxdesign/core/Badge";
 import { Divider } from "@astryxdesign/core/Divider";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
-import { Icon, type IconType } from "@astryxdesign/core/Icon";
-import { IconButton } from "@astryxdesign/core/IconButton";
-import { Kbd } from "@astryxdesign/core/Kbd";
+import { type IconType } from "@astryxdesign/core/Icon";
 import { HStack, Stack, StackItem, VStack } from "@astryxdesign/core/Stack";
 import { SideNav, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav";
 import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
-import { Tooltip } from "@astryxdesign/core/Tooltip";
 import {
   AdjustmentsHorizontalIcon,
   ArchiveBoxIcon,
@@ -21,7 +18,6 @@ import {
   CalculatorIcon,
   CalendarDaysIcon,
   ChartBarIcon,
-  ChevronDoubleLeftIcon,
   ClipboardDocumentCheckIcon,
   Cog6ToothIcon,
   CubeIcon,
@@ -44,40 +40,28 @@ import {
   WrenchScrewdriverIcon,
 } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { type App, type NavItem, type NavSection, pathOf, sectionItems } from "../apps";
 import { type Api, useRead } from "../host";
 import { t } from "../i18n";
 import type { MessagesSidebarView, MessagesSummaryView } from "../pages/messagesModel";
 import { navigate, useSearch } from "../router";
 import { MessagesSidebarSection } from "./MessagesSidebarSection";
+import { SidebarToggleButton } from "./sidebarControl";
 import { TenantSwitcher } from "./TenantSwitcher";
 import { useAppSidebarDemo } from "./useAppSidebarDemo";
 import { orderSidebarItems, sidebarOrderStyles, useSidebarOrder } from "./useSidebarOrder";
 
 type Preference = { entity: string; pinned?: string[] };
-type AccordionEntry = { openKey: string; route: string };
-type AccordionMap = Record<string, AccordionEntry>;
 type ToggleEntry = { collapsed: boolean; route: string };
 type ToggleMap = Record<string, ToggleEntry>;
 
-const closedNone = "__none__";
-
 const styles = stylex.create({
-  sidebar: { backgroundColor: colorVars["--color-background-body"] },
+  sidebar: {
+    width: "100%",
+    backgroundColor: colorVars["--color-background-body"],
+  },
 });
-
-function readAccordion(storageKey: string): AccordionMap {
-  if (!storageKey) return {};
-  try {
-    const raw = localStorage.getItem(storageKey);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as unknown;
-    return parsed && typeof parsed === "object" ? (parsed as AccordionMap) : {};
-  } catch {
-    return {};
-  }
-}
 
 function readToggle(storageKey: string): ToggleMap {
   if (!storageKey) return {};
@@ -192,46 +176,13 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
   const views = useRead<Api.RecordPage>(object ? `/v1/records/work.view?domain=${domain}&limit=200` : null);
   const preferences = useRead<Api.RecordPage>(object ? "/v1/records/work.viewpreference?limit=200" : null);
   const me = useRead<Api.MeView>("/v1/me");
-  const accordionStorageKey = me.status === "ready" ? `platform:nav-accordion:${me.data.tenantId}:${me.data.principalId}:${app.id}` : "";
   const toggleStorageKey = me.status === "ready" ? `platform:nav-collapsed:${me.data.tenantId}:${me.data.principalId}:${app.id}` : "";
   const orderKey = me.status === "ready" ? `platform:nav-order:v2:${me.data.tenantId}:${me.data.principalId}:${app.id}` : "";
   const activeRouteKey = `${app.id}:${item?.id ?? ""}:${activeChannel}:${selected ?? ""}`;
 
   const [revision, setRevision] = useState(0);
-  const [memoryAccordion, setMemoryAccordion] = useState<AccordionMap>({});
   const [memoryToggle, setMemoryToggle] = useState<ToggleMap>({});
-  const storedAccordion = useMemo(() => readAccordion(accordionStorageKey), [accordionStorageKey, revision]);
   const storedToggle = useMemo(() => readToggle(toggleStorageKey), [toggleStorageKey, revision]);
-
-  const resolveOpenKey = (scope: string, activeKey: string, defaultOpenKey: string, validKeys: string[]): string => {
-    const entry = memoryAccordion[scope] ?? storedAccordion[scope];
-    if (entry && entry.route === activeRouteKey && (entry.openKey === closedNone || validKeys.includes(entry.openKey))) {
-      return entry.openKey;
-    }
-    if (activeKey) return activeKey;
-    if (entry && (entry.openKey === closedNone || validKeys.includes(entry.openKey))) {
-      return entry.openKey;
-    }
-    return defaultOpenKey || closedNone;
-  };
-
-  const setAccordionItem = (scope: string, targetKey: string, nextCollapsed: boolean) => {
-    const nextEntry: AccordionEntry = {
-      openKey: nextCollapsed ? closedNone : targetKey,
-      route: activeRouteKey,
-    };
-    setMemoryAccordion((previous) => ({ ...previous, [scope]: nextEntry }));
-    if (accordionStorageKey) {
-      try {
-        const updated = { ...readAccordion(accordionStorageKey), [scope]: nextEntry };
-        localStorage.setItem(accordionStorageKey, JSON.stringify(updated));
-      } catch {
-        setRevision((value) => value + 1);
-        return;
-      }
-    }
-    setRevision((value) => value + 1);
-  };
 
   const resolveToggleCollapsed = (key: string, containsActive: boolean, defaultCollapsed: boolean): boolean => {
     const entry = memoryToggle[key] ?? storedToggle[key];
@@ -273,9 +224,7 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
       <StackItem size="fill">
         <TenantSwitcher />
       </StackItem>
-      <Tooltip content={<HStack gap={2} vAlign="center">{t("Hide sidebar")}<Kbd keys="mod+b" /></HStack>} placement="end">
-        <IconButton label={t("Hide sidebar")} variant="ghost" size="sm" icon={<Icon icon={ChevronDoubleLeftIcon} />} onClick={onCollapse} />
-      </Tooltip>
+      <SidebarToggleButton mode="collapse" onPress={onCollapse} />
     </HStack>
   ) : inDrawer ? undefined : (
     <DropdownMenu
@@ -293,19 +242,50 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
   const orderedSaved = orderSidebarItems(saved, (view) => view.id, orderMap[`saved:${object ?? ""}`]);
   const savedIds = orderedSaved.map((view) => view.id);
 
-  const useSingleOpenSections = app.group === "installed";
   const sectionFoldable = (section: NavSection) => Boolean(section.title) && (app.sections.length > 1 || Boolean(section.collapsed));
-  const foldableSectionKeys = orderedSections.filter(sectionFoldable).map(keyOfSection);
-  const activeFoldableSectionKey = orderedSections.find((section) => sectionFoldable(section) && sectionItems(section).some((entry) => entry.id === item?.id));
   const defaultOpenSection = orderedSections.find(
     (section) => sectionFoldable(section) && !section.collapsed && !(app.group === "installed" && section.title === "Additional operations"),
   );
-  const openSectionKey = resolveOpenKey(
-    "sections",
-    activeFoldableSectionKey ? keyOfSection(activeFoldableSectionKey) : "",
-    defaultOpenSection ? keyOfSection(defaultOpenSection) : "",
-    foldableSectionKeys,
-  );
+  const defaultOpenSectionKey = defaultOpenSection ? keyOfSection(defaultOpenSection) : "";
+
+  const activeToggleKeys = useMemo(() => {
+    const keys: string[] = [];
+    for (const section of orderedSections) {
+      const sKey = keyOfSection(section);
+      if (sectionFoldable(section) && sectionItems(section).some((entry) => entry.id === item?.id)) {
+        keys.push(`section:${sKey}`);
+      }
+      for (const group of section.groups ?? []) {
+        if (group.items.some((entry) => entry.id === item?.id)) {
+          keys.push(`group:${sKey}:${group.id}`);
+        }
+      }
+    }
+    return keys;
+  }, [app.sections.length, item?.id, orderedSections]);
+
+  useEffect(() => {
+    if (activeToggleKeys.length === 0) return;
+    const base = toggleStorageKey ? readToggle(toggleStorageKey) : {};
+    const patch: ToggleMap = {};
+    for (const key of activeToggleKeys) {
+      const current = memoryToggle[key] ?? base[key];
+      if (!current || (current.collapsed && current.route !== activeRouteKey)) {
+        patch[key] = { collapsed: false, route: activeRouteKey };
+      }
+    }
+    if (Object.keys(patch).length === 0) return;
+    setMemoryToggle((previous) => ({ ...previous, ...patch }));
+    if (toggleStorageKey) {
+      try {
+        localStorage.setItem(toggleStorageKey, JSON.stringify({ ...base, ...patch }));
+      } catch {
+        setRevision((value) => value + 1);
+        return;
+      }
+    }
+    setRevision((value) => value + 1);
+  }, [activeRouteKey, activeToggleKeys, memoryToggle, toggleStorageKey]);
 
   const renderEntry = (entry: NavItem, scope: string, ids: string[]) => {
     const isChannelDirectory = isMessagesApp && entry.id === "channels";
@@ -343,31 +323,24 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
               const sKey = keyOfSection(section);
               const canFold = sectionFoldable(section);
               const sectionContainsActive = sectionItems(section).some((entry) => entry.id === item?.id);
-              const sectionCollapsed = canFold && (
-                useSingleOpenSections
-                  ? openSectionKey !== sKey
-                  : resolveToggleCollapsed(`section:${sKey}`, sectionContainsActive, Boolean(section.collapsed))
-              );
+              const defaultSectionCollapsed = Boolean(section.collapsed) || (app.group === "installed" && sKey !== defaultOpenSectionKey);
+              const sectionCollapsed = canFold && resolveToggleCollapsed(`section:${sKey}`, sectionContainsActive, defaultSectionCollapsed);
               const itemsScope = `items:${sKey}`;
               const orderedItems = orderSidebarItems(section.items, (entry) => entry.id, orderMap[itemsScope]);
               const itemIds = orderedItems.map((entry) => entry.id);
               const groupsScope = `groups:${sKey}`;
               const orderedGroups = orderSidebarItems(section.groups ?? [], (group) => group.id, orderMap[groupsScope]);
               const groupIds = orderedGroups.map((group) => group.id);
-              const activeSubGroup = orderedGroups.find((group) => group.items.some((entry) => entry.id === item?.id));
               const defaultOpenSubGroup = orderedGroups.find((group) => !group.collapsed);
-              const openSubGroupKey = resolveOpenKey(
-                groupsScope,
-                activeSubGroup?.id ?? "",
-                defaultOpenSubGroup?.id ?? "",
-                groupIds,
-              );
               const isSectionDragging = activeDrag?.scope === "sections" && activeDrag.id === sKey;
 
               const renderGroups = orderedGroups.length > 0 && (
                 <VStack gap={0.5} ref={containerRef(groupsScope)} xstyle={sidebarOrderStyles.container}>
                   {orderedGroups.map((group) => {
-                    const groupCollapsed = openSubGroupKey !== group.id;
+                    const groupToggleKey = `group:${sKey}:${group.id}`;
+                    const groupContainsActive = group.items.some((entry) => entry.id === item?.id);
+                    const defaultGroupCollapsed = Boolean(group.collapsed) || group.id !== (defaultOpenSubGroup?.id ?? "");
+                    const groupCollapsed = resolveToggleCollapsed(groupToggleKey, groupContainsActive, defaultGroupCollapsed);
                     const subScope = `group-items:${group.id}`;
                     const subItems = orderSidebarItems(group.items, (entry) => entry.id, orderMap[subScope]);
                     const subIds = subItems.map((entry) => entry.id);
@@ -386,7 +359,7 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
                           icon={folderIconOf(group.title, groupCollapsed, group.items)}
                           collapsible={{
                             isCollapsed: groupCollapsed,
-                            onCollapsedChange: (next) => setAccordionItem(groupsScope, group.id, next),
+                            onCollapsedChange: (next) => setToggleCollapsed(groupToggleKey, next),
                           }}
                         >
                           <VStack gap={0.5} data-nav-child="true" ref={containerRef(subScope)} xstyle={sidebarOrderStyles.container}>
@@ -438,10 +411,7 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
                     icon={folderIconOf(section.title, sectionCollapsed, section.items)}
                     collapsible={{
                       isCollapsed: sectionCollapsed,
-                      onCollapsedChange: (next) =>
-                        useSingleOpenSections
-                          ? setAccordionItem("sections", sKey, next)
-                          : setToggleCollapsed(`section:${sKey}`, next),
+                      onCollapsedChange: (next) => setToggleCollapsed(`section:${sKey}`, next),
                     }}
                   >
                     <VStack gap={0.5} data-nav-child="true">
@@ -464,8 +434,8 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
             sidebar={msgSidebar.status === "ready" ? msgSidebar.data : undefined}
             activeChannel={activeChannel}
             order={order}
-            resolveOpenKey={resolveOpenKey}
-            setAccordionItem={setAccordionItem}
+            resolveToggleCollapsed={resolveToggleCollapsed}
+            setToggleCollapsed={setToggleCollapsed}
           />
         )}
 

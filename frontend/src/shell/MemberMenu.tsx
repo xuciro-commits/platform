@@ -1,3 +1,4 @@
+import { Button } from "@astryxdesign/core/Button";
 import {
   DropdownMenu,
   DropdownMenuDivider,
@@ -17,6 +18,7 @@ import {
   PlusIcon,
   UserCircleIcon,
 } from "@heroicons/react/24/outline";
+import * as stylex from "@stylexjs/stylex";
 import { useState, useSyncExternalStore } from "react";
 import { endSession, switchAccount, useAccounts, useSession } from "../host";
 import { t } from "../i18n";
@@ -24,6 +26,10 @@ import { PersonAvatar } from "../semantic";
 import { useAccount } from "./account";
 import { AddAccountDialog } from "./AddAccountDialog";
 import { SettingsDialog, type SettingsPanelId } from "./settings/SettingsDialog";
+
+const styles = stylex.create({
+  expandedButton: { justifyContent: "flex-start", paddingInlineStart: 4, paddingInlineEnd: 8 },
+});
 
 let openPanel: SettingsPanelId | null = null;
 const panelListeners = new Set<() => void>();
@@ -42,7 +48,7 @@ function subscribePanel(notify: () => void) {
   };
 }
 
-export function MemberMenu({ compact }: { compact?: boolean }) {
+export function MemberMenu({ compact, expanded }: { compact?: boolean; expanded?: boolean }) {
   const session = useSession();
   const accounts = useAccounts();
   const settingsPanel = useSyncExternalStore(subscribePanel, () => openPanel);
@@ -62,11 +68,26 @@ export function MemberMenu({ compact }: { compact?: boolean }) {
         alignment={compact ? "end" : "start"}
         menuWidth={240}
         menuMaxHeight={480}
-        renderTrigger={(props) => (
-          <Tooltip content={name || t("Account")} placement={compact ? "below" : "end"}>
-            <IconButton {...props} label={t("Account")} variant="ghost" icon={<PersonAvatar name={name} id={data?.principalId} avatar={avatar} size="sm" />} />
-          </Tooltip>
-        )}
+        renderTrigger={(props) =>
+          expanded && !compact ? (
+            <Button
+              {...props}
+              width="100%"
+              label={t("Account")}
+              variant="ghost"
+              xstyle={styles.expandedButton}
+            >
+              <HStack gap={2} vAlign="center">
+                <PersonAvatar name={name} id={data?.principalId} avatar={avatar} size="sm" />
+                <Text type="body" maxLines={1}>{name || t("Account")}</Text>
+              </HStack>
+            </Button>
+          ) : (
+            <Tooltip content={name || t("Account")} placement={compact ? "below" : "end"}>
+              <IconButton {...props} label={t("Account")} variant="ghost" icon={<PersonAvatar name={name} id={data?.principalId} avatar={avatar} size="sm" />} />
+            </Tooltip>
+          )
+        }
       >
         <DropdownMenuSubMenu
           label={

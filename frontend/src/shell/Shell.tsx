@@ -1,30 +1,41 @@
 import { AppShell, useAppShellMobile } from "@astryxdesign/core/AppShell";
 import { Button } from "@astryxdesign/core/Button";
-import { Divider } from "@astryxdesign/core/Divider";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { useHotkeys } from "@astryxdesign/core/hooks";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { MobileNav } from "@astryxdesign/core/MobileNav";
 import { useToast } from "@astryxdesign/core/Toast";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { type App, apps, locate, type NavItem, pathOf, sectionItems, installedApps, navigationApps, MASTER_DATA_PATH } from "../apps";
+import { lazy, type ReactNode, Suspense, useEffect, useMemo } from "react";
+import { type App, apps, installedApps, locate, MASTER_DATA_PATH, type NavItem, navigationApps, pathOf, sectionItems } from "../apps";
 import { entries } from "../apps/entries";
-import { useRecordHome } from "../recordRoutes";
 import { type Api, useRead, useSession } from "../host";
-import { Records } from "../pages/RecordList";
 import { setCurrency, setDateFormat, setLanguage, setNumberFormat, setTimeZone, t } from "../i18n";
+import { CallDock } from "../pages/CallDock";
+import { useGutter } from "../pages/frame";
+import { motionStyles } from "../pages/motion";
+import { Records } from "../pages/RecordList";
+import { useRecordHome } from "../recordRoutes";
 import { navigate, useHash, usePath, useSearch } from "../router";
 import { AppRail } from "./AppRail";
 import { setAppearance } from "./appearance";
 import { AppSidebar } from "./AppSidebar";
-import { CallDock } from "../pages/CallDock";
 import { CommandSearch } from "./CommandSearch";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { legacyTarget } from "./legacy";
+import { SidebarControlProvider, SidebarToggleButton, useSidebarControl } from "./sidebarControl";
+import {
+  AppRailDrawer,
+  type AppRailDrawerController,
+  AppRailResizeSash,
+  SidebarDrawer,
+  type SidebarDrawerController,
+  SidebarResizeSash,
+  useAppRailDrawer,
+  useSidebarDrawer,
+} from "./SidebarDrawer";
 import { SignIn } from "./SignIn";
 import { SignUpPage } from "./SignUpPage";
 import { WorkspaceEntry } from "./WorkspaceEntry";
-import { motionStyles } from "../pages/motion";
 
 const AppDashboard = lazy(() => import("../pages/AppDashboard").then((module) => ({ default: module.AppDashboard })));
 const SettingsTables = lazy(() => import("../pages/SettingsTables").then((module) => ({ default: module.SettingsTables })));
@@ -34,7 +45,6 @@ const WebChatPortalPage = lazy(() => import("../pages/WebChatPortalPage").then((
 const PublicPortalPage = lazy(() => import("../pages/PublicPortalPage").then((module) => ({ default: module.PublicPortalPage })));
 const PublicDocsPage = lazy(() => import("../pages/PublicDocsPage").then((module) => ({ default: module.PublicDocsPage })));
 const emptyEntities: Api.EntityInfo[] = [];
-
 
 export function Shell() {
   const session = useSession();
@@ -184,23 +194,91 @@ export function Shell() {
   }
   return (
     <CommandSearch app={navApp} item={navItem ?? sectionItems(navApp.sections[0])[0]} apps={available} entities={entities.status === "ready" ? entities.data : emptyEntities} object={object || undefined} tenant={session.tenant}>
+      <WorkspaceShellFrame
+        path={path}
+        pageKey={`${app.id}/${item.id}`}
+        navApp={navApp}
+        navItem={navItem}
+        available={available}
+        object={object || undefined}
+        listPath={listPath}
+      >
+        {content}
+      </WorkspaceShellFrame>
+    </CommandSearch>
+  );
+}
+
+function WorkspaceShellFrame({
+  path,
+  pageKey,
+  navApp,
+  navItem,
+  available,
+  object,
+  listPath,
+  children,
+}: {
+  path: string;
+  pageKey: string;
+  navApp: App;
+  navItem?: NavItem;
+  available: App[];
+  object?: string;
+  listPath?: string;
+  children: ReactNode;
+}) {
+  const rail = useAppRailDrawer();
+  const drawer = useSidebarDrawer();
+  return (
+    <SidebarControlProvider
+      collapsed={drawer.collapsed}
+      collapse={drawer.collapse}
+      expand={drawer.expand}
+      toggle={drawer.toggle}
+    >
       <AppShell
         contentPadding={0}
-        sideNav={<Navigation app={navApp} item={navItem} apps={available} object={object || undefined} listPath={listPath} />}
+        sideNav={<Navigation app={navApp} item={navItem} apps={available} object={object} listPath={listPath} rail={rail} drawer={drawer} />}
         mobileNav={{ content: (
           <MobileNav header={<AppRail current={navApp} apps={available} compact />}>
-            <AppSidebar app={navApp} item={navItem} apps={available} object={object || undefined} listPath={listPath} inDrawer />
+            <AppSidebar app={navApp} item={navItem} apps={available} object={object} listPath={listPath} inDrawer />
           </MobileNav>
         ) }}
       >
+        <SidebarHotkeys onToggle={drawer.toggle} />
         <ErrorBoundary resetKey={path}>
           <ErrorBoundary resetKey="calls"><CallDock /></ErrorBoundary>
-          <VStack key={`${app.id}/${item.id}`} xstyle={[motionStyles.pageSlot, motionStyles.contentEnter]}>
-            <Suspense fallback={null}>{content}</Suspense>
+          <VStack key={pageKey} xstyle={[motionStyles.pageSlot, motionStyles.contentEnter]}>
+            <Suspense fallback={null}>
+              <HeaderlessSidebarExpand />
+              {children}
+            </Suspense>
           </VStack>
         </ErrorBoundary>
       </AppShell>
-    </CommandSearch>
+    </SidebarControlProvider>
+  );
+}
+
+function SidebarHotkeys({ onToggle }: { onToggle: () => void }) {
+  const { isMobile } = useAppShellMobile();
+  useHotkeys([
+    ...["meta+b", "ctrl+b"].map((keys) => ({ keys, onPress: onToggle, allowInInputs: true, isDisabled: isMobile })),
+    { keys: "[", onPress: onToggle, isDisabled: isMobile },
+  ]);
+  return null;
+}
+
+function HeaderlessSidebarExpand() {
+  const gutter = useGutter();
+  const control = useSidebarControl();
+  const { isMobile } = useAppShellMobile();
+  if (!control || !control.collapsed || isMobile || control.hasInlineHeader) return null;
+  return (
+    <HStack paddingInline={gutter} paddingBlockStart={3}>
+      <SidebarToggleButton mode="expand" />
+    </HStack>
   );
 }
 
@@ -234,36 +312,35 @@ function RetainedRecord({ path }: { path: string }) {
     : null;
 }
 
-const collapsedKey = "platform:sidebar-collapsed";
-
-function Navigation({ app, item, apps, object, listPath }: { app: App; item?: NavItem; apps: App[]; object?: string; listPath?: string }) {
+function Navigation({
+  app,
+  item,
+  apps,
+  object,
+  listPath,
+  rail,
+  drawer,
+}: {
+  app: App;
+  item?: NavItem;
+  apps: App[];
+  object?: string;
+  listPath?: string;
+  rail: AppRailDrawerController;
+  drawer: SidebarDrawerController;
+}) {
   const { isMobile } = useAppShellMobile();
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(collapsedKey) === "true");
-  const collapse = (next: boolean) => {
-    localStorage.setItem(collapsedKey, String(next));
-    setCollapsed(next);
-  };
-  useHotkeys([
-    ...["meta+b", "ctrl+b"].map((keys) => ({ keys, onPress: () => collapse(!collapsed), allowInInputs: true, isDisabled: isMobile })),
-    { keys: "[", onPress: () => collapse(!collapsed), isDisabled: isMobile },
-  ]);
   if (isMobile) return <AppSidebar app={app} item={item} apps={apps} object={object} listPath={listPath} />;
   return (
     <HStack height="100%">
-      <AppRail current={app} apps={apps} collapsed={collapsed} onExpand={() => collapse(false)} />
-      <Divider orientation="vertical" />
-      <HStack
-        ref={(node) => { if (node) node.inert = collapsed; }}
-        xstyle={[motionStyles.sidebarShell, collapsed && motionStyles.sidebarCollapsed]}
-        aria-hidden={collapsed || undefined}
-      >
-        <HStack xstyle={motionStyles.sidebarInner}>
-          <HStack xstyle={motionStyles.sidebarContent}>
-            <AppSidebar app={app} item={item} apps={apps} object={object} listPath={listPath} onCollapse={() => collapse(true)} />
-            <Divider orientation="vertical" />
-          </HStack>
-        </HStack>
-      </HStack>
+      <AppRailDrawer controller={rail}>
+        <AppRail current={app} apps={apps} expanded={rail.showExpanded} onExpand={drawer.expand} />
+      </AppRailDrawer>
+      <AppRailResizeSash controller={rail} sidebarCollapsed={drawer.collapsed && !drawer.dragVisual} />
+      <SidebarDrawer controller={drawer}>
+        <AppSidebar app={app} item={item} apps={apps} object={object} listPath={listPath} onCollapse={drawer.collapse} />
+      </SidebarDrawer>
+      <SidebarResizeSash controller={drawer} />
     </HStack>
   );
 }

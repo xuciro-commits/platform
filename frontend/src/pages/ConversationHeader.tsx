@@ -32,6 +32,7 @@ import type {
   MessageItemView,
   MessageStreamView,
 } from "./messagesModel";
+import { SidebarToggleButton, useSidebarHeaderSlot } from "../shell/sidebarControl";
 import { RecordPeek } from "./RecordPeek";
 
 export type RightPaneState =
@@ -87,11 +88,13 @@ export function ConversationStreamHeader({
   const memberCount = view?.channel.participants?.length ?? 0;
   const isWebChat = currentChannelId.startsWith("WEB-");
   const extProvider = externalChannelProvider(currentChannelId);
+  const showExpandSidebar = useSidebarHeaderSlot();
 
   return (
     <LayoutHeader>
       <HStack paddingInline={gutter} paddingBlock={3} gap={2} vAlign="center" hAlign="between" wrap="wrap">
         <HStack gap={2} vAlign="center" wrap="wrap">
+          {showExpandSidebar && <SidebarToggleButton mode="expand" />}
           <Icon icon={channelIcon} size="sm" color="secondary" />
           <Text as="h1" weight="semibold" size="lg">
             {isSelfChannel ? t("Saved messages") : view?.channel.name ?? t("Conversation")}
