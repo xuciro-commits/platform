@@ -35,7 +35,7 @@ func FollowChanges(w http.ResponseWriter, r *http.Request, src ChangeFeedSources
 	var seenOwners map[string]int64
 	var seenNotices int64 = -1
 	var lastPush time.Time
-	closing := streamClosing(r)
+	closing := StreamClosing(r)
 	for {
 		seq, nextData, wake := src.State()
 		event := "operations"

@@ -34,7 +34,7 @@ func (s *shutdownStreams) closeAll() {
 	}
 }
 
-func streamClosing(r *http.Request) <-chan struct{} {
+func StreamClosing(r *http.Request) <-chan struct{} {
 	s, _ := r.Context().Value(shutdownStreamKey{}).(*shutdownStreams)
 	if s != nil {
 		return s.ch[s.rr.Add(1)&(shutdownStreamShards-1)]

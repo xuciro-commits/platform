@@ -129,7 +129,7 @@ func (f LiveFollow) Serve(w http.ResponseWriter, r *http.Request) {
 	defer waitTimer.Stop()
 	pingTimer := time.NewTimer(25 * time.Second)
 	defer pingTimer.Stop()
-	closing := streamClosing(r)
+	closing := StreamClosing(r)
 	var lastPush time.Time
 	var frame []byte
 	for {

@@ -134,6 +134,7 @@ type streamRecordTracker struct {
 func (o Observations) ServeStream(
 	w http.ResponseWriter,
 	r *http.Request,
+	closing <-chan struct{},
 	nowFn func() time.Time,
 	prepare func(platform.AssetRef, []string, time.Time) ([]ObservationPlan, *platform.Error),
 	onRefusal func(http.ResponseWriter, *platform.Error),
@@ -273,6 +274,8 @@ func (o Observations) ServeStream(
 	for {
 		select {
 		case <-r.Context().Done():
+			return
+		case <-closing:
 			return
 		case sample, open := <-sampleCh:
 			if !open {

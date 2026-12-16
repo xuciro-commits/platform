@@ -66,7 +66,7 @@ func (t *Tenant) IngestObservationSamples(ctx context.Context, m platform.Member
 }
 
 func (t *Tenant) StreamObservations(w http.ResponseWriter, r *http.Request, m platform.Member, now func() time.Time) {
-	t.observationSources().ServeStream(w, r, now, func(ref platform.AssetRef, ids []string, at time.Time) ([]dataowner.ObservationPlan, *platform.Error) {
+	t.observationSources().ServeStream(w, r, transport.StreamClosing(r), now, func(ref platform.AssetRef, ids []string, at time.Time) ([]dataowner.ObservationPlan, *platform.Error) {
 		return recordRead(t, r.Context(), func(t *Tenant) ([]dataowner.ObservationPlan, *platform.Error) {
 			return t.observationSources().PrepareMany(m, ref, ids, at)
 		})
