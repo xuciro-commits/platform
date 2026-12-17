@@ -6,7 +6,7 @@ import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import { Token } from "@astryxdesign/core/Token";
-import { colorVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
+import { borderVars, colorVars, radiusVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { ArrowsPointingOutIcon, BuildingOffice2Icon, CubeIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
 import { type SyntheticEvent, useEffect, useRef, useState } from "react";
@@ -16,7 +16,7 @@ import { elementType } from "../pages/enterprise";
 import { iconOf } from "../pages/icons";
 import { usePeek } from "../peekScope";
 import { formatMoneyValue, formatQuantityValue, formatTenantNumber, isExactDecimalText, isPercentField, unwrapPlain } from "./format";
-import { type CategoricalHue, resolveAppHue } from "./palette";
+import { type CategoricalHue, resolveEntityHue } from "./palette";
 import { PersonValue } from "./PersonValue";
 import { StatusValue } from "./StatusAndTags";
 import { BooleanValue, CodeValue, TemporalValue } from "./TemporalAndScalar";
@@ -27,14 +27,20 @@ const styles = stylex.create({
     minWidth: 0,
     maxWidth: "100%",
   },
-  entityTint: (hue: CategoricalHue) => ({
+  cardBadge: (hue: CategoricalHue) => ({
+    width: 24,
+    height: 24,
+    borderRadius: radiusVars["--radius-inner"],
+    backgroundColor: `var(--color-background-${hue})`,
+    borderWidth: borderVars["--border-width"],
+    borderStyle: "solid",
+    borderColor: `var(--color-border-${hue})`,
     color: `var(--color-icon-${hue})`,
-    display: "inline-flex",
     flexShrink: 0,
   }),
   hoverLabel: {
     textDecorationLine: { default: "none", ":hover": "underline" },
-    textDecorationStyle: "dashed",
+    textDecorationStyle: "solid",
     textDecorationColor: colorVars["--color-border-emphasized"],
     textUnderlineOffset: spacingVars["--spacing-1"],
   },
@@ -199,8 +205,10 @@ function ElementReferenceValue({
         >
           <HStack gap={2} vAlign="center">
             <StackItem size="fill" xstyle={styles.titleWrap}>
-              <HStack gap={1.5} vAlign="center">
-                <Icon icon={BuildingOffice2Icon} size="sm" color="secondary" />
+              <HStack gap={2} vAlign="center">
+                <HStack hAlign="center" vAlign="center" xstyle={styles.cardBadge("blue")}>
+                  <Icon icon={BuildingOffice2Icon} size="sm" />
+                </HStack>
                 <Heading level={4} maxLines={1}>{displayTitle}</Heading>
               </HStack>
             </StackItem>
@@ -281,12 +289,10 @@ export function ReferenceValue({
     </Text>
   );
 
-  const entityHue = resolveAppHue(type);
+  const entityHue = resolveEntityHue(type);
   const trigger = showIcon ? (
     <HStack gap={1.5} vAlign="center" xstyle={styles.trigger}>
-      <HStack xstyle={styles.entityTint(entityHue)}>
-        <Icon icon={EntityIcon} size={iconSizeOf(size)} />
-      </HStack>
+      <Icon icon={EntityIcon} size={iconSizeOf(size)} color="secondary" />
       {labelNode}
     </HStack>
   ) : labelNode;
@@ -309,8 +315,8 @@ export function ReferenceValue({
         >
           <HStack gap={2} vAlign="center">
             <StackItem size="fill" xstyle={styles.titleWrap}>
-              <HStack gap={1.5} vAlign="center">
-                <HStack xstyle={styles.entityTint(entityHue)}>
+              <HStack gap={2} vAlign="center">
+                <HStack hAlign="center" vAlign="center" xstyle={styles.cardBadge(entityHue)}>
                   <Icon icon={EntityIcon} size="sm" />
                 </HStack>
                 <Heading level={4} maxLines={1}>{resolvedDisplay}</Heading>

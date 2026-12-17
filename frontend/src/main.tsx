@@ -11,18 +11,18 @@ import { LinkProvider } from "@astryxdesign/core/Link";
 import { Theme } from "@astryxdesign/core/theme";
 import { ArrowUpIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
-import { StrictMode, useEffect } from "react";
+import { StrictMode, useEffect, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import { recordHomes } from "./apps/entries";
-import { RecordRoutesProvider } from "./recordRoutes";
 import { defaultThemeSlug, themes } from "./astryx-themes";
 import { useLiveChanges, useSession } from "./host";
 import { useLocale } from "./i18n";
-import { ReferenceDialogProvider } from "./pages/ReferenceDialog";
 import { CreateReferenceDialog } from "./pages/ActionDialog";
+import { ReferenceDialogProvider } from "./pages/ReferenceDialog";
 import { ReferenceCreation } from "./pages/referenceCreation";
+import { RecordRoutesProvider } from "./recordRoutes";
 import { RouterLink } from "./router";
-import { useAppearance } from "./shell/appearance";
+import { useAppearance, useStyleTheme } from "./shell/appearance";
 import { Shell } from "./shell/Shell";
 
 if (import.meta.env.DEV) void import("virtual:stylex:runtime");
@@ -32,19 +32,24 @@ const styles = stylex.create({
 });
 
 const astryxMessages = { "zh-CN": astryxZhCN };
-const base = themes[defaultThemeSlug];
-const theme = { ...base, icons: { ...base.icons, arrowsUpDown: <ArrowUpIcon {...stylex.props(styles.sortHint)} /> } };
+const sortArrow = <ArrowUpIcon {...stylex.props(styles.sortHint)} />;
 
 function Root() {
   const locale = useLocale();
   const tenant = useSession()?.tenant;
+  const appearance = useAppearance();
+  const styleSlug = useStyleTheme();
+  const activeTheme = useMemo(() => {
+    const picked = themes[styleSlug] ?? themes[defaultThemeSlug];
+    return { ...picked, icons: { ...picked.icons, arrowsUpDown: sortArrow } };
+  }, [styleSlug]);
   useLiveChanges();
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
   return (
     <InternationalizationProvider locale={locale} messages={astryxMessages}>
-      <Theme theme={theme} mode={useAppearance()}>
+      <Theme theme={activeTheme} mode={appearance}>
         <LayerProvider>
           <LinkProvider component={RouterLink}>
             <RecordRoutesProvider homes={recordHomes}>

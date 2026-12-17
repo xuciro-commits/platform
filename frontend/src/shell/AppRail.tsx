@@ -39,16 +39,16 @@ const styles = stylex.create({
   expandedAvatarButton: { justifyContent: "flex-start", paddingInlineStart: 4, paddingInlineEnd: 8 },
   expandedButtonWithTrailing: { paddingInlineEnd: 44 },
   expandedButtonWithKbd: { paddingInlineEnd: 52 },
-  appTile: (hue: CategoricalHue) => ({
+  appTile: (hue: CategoricalHue, active: boolean) => ({
     width: 22,
     height: 22,
     borderRadius: radiusVars["--radius-inner"],
     flexShrink: 0,
-    backgroundColor: `var(--color-background-${hue})`,
+    backgroundColor: active ? `var(--color-background-${hue})` : colorVars["--color-background-surface"],
     borderWidth: borderVars["--border-width"],
     borderStyle: "solid",
-    borderColor: `var(--color-border-${hue})`,
-    color: `var(--color-icon-${hue})`,
+    borderColor: active ? `var(--color-border-${hue})` : colorVars["--color-border"],
+    color: active ? `var(--color-icon-${hue})` : colorVars["--color-text-secondary"],
   }),
   appTileGlyph: {
     lineHeight: 1,
@@ -58,11 +58,11 @@ const styles = stylex.create({
 
 const middle: RailGroup[] = ["installed", "build", "run"];
 
-function AppTile({ id, label }: { id: string; label: string }) {
+function AppTile({ id, label, active }: { id: string; label: string; active?: boolean }) {
   const hue = resolveAppHue(id);
   const glyph = [...label.trim()][0]?.toUpperCase() ?? "•";
   return (
-    <HStack hAlign="center" vAlign="center" aria-hidden="true" xstyle={styles.appTile(hue)}>
+    <HStack hAlign="center" vAlign="center" aria-hidden="true" xstyle={styles.appTile(hue, Boolean(active))}>
       <Text type="supporting" weight="semibold" xstyle={styles.appTileGlyph}>
         {glyph}
       </Text>
@@ -265,7 +265,7 @@ export function AppRail({
         return link(
           app,
           app.badge
-            ? <AppTile id={app.id} label={t(app.label)} />
+            ? <AppTile id={app.id} label={t(app.label)} active={active} />
             : <Icon icon={app.icon} color={active ? "accent" : undefined} />,
         );
       });

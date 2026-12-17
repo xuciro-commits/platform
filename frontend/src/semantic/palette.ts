@@ -11,8 +11,8 @@ export const CATEGORICAL_HUES: readonly CategoricalHue[] = [
   "blue",
   "teal",
   "purple",
-  "orange",
   "cyan",
+  "orange",
   "pink",
   "green",
 ];
@@ -38,7 +38,6 @@ const POSITIVE_KEYS = new Set([
   "published",
   "passed",
   "pass",
-  "normal",
   "healthy",
   "ok",
   "resolved",
@@ -130,7 +129,6 @@ const WARNING_KEYS = new Set([
   "at_risk",
   "atrisk",
   "degraded",
-  "medium",
 ]);
 
 const DANGER_KEYS = new Set([
@@ -178,6 +176,11 @@ const NEUTRAL_KEYS = new Set([
   "none",
   "empty",
   "low",
+  "medium",
+  "normal",
+  "routine",
+  "standard",
+  "regular",
   "p3",
   "p4",
   "former",
@@ -217,6 +220,7 @@ const TERMINAL_STATE_KEYS = new Set([
 ]);
 
 const DEADLINE_FIELD_PATTERN = /(?:^|_)(?:due|duedate|deadline|expire|expiry|expires|responseby|nextstepdue|closing|expectedclose|sla_due|target_date)(?:$|_)/i;
+const SEMANTIC_CHOICE_FIELD_PATTERN = /(?:^|_)(?:status|state|stage|phase|priority|severity|urgency|health|verdict|result|outcome|relationship|risk|approval)(?:$|_)/i;
 
 export function hashSeed(input: string): number {
   let hash = 2166136261;
@@ -297,6 +301,26 @@ export function resolveChoiceDot(
   return resolveSemanticDot(String(rawValue), explicitTone, field?.choices, fallbackIndex);
 }
 
+export function resolveInlineChoiceDot(
+  field: Pick<Api.FieldInfo, "choices"> | undefined,
+  rawValue: unknown,
+  explicitTone?: string,
+  fieldName?: string,
+): Dot | undefined {
+  const explicit = toneFromExplicit(explicitTone);
+  if (explicit) return explicit;
+  if (rawValue == null || rawValue === "") return undefined;
+  const rawKey = String(rawValue);
+  const token = normalizeChoiceToken(rawKey);
+  if (!token) return undefined;
+  const known = resolveKnownVocabularyDot(token);
+  if (known) return known;
+  if (fieldName && SEMANTIC_CHOICE_FIELD_PATTERN.test(fieldName)) {
+    return resolveSemanticDot(rawKey, undefined, field?.choices);
+  }
+  return undefined;
+}
+
 export function dotToTokenColor(dot?: Dot): PaletteColor {
   if (!dot) return "default";
   if (dot === "success" || dot === "green") return "green";
@@ -311,12 +335,16 @@ export function dotToTokenColor(dot?: Dot): PaletteColor {
   return "default";
 }
 
-export function resolveTagColor(label: string): PaletteColor {
+export function resolveTagDot(label: string): Dot {
   const token = normalizeChoiceToken(label);
-  if (!token) return "gray";
+  if (!token) return "neutral";
   const known = resolveKnownVocabularyDot(token);
-  if (known) return dotToTokenColor(known);
+  if (known) return known;
   return CATEGORICAL_HUES[hashSeed(token) % CATEGORICAL_HUES.length];
+}
+
+export function resolveTagColor(label: string): PaletteColor {
+  return dotToTokenColor(resolveTagDot(label));
 }
 
 const APP_HUE_OVERRIDES: Record<string, CategoricalHue> = {
@@ -337,7 +365,7 @@ const APP_HUE_OVERRIDES: Record<string, CategoricalHue> = {
   hrms: "pink",
   hr: "pink",
   projects: "purple",
-  assets: "orange",
+  assets: "teal",
   portal: "blue",
   corporate: "purple",
   ontology: "purple",
@@ -350,10 +378,59 @@ const APP_HUE_OVERRIDES: Record<string, CategoricalHue> = {
   host: "cyan",
 };
 
+const ENTITY_NOUN_HUES: Record<string, CategoricalHue> = {
+  workorder: "blue",
+  work_order: "blue",
+  order: "blue",
+  sales_order: "blue",
+  purchase_order: "cyan",
+  operation: "purple",
+  routing: "purple",
+  process: "purple",
+  step: "purple",
+  workcenter: "teal",
+  work_center: "teal",
+  station: "teal",
+  equipment: "teal",
+  machine: "teal",
+  device: "teal",
+  endpoint: "teal",
+  asset: "teal",
+  item: "cyan",
+  material: "cyan",
+  product: "cyan",
+  bom: "cyan",
+  warehouse: "green",
+  location: "green",
+  lot: "green",
+  batch: "green",
+  invoice: "green",
+  payment: "green",
+  journal: "green",
+  account: "blue",
+  customer: "blue",
+  contact: "purple",
+  lead: "purple",
+  opportunity: "blue",
+  ticket: "orange",
+  exception: "red",
+  incident: "red",
+  defect: "red",
+  anomaly: "red",
+};
+
 export function resolveAppHue(id?: string): CategoricalHue {
   if (!id) return "blue";
   const prefix = id.split(".")[0].toLowerCase().replace(/-/g, "_");
   return APP_HUE_OVERRIDES[prefix] ?? CATEGORICAL_HUES[hashSeed(prefix) % CATEGORICAL_HUES.length];
+}
+
+export function resolveEntityHue(entityType?: string): CategoricalHue {
+  if (!entityType) return "blue";
+  const normalized = entityType.trim().toLowerCase().replace(/-/g, "_");
+  const noun = normalized.split(".").pop() ?? normalized;
+  if (ENTITY_NOUN_HUES[noun]) return ENTITY_NOUN_HUES[noun];
+  return CATEGORICAL_HUES[hashSeed(normalized) % CATEGORICAL_HUES.length];
 }
 
 export function isTerminalRecordState(stateKey?: string, archived?: boolean): boolean {

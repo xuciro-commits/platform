@@ -1,4 +1,5 @@
 {
+  "50": "50",
   "Available work": "可领取",
   "Work routing": "任务去向",
   "Direct assignment": "直接指派",
@@ -22,7 +23,6 @@
   "Not delivered": "未送达",
   "Originating action": "由哪个动作产生",
   "Why it is blocked": "卡在哪里",
-  "50": "50",
   "1 Go binary + PostgreSQL": "1 个 Go 二进制 + PostgreSQL",
   "14 Cross-Package Capability Protocols": "14 项跨包能力契约",
   "1k": "1,000",
@@ -1108,5 +1108,23 @@
   "Violet": "紫罗兰",
   "Teal": "青碧",
   "Rose": "玫红",
-  "Slate": "石墨"
+  "Slate": "石墨",
+  "Theme": "主题风格",
+  "Interface theme": "主题风格",
+  "Choose a curated palette, surface warmth and typography pairing.": "切换官方色板氛围、表面冷暖层级与字体排版。",
+  "Neutral": "素雅 · Neutral",
+  "Balanced slate & indigo": "冷暖均衡灰阶与靛蓝",
+  "Stone": "岩灰 · Stone",
+  "Warm limestone & clay": "温润砂岩与矿物陶土",
+  "Matcha": "抹茶 · Matcha",
+  "Botanical celadon & pine": "静谧青瓷与松针墨绿",
+  "Butter": "暖缃 · Butter",
+  "Sunlit vellum & cobalt": "暖阳羊皮纸与群青墨",
+  "Chocolate": "可可 · Chocolate",
+  "Roasted walnut & serif": "胡桃暖麻与人文衬线",
+  "Gothic": "曜石 · Gothic",
+  "Obsidian steel & ice": "冷冽黑曜与拉丝钛钢",
+  "Y2K": "星云 · Y2K",
+  "Cosmic quartz & periwinkle": "星云紫晶与柔和长春花",
+  "Follow theme": "随主题"
 }

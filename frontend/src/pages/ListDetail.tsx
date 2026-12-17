@@ -189,7 +189,7 @@ export function ListCell({ column, cells, first, onSelect, onPeek, surface = "ce
   if (column.kind === "enum" && value) {
     const parsedRaw = parseSerialized(rawJson);
     const rawKey = typeof parsedRaw === "string" ? parsedRaw : undefined;
-    return <ChoiceValue value={value} rawKey={rawKey} tone={tone} size={size} color={color} />;
+    return <ChoiceValue fieldName={column.key} value={value} rawKey={rawKey} tone={tone} size={size} color={color} />;
   }
 
   const urgency = (cells[urgencyOf(column.key)] || undefined) as DeadlineUrgency | undefined;

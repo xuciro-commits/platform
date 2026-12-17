@@ -1,0 +1,639 @@
+@layer reset, astryx-base, astryx-theme;
+
+@layer reset {
+  @scope ([data-astryx-theme]:not([data-astryx-theme="neutral"])) to ([data-astryx-theme]) {
+    :where(h1, h2, h3, h4, h5, h6) {
+      font-family: var(--font-family-heading);
+      color: var(--color-text-primary);
+    }
+    :where(h1) {
+      font-size: var(--text-heading-1-size);
+      font-weight: var(--text-heading-1-weight);
+      line-height: var(--text-heading-1-leading);
+    }
+    :where(h2) {
+      font-size: var(--text-heading-2-size);
+      font-weight: var(--text-heading-2-weight);
+      line-height: var(--text-heading-2-leading);
+    }
+    :where(h3) {
+      font-size: var(--text-heading-3-size);
+      font-weight: var(--text-heading-3-weight);
+      line-height: var(--text-heading-3-leading);
+    }
+    :where(h4) {
+      font-size: var(--text-heading-4-size);
+      font-weight: var(--text-heading-4-weight);
+      line-height: var(--text-heading-4-leading);
+    }
+    :where(h5) {
+      font-size: var(--text-heading-5-size);
+      font-weight: var(--text-heading-5-weight);
+      line-height: var(--text-heading-5-leading);
+    }
+    :where(h6) {
+      font-size: var(--text-heading-6-size);
+      font-weight: var(--text-heading-6-weight);
+      line-height: var(--text-heading-6-leading);
+    }
+    :where(p) {
+      font-family: var(--font-family-body);
+      font-size: var(--text-body-size);
+      font-weight: var(--text-body-weight);
+      line-height: var(--text-body-leading);
+      color: var(--color-text-primary);
+    }
+    :where(small) {
+      font-size: var(--text-supporting-size);
+      font-weight: var(--text-supporting-weight);
+      line-height: var(--text-supporting-leading);
+      color: var(--color-text-secondary);
+    }
+    :where(code, pre) {
+      font-family: var(--font-family-code);
+      font-size: var(--text-code-size);
+      line-height: var(--text-code-leading);
+    }
+    :where(hr) {
+      border: none;
+      border-top: 1px solid var(--color-border);
+    }
+  }
+}
+
+@layer astryx-theme {
+  @scope ([data-astryx-theme]:not([data-astryx-theme="neutral"])) to ([data-astryx-theme]) {
+    :scope {
+      --_scaled-font-size-4xs: min(calc(0.375rem * var(--_dynamic-type-caption2, 1)), var(--_scaled-font-size-3xs));
+      --font-size-4xs: var(--_scaled-font-size-4xs);
+      --_scaled-font-size-3xs: min(calc(0.4375rem * var(--_dynamic-type-caption2, 1)), var(--_scaled-font-size-2xs));
+      --font-size-3xs: var(--_scaled-font-size-3xs);
+      --_scaled-font-size-2xs: min(calc(0.5rem * var(--_dynamic-type-caption2, 1)), var(--_scaled-font-size-xs));
+      --font-size-2xs: var(--_scaled-font-size-2xs);
+      --_scaled-font-size-xs: min(calc(0.625rem * var(--_dynamic-type-caption1, 1)), var(--_scaled-font-size-sm));
+      --font-size-xs: var(--_scaled-font-size-xs);
+      --_scaled-font-size-sm: min(calc(0.75rem * var(--_dynamic-type-footnote, 1)), var(--_scaled-font-size-base));
+      --font-size-sm: var(--_scaled-font-size-sm);
+      --_scaled-font-size-base: min(calc(0.875rem * var(--_dynamic-type-body, 1)), var(--_scaled-font-size-lg));
+      --font-size-base: var(--_scaled-font-size-base);
+      --_scaled-font-size-lg: min(calc(1.0625rem * var(--_dynamic-type-title3, 1)), var(--_scaled-font-size-xl));
+      --font-size-lg: var(--_scaled-font-size-lg);
+      --_scaled-font-size-xl: min(calc(1.25rem * var(--_dynamic-type-title2, 1)), var(--_scaled-font-size-2xl));
+      --font-size-xl: var(--_scaled-font-size-xl);
+      --_scaled-font-size-2xl: min(calc(1.5rem * var(--_dynamic-type-title1, 1)), var(--_scaled-font-size-3xl));
+      --font-size-2xl: var(--_scaled-font-size-2xl);
+      --_scaled-font-size-3xl: min(calc(1.8125rem * var(--_dynamic-type-title1, 1)), var(--_scaled-font-size-4xl));
+      --font-size-3xl: var(--_scaled-font-size-3xl);
+      --_scaled-font-size-4xl: min(calc(2.1875rem * var(--_dynamic-type-large-title, 1)), var(--_scaled-font-size-5xl));
+      --font-size-4xl: var(--_scaled-font-size-4xl);
+      --_scaled-font-size-5xl: calc(2.625rem * var(--_dynamic-type-large-title, 1));
+      --font-size-5xl: var(--_scaled-font-size-5xl);
+      --text-heading-1-size: var(--font-size-2xl);
+      --text-heading-1-weight: var(--font-weight-semibold);
+      --text-heading-1-leading: 1.3333;
+      --text-heading-2-size: var(--font-size-xl);
+      --text-heading-2-weight: var(--font-weight-semibold);
+      --text-heading-2-leading: 1.4;
+      --text-heading-3-size: var(--font-size-lg);
+      --text-heading-3-weight: var(--font-weight-semibold);
+      --text-heading-3-leading: 1.4118;
+      --text-heading-4-size: var(--font-size-base);
+      --text-heading-4-weight: var(--font-weight-semibold);
+      --text-heading-4-leading: 1.4286;
+      --text-heading-5-size: var(--font-size-sm);
+      --text-heading-5-weight: var(--font-weight-semibold);
+      --text-heading-5-leading: 1.6667;
+      --text-heading-6-size: var(--font-size-xs);
+      --text-heading-6-weight: var(--font-weight-semibold);
+      --text-heading-6-leading: 1.6;
+      --text-body-size: var(--font-size-base);
+      --text-body-weight: var(--font-weight-normal);
+      --text-body-leading: 1.4286;
+      --text-large-size: var(--font-size-lg);
+      --text-large-weight: var(--font-weight-semibold);
+      --text-large-leading: 1.4118;
+      --text-label-size: var(--font-size-base);
+      --text-label-weight: var(--font-weight-medium);
+      --text-label-leading: 1.4286;
+      --text-code-size: var(--font-size-base);
+      --text-code-weight: var(--font-weight-normal);
+      --text-code-leading: 1.4286;
+      --text-supporting-size: var(--font-size-sm);
+      --text-supporting-weight: var(--font-weight-normal);
+      --text-supporting-leading: 1.6667;
+      --text-display-1-size: var(--font-size-5xl);
+      --text-display-1-weight: var(--font-weight-normal);
+      --text-display-1-leading: 1.2381;
+      --text-display-2-size: var(--font-size-4xl);
+      --text-display-2-weight: var(--font-weight-normal);
+      --text-display-2-leading: 1.2571;
+      --text-display-3-size: var(--font-size-3xl);
+      --text-display-3-weight: var(--font-weight-normal);
+      --text-display-3-leading: 1.3793;
+      --duration-fast-min: 95ms;
+      --duration-fast: 125ms;
+      --duration-fast-max: 165ms;
+      --duration-medium-min: 225ms;
+      --duration-medium: 300ms;
+      --duration-medium-max: 400ms;
+      --duration-slow-min: 525ms;
+      --duration-slow: 700ms;
+      --duration-slow-max: 935ms;
+      --_astryx-pre-tempo-duration-fast-min: 95ms;
+      --_astryx-pre-tempo-duration-fast: 125ms;
+      --_astryx-pre-tempo-duration-fast-max: 165ms;
+      --_astryx-pre-tempo-duration-medium-min: 225ms;
+      --_astryx-pre-tempo-duration-medium: 300ms;
+      --_astryx-pre-tempo-duration-medium-max: 400ms;
+      --_astryx-pre-tempo-duration-slow-min: 525ms;
+      --_astryx-pre-tempo-duration-slow: 700ms;
+      --_astryx-pre-tempo-duration-slow-max: 935ms;
+      --_astryx-motion-tempo: 1;
+      --radius-none: 0px;
+      --radius-full: 9999px;
+      --color-on-dark: #ffffff;
+      --color-on-light: #111111;
+      --color-on-success: light-dark(#ffffff, #0d1610);
+      --color-on-error: light-dark(#ffffff, #180d0c);
+      --color-on-warning: #141109;
+      --color-on-info: light-dark(#ffffff, #0c121d);
+      --color-overlay: light-dark(rgba(12, 14, 20, 0.46), rgba(4, 6, 10, 0.72));
+      --color-skeleton: color-mix(in srgb, var(--color-border-emphasized) 42%, var(--color-background-surface));
+      --color-shadow: light-dark(rgba(15, 18, 26, 0.08), rgba(0, 0, 0, 0.42));
+      --color-tint-hover: var(--color-text-primary);
+      --color-syntax-keyword: light-dark(#6430a8, #c9a7f8);
+      --color-syntax-string: light-dark(#1b6b42, #87d1a4);
+      --color-syntax-comment: var(--color-text-secondary);
+      --color-syntax-number: light-dark(#9a4b17, #eeb07f);
+      --color-syntax-function: light-dark(#2055a8, #95c0f8);
+      --color-syntax-type: light-dark(#6430a8, #c9a7f8);
+      --color-syntax-variable: var(--color-text-primary);
+      --color-syntax-operator: var(--color-text-secondary);
+      --color-syntax-constant: light-dark(#9a4b17, #eeb07f);
+      --color-syntax-tag: light-dark(#9e2c25, #f09b93);
+      --color-syntax-attribute: light-dark(#7d5a0b, #e5c267);
+      --color-syntax-property: light-dark(#14645f, #82d3cb);
+      --color-syntax-punctuation: var(--color-text-secondary);
+      --color-syntax-background: var(--color-background-surface);
+      --color-syntax-added: color-mix(in srgb, var(--color-success-muted) 35%, transparent);
+      --color-syntax-removed: color-mix(in srgb, var(--color-error-muted) 35%, transparent);
+      --color-syntax-diff-header: transparent;
+      --color-syntax-added-marker: var(--color-text-success);
+      --color-syntax-removed-marker: var(--color-text-error);
+    }
+
+    .astryx-heading[data-level="1"] {
+      font-family: var(--font-family-heading);
+      font-size: var(--text-heading-1-size);
+      font-weight: var(--text-heading-1-weight);
+      line-height: var(--text-heading-1-leading);
+    }
+    .astryx-heading[data-level="2"] {
+      font-family: var(--font-family-heading);
+      font-size: var(--text-heading-2-size);
+      font-weight: var(--text-heading-2-weight);
+      line-height: var(--text-heading-2-leading);
+    }
+    .astryx-heading[data-level="3"] {
+      font-family: var(--font-family-heading);
+      font-size: var(--text-heading-3-size);
+      font-weight: var(--text-heading-3-weight);
+      line-height: var(--text-heading-3-leading);
+    }
+    .astryx-heading[data-level="4"] {
+      font-family: var(--font-family-heading);
+      font-size: var(--text-heading-4-size);
+      font-weight: var(--text-heading-4-weight);
+      line-height: var(--text-heading-4-leading);
+    }
+    .astryx-heading[data-level="5"] {
+      font-family: var(--font-family-heading);
+      font-size: var(--text-heading-5-size);
+      font-weight: var(--text-heading-5-weight);
+      line-height: var(--text-heading-5-leading);
+    }
+    .astryx-heading[data-level="6"] {
+      font-family: var(--font-family-heading);
+      font-size: var(--text-heading-6-size);
+      font-weight: var(--text-heading-6-weight);
+      line-height: var(--text-heading-6-leading);
+    }
+    .astryx-heading[data-type="display-1"],
+    .astryx-text[data-type="display-1"] {
+      font-family: var(--font-family-heading);
+      font-size: var(--text-display-1-size);
+      line-height: var(--text-display-1-leading);
+    }
+    .astryx-heading[data-type="display-2"],
+    .astryx-text[data-type="display-2"] {
+      font-family: var(--font-family-heading);
+      font-size: var(--text-display-2-size);
+      line-height: var(--text-display-2-leading);
+    }
+    .astryx-heading[data-type="display-3"],
+    .astryx-text[data-type="display-3"] {
+      font-family: var(--font-family-heading);
+      font-size: var(--text-display-3-size);
+      line-height: var(--text-display-3-leading);
+    }
+    .astryx-text[data-type="body"] {
+      font-family: var(--font-family-body);
+      font-size: var(--text-body-size);
+      line-height: var(--text-body-leading);
+    }
+    .astryx-text[data-type="large"] {
+      font-family: var(--font-family-body);
+      font-size: var(--text-large-size);
+      line-height: var(--text-large-leading);
+    }
+    .astryx-text[data-type="label"] {
+      font-family: var(--font-family-body);
+      font-size: var(--text-label-size);
+      line-height: var(--text-label-leading);
+    }
+    .astryx-text[data-type="code"] {
+      font-family: var(--font-family-code);
+      font-size: var(--text-code-size);
+      line-height: var(--text-code-leading);
+    }
+    .astryx-text[data-type="supporting"] {
+      font-family: var(--font-family-body);
+      font-size: var(--text-supporting-size);
+      line-height: var(--text-supporting-leading);
+    }
+    .astryx-button[data-variant="destructive"] {
+      background-color: var(--color-error-muted);
+      color: var(--color-on-error-muted);
+    }
+    .astryx-badge[data-variant="neutral"],
+    .astryx-badge[data-variant="gray"] {
+      background-color: var(--color-background-gray);
+      color: var(--color-text-gray);
+    }
+    .astryx-badge[data-variant="red"] {
+      background-color: var(--color-background-red);
+      color: var(--color-text-red);
+    }
+    .astryx-badge[data-variant="orange"] {
+      background-color: var(--color-background-orange);
+      color: var(--color-text-orange);
+    }
+    .astryx-badge[data-variant="yellow"] {
+      background-color: var(--color-background-yellow);
+      color: var(--color-text-yellow);
+    }
+    .astryx-badge[data-variant="green"] {
+      background-color: var(--color-background-green);
+      color: var(--color-text-green);
+    }
+    .astryx-badge[data-variant="teal"] {
+      background-color: var(--color-background-teal);
+      color: var(--color-text-teal);
+    }
+    .astryx-badge[data-variant="cyan"] {
+      background-color: var(--color-background-cyan);
+      color: var(--color-text-cyan);
+    }
+    .astryx-badge[data-variant="blue"] {
+      background-color: var(--color-background-blue);
+      color: var(--color-text-blue);
+    }
+    .astryx-badge[data-variant="purple"] {
+      background-color: var(--color-background-purple);
+      color: var(--color-text-purple);
+    }
+    .astryx-badge[data-variant="pink"] {
+      background-color: var(--color-background-pink);
+      color: var(--color-text-pink);
+    }
+    .astryx-segmented-control {
+      padding: var(--spacing-1);
+      --_segmented-control-padding: var(--spacing-1);
+    }
+    .astryx-segmented-control-item[data-size="sm"] {
+      height: calc(var(--size-element-sm) - 8px);
+    }
+    .astryx-segmented-control-item[data-size="md"] {
+      height: calc(var(--size-element-md) - 8px);
+    }
+    .astryx-segmented-control-item[data-size="lg"] {
+      height: calc(var(--size-element-lg) - 8px);
+    }
+    .astryx-segmented-control-item[data-selected="selected"] {
+      box-shadow: none;
+    }
+    .astryx-switch {
+      --color-background-gray: var(--color-border-emphasized);
+    }
+    .astryx-progress-bar {
+      --color-background-muted: var(--color-border-emphasized);
+    }
+    .astryx-card {
+      --astryx-card-padding: var(--spacing-3);
+    }
+    .astryx-section {
+      --astryx-section-padding: var(--spacing-3);
+    }
+    .astryx-text[data-color="primary"],
+    .astryx-heading[data-color="primary"] {
+      color: var(--color-text-primary);
+    }
+    .astryx-text[data-color="secondary"],
+    .astryx-heading[data-color="secondary"],
+    .astryx-text[data-color="placeholder"],
+    .astryx-heading[data-color="placeholder"] {
+      color: var(--color-text-secondary);
+    }
+    .astryx-text[data-color="disabled"],
+    .astryx-heading[data-color="disabled"] {
+      color: var(--color-text-disabled);
+    }
+    .astryx-text[data-color="accent"],
+    .astryx-heading[data-color="accent"] {
+      color: var(--color-text-accent);
+    }
+    .astryx-text[data-color="inherit"],
+    .astryx-heading[data-color="inherit"] {
+      color: inherit;
+    }
+    .astryx-text[data-size="4xs"] { font-size: var(--font-size-4xs); }
+    .astryx-text[data-size="3xs"] { font-size: var(--font-size-3xs); }
+    .astryx-text[data-size="2xs"] { font-size: var(--font-size-2xs); }
+    .astryx-text[data-size="xsm"] { font-size: var(--font-size-xs); }
+    .astryx-text[data-size="sm"] { font-size: var(--font-size-sm); }
+    .astryx-text[data-size="base"] { font-size: var(--font-size-base); }
+    .astryx-text[data-size="lg"] { font-size: var(--font-size-lg); }
+    .astryx-text[data-size="xl"] { font-size: var(--font-size-xl); }
+    .astryx-text[data-size="2xl"] { font-size: var(--font-size-2xl); }
+    .astryx-text[data-size="3xl"] { font-size: var(--font-size-3xl); }
+    .astryx-text[data-size="4xl"] { font-size: var(--font-size-4xl); }
+    .astryx-heading[data-weight="normal"] { font-weight: var(--font-weight-normal); }
+    .astryx-heading[data-weight="medium"] { font-weight: var(--font-weight-medium); }
+    .astryx-heading[data-weight="semibold"] { font-weight: var(--font-weight-semibold); }
+    .astryx-heading[data-weight="bold"] { font-weight: var(--font-weight-bold); }
+    [data-astryx-media="dark"] {
+      color-scheme: dark;
+      --color-text-primary: var(--color-on-dark);
+      --color-icon-primary: var(--color-on-dark);
+      --color-accent: var(--color-on-dark);
+    }
+    [data-astryx-media="light"] {
+      color-scheme: light;
+      --color-text-primary: var(--color-on-light);
+      --color-icon-primary: var(--color-on-light);
+      --color-accent: var(--color-on-light);
+    }
+  }
+}
+
+/* 1. Neutral — Crisp architectural slate & calibrated indigo */
+[data-astryx-theme="neutral"],
+[data-theme-preview="neutral"] {
+  --font-family-body: "Inter Variable", "Inter", "Figtree", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", sans-serif;
+  --font-family-heading: "Inter Variable", "Inter", "Figtree", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", sans-serif;
+  --font-family-code: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+  --radius-inner: 0.3125rem;
+  --radius-element: 0.5rem;
+  --radius-container: 0.75rem;
+  --radius-page: 1.5rem;
+
+  --_theme-acc-light: #4654d3;
+  --_theme-acc-dark: #8492f6;
+  --_theme-on-acc-light: #ffffff;
+  --_theme-on-acc-dark: #0e1120;
+
+  --color-background-body: light-dark(#f4f5f7, #111215);
+  --color-background-muted: light-dark(#eceef2, #15171b);
+  --color-background-surface: light-dark(#ffffff, #181a1f);
+  --color-background-card: light-dark(#ffffff, #1c1f25);
+  --color-background-popover: light-dark(#ffffff, #21252c);
+
+  --color-text-primary: light-dark(#15161b, #eceef2);
+  --color-text-secondary: light-dark(#5c5f6a, #969aa6);
+  --color-text-disabled: light-dark(#9598a3, #585b66);
+  --color-icon-primary: light-dark(#15161b, #eceef2);
+  --color-icon-secondary: light-dark(#6a6d78, #8d919e);
+  --color-icon-disabled: light-dark(#9ca0ab, #525560);
+
+  --color-border: light-dark(rgba(20, 22, 30, 0.085), rgba(235, 238, 248, 0.088));
+  --color-border-subtle: light-dark(rgba(20, 22, 30, 0.052), rgba(235, 238, 248, 0.052));
+  --color-border-emphasized: light-dark(#d2d5de, #363a45);
+  --color-overlay-hover: light-dark(rgba(20, 22, 32, 0.042), rgba(255, 255, 255, 0.045));
+  --color-overlay-pressed: light-dark(rgba(20, 22, 32, 0.075), rgba(255, 255, 255, 0.082));
+}
+
+/* 2. Stone — Warm travertine limestone & mineral terracotta */
+[data-astryx-theme="stone"],
+[data-theme-preview="stone"] {
+  --font-family-body: "Figtree", "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", sans-serif;
+  --font-family-heading: "Avenir Next", "Figtree", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", sans-serif;
+  --font-family-code: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+  --radius-inner: 0.25rem;
+  --radius-element: 0.375rem;
+  --radius-container: 0.625rem;
+  --radius-page: 1.375rem;
+
+  --_theme-acc-light: #8d4b34;
+  --_theme-acc-dark: #d99175;
+  --_theme-on-acc-light: #ffffff;
+  --_theme-on-acc-dark: #19120e;
+
+  --color-background-body: light-dark(#f2f0eb, #131311);
+  --color-background-muted: light-dark(#eae7e0, #181815);
+  --color-background-surface: light-dark(#fcfbf9, #1c1b19);
+  --color-background-card: light-dark(#ffffff, #21201d);
+  --color-background-popover: light-dark(#ffffff, #272622);
+
+  --color-text-primary: light-dark(#1d1c1a, #edece7);
+  --color-text-secondary: light-dark(#625f58, #9f9c93);
+  --color-text-disabled: light-dark(#9a978e, #5e5c55);
+  --color-icon-primary: light-dark(#1d1c1a, #edece7);
+  --color-icon-secondary: light-dark(#706d65, #949188);
+  --color-icon-disabled: light-dark(#a19e95, #57554e);
+
+  --color-border: light-dark(rgba(32, 28, 22, 0.092), rgba(242, 239, 230, 0.09));
+  --color-border-subtle: light-dark(rgba(32, 28, 22, 0.056), rgba(242, 239, 230, 0.055));
+  --color-border-emphasized: light-dark(#d5d0c7, #3c3a35);
+  --color-overlay-hover: light-dark(rgba(36, 32, 24, 0.045), rgba(255, 250, 240, 0.045));
+  --color-overlay-pressed: light-dark(rgba(36, 32, 24, 0.08), rgba(255, 250, 240, 0.082));
+}
+
+/* 3. Matcha — Calm Kyoto botanical celadon & deep pine */
+[data-astryx-theme="matcha"],
+[data-theme-preview="matcha"] {
+  --font-family-body: "Figtree", "Avenir Next", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", sans-serif;
+  --font-family-heading: "Avenir Next", "Figtree", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", sans-serif;
+  --font-family-code: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+  --radius-inner: 0.375rem;
+  --radius-element: 0.5625rem;
+  --radius-container: 0.875rem;
+  --radius-page: 1.75rem;
+
+  --_theme-acc-light: #2d6644;
+  --_theme-acc-dark: #75c18f;
+  --_theme-on-acc-light: #ffffff;
+  --_theme-on-acc-dark: #0c1710;
+
+  --color-background-body: light-dark(#eff3ec, #101410);
+  --color-background-muted: light-dark(#e6ece2, #141914);
+  --color-background-surface: light-dark(#fafcf8, #181e18);
+  --color-background-card: light-dark(#ffffff, #1d241c);
+  --color-background-popover: light-dark(#ffffff, #232b22);
+
+  --color-text-primary: light-dark(#162016, #e7eee6);
+  --color-text-secondary: light-dark(#536153, #94a393);
+  --color-text-disabled: light-dark(#8d9a8c, #556154);
+  --color-icon-primary: light-dark(#162016, #e7eee6);
+  --color-icon-secondary: light-dark(#617060, #8a9989);
+  --color-icon-disabled: light-dark(#95a194, #4e594d);
+
+  --color-border: light-dark(rgba(22, 36, 22, 0.09), rgba(226, 240, 224, 0.09));
+  --color-border-subtle: light-dark(rgba(22, 36, 22, 0.055), rgba(226, 240, 224, 0.055));
+  --color-border-emphasized: light-dark(#c8d3c5, #344033);
+  --color-overlay-hover: light-dark(rgba(22, 38, 22, 0.045), rgba(235, 250, 235, 0.046));
+  --color-overlay-pressed: light-dark(rgba(22, 38, 22, 0.08), rgba(235, 250, 235, 0.084));
+}
+
+/* 4. Butter — Sunlit vellum paper & royal cobalt / brushed champagne gold */
+[data-astryx-theme="butter"],
+[data-theme-preview="butter"] {
+  --font-family-body: "Avenir Next", "Figtree", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", sans-serif;
+  --font-family-heading: "Avenir Next", "Figtree", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", sans-serif;
+  --font-family-code: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+  --radius-inner: 0.375rem;
+  --radius-element: 0.5rem;
+  --radius-container: 0.75rem;
+  --radius-page: 1.5rem;
+
+  --_theme-acc-light: #2756b5;
+  --_theme-acc-dark: #dcc072;
+  --_theme-on-acc-light: #ffffff;
+  --_theme-on-acc-dark: #18140a;
+
+  --color-background-body: light-dark(#f6f2e6, #141310);
+  --color-background-muted: light-dark(#eee9da, #181713);
+  --color-background-surface: light-dark(#fffdf8, #1c1a16);
+  --color-background-card: light-dark(#fffefb, #22201a);
+  --color-background-popover: light-dark(#ffffff, #28251e);
+
+  --color-text-primary: light-dark(#1e1b14, #f0ece0);
+  --color-text-secondary: light-dark(#665f50, #a69f8d);
+  --color-text-disabled: light-dark(#9e9787, #615b4e);
+  --color-icon-primary: light-dark(#1e1b14, #f0ece0);
+  --color-icon-secondary: light-dark(#746c5c, #9a9381);
+  --color-icon-disabled: light-dark(#a59e8f, #595447);
+
+  --color-border: light-dark(rgba(38, 32, 18, 0.092), rgba(244, 236, 216, 0.088));
+  --color-border-subtle: light-dark(rgba(38, 32, 18, 0.056), rgba(244, 236, 216, 0.054));
+  --color-border-emphasized: light-dark(#d7cfbc, #3e392e);
+  --color-overlay-hover: light-dark(rgba(40, 32, 14, 0.044), rgba(255, 248, 228, 0.045));
+  --color-overlay-pressed: light-dark(rgba(40, 32, 14, 0.08), rgba(255, 248, 228, 0.082));
+}
+
+/* 5. Chocolate — Warm linen, roasted walnut & Apple editorial serif */
+[data-astryx-theme="chocolate"],
+[data-theme-preview="chocolate"] {
+  --font-family-body: "Figtree", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", sans-serif;
+  --font-family-heading: "New York", "Iowan Old Style", "Charter", "Georgia", "Songti SC", "STSong", "PingFang SC", serif;
+  --font-family-code: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+  --radius-inner: 0.3125rem;
+  --radius-element: 0.5rem;
+  --radius-container: 0.75rem;
+  --radius-page: 1.5rem;
+
+  --_theme-acc-light: #824c22;
+  --_theme-acc-dark: #d69d6a;
+  --_theme-on-acc-light: #ffffff;
+  --_theme-on-acc-dark: #1b1108;
+
+  --color-background-body: light-dark(#f4ede4, #13100d);
+  --color-background-muted: light-dark(#ebe2d5, #181411);
+  --color-background-surface: light-dark(#fcf9f4, #1c1714);
+  --color-background-card: light-dark(#fffdf9, #231c18);
+  --color-background-popover: light-dark(#ffffff, #2a221d);
+
+  --color-text-primary: light-dark(#241911, #efe6dc);
+  --color-text-secondary: light-dark(#6b5746, #ab9886);
+  --color-text-disabled: light-dark(#a18e7e, #655547);
+  --color-icon-primary: light-dark(#241911, #efe6dc);
+  --color-icon-secondary: light-dark(#7a6554, #9e8b79);
+  --color-icon-disabled: light-dark(#a89686, #5d4e41);
+
+  --color-border: light-dark(rgba(46, 28, 14, 0.095), rgba(242, 228, 212, 0.092));
+  --color-border-subtle: light-dark(rgba(46, 28, 14, 0.056), rgba(242, 228, 212, 0.055));
+  --color-border-emphasized: light-dark(#d5c6b6, #43362c);
+  --color-overlay-hover: light-dark(rgba(48, 30, 14, 0.045), rgba(255, 240, 224, 0.046));
+  --color-overlay-pressed: light-dark(rgba(48, 30, 14, 0.082), rgba(255, 240, 224, 0.084));
+}
+
+/* 6. Gothic — Deep Nordic obsidian slate & brushed titanium steel */
+[data-astryx-theme="gothic"],
+[data-theme-preview="gothic"] {
+  --font-family-body: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", sans-serif;
+  --font-family-heading: "SF Pro Display", "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", sans-serif;
+  --font-family-code: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+  --radius-inner: 0.1875rem;
+  --radius-element: 0.3125rem;
+  --radius-container: 0.5rem;
+  --radius-page: 1rem;
+
+  --_theme-acc-light: #224a73;
+  --_theme-acc-dark: #8ab6e0;
+  --_theme-on-acc-light: #ffffff;
+  --_theme-on-acc-dark: #0b131c;
+
+  --color-background-body: light-dark(#eaeff4, #0b0e12);
+  --color-background-muted: light-dark(#e1e7ee, #0f1319);
+  --color-background-surface: light-dark(#f7f9fc, #13181f);
+  --color-background-card: light-dark(#ffffff, #181e27);
+  --color-background-popover: light-dark(#ffffff, #1e2631);
+
+  --color-text-primary: light-dark(#101720, #e7eff7);
+  --color-text-secondary: light-dark(#4e5b6b, #8e9cad);
+  --color-text-disabled: light-dark(#8996a6, #515e6e);
+  --color-icon-primary: light-dark(#101720, #e7eff7);
+  --color-icon-secondary: light-dark(#5c697a, #8392a3);
+  --color-icon-disabled: light-dark(#919ead, #4a5666);
+
+  --color-border: light-dark(rgba(16, 26, 40, 0.095), rgba(220, 236, 252, 0.095));
+  --color-border-subtle: light-dark(rgba(16, 26, 40, 0.056), rgba(220, 236, 252, 0.056));
+  --color-border-emphasized: light-dark(#c5cfdb, #323d4b);
+  --color-overlay-hover: light-dark(rgba(16, 28, 44, 0.045), rgba(224, 240, 255, 0.048));
+  --color-overlay-pressed: light-dark(rgba(16, 28, 44, 0.082), rgba(224, 240, 255, 0.086));
+}
+
+/* 7. Y2K — Luminous cosmic quartz & iridescent periwinkle */
+[data-astryx-theme="y2k"],
+[data-theme-preview="y2k"] {
+  --font-family-body: "Avenir Next", "Figtree", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", sans-serif;
+  --font-family-heading: "Avenir Next", "SF Pro Display", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", sans-serif;
+  --font-family-code: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+  --radius-inner: 0.4375rem;
+  --radius-element: 0.625rem;
+  --radius-container: 0.875rem;
+  --radius-page: 1.75rem;
+
+  --_theme-acc-light: #5b46d6;
+  --_theme-acc-dark: #a396ff;
+  --_theme-on-acc-light: #ffffff;
+  --_theme-on-acc-dark: #110e26;
+
+  --color-background-body: light-dark(#f0eff9, #0f101a);
+  --color-background-muted: light-dark(#e7e5f5, #141522);
+  --color-background-surface: light-dark(#faf9ff, #171928);
+  --color-background-card: light-dark(#ffffff, #1c1f31);
+  --color-background-popover: light-dark(#ffffff, #22263c);
+
+  --color-text-primary: light-dark(#171528, #ecebfd);
+  --color-text-secondary: light-dark(#5a5675, #9896b8);
+  --color-text-disabled: light-dark(#928ead, #575575);
+  --color-icon-primary: light-dark(#171528, #ecebfd);
+  --color-icon-secondary: light-dark(#686484, #8d8bae);
+  --color-icon-disabled: light-dark(#9a96b5, #504e6d);
+
+  --color-border: light-dark(rgba(26, 20, 56, 0.09), rgba(230, 226, 255, 0.092));
+  --color-border-subtle: light-dark(rgba(26, 20, 56, 0.054), rgba(230, 226, 255, 0.055));
+  --color-border-emphasized: light-dark(#cfcce6, #353854);
+  --color-overlay-hover: light-dark(rgba(30, 22, 68, 0.045), rgba(232, 228, 255, 0.048));
+  --color-overlay-pressed: light-dark(rgba(30, 22, 68, 0.082), rgba(232, 228, 255, 0.086));
+}

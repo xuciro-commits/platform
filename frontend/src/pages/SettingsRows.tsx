@@ -7,14 +7,12 @@ import { HStack, Stack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { SelectableCard } from "@astryxdesign/core/SelectableCard";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { Theme } from "@astryxdesign/core/theme";
 import { borderVars, colorVars, radiusVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { ComputerDesktopIcon, MoonIcon, SunIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
 import { Children, type ComponentType, type ReactNode, type SVGProps, useEffect, useState } from "react";
-import { defaultThemeSlug, themes } from "../astryx-themes";
 import { t } from "../i18n";
-import type { AccentTone } from "../shell/appearance";
+import { type AccentTone, STYLE_THEMES, type StyleThemeSlug, useIsDark, useStyleTheme } from "../shell/appearance";
 
 export type IconComponent = ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -36,12 +34,72 @@ export const row = stylex.create({
 
 const preview = stylex.create({
   bar: { height: 4, width: "50%", borderRadius: 999, backgroundColor: colorVars["--color-border-emphasized"] },
+  barShort: { width: "36%" },
   barAccent: { backgroundColor: colorVars["--color-accent"] },
-  barWide: { width: "66%" },
-  clip: { overflow: "hidden", borderRadius: radiusVars["--radius-element"] },
+  barWide: { width: "68%" },
+  clip: {
+    overflow: "hidden",
+    borderRadius: radiusVars["--radius-element"],
+    borderWidth: borderVars["--border-width"],
+    borderStyle: "solid",
+    borderColor: colorVars["--color-border"],
+  },
+  bodyShell: { backgroundColor: colorVars["--color-background-body"] },
   mutedSurface: { backgroundColor: colorVars["--color-background-muted"] },
-  contentSurface: { backgroundColor: colorVars["--color-background-surface"] },
+  contentSurface: {
+    backgroundColor: colorVars["--color-background-surface"],
+    borderRadius: radiusVars["--radius-inner"],
+    borderWidth: borderVars["--border-width"],
+    borderStyle: "solid",
+    borderColor: colorVars["--color-border"],
+  },
+  railCol: { width: 24, flexShrink: 0 },
+  railPill: {
+    height: 6,
+    width: "100%",
+    borderRadius: radiusVars["--radius-inner"],
+    backgroundColor: colorVars["--color-background-surface"],
+    boxShadow: "inset 2px 0 0 var(--color-accent), inset 0 0 0 1px var(--color-border)",
+  },
+  railLine: {
+    height: 3,
+    width: "72%",
+    borderRadius: 999,
+    backgroundColor: colorVars["--color-border-emphasized"],
+  },
+  headerBand: {
+    height: 8,
+    width: "100%",
+    backgroundColor: "var(--_table-header-bg)",
+    borderBlockEndWidth: borderVars["--border-width"],
+    borderBlockEndStyle: "solid",
+    borderBlockEndColor: colorVars["--color-border"],
+  },
+  accentChip: {
+    width: 14,
+    height: 5,
+    borderRadius: 999,
+    backgroundColor: colorVars["--color-accent"],
+    flexShrink: 0,
+  },
+  statusDot: {
+    width: 5,
+    height: 5,
+    borderRadius: "50%",
+    backgroundColor: colorVars["--color-success"],
+    flexShrink: 0,
+  },
   inert: { pointerEvents: "none" },
+  themeAccentDot: {
+    width: 14,
+    height: 14,
+    borderRadius: "50%",
+    flexShrink: 0,
+    backgroundColor: colorVars["--color-accent"],
+    borderWidth: borderVars["--border-width"],
+    borderStyle: "solid",
+    borderColor: colorVars["--color-border"],
+  },
   swatchDot: (hue: string) => ({
     width: 14,
     height: 14,
@@ -107,21 +165,48 @@ export function TextSetting({ label, value, type, onCommit, isDisabled }: {
   );
 }
 
-function PreviewCanvas({ mode }: { mode: "light" | "dark" }) {
+function MiniWorkspacePreview({
+  slug,
+  mode,
+  preserveUserAccent,
+}: {
+  slug: StyleThemeSlug;
+  mode: "light" | "dark";
+  preserveUserAccent?: boolean;
+}) {
   return (
-    <Theme theme={themes[defaultThemeSlug]} mode={mode}>
-      <VStack padding={2} gap={1.5} height="100%" xstyle={preview.mutedSurface}>
-        <VStack gap={1} align="center">
-          <VStack xstyle={[preview.bar, preview.barWide, preview.barAccent]} />
-          <VStack xstyle={preview.bar} />
-        </VStack>
-        <StackItem size="fill">
-          <VStack padding={2} gap={1} justify="center" height="100%" xstyle={preview.contentSurface}>
-            {[0, 1, 2].map((line) => <VStack key={line} xstyle={[preview.bar, line === 0 && preview.barAccent]} />)}
-          </VStack>
-        </StackItem>
+    <HStack
+      data-theme-preview={slug}
+      data-preview-mode={mode}
+      data-preserve-user-accent={preserveUserAccent ? "true" : undefined}
+      gap={1.5}
+      padding={1.5}
+      height="100%"
+      xstyle={preview.bodyShell}
+    >
+      <VStack gap={1} paddingBlockStart={0.5} xstyle={preview.railCol}>
+        <VStack xstyle={preview.railPill} />
+        <VStack xstyle={preview.railLine} />
+        <VStack xstyle={preview.railLine} />
       </VStack>
-    </Theme>
+      <StackItem size="fill">
+        <VStack gap={0} height="100%" xstyle={preview.contentSurface}>
+          <HStack paddingInline={1.5} vAlign="center" hAlign="between" xstyle={preview.headerBand}>
+            <VStack xstyle={[preview.bar, preview.barShort]} />
+            <VStack xstyle={preview.accentChip} />
+          </HStack>
+          <VStack padding={1.5} gap={1} justify="center">
+            <HStack gap={1} vAlign="center">
+              <VStack xstyle={preview.statusDot} />
+              <VStack xstyle={[preview.bar, preview.barWide]} />
+            </HStack>
+            <HStack gap={1} vAlign="center">
+              <VStack xstyle={[preview.bar, preview.barShort]} />
+            </HStack>
+          </VStack>
+        </VStack>
+      </StackItem>
+    </HStack>
   );
 }
 
@@ -132,22 +217,23 @@ const themeChoices = [
 ] as const;
 
 export function ThemeChoiceCards({ value, onChange, isDisabled }: { value: string; onChange: (value: string) => void; isDisabled?: boolean }) {
+  const activeStyle = useStyleTheme();
   return (
-    <Grid role="radiogroup" aria-label={t("Color theme")} columns={{ minWidth: 96, max: 3 }} gap={2} maxWidth={480}>
+    <Grid role="radiogroup" aria-label={t("Color theme")} columns={{ minWidth: 108, max: 3 }} gap={2} maxWidth={480}>
       {themeChoices.map((choice) => {
         const isSelected = choice.value === value;
         return (
           <SelectableCard key={choice.value} label={t(choice.label)} isSelected={isSelected} isDisabled={isDisabled} padding={2}
             onChange={() => { if (!isSelected) onChange(choice.value); }}>
             <VStack gap={1.5}>
-              <AspectRatio ratio={3 / 2} xstyle={preview.inert}>
+              <AspectRatio ratio={16 / 10} xstyle={preview.inert}>
                 <VStack aria-hidden="true" height="100%" xstyle={preview.clip}>
                   {choice.value === "system" ? (
                     <HStack gap={0} height="100%">
-                      <StackItem size="fill"><PreviewCanvas mode="light" /></StackItem>
-                      <StackItem size="fill"><PreviewCanvas mode="dark" /></StackItem>
+                      <StackItem size="fill"><MiniWorkspacePreview slug={activeStyle} mode="light" preserveUserAccent /></StackItem>
+                      <StackItem size="fill"><MiniWorkspacePreview slug={activeStyle} mode="dark" preserveUserAccent /></StackItem>
                     </HStack>
-                  ) : <PreviewCanvas mode={choice.value} />}
+                  ) : <MiniWorkspacePreview slug={activeStyle} mode={choice.value} preserveUserAccent />}
                 </VStack>
               </AspectRatio>
               <HStack gap={1} align="center" justify="center">
@@ -162,7 +248,51 @@ export function ThemeChoiceCards({ value, onChange, isDisabled }: { value: strin
   );
 }
 
-const accentChoices: readonly { value: AccentTone; label: string; hue: string }[] = [
+export function StyleThemeChoiceCards({
+  value,
+  onChange,
+}: {
+  value: StyleThemeSlug;
+  onChange: (value: StyleThemeSlug) => void;
+}) {
+  const isDark = useIsDark();
+  const mode = isDark ? "dark" : "light";
+  return (
+    <Grid role="radiogroup" aria-label={t("Interface theme")} columns={{ minWidth: 148, max: 4 }} gap={2}>
+      {STYLE_THEMES.map((item) => {
+        const isSelected = item.slug === value;
+        return (
+          <SelectableCard
+            key={item.slug}
+            label={t(item.label)}
+            isSelected={isSelected}
+            padding={2}
+            onChange={() => { if (!isSelected) onChange(item.slug); }}
+          >
+            <VStack gap={1.5}>
+              <AspectRatio ratio={16 / 9} xstyle={preview.inert}>
+                <VStack aria-hidden="true" height="100%" xstyle={preview.clip}>
+                  <MiniWorkspacePreview slug={item.slug} mode={mode} />
+                </VStack>
+              </AspectRatio>
+              <VStack gap={0}>
+                <Text type="label" weight={isSelected ? "semibold" : "medium"} maxLines={1}>
+                  {t(item.label)}
+                </Text>
+                <Text type="supporting" color="secondary" maxLines={1}>
+                  {t(item.subtitle)}
+                </Text>
+              </VStack>
+            </VStack>
+          </SelectableCard>
+        );
+      })}
+    </Grid>
+  );
+}
+
+const accentChoices: readonly { value: AccentTone; label: string; hue?: string }[] = [
+  { value: "theme", label: "Follow theme" },
   { value: "indigo", label: "Indigo", hue: "indigo" },
   { value: "blue", label: "Blue", hue: "blue" },
   { value: "violet", label: "Violet", hue: "purple" },
@@ -172,8 +302,10 @@ const accentChoices: readonly { value: AccentTone; label: string; hue: string }[
 ];
 
 export function AccentChoiceCards({ value, onChange }: { value: AccentTone; onChange: (value: AccentTone) => void }) {
+  const activeStyle = useStyleTheme();
+  const isDark = useIsDark();
   return (
-    <Grid role="radiogroup" aria-label={t("Accent color")} columns={{ minWidth: 86, max: 6 }} gap={2} maxWidth={540}>
+    <Grid role="radiogroup" aria-label={t("Accent color")} columns={{ minWidth: 88, max: 7 }} gap={2}>
       {accentChoices.map((choice) => {
         const isSelected = choice.value === value;
         return (
@@ -185,7 +317,16 @@ export function AccentChoiceCards({ value, onChange }: { value: AccentTone; onCh
             onChange={() => { if (!isSelected) onChange(choice.value); }}
           >
             <HStack gap={1.5} vAlign="center" hAlign="center">
-              <HStack aria-hidden="true" xstyle={preview.swatchDot(choice.hue)} />
+              {choice.hue ? (
+                <HStack aria-hidden="true" xstyle={preview.swatchDot(choice.hue)} />
+              ) : (
+                <HStack
+                  aria-hidden="true"
+                  data-theme-preview={activeStyle}
+                  data-preview-mode={isDark ? "dark" : "light"}
+                  xstyle={preview.themeAccentDot}
+                />
+              )}
               <Text type="supporting" weight={isSelected ? "semibold" : undefined} maxLines={1}>
                 {t(choice.label)}
               </Text>

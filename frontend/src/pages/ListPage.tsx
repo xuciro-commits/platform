@@ -21,9 +21,10 @@ import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useSta
 import { HostRefusal, type Read, reread } from "../host";
 import { t } from "../i18n";
 import { navigate, usePath, useSearch } from "../router";
+import { resolveInlineChoiceDot } from "../semantic";
 import { hasWorkbenchLens } from "./expression/data";
 import { PageTitle, useGutter } from "./frame";
-import { type Cells, idKey, ListCell, ListDetail } from "./ListDetail";
+import { type Cells, dotOf, idKey, ListCell, ListDetail, rawOf, toneOf } from "./ListDetail";
 import { FilterBar } from "./ListFilters";
 import { boardCard, buildFilterChips, formatFilterLabel, type ListProjection, prepareRows, type RawRow, sortPreparedRows, stuck, tableColumns } from "./listModel";
 import { ListOptions } from "./ListOptions";
@@ -184,8 +185,17 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
   }, [baseShown, rowSignal, rowOf, actionableTotal, view.sort.length, activeGroup]);
 
   if (exportRef) exportRef.current = () => ({ headers: orderedColumns.map((column) => t(column.header)), rows: shown.map((cells) => orderedColumns.map((column) => cells[column.key] ?? "")) });
-  const primaryGroup = useMemo(() => group ? { label: group.label, of: (cells: Cells) => cells.__group, order: group.order } : undefined, [group]);
-  const secondaryGroup = useMemo(() => subGroup ? { label: subGroup.label, of: (cells: Cells) => cells.__subGroup, order: subGroup.order } : undefined, [subGroup]);
+  const groupDotFor = useCallback((groupKey: string) => (cells: Cells): Dot | undefined => {
+    const explicit = cells[dotOf(groupKey)] as Dot | undefined;
+    if (explicit) return explicit;
+    const raw = cells[rawOf(groupKey)];
+    if (!raw) return undefined;
+    let parsed: unknown = raw;
+    try { parsed = JSON.parse(raw); } catch { parsed = raw; }
+    return typeof parsed === "string" && parsed ? resolveInlineChoiceDot(undefined, parsed, cells[toneOf(groupKey)] || undefined, groupKey) : undefined;
+  }, []);
+  const primaryGroup = useMemo(() => group ? { label: group.label, of: (cells: Cells) => cells.__group, order: group.order, dotOf: groupDotFor(group.key) } : undefined, [group, groupDotFor]);
+  const secondaryGroup = useMemo(() => subGroup ? { label: subGroup.label, of: (cells: Cells) => cells.__subGroup, order: subGroup.order, dotOf: groupDotFor(subGroup.key) } : undefined, [subGroup, groupDotFor]);
   const getRowKey = useCallback((cells: Cells) => cells[idKey], []);
   const grouped = useNestedGroupedRows<Cells>({
     data: shown, primary: primaryGroup, secondary: secondaryGroup, collapsedGroups: collapsed, getRowKey, firstColumnKey: orderedColumns[0]?.key, hasSelection: Boolean(definition.bulk),

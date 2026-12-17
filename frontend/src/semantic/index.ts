@@ -76,7 +76,10 @@ export {
   resolveAppHue,
   resolveChoiceDot,
   resolveDeadlineUrgency,
+  resolveEntityHue,
+  resolveInlineChoiceDot,
   resolveSemanticDot,
   resolveTagColor,
+  resolveTagDot,
   toneFromExplicit,
 } from "./palette";

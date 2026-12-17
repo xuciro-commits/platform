@@ -9,7 +9,7 @@ import { t } from "../i18n";
 import { DotMark } from "../pages/DotMark";
 import { icons } from "../pages/icons";
 import type { Dot } from "../pages/Transitions";
-import { resolveChoiceDot, resolveTagColor } from "./palette";
+import { resolveInlineChoiceDot, resolveTagDot } from "./palette";
 import { iconSizeOf, type SemanticSize, textTypeOf, tokenSizeOf } from "./types";
 
 export type TokenColor = NonNullable<ComponentProps<typeof Token>["color"]>;
@@ -88,6 +88,7 @@ export function StatusValue({
 
 export function ChoiceValue({
   field,
+  fieldName,
   value,
   rawKey,
   dot,
@@ -95,7 +96,8 @@ export function ChoiceValue({
   size = "md",
   color,
 }: {
-  field?: Pick<Api.FieldInfo, "choices" | "choiceTitles">;
+  field?: Pick<Api.FieldInfo, "name" | "choices" | "choiceTitles">;
+  fieldName?: string;
   value: unknown;
   rawKey?: string;
   dot?: Dot;
@@ -114,7 +116,7 @@ export function ChoiceValue({
   if (tone) {
     return <Token size={tokenSizeOf(size)} color={toneToTokenColor(tone)} label={label} />;
   }
-  const inferredDot = resolveChoiceDot(field, rawKey ?? raw);
+  const inferredDot = resolveInlineChoiceDot(field, rawKey ?? raw, undefined, fieldName ?? field?.name);
   if (inferredDot) {
     return (
       <HStack gap={size === "xs" ? 1.5 : 2} vAlign="center">
@@ -132,7 +134,7 @@ export function ChoiceValue({
   );
 }
 
-export type TagItem = string | { label: string; color?: TokenColor; icon?: string };
+export type TagItem = string | { label: string; color?: TokenColor; icon?: string; dot?: Dot };
 
 export function TagListValue({
   items,
@@ -151,7 +153,8 @@ export function TagListValue({
         const clean = item.trim();
         return {
           label: clean,
-          color: defaultColor === "default" ? resolveTagColor(clean) : defaultColor,
+          color: defaultColor,
+          dot: defaultColor === "default" ? resolveTagDot(clean) : undefined,
           icon: undefined,
         };
       }
@@ -159,7 +162,8 @@ export function TagListValue({
       return {
         ...item,
         label: clean,
-        color: item.color ?? (defaultColor === "default" ? resolveTagColor(clean) : defaultColor),
+        color: item.color ?? defaultColor,
+        dot: item.dot ?? (!item.color && defaultColor === "default" ? resolveTagDot(clean) : undefined),
       };
     })
     .filter((item) => item.label.length > 0);
@@ -170,27 +174,37 @@ export function TagListValue({
   const hidden = normalized.slice(limit);
   const tokenSize = tokenSizeOf(size);
 
+  const renderLeading = (item: (typeof normalized)[number]) => {
+    const resolvedIcon = item.icon ? icons[item.icon] : undefined;
+    if (resolvedIcon) return <Icon icon={resolvedIcon} size={iconSizeOf(size)} />;
+    if (item.dot) return <DotMark dot={item.dot} label={t(item.label)} decorative />;
+    return undefined;
+  };
+
   return (
     <HStack gap={1} vAlign="center" wrap={size === "md" || size === "lg" ? "wrap" : "nowrap"}>
-      {shown.map((item, index) => {
-        const resolvedIcon = item.icon ? icons[item.icon] : undefined;
-        return (
-          <Token
-            key={`${item.label}-${index}`}
-            size={tokenSize}
-            color={item.color ?? defaultColor}
-            icon={resolvedIcon ? <Icon icon={resolvedIcon} size={iconSizeOf(size)} /> : undefined}
-            label={t(item.label)}
-          />
-        );
-      })}
+      {shown.map((item, index) => (
+        <Token
+          key={`${item.label}-${index}`}
+          size={tokenSize}
+          color={item.color}
+          icon={renderLeading(item)}
+          label={t(item.label)}
+        />
+      ))}
       {hidden.length > 0 && (
         <HoverCard
           placement="below"
           content={
             <HStack gap={1} wrap="wrap">
               {hidden.map((item, index) => (
-                <Token key={`${item.label}-${index}`} size="sm" color={item.color ?? defaultColor} label={t(item.label)} />
+                <Token
+                  key={`${item.label}-${index}`}
+                  size="sm"
+                  color={item.color}
+                  icon={item.dot ? <DotMark dot={item.dot} label={t(item.label)} decorative /> : undefined}
+                  label={t(item.label)}
+                />
               ))}
             </HStack>
           }

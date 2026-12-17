@@ -9,6 +9,8 @@ import { ChevronDownIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
 import { createElement, useCallback, useMemo } from "react";
 import { t } from "../i18n";
+import { DotMark } from "./DotMark";
+import type { Dot } from "./Transitions";
 
 const GROUP_MARKER = Symbol("nestedGroupHeader");
 
@@ -20,6 +22,7 @@ type HeaderTarget = {
   showDimension: boolean;
   count: number;
   level: 1 | 2;
+  dot?: Dot;
 };
 
 function isGroupHeader(item: unknown): item is HeaderTarget {
@@ -33,6 +36,7 @@ function makeHeader<Row extends Record<string, unknown>>(
   showDimension: boolean,
   count: number,
   level: 1 | 2,
+  dot?: Dot,
 ): Row {
   const target: HeaderTarget = {
     [GROUP_MARKER]: true,
@@ -42,6 +46,7 @@ function makeHeader<Row extends Record<string, unknown>>(
     showDimension,
     count,
     level,
+    dot,
   };
   return new Proxy(target, {
     get(current, prop) {
@@ -52,7 +57,8 @@ function makeHeader<Row extends Record<string, unknown>>(
         prop === "dimension" ||
         prop === "showDimension" ||
         prop === "count" ||
-        prop === "level"
+        prop === "level" ||
+        prop === "dot"
       ) {
         return current[prop as keyof HeaderTarget];
       }
@@ -107,6 +113,7 @@ export type NestedGroupSpec<Row> = {
   label: string;
   of: (row: Row) => string;
   order?: string[];
+  dotOf?: (row: Row) => Dot | undefined;
 };
 
 export function subGroupKey(primaryKey: string, secondaryKey: string): string {
@@ -150,7 +157,8 @@ export function useNestedGroupedRows<Row extends Record<string, unknown>>({
 
     for (const l1 of l1Keys) {
       const rows = buckets.get(l1) ?? [];
-      flattened.push(makeHeader<Row>(l1, l1, primary.label, Boolean(secondary), rows.length, 1));
+      const l1Dot = rows.length > 0 && primary.dotOf ? primary.dotOf(rows[0]) : undefined;
+      flattened.push(makeHeader<Row>(l1, l1, primary.label, Boolean(secondary), rows.length, 1, l1Dot));
       const l1Collapsed = collapsedGroups.has(l1);
       if (!secondary) {
         if (!l1Collapsed) flattened.push(...rows);
@@ -171,7 +179,8 @@ export function useNestedGroupedRows<Row extends Record<string, unknown>>({
         children.push(composite);
         if (l1Collapsed) continue;
         const subRows = subBuckets.get(l2) ?? [];
-        flattened.push(makeHeader<Row>(composite, l2, secondary.label, true, subRows.length, 2));
+        const l2Dot = subRows.length > 0 && secondary.dotOf ? secondary.dotOf(subRows[0]) : undefined;
+        flattened.push(makeHeader<Row>(composite, l2, secondary.label, true, subRows.length, 2, l2Dot));
         if (!collapsedGroups.has(composite)) {
           flattened.push(...subRows);
         }
@@ -245,6 +254,7 @@ export function useNestedGroupedRows<Row extends Record<string, unknown>>({
                   {t(header.dimension)}:
                 </Text>
               )}
+              {header.dot && <DotMark dot={header.dot} label={header.label} decorative />}
               <Text weight={header.level === 1 ? "medium" : undefined} maxLines={1}>
                 {header.label}
               </Text>

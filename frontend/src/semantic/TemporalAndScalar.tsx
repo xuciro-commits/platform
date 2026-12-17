@@ -215,7 +215,7 @@ export function UrlValue({
       onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
     >
-      <Icon icon={GlobeAltIcon} size={iconSizeOf(size)} color="accent" />
+      <Icon icon={GlobeAltIcon} size={iconSizeOf(size)} color="secondary" />
       <Tooltip content={href} hasHoverIndication={false}>
         <Link href={href} target="_blank" rel="noopener noreferrer" type={textTypeOf(size)} maxLines={1}>
           {label}

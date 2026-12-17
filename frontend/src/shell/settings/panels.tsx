@@ -25,6 +25,7 @@ import {
   MoonIcon,
   PaintBrushIcon,
   PhoneIcon,
+  SwatchIcon,
   TagIcon,
   UserIcon,
 } from "@heroicons/react/24/outline";
@@ -33,9 +34,9 @@ import { type Api, endSession, reasonOf, request, reread, useRead } from "../../
 import { dateText, t } from "../../i18n";
 import { AvatarPicker } from "../../pages/AvatarPicker";
 import { useInboxActions, useInboxSummaryData } from "../../pages/inbox";
-import { AccentChoiceCards, controlWidth, SettingsCard, SettingsRow, TextSetting, ThemeChoiceCards } from "../../pages/SettingsRows";
+import { AccentChoiceCards, controlWidth, SettingsCard, SettingsRow, StyleThemeChoiceCards, TextSetting, ThemeChoiceCards } from "../../pages/SettingsRows";
 import { type ProfileValues, useAccount } from "../account";
-import { setAccentTone, useAccentTone } from "../appearance";
+import { setAccentTone, setAppearance, setStyleTheme, useAccentTone, useAppearance, useStyleTheme } from "../appearance";
 
 type Account = ReturnType<typeof useAccount>;
 
@@ -217,6 +218,8 @@ export function SecurityPanel() {
 }
 
 export function AppearancePanel({ account }: { account: Account }) {
+  const appearance = useAppearance();
+  const styleTheme = useStyleTheme();
   const accent = useAccentTone();
   return (
     <SettingsCard>
@@ -224,7 +227,21 @@ export function AppearancePanel({ account }: { account: Account }) {
         title={t("Color theme")}
         icon={PaintBrushIcon}
         description={t("Follows you to every device you sign in on.")}
-        detail={<ThemeChoiceCards value={text(account, "theme") || "system"} isDisabled={!account.canSave} onChange={(theme) => account.save({ theme })} />}
+        detail={
+          <ThemeChoiceCards
+            value={appearance}
+            onChange={(theme) => {
+              setAppearance(theme);
+              if (account.canSave) account.save({ theme });
+            }}
+          />
+        }
+      />
+      <SettingsRow
+        title={t("Interface theme")}
+        icon={SwatchIcon}
+        description={t("Choose a curated palette, surface warmth and typography pairing.")}
+        detail={<StyleThemeChoiceCards value={styleTheme} onChange={setStyleTheme} />}
       />
       <SettingsRow
         title={t("Accent color")}
