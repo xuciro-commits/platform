@@ -21,6 +21,7 @@ type FieldHost interface {
 }
 
 type FieldRequest struct {
+	Reason   string `json:"reason,omitempty"`
 	Kind     string `json:"kind"`
 	Job      string `json:"job,omitempty"`
 	Scan     string `json:"scan,omitempty"`
@@ -36,12 +37,14 @@ type FieldJob struct {
 	Scan string `json:"scan"`
 }
 type FieldAnswer struct {
-	Binding string     `json:"binding,omitempty"`
-	Station string     `json:"station,omitempty"`
-	Source  string     `json:"source,omitempty"`
-	From    int64      `json:"from,omitempty"`
-	Jobs    []FieldJob `json:"jobs,omitempty"`
-	Change  string     `json:"change,omitempty"`
+	Binding   string     `json:"binding,omitempty"`
+	Station   string     `json:"station,omitempty"`
+	Source    string     `json:"source,omitempty"`
+	From      int64      `json:"from,omitempty"`
+	Jobs      []FieldJob `json:"jobs,omitempty"`
+	Incidents bool       `json:"incidents,omitempty"`
+	Incident  string     `json:"incident,omitempty"`
+	Change    string     `json:"change,omitempty"`
 }
 
 type instrument struct {
@@ -78,7 +81,7 @@ func FieldChannel(r *http.Request, m platform.Member, h FieldHost, now time.Time
 	var out FieldAnswer
 	invalid := &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
 	denied := &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED}
-	if len(m.Scopes) != 2 || !m.Holds("field", "meter") {
+	if (len(m.Scopes) != 2 && len(m.Scopes) != 4) || !m.Holds("field", "meter") {
 		return out, denied
 	}
 	id, ok := strings.CutPrefix(m.Scopes[1], "field.binding:")
@@ -93,7 +96,8 @@ func FieldChannel(r *http.Request, m platform.Member, h FieldHost, now time.Time
 	if refusal != nil {
 		return out, refusal
 	}
-	if b.State != "active" && q.Kind != "measure.mass/1" {
+	reports := m.InScope("field.incident.create") && m.InScope("field.incident.recoverlink")
+	if b.State != "active" && q.Kind != "measure.mass/1" && q.Kind != "incident" && q.Kind != "restored" {
 		return out, denied
 	}
 	switch q.Kind {
@@ -102,7 +106,7 @@ func FieldChannel(r *http.Request, m platform.Member, h FieldHost, now time.Time
 		if err != nil {
 			return out, err
 		}
-		out = FieldAnswer{Binding: id, Station: b.Station, Source: b.Source, From: b.ValidFrom.UnixMicro()}
+		out = FieldAnswer{Binding: id, Station: b.Station, Source: b.Source, From: b.ValidFrom.UnixMicro(), Incidents: reports}
 		for _, row := range rows {
 			var task FieldJob
 			if json.Unmarshal(platform.Raw(row), &task) != nil || task.ID == "" || task.Scan == "" {
@@ -111,6 +115,51 @@ func FieldChannel(r *http.Request, m platform.Member, h FieldHost, now time.Time
 			out.Jobs = append(out.Jobs, task)
 		}
 		return out, nil
+	case "incident", "restored":
+		if !reports {
+			return out, denied
+		}
+		if q.Captured < b.ValidFrom.UnixMicro() || q.Captured > now.UnixMicro() || !b.ValidUntil.IsZero() && q.Captured >= b.ValidUntil.UnixMicro() {
+			return out, invalid
+		}
+		key := fmt.Sprintf("INC-%x", sha256.Sum256(platform.Raw([]any{id, q.Job, q.Captured})))
+		action := "report"
+		payload := map[string]any{"binding": id}
+		if q.Kind == "restored" {
+			if q.Job != "" {
+				return out, invalid
+			}
+			action = "restore"
+		} else {
+			if q.Job == "" {
+				if q.Reason != "disconnected" {
+					return out, invalid
+				}
+			} else {
+				if q.Reason == "" || q.Reason == "disconnected" || len(q.Reason) > 80 {
+					return out, invalid
+				}
+				payload["job"] = q.Job
+				rows, err := h.FieldRows(r.Context(), m, "field.incident", platform.Query{Domain: platform.Raw([][]string{{"job", "=", q.Job}, {"binding", "=", id}}), Limit: 1}, now)
+				if err != nil {
+					return out, err
+				}
+				if len(rows) > 0 {
+					var existing struct{ ID string }
+					if json.Unmarshal(platform.Raw(rows[0]), &existing) != nil || existing.ID == "" {
+						return out, denied
+					}
+					return FieldAnswer{Incident: existing.ID}, nil
+				}
+			}
+			payload["reason"] = q.Reason
+			payload["occurred"] = time.UnixMicro(q.Captured).UTC()
+		}
+		_, receipt, err := h.Invoke(m, "field.alert/1", action, key, platform.Raw(payload), key+"-"+action, now)
+		if err != nil {
+			return out, err
+		}
+		return FieldAnswer{Change: receipt.GetChangeId(), Incident: key}, nil
 	case "display":
 		if q.Captured < b.ValidFrom.UnixMicro() || q.Captured > now.UnixMicro() || now.UnixMicro()-q.Captured > 3000000 {
 			return out, invalid

@@ -22,7 +22,7 @@ export GOTOOLCHAIN ?= auto
 PLATFORM_WAL_ARCHIVE_MODE ?= off
 infra local docker local-update: export PLATFORM_WAL_ARCHIVE_MODE := $(PLATFORM_WAL_ARCHIVE_MODE)
 
-.PHONY: _check _check-contract _check-frontend _test-pg _verify help hooks bootstrap setup local docker infra infra-down build-compute dev dev-light host lite build bundle contract local-update packages fast check check-frontend audit-capabilities verify verify-sql load-sql frontend-host frontend-dev trunk trunk-special trunk-changed test test-fast test-runner test-pg test-security-pg test-voice test-field field-gate
+.PHONY: _check _check-contract _check-frontend _test-pg _verify help hooks bootstrap setup local docker infra infra-down build-compute dev dev-light host lite build bundle contract local-update packages fast check check-frontend audit-capabilities verify verify-sql load-sql frontend-host frontend-dev trunk trunk-special trunk-changed test test-fast test-runner test-pg test-security-pg test-voice test-field field-gate field-pressure
 
 help:
 	@bash -c '\
@@ -43,6 +43,7 @@ help:
 	printf "  %s%-18s%s %s\n" "$$C" "audit-capabilities" "$$R" "常态化体检：零耦合、minPlatformVersion、协议闭环、原语覆盖率与孤儿代码"; \
 	printf "  %s%-18s%s %s  %s%s%s\n" "$$C" "test-fast" "$$R" "秒级核心不变量验收（Small <=1s + 内核子包）" "$$D" "RUN=K13 可缩窄" "$$R"; \
 	printf "  %s%-18s%s %s\n" "$$C" "test-field" "$$R" "经纬现场采样与证据演练（离线）"; \
+	printf "  %s%-18s%s %s\n" "$$C" "field-pressure" "$$R" "经纬三档采样压测与隔离盘写满恢复"; \
 	printf "  %s%-18s%s %s\n" "$$C" "field-gate" "$$R" "经纬 + 独立仓储包真实月台流程（PG、浏览器、模拟秤）"; \
 	printf "  %s%-18s%s %s  %s%s%s\n" "$$C" "test" "$$R" "服务端测试（6 分片并行，含非宿主包）" "$$D" "RUN=K13 只跑指定编号" "$$R"; \
 	printf "  %s%-18s%s %s  %s%s%s\n" "$$C" "trunk" "$$R" "PostgreSQL 浏览器主干验收（常驻池、隔离数据库）" "$$D" "SPEC=crm 或 LAYER=runtime，HEADED=1 可看过程" "$$R"; \
@@ -215,6 +216,13 @@ test:
 	@GO="$(GO)" $(TIMED) test $(PACKAGE_INPUTS_FOR_RUN) node scripts/check-invariants.mjs '$(RUN)'
 
 FIELD_SOURCE ?= $(CURDIR)/../platform-packages/packages
+field-pressure:
+	@set -eu; out=$$(mktemp -d); trap 'rm -rf -- "$$out"' EXIT; \
+	  cd capabilities/field; \
+	  CGO_ENABLED=0 $(GO) test -run '^$$' -bench '^BenchmarkFieldRates$$' -benchmem -benchtime=500ms -timeout=60s .; \
+	  CGO_ENABLED=0 GOOS=linux GOARCH=$$(docker version --format '{{.Server.Arch}}') $(GO) test -c -o "$$out/spool.test" ./cmd/meridian; \
+	  docker run --rm --network none --tmpfs /spool:size=1m -e TMPDIR=/spool -e MERIDIAN_TMPFS=1 -v "$$out:/tests:ro" --entrypoint /tests/spool.test platform-postgres:18-vector -test.run '^TestFullSpool$$' -test.v -test.timeout 15s
+
 field-gate:
 	@set -eu; \
 	  out=$$(mktemp -d); \

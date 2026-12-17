@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -21,8 +20,6 @@ import (
 	"platformfield"
 )
 
-const maxEntries = 4096
-
 type Target struct {
 	Tenant string `json:"tenant"`
 	Origin string `json:"origin"`
@@ -38,58 +35,13 @@ func (p pending) key() string {
 	return fmt.Sprintf("field-%x", sha256.Sum256(id))
 }
 
-// A completed capture becomes visible only after its bytes are durable.
-// A second capture with the same operation key must not replace a pending one.
-func save(dir string, t Target, r field.Result) error {
-	if r.State != field.Captured && r.State != field.Review {
-		return errors.New("cannot persist an incomplete capture")
-	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return err
-	}
-	if len(entries) >= maxEntries {
-		return errors.New("pending directory full; reconcile before accepting more work")
-	}
-	p := pending{t, r}
-	f, err := os.CreateTemp(dir, ".writing-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	err = json.NewEncoder(f).Encode(p)
-	if err == nil {
-		err = f.Sync()
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	name := p.key() + ".json"
-	if r.State == field.Review {
-		name = "review-" + filepath.Base(f.Name()) + "-" + name
-	}
-	if err = os.Link(f.Name(), filepath.Join(dir, name)); err != nil {
-		return err
-	}
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer d.Close()
-	return d.Sync()
-}
-
 type Host struct {
-	URL     string
-	Tenant  string
-	Token   string
-	Binding string
+	URL        string
+	Tenant     string
+	Token      string
+	Binding    string
+	Incidents  bool
+	reportedAt int64
 }
 
 type refusal string
@@ -111,7 +63,6 @@ func (h Host) request(path string, body []byte, dst any) error {
 	req.Header.Set("Platform-Tenant", h.Tenant)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
-
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -149,7 +100,7 @@ func (h Host) validate() error {
 	return nil
 }
 
-func (h Host) sync(dir string) error {
+func (h *Host) sync(dir string) error {
 	if err := h.validate(); err != nil {
 		return err
 	}
@@ -157,26 +108,33 @@ func (h Host) sync(dir string) error {
 	if err != nil {
 		return err
 	}
-	files = slices.DeleteFunc(files, func(f os.DirEntry) bool {
-		return !strings.HasPrefix(f.Name(), "field-") || !strings.HasSuffix(f.Name(), ".json")
-	})
-	if len(files) == 0 {
-		return nil
-	}
 	var refused int
 	for _, file := range files {
+		if !strings.HasPrefix(file.Name(), "field-") || !strings.HasSuffix(file.Name(), ".json") {
+			continue
+		}
 		path := filepath.Join(dir, file.Name())
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
 		var p pending
-		if err = json.Unmarshal(data, &p); err != nil {
-			return err
+		if err = json.Unmarshal(data, &p); err != nil || p.key()+".json" != file.Name() || p.Result.State != field.Captured || !h.owns(p) {
+			if err == nil && p.key()+".json" == file.Name() && !h.owns(p) {
+				refused++
+				continue
+			}
+			if err = os.Rename(path, filepath.Join(dir, "damaged-"+file.Name())); err != nil {
+				return err
+			}
+			refused++
+			continue
 		}
-		t, r := p.Target, p.Result
-		if t.Tenant != h.Tenant || r.Binding.Generation != h.Binding || t.Origin != h.URL || p.key()+".json" != file.Name() || r.State != field.Captured {
-			return fmt.Errorf("pending identity or state mismatch: %s", file.Name())
+		if _, err = os.Stat(filepath.Join(dir, "active-"+file.Name())); !os.IsNotExist(err) {
+			if err != nil {
+				return err
+			}
+			continue
 		}
 		change, err := h.deliver(p)
 		if err != nil {
@@ -201,10 +159,18 @@ func (h Host) sync(dir string) error {
 		if err = os.Remove(path); err != nil {
 			return err
 		}
+		if err = syncDir(dir); err != nil {
+			return err
+		}
 		fmt.Println(p.key(), change)
 	}
+	if h.Incidents {
+		if err := h.report(dir, files); err != nil {
+			return err
+		}
+	}
 	if refused > 0 {
-		return fmt.Errorf("%d measurements moved to review", refused)
+		return fmt.Errorf("%d measurements need review", refused)
 	}
 	return nil
 }
@@ -212,6 +178,7 @@ func (h Host) sync(dir string) error {
 var errDenied = errors.New("channel access denied")
 
 type assignment struct {
+	Incidents                bool
 	Binding, Station, Source string
 	From                     int64
 	Jobs                     []struct{ ID, Scan string }

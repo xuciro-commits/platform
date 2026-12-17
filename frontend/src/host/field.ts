@@ -12,6 +12,6 @@ export function useAssignments(member?: string) {
 
 export async function pairInstrument(issue: Api.Action, binding: string) {
   const id = crypto.randomUUID();
-  await send(issue, id, { label: "Meridian · " + binding, scopes: ["field.measurement.capture", "field.binding:" + binding] }, 0);
+  await send(issue, id, { label: "Meridian · " + binding, scopes: ["field.measurement.capture", "field.binding:" + binding, "field.incident.create", "field.incident.recoverlink"] }, 0);
   return request<{ code: string }>(`/v1/field/pair/${id}/${encodeURIComponent(binding)}`, { method: "POST", body: {} });
 }

@@ -54,6 +54,7 @@ export function FieldPanel() {
       {!code && status && <Text type="body">{status}</Text>}
       {!code && !status && <>
         <Selector label={t("Instrument assignment")} value={binding} options={options} onChange={select} isDisabled={busy} />
+        <Text type="supporting" color="secondary">{t("This device can submit measurements, report incidents and confirm when its connection recovers.")}</Text>
         <Button label={t("Generate pairing code")} variant="primary" onClick={() => void pair()} isLoading={busy} isDisabled={!issue || !binding} />
       </>}
       {tokens.status === "ready" && revoke && tokens.data.filter(token => token.scopes[1]?.startsWith("field.binding:")).map(token =>

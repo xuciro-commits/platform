@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -58,7 +59,8 @@ func (p *FieldPairs) Start(s protocol.IdentitySessions, tenant string, m platfor
 		return "", denied
 	}
 	owner, ok := s.MemberByToken(secret, now)
-	if !ok || owner.ID != m.ID || len(owner.Scopes) != 2 || owner.Scopes[0] != "field.measurement.capture" || owner.Scopes[1] != "field.binding:"+binding {
+	base := []string{"field.measurement.capture", "field.binding:" + binding}
+	if !ok || owner.ID != m.ID || !(slices.Equal(owner.Scopes, base) || slices.Equal(owner.Scopes, append(base, "field.incident.create", "field.incident.recoverlink"))) {
 		return "", denied
 	}
 	value := key.Seal(nil, nil, []byte(secret), []byte(tenant))

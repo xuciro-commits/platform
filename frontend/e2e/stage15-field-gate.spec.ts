@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createServer as proxyServer } from "node:http";
-import { createServer } from "node:net";
+import { createServer, type Socket } from "node:net";
 import { promisify } from "node:util";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
@@ -148,7 +148,7 @@ if (packages) test("Meridian: physical receipt, independent verification, postin
   for (const [member, app, role] of [["admin-1","uom","user"],["admin-1","item","user"],["admin-1","inventory","keeper"],["admin-1","field","keeper"],["user-1","field","meter"],["admin-1","build","builder"]]) {
     await submit(page, "platform.member.grant", "platform.member", member, { app, role });
   }
-  for (const contract of ["measure.mass/1","label.print/1"]) {
+  for (const contract of ["measure.mass/1","label.print/1","field.alert/1"]) {
     await submit(page, "platform.protocol.bind", "platform.protocol", contract, { provider: "build" });
   }
   const connections = await hostJSON<{records:{name:string;id:string}[]}>(page,"/v1/records/build.connection");
@@ -164,7 +164,7 @@ if (packages) test("Meridian: physical receipt, independent verification, postin
     await submit(page, "field.binding.create", "field.binding", key, { station, source, operatorid: "user-1", referenceg: 1000 });
     await submit(page, "field.binding.verify", "field.binding", key, { zerog: 0, testg: 1000 });
   };
-  await submit(page, "field.station.create", "field.station", station, { title: "Dock A" });
+  await submit(page, "field.station.create", "field.station", station, { title: "Dock A", team: "Dock crew", urgent:true, owner: "user-1", lead: "admin-1" });
   await bind(point, "A/out");
   await action("create", { title: pallet, warehouse: "MAIN", declaredmass: kg("50") });
   await action("assignzone", { zone: station });
@@ -224,9 +224,10 @@ if (packages) test("Meridian: physical receipt, independent verification, postin
     });
     const local = proxy.address(), addr = scale.address();
     if (!local || typeof local === "string" || !addr || typeof addr === "string") throw Error("no instrument endpoint");
-    const daemon = run(bin,["serve","-home",work,"-host","http://127.0.0.1:"+local.port,"-tenant","blank","-endpoint","tcp://127.0.0.1:"+addr.port],{timeout:50000});
+    const start = () => run(bin,["serve","-home",work,"-host","http://127.0.0.1:"+local.port,"-tenant","blank","-endpoint","tcp://127.0.0.1:"+addr.port],{timeout:50000});
+    let daemon = start();
     daemon.child.stdin!.write(code+"\n");
-    const exit = daemon.then(result=>result.stderr, error=>String(error.stderr));
+    let exit = daemon.then(result=>result.stderr, error=>String(error.stderr));
     try {
       await page.goto("/field/field.station");
       const inspector = page.getByRole("complementary",{name:"Spatial subjects"});
@@ -249,7 +250,12 @@ if (packages) test("Meridian: physical receipt, independent verification, postin
       await action("edit",{remark:"Trailer 09"});
       expect((await jobs()).records[0].state).toBe("waiting");
       expect(connectionsOpened).toBe(1);
+      daemon.child.kill("SIGKILL");
+      await exit;
+      expect(readFileSync(path)).toEqual(saved);
       online=true;
+      daemon=start();
+      exit=daemon.then(result=>result.stderr,error=>String(error.stderr));
       await expect.poll(()=>readdirSync(pending),{timeout:9000}).toHaveLength(0);
       writeFileSync(path,saved);
       await expect.poll(()=>readdirSync(pending)).toHaveLength(0);
@@ -272,7 +278,10 @@ if (packages) test("Meridian: physical receipt, independent verification, postin
       expect((await jobs()).records.find(job=>job.id==="LATE")).toMatchObject({state:"captured",binding:point});
       await expect(inspector.getByText("0 g",{exact:true})).toHaveCount(0);
       expect(await exit).toContain("channel access denied");
-      expect(connectionsOpened).toBe(1);
+      expect(connectionsOpened).toBe(2);
+      const old = JSON.parse(readFileSync(join(work,"link.json"),"utf8"));
+      const retired=await fetch(origin+"/v1/field/channel",{method:"POST",headers:{"Platform-Tenant":"blank",Authorization:"Bearer "+old.Token,"Content-Type":"application/json"},body:JSON.stringify({kind:"incident",job:task.id,reason:"interrupted",captured:Date.now()*1000})});
+      expect(retired.ok).toBe(false);
       writeFileSync(path,saved);
       await run(bin,["sync","-home",work]);
       expect(readdirSync(pending)).toHaveLength(0);
@@ -282,10 +291,13 @@ if (packages) test("Meridian: physical receipt, independent verification, postin
       await page.getByRole("navigation", {name:"Settings sections"}).getByText("Field devices", {exact:true}).click();
       await page.getByRole("button",{name:"Revoke",exact:true}).click();
       await expect(page.getByText("Meridian · "+point,{exact:true})).toHaveCount(0);
+      await page.getByRole("button",{name:"Generate pairing code"}).click();
+      const nextCode = await page.getByText(/^[A-Z2-7]{12}$/).innerText({timeout:5000});
       await signIn(page,"admin-1 · blank");
       writeFileSync(path,saved);
       await expect(run(bin,["sync","-home",work])).rejects.toThrow(/access denied/);
       expect(readFileSync(path)).toEqual(saved);
+      await exerciseRecovery(page,bin,join(work,"replacement"),nextCode);
     } finally {
       daemon.child.kill("SIGINT");
       const errors = await exit;
@@ -311,9 +323,142 @@ if (packages) test("Meridian: physical receipt, independent verification, postin
   await expect.poll(async ()=>(await secondJob())?.state).toBe("waiting");
   await submit(page,type+".reviewmass",type,manual,{gross:kg("55"),tare:kg("5"),massreason:"Checked on spare scale"});
   await expect.poll(async ()=>(await secondJob())?.state).toBe("closed");
+  const reviewId = (await secondJob())!.id;
+  await signIn(page,"user-1 · blank");
+  await submit(page,"field.incident.create","field.incident","DIFFERENCE",{
+    reason:"variance",binding:"WP-2",job:reviewId,occurred:new Date().toISOString(),
+  },0);
+  await signIn(page,"admin-1 · blank");
+  const postManual = (mass:string)=>submit(page,type+".postunload",type,manual,{...post,clearingmass:kg(mass),receivedmass:kg(mass)});
+  await expect(postManual("50")).rejects.toThrow(/outstanding measurement/);
+  await signIn(page,"user-1 · blank");
+  await page.goto("/field/field.incident/DIFFERENCE");
+  await expect(page.getByText("variance",{exact:true}).first()).toBeVisible();
+  await resolveIncident(page,"DIFFERENCE","SECOND-PHOTO");
+  await expect(postManual("50")).rejects.toThrow(/outstanding measurement/);
+  await submit(page,type+".reviewmass",type,manual,{gross:kg("54"),tare:kg("5"),massreason:"Supervisor confirmed 49 kg"});
+  await postManual("49");
   await restartHost("replay");
   const record = await hostJSON<{record: {state: string; labelcode:string}}>(page, "/v1/records/" + type + "/" + id);
   expect(record.record).toMatchObject({state:"handedover", labelcode:id});
   await page.goto("/inventory/" + type + "/" + id);
   await expect(page.getByText(pallet, {exact:true}).first()).toBeVisible();
 });
+
+async function exerciseRecovery(page: Page, bin: string, home: string, code: string) {
+  const run = promisify(execFile);
+  const sql = async (query: string) => (await run("docker", [...JSON.parse(process.env.TRUNK_FIELD_PSQL!),query],{timeout:10000})).stdout.trim();
+  const pending = join(home,"pending");
+  const names = () => readdirSync(pending);
+  const files = (prefix:string) => names().filter(name=>name.startsWith(prefix));
+  const incidents = async () => (await hostJSON<{records:{id:string;reason:string;state:string;owner:string;due:string;job:string}[]}>(page,"/v1/records/field.incident")).records;
+  const job = async (key:string) => (await hostJSON<{record:{state:string;mass?:{amount:string};firstseq:number;lastseq:number}}>(page,"/v1/records/field.measurement/"+key)).record;
+  const origin = "http://127.0.0.1:"+process.env.PLATFORM_TRUNK_HOST_PORT;
+  let hz=10, grams=0, seq=0, connected=true, active: Socket | undefined;
+  const source = createServer(socket=>{
+    if(!connected){socket.destroy();return;}
+    active=socket;
+    socket.on("error",()=>socket.destroy());
+    socket.once("data",handshake=>{
+      if(handshake.toString()!=="meridian/1 measure.mass/1 g B/out WP-2\n"){socket.destroy();return;}
+      let at=Date.now()*1000;
+      const timer=setInterval(()=>{
+        const now=Date.now()*1000;
+        let chunk="";
+        for(;at<=now;at+=1_000_000/hz) chunk+=(++seq)+","+at+","+grams+",g\n";
+        if(chunk) socket.write(chunk);
+      },4);
+      socket.on("close",()=>clearInterval(timer));
+    });
+  });
+  await new Promise<void>(resolve=>source.listen(0,"127.0.0.1",resolve));
+  const addr=source.address();
+  if(!addr||typeof addr==="string")throw Error("missing driver port");
+  const start=()=>{
+    const proc=run(bin,["serve","-host",origin,"-tenant","blank","-home",home,"-protocol","driver/1","-endpoint","tcp://127.0.0.1:"+addr.port],{timeout:90000});
+    const exit=proc.then(r=>r.stderr,e=>String(e.stderr));
+    let armed=0;
+    proc.child.stdout!.on("data",line=>{if(String(line).includes("armed WP-2"))armed++;});
+    return {proc,exit,armed:()=>armed};
+  };
+  for(const key of ["POWER","HZ10","HZ100","HZ1000"]){
+    await submit(page,"field.measurement.create","field.measurement",key,{station,work:"stress/"+key,scan:key},0);
+  }
+  let daemon=start();
+  daemon.proc.child.stdin!.write(code+"\n");
+  const scan=(key:string)=>daemon.proc.child.stdin!.write(key+"\n");
+  const inspector=page.getByRole("complementary",{name:"Spatial subjects"});
+  let arms=0;
+  const empty=async()=>{
+    grams=0;
+    await expect.poll(daemon.armed).toBe(++arms);
+    await expect(inspector.getByText("0 g",{exact:true})).toBeVisible();
+    await expect(inspector.getByText("Reading stable",{exact:true})).toBeVisible();
+  };
+  try {
+    await page.goto("/field/field.station");
+    await empty();
+    scan("POWER");
+    await expect.poll(()=>files("active-")).toHaveLength(1);
+    daemon.proc.child.kill("SIGKILL");
+    await daemon.exit;
+    daemon=start();
+    arms=0;
+    await expect.poll(async()=> (await incidents()).length,{timeout:9000}).toBe(1);
+    const issue=(await incidents())[0];
+    expect(issue).toMatchObject({state:"open",owner:"user-1",reason:"interrupted",job:"POWER"});
+    expect((await job("POWER")).state).toBe("waiting");
+    const inbox = async () => (await hostJSON<{items?:{title:string;ref?:string}[]}>(page,"/v1/inbox/items?tab=notifications&limit=50")).items??[];
+    await expect.poll(async()=> (await inbox()).filter(i=>i.title.startsWith("Field incident overdue") && i.ref==="field.incident/"+issue.id).length,{timeout:6000}).toBe(1);
+    await empty();
+    for(const rate of [10,100,1000]){
+      hz=rate;
+      const key="HZ"+rate;
+      const before=await sql("select max(seq) from journal where tenant='blank'");
+      expect(before).toMatch(/^\d+$/);
+      const start=performance.now();
+      scan(key);
+      grams=50000;
+      await expect.poll(async()=> (await job(key)).state,{intervals:[50,100],timeout:9000}).toBe("captured");
+      const elapsed=performance.now()-start;
+      const result=await job(key);
+      expect(result.mass?.amount).toBe("50000");
+      const points=Number(result.lastseq)-Number(result.firstseq)+1;
+      expect(points).toBe(1+rate*0.3);
+      const rows=await sql("select kind,octet_length(body::text) from journal where tenant='blank' and seq>"+before);
+      console.log("Meridian",rate,"Hz",points,"stable samples",elapsed.toFixed(1),"ms scan to visible",rows);
+      expect(rows).toMatch(/^accepted-result\|[1-9]\d*$/);
+      await empty();
+    }
+    connected=false;
+    active?.destroy();
+    await expect.poll(async()=> (await incidents()).length,{timeout:9000}).toBe(2);
+    connected=true;
+    await expect.poll(async()=> (await incidents()).find(i=>i.reason==="disconnected")?.state,{timeout:9000}).toBe("closed");
+    expect((await incidents()).find(i=>i.id===issue.id)?.state).toBe("open");
+    await signIn(page,"user-1 · blank");
+    await expect.poll(async()=> (await inbox()).some(i=>i.title.startsWith("Field incident") && i.ref==="field.incident/"+issue.id)).toBe(true);
+    await page.goto("/field/field.incident");
+    await expect(page.getByText("interrupted",{exact:true}).first()).toBeVisible();
+    await resolveIncident(page,issue.id,"POWER-PHOTO");
+    expect((await incidents()).find(i=>i.id===issue.id)?.state).toBe("closed");
+  } finally {
+    daemon.proc.child.kill("SIGINT");
+    const stderr=await daemon.exit;
+    if(stderr) console.log(stderr.slice(-550));
+    active?.destroy();
+    source.close();
+  }
+}
+
+async function resolveIncident(page: Page, issueId: string, file: string) {
+    const uploaded=await page.request.post("/v1/files?name=scale.png",{
+      headers:{...await sessionHeaders(page),"Content-Type":"image/png"},data:await page.screenshot(),
+    });
+    expect(uploaded.status()).toBe(200);
+    await submit(page,"files.file.attach","files.file",file,{...await uploaded.json(),target:"field.incident/"+issueId},0);
+    await submit(page,"field.incident.inspect","field.incident",issueId,{photo:file,repeated:{amount:"49",unit:"kg"}});
+    await expect(submit(page,"field.incident.verify","field.incident",issueId,{resolution:"self"})).rejects.toThrow();
+    await signIn(page,"admin-1 · blank");
+    await submit(page,"field.incident.verify","field.incident",issueId,{resolution:"Reweighed on the spare scale"});
+}

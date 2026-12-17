@@ -58,3 +58,28 @@ func TestFieldLink(t *testing.T) {
 		t.Fatal("expiry", err)
 	}
 }
+
+func TestFieldGrantHasNoIncidentReviewAuthority(t *testing.T) {
+	UseTokenKey([]byte(strings.Repeat("m", 32)))
+	defer UseTokenKey(nil)
+	now := time.Unix(1800000000, 0)
+	m := platform.Member{ID: "meter"}
+	token := &Token{ID: "scope", Member: m.ID, Issued: now, Scopes: []string{"field.measurement.capture", "field.binding:WP", "field.incident.create", "field.incident.recoverlink"}}
+	sessions := testSessions{tokens: map[string]*Token{token.ID: token}}
+	pairs := NewFieldPairs()
+	code, err := pairs.Start(sessions, "plant", m, token.ID, "WP", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	credential := pairs.Take("plant", code, now)
+	bound, ok := FieldMember(sessions, "plant", credential, now)
+	if !ok || !bound.InScope("field.incident.create") || bound.InScope("field.incident.inspect") || bound.InScope("field.incident.verify") {
+		t.Fatal("instrument scope")
+	}
+	for _, scope := range []string{"field.incident.verify", "field.incident.*", "*"} {
+		token.Scopes[3] = scope
+		if _, err := pairs.Start(sessions, "plant", m, token.ID, "WP", now); err == nil {
+			t.Fatal("unsafe additional scope", scope)
+		}
+	}
+}

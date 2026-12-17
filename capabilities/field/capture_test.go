@@ -2,6 +2,7 @@ package field
 
 import (
 	"math"
+	"strconv"
 	"testing"
 )
 
@@ -248,5 +249,40 @@ func TestDynamicBreaksStableInterval(t *testing.T) {
 	}
 	if c.Result().Count != 3 {
 		t.Fatal("dynamic sample counted as stable")
+	}
+}
+
+// Exercise the moving part of every capture, not the terminal fast return.
+// Each iteration represents ten seconds of motion then a 300 ms stable load.
+func BenchmarkFieldRates(b *testing.B) {
+	for _, rate := range []int64{10, 100, 1000} {
+		b.Run(strconv.FormatInt(rate, 10)+"Hz", func(b *testing.B) {
+			op, binding := fixture()
+			binding.UntilUS = 0
+			op.UntilUS = op.FromUS + 12_000_000
+			op.Need.HoldUS, op.Need.MaxGapUS = 300_000, 1_000_000
+			samples := 10*rate + rate*3/10 + 1
+			b.ReportAllocs()
+			for b.Loop() {
+				c, err := Open(op, binding)
+				if err != nil {
+					b.Fatal(err)
+				}
+				for i := int64(0); i < samples; i++ {
+					s := Sample{Binding: binding.ID, Sequence: uint64(i + 1), AtUS: op.FromUS + i*(1_000_000/rate), Value: 50_000, Quality: Good}
+					if i < 10*rate {
+						s.Value += 5 * (1 + i%2)
+					}
+					if c.Observe(s) != (i == samples-1) {
+						b.Fatal("early or missing terminal result")
+					}
+				}
+				if r := c.Result(); r.State != Captured || r.Last.Value != 50_000 || r.Count != uint64(1+rate*3/10) {
+					b.Fatal(r)
+				}
+			}
+			b.ReportMetric(float64(samples), "samples/job")
+			b.ReportMetric(float64(b.Elapsed().Nanoseconds())/(float64(b.N)*float64(samples)), "ns/sample")
+		})
 	}
 }

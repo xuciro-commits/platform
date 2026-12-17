@@ -110,6 +110,9 @@ func run(args []string) error {
 			if args[0] == "sync" {
 				return h.sync(dir)
 			}
+			if err = h.recover(dir); err != nil {
+				return err
+			}
 		} else if !os.IsNotExist(err) || args[0] == "sync" {
 			return err
 		}
@@ -131,7 +134,7 @@ func run(args []string) error {
 			if strings.HasPrefix(f.Name(), "review-") {
 				review++
 			}
-			if strings.HasPrefix(f.Name(), ".writing-") {
+			if strings.HasPrefix(f.Name(), ".writing-") || strings.HasPrefix(f.Name(), "active-") || strings.HasPrefix(f.Name(), "damaged-") || strings.HasPrefix(f.Name(), "partial-") {
 				partial++
 			}
 		}
@@ -201,22 +204,8 @@ func run(args []string) error {
 			return err
 		}
 		h.Binding = a.Binding
-		f, err := os.CreateTemp(*home, ".link-")
-		if err != nil {
-			return err
-		}
-		defer os.Remove(f.Name())
-		err = json.NewEncoder(f).Encode(h)
-		if err == nil {
-			err = f.Sync()
-		}
-		if closeErr := f.Close(); err == nil {
-			err = closeErr
-		}
-		if err != nil {
-			return err
-		}
-		if err = os.Link(f.Name(), link); err != nil {
+		h.Incidents = a.Incidents
+		if err = publish(*home, "link.json", h); err != nil {
 			return err
 		}
 		fmt.Println("paired", a.Station, a.Source, a.Binding)

@@ -220,6 +220,7 @@ async function runBrowserSpec(pg, bin, webDist, baseArgs, { spec, plan, key }, j
       PLATFORM_TRUNK_WEB_DIST: spec === "tenant-security" ? "" : webDist,
       PLATFORM_TIMING_SCOPE: spec,
       TRUNK_DATABASE: pg.url(db),
+      TRUNK_FIELD_PSQL: spec === "stage15-field-gate" ? JSON.stringify(["exec", pg.name, "psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", db, "-Atc"]) : "",
       TRUNK_RESTORE_DATABASE: restore ? pg.url(restore) : "",
       TRUNK_LEGACY_DATABASE: legacy ? pg.url(legacy) : "",
       TRUNK_LEGACY_PSQL: legacy ? JSON.stringify(["exec", pg.name, "psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", legacy, "-Atc"]) : "",
