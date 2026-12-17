@@ -219,6 +219,9 @@ func MapObjectIntegrations(object *Object, resolve func(platform.AssetKind, stri
 	}
 	mapTxn(object.CreateTransaction)
 	for i := range object.DispatchCommands {
+		if object.DispatchCommands[i].EndpointKind == "paired" {
+			continue
+		}
 		name, err := resolve(platform.AssetWriteback, object.DispatchCommands[i].Writeback)
 		if err != nil {
 			return err
@@ -231,6 +234,11 @@ func MapObjectIntegrations(object *Object, resolve func(platform.AssetKind, stri
 			continue
 		}
 		dispatch := action.Transaction.Dispatch
+		if slices.ContainsFunc(object.DispatchCommands, func(cmd platform.DispatchCommand) bool {
+			return cmd.Name == dispatch.Command && cmd.EndpointKind == "paired"
+		}) {
+			continue
+		}
 		for _, item := range []struct {
 			kind  platform.AssetKind
 			value *string

@@ -83,3 +83,32 @@ func TestFieldGrantHasNoIncidentReviewAuthority(t *testing.T) {
 		}
 	}
 }
+
+func TestActuatorGrantHasNoHumanOrMeterPrivileges(t *testing.T) {
+	UseTokenKey([]byte(strings.Repeat("x", 32)))
+	defer UseTokenKey(nil)
+	now := time.Unix(1800000000, 0)
+	actor := platform.Member{ID: "terminal"}
+	tkn := &Token{ID: "T", Member: actor.ID, Issued: now, Scopes: []string{"field.execution.take", "field.endpoint:A", "field.execution.rejectjob", "field.execution.result", "field.execution.scan"}}
+	sessions := testSessions{tokens: map[string]*Token{"T": tkn}}
+	pairs := NewFieldPairs()
+	if _, err := pairs.Start(sessions, "plant", actor, "T", "endpoint:B", now); err == nil {
+		t.Fatal("paired another device")
+	}
+	if _, err := pairs.Start(sessions, "plant", actor, "T", "A", now); err == nil {
+		t.Fatal("actuator paired as a meter")
+	}
+	code, err := pairs.Start(sessions, "plant", actor, "T", "endpoint:A", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant := pairs.Take("plant", code, now)
+	m, ok := FieldMember(sessions, "plant", grant, now)
+	if !ok || m.InScope("field.execution.inspect") || m.InScope("field.measurement.capture") || m.InScope("field.endpoint.enable") || m.PairedDevice {
+		t.Fatal("wrong device scope")
+	}
+	tkn.Scopes[4] = "field.execution.inspect"
+	if _, err := pairs.Start(sessions, "plant", actor, "T", "endpoint:A", now); err == nil {
+		t.Fatal("inspection role in actuator grant")
+	}
+}

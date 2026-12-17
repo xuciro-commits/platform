@@ -77,6 +77,16 @@ func (o *Owner) OpenDispatch(c platform.Caller, receipt *pb.ChangeRecord, txn *p
 	payload["key"] = key
 	run := platform.DispatchRun{Record: platform.Record{ID: id}, Subject: txn.Subject + "/" + receipt.GetSubmission().GetTarget().GetId(), Action: receipt.GetSubmission().GetSchema().GetName(), Member: c.ID, Command: command, Definition: spec, Target: spec.Target, Key: key, State: "pending", StartedAt: at, StateAt: at, Deadline: at.Add(time.Duration(spec.DeadlineSeconds) * time.Second), ReadDue: at, Release: release, Assets: assets, Input: platform.Raw(payload), Readback: []platform.DispatchReading{}, Attempts: []platform.DispatchAttempt{}, Reviewers: []string{}}
 	run.Reviewers = append(run.Reviewers, o.integration.Holding(App, spec.ReviewerRole)...)
+	// A paired operation is handed to the live caller only. Record the
+	// uncertain attempt before replying, with no replayable outbound effect.
+	if command.EndpointKind == "paired" {
+		run.Attempt = 1
+		run.Intent = run.ID + ":1"
+		run.State = "unknown"
+		run.ReadDue = run.Deadline
+		run.Attempts = []platform.DispatchAttempt{{Number: 1, Intent: run.Intent, Target: run.Target, At: at, State: run.State}}
+		return c.Put(receipt, run)
+	}
 	connection := func(id string) (Connection, error) {
 		conn, found := platform.Get[Connection](c, id)
 		if !found {
@@ -207,6 +217,9 @@ func (o *Owner) UpdateDispatch(c platform.Caller, submission *pb.Submission, at 
 		if transport == nil {
 			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "Dispatch transport is unavailable")
 		}
+		if manual && run.Command.EndpointKind == "paired" {
+			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "Inspect the original device operation. A paired command cannot be resent or redirected.")
+		}
 		if manual {
 			if (!c.Replaying && c.IsAI()) || !c.Holds(App, run.Definition.ReviewerRole) || strings.TrimSpace(in.Reason) == "" {
 				return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "The dispatch needs its current reviewer and evidence")
@@ -319,6 +332,9 @@ func (o *Owner) UpdateDispatch(c platform.Caller, submission *pb.Submission, at 
 							run.StateAt = at
 						}
 						run.State, run.Reason = in.Outcome, in.Reason
+						if run.Command.EndpointKind == "paired" && in.Reading != nil && run.State == "failed" {
+							run.State = "cancelled"
+						}
 						if in.Reading != nil && (run.State == "running" || run.State == "accepted") {
 							run.PolicyApplied, run.Escalated = false, false
 						}

@@ -56,6 +56,9 @@ func (o *Owner) CheckDispatch(spec *platform.Dispatch, object ontology.Object, a
 	if err := spec.Check(command); err != nil {
 		return err
 	}
+	if command.EndpointKind == "paired" && (command.Writeback != "$reply" || spec.Target != "$caller" || command.SafeRetry() || command.Compensate != "" || spec.OnFail != "manual" || spec.OnStuck != "manual" || spec.Key != "$subject" || spec.Readback.Record != object.Type() || spec.Readback.KeyField != "id") {
+		return fmt.Errorf("Paired operations require a single handoff to the caller and same-record readback")
+	}
 	if action.Transaction.Confirmation != nil {
 		return fmt.Errorf("A transaction declares either a confirmation or a device dispatch")
 	}
@@ -105,7 +108,7 @@ func (o *Owner) CheckDispatch(spec *platform.Dispatch, object ontology.Object, a
 			}
 		}
 	}
-	if o.integration.App != nil {
+	if o.integration.App != nil && command.EndpointKind != "paired" {
 		_, err := o.bindDispatch(*spec, object)
 		return err
 	}
@@ -158,6 +161,9 @@ func (o *Owner) bindDispatch(spec platform.Dispatch, object ontology.Object) (di
 	}
 	var err error
 	for _, declared := range object.DispatchCommands {
+		if declared.EndpointKind == "paired" {
+			continue
+		}
 		ref, err := writeback(declared.Writeback)
 		if err != nil {
 			return out, err
@@ -274,6 +280,9 @@ func (o *Owner) BindDispatchAssets(assets []platform.ReleaseAsset) ([]platform.R
 				}
 			}
 			if action.Transaction == nil || action.Transaction.Dispatch == nil {
+				continue
+			}
+			if cmd, ok := dispatchCommand(object, action.Transaction.Dispatch.Command); ok && cmd.EndpointKind == "paired" {
 				continue
 			}
 			binding, err := o.bindDispatch(*action.Transaction.Dispatch, object)

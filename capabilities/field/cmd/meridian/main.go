@@ -38,7 +38,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("expected pair, serve, capture, simulate, sync, scan, label or status")
+		return errors.New("expected pair, serve, execute, capture, simulate, sync, scan, label or status")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	if args[0] == "simulate" {
@@ -65,6 +65,7 @@ func run(args []string) error {
 	}
 	observe := flags.String("observe", "", "authorized display-only observation name")
 	home := flags.String("home", "meridian-data", "directory for one paired instrument")
+	interlock := flags.String("interlock", "", "local controller mode input (ready, busy or locked)")
 	var d device.Reader
 	flags.StringVar(&d.Protocol, "protocol", "sics", "scale protocol")
 	flags.StringVar(&d.Endpoint, "endpoint", "", "serial, tcp or tls endpoint")
@@ -95,7 +96,7 @@ func run(args []string) error {
 	dir := filepath.Join(*home, "pending")
 	link := filepath.Join(*home, "link.json")
 	switch args[0] {
-	case "sync", "serve":
+	case "sync", "serve", "execute":
 		raw, err := os.ReadFile(link)
 		if err == nil {
 			if err = json.Unmarshal(raw, &h); err != nil {
@@ -168,7 +169,7 @@ func run(args []string) error {
 			return err
 		}
 		defer scanner.Close()
-		if args[0] == "serve" {
+		if args[0] == "serve" || args[0] == "execute" {
 			deadline = time.Time{}
 		}
 		if err = scanner.SetDeadline(deadline); err != nil {
@@ -177,7 +178,7 @@ func run(args []string) error {
 		input = scanner
 	}
 	scanner := bufio.NewReader(input)
-	if args[0] == "pair" || args[0] == "serve" && h.Token == "" {
+	if args[0] == "pair" || (args[0] == "serve" || args[0] == "execute") && h.Token == "" {
 		var err error
 		if err = h.validate(); err != nil {
 			return err
@@ -205,6 +206,7 @@ func run(args []string) error {
 		}
 		h.Binding = a.Binding
 		h.Incidents = a.Incidents
+		h.Source, h.Capability = a.Source, a.Capability
 		if err = publish(*home, "link.json", h); err != nil {
 			return err
 		}
@@ -212,6 +214,24 @@ func run(args []string) error {
 		if args[0] == "pair" {
 			return nil
 		}
+	}
+	if args[0] == "execute" {
+		if *interlock == "" || h.Capability == "" || h.Source == "" {
+			return errors.New("requires an actuator pairing and -interlock")
+		}
+		a := device.Actuator{Source: h.Source, Capability: h.Capability, Interlock: *interlock, Endpoint: d.Endpoint, Baud: d.Baud}
+		if d.Protocol == "zpl" {
+			if a.Capability != "label.print/1" {
+				return errors.New("ZPL needs the label printing capability")
+			}
+			a.Encode = func(p device.Permit) ([]byte, error) { return device.Label(p.Serial) }
+		} else if d.Protocol != "driver/1" {
+			return errors.New("choose -protocol driver/1 or zpl")
+		}
+		return h.execute(scanner, a)
+	}
+	if args[0] == "serve" && h.Capability != "" {
+		return errors.New("actuator requires execute")
 	}
 	if args[0] == "serve" {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

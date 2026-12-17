@@ -2680,6 +2680,10 @@ export type Field = {
 };
 
 export type FieldAnswer = {
+  serial?: string;
+  expires?: number;
+  capability?: string;
+  reason?: string;
   binding?: string;
   station?: string;
   source?: string;
@@ -2796,6 +2800,7 @@ export type FieldRef = {
 };
 
 export type FieldRequest = {
+  serial?: string;
   reason?: string;
   kind: string;
   job?: string;

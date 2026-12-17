@@ -145,10 +145,10 @@ if (packages) test("Meridian: physical receipt, independent verification, postin
     await submit(page, "platform.package.install", "platform.package", id, { id, version }, added.record.revision);
     await expect.poll(async () => (await hostJSON<{ready:boolean}>(page, "/v1/packages/" + id + "/readiness?version=" + version)).ready, {timeout:60_000}).toBe(true);
   }
-  for (const [member, app, role] of [["admin-1","uom","user"],["admin-1","item","user"],["admin-1","inventory","keeper"],["admin-1","field","keeper"],["user-1","field","meter"],["admin-1","build","builder"]]) {
+  for (const [member, app, role] of [["admin-1","uom","user"],["admin-1","item","user"],["admin-1","inventory","keeper"],["admin-1","field","keeper"],["user-1","field","meter"],["manager-1","field","actuator"],["admin-1","build","builder"]]) {
     await submit(page, "platform.member.grant", "platform.member", member, { app, role });
   }
-  for (const contract of ["measure.mass/1","label.print/1","field.alert/1"]) {
+  for (const contract of ["measure.mass/1","label.print/1","field.alert/1","field.execute/1"]) {
     await submit(page, "platform.protocol.bind", "platform.protocol", contract, { provider: "build" });
   }
   const connections = await hostJSON<{records:{name:string;id:string}[]}>(page,"/v1/records/build.connection");
@@ -314,7 +314,11 @@ if (packages) test("Meridian: physical receipt, independent verification, postin
   await expect(action("postunload", post)).rejects.toThrow();
   await action("requestlabel",{});
   await expect.poll(async () => (await hostJSON<{records:{code:string}[]}>(page,"/v1/records/field.label")).records[0]?.code).toBe(id);
-  await action("handover", {labelcode:id});
+  await expect(action("handover",{labelcode:id})).rejects.toThrow();
+  const serial=await executeStation(page);
+  await expect(action("handover",{labelcode:id})).rejects.toThrow();
+  await action("handover",{labelcode:serial});
+  await expect(action("handover",{labelcode:serial})).rejects.toThrow();
   const manual = "DOCK-28";
   await submit(page,type+".create",type,manual,{title:pallet,warehouse:"MAIN",declaredmass:kg("50")},0);
   await submit(page,type+".assignzone",type,manual,{zone:station});
@@ -340,7 +344,7 @@ if (packages) test("Meridian: physical receipt, independent verification, postin
   await postManual("49");
   await restartHost("replay");
   const record = await hostJSON<{record: {state: string; labelcode:string}}>(page, "/v1/records/" + type + "/" + id);
-  expect(record.record).toMatchObject({state:"handedover", labelcode:id});
+  expect(record.record).toMatchObject({state:"handedover", labelcode:serial});
   await page.goto("/inventory/" + type + "/" + id);
   await expect(page.getByText(pallet, {exact:true}).first()).toBeVisible();
 });
@@ -461,4 +465,162 @@ async function resolveIncident(page: Page, issueId: string, file: string) {
     await expect(submit(page,"field.incident.verify","field.incident",issueId,{resolution:"self"})).rejects.toThrow();
     await signIn(page,"admin-1 · blank");
     await submit(page,"field.incident.verify","field.incident",issueId,{resolution:"Reweighed on the spare scale"});
+}
+
+async function executeStation(page: Page) {
+  const endpoint = "OUTPUT";
+  await submit(page,"field.endpoint.create","field.endpoint",endpoint,{station,operatorid:"manager-1",device:"Port7",capability:"label.print/1"},0);
+  const operations=async()=> (await hostJSON<{records:{id:string;work:string;state:string;serial:string;reason:string}[]}>(page,"/v1/records/field.execution")).records;
+  const operation=async(work:string)=>(await operations()).find(o=>o.work===work);
+  const waitFor=async(work:string,state:string)=>expect.poll(async()=>(await operation(work))?.state,{timeout:8000}).toBe(state);
+  await waitFor(id,"requested");
+  for(const work of ["BUSY","LOCKED","LOST","LATE","OTHER","REFUSE","LOCK2","RACE","RACE2","EXPIRED","SUSPENDED"]){
+    await submit(page,"field.execution.create","field.execution",work,{station,work,capability:"label.print/1"},0);
+  }
+  await signIn(page,"manager-1 · blank");
+  await page.getByRole("button",{name:"Account",exact:true}).click();
+  await page.getByRole("menuitem",{name:"Settings",exact:true}).click();
+  await page.getByRole("navigation",{name:"Settings sections"}).getByText("Field devices",{exact:true}).click();
+  await page.getByRole("button",{name:"Generate pairing code"}).click({timeout:5000});
+  const code=await page.getByText(/^[A-Z2-7]{12}$/).innerText({timeout:5000});
+  const home=mkdtempSync(join(tmpdir(),"actuator-"));
+  const mode=join(home,"permit"), bin=join(home,"meridian");
+  const run=promisify(execFile);
+  const emitted:string[]=[];
+  let tag="",ready=false, refuse=false;
+  const dispatch=async(work:string)=>{
+    const row=await operation(work);
+    const runs=await hostJSON<{records:{id:string;subject:string;state:string;revision:number}[]}>(page,"/v1/records/build.dispatch");
+    return runs.records.find(x=>x.subject==="field.execution/"+row?.id);
+  };
+  const bridge=createServer(socket=>{
+    socket.on("error",()=>socket.destroy());
+    let buffer="";
+    socket.on("data",chunk=>{
+      buffer+=chunk.toString();
+      while(buffer.includes("\n")){
+        const end=buffer.indexOf("\n");
+        const frame=JSON.parse(buffer.slice(0,end));
+        buffer=buffer.slice(end+1);
+        if(frame.prepare){
+          socket.write(JSON.stringify({state:refuse?"locked":"ready",serial:frame.prepare})+"\n");
+          continue;
+        }
+        const {serial,work,source,capability,expires}=frame.execute;
+        if(source!=="Port7"||capability!=="label.print/1"||Date.now()*1000>=expires||readFileSync(mode,"utf8")!=="ready"){socket.destroy();return;}
+        const bytes=Buffer.from(frame.body,"base64").toString();
+        if(!bytes.includes("^FD"+serial+"^FS")){socket.destroy();return;}
+        emitted.push(work);
+        if(work==="LOST"){socket.destroy();return;}
+        if(work===id)tag=serial;
+        socket.end(JSON.stringify({state:"done",serial:work==="LATE"?tag:serial})+"\n");
+      }
+    });
+  });
+  await new Promise<void>(resolve=>bridge.listen(0,"127.0.0.1",resolve));
+  const addr=bridge.address();
+  if(!addr||typeof addr==="string")throw Error("missing output controller");
+  const start=()=>{
+    const proc=run(bin,["execute","-home",home,"-tenant","blank","-host","http://127.0.0.1:"+process.env.PLATFORM_TRUNK_HOST_PORT,
+      "-endpoint","tcp://127.0.0.1:"+addr.port,"-protocol","zpl","-interlock",mode],{timeout:60000});
+    proc.child.stdout!.on("data",data=>{if(String(data).includes("paired"))ready=true;});
+    const exit=proc.then(r=>r.stderr,e=>String(e.stderr));
+    let diagnostics="";
+    proc.child.stderr!.on("data",data=>diagnostics+=String(data));
+    return {proc,exit,diagnostics:()=>diagnostics};
+  };
+  try {
+    await run("go",["build","-o",bin,"./cmd/meridian"],{cwd:fileURLToPath(new URL("../../capabilities/field/",import.meta.url)),env:{...process.env,CGO_ENABLED:"0"}});
+    writeFileSync(mode,"locked");
+    let terminal=start();
+    const send=(value:string)=>terminal.proc.child.stdin!.write(value+"\n");
+    try{
+      send(code);
+      await expect.poll(()=>ready).toBe(true);
+      await expect(submit(page,"field.execution.take","field.execution","LOCKED",{endpoint,serial:"spoof"})).rejects.toThrow(/paired device channel/);
+      await signIn(page,"admin-1 · blank");
+      send("LOCKED");
+      send("LOCK2");
+      await waitFor("LOCK2","void");
+      await waitFor("LOCKED","void");
+      writeFileSync(mode,"busy");
+      send("BUSY");
+      await waitFor("BUSY","void");
+      writeFileSync(mode,"ready");
+      refuse=true;
+      send("REFUSE");
+      await waitFor("REFUSE","void");
+      refuse=false;
+      send(id);
+      await waitFor(id,"done");
+      expect(tag).toMatch(/^XR-[A-Z2-7]{20}$/);
+      expect(emitted).toEqual([id]);
+      await expect(submit(page,"inventory.dockvisit.handover","inventory.dockvisit",id,{labelcode:tag})).rejects.toThrow();
+      send(tag);
+      await waitFor(id,"scanned");
+      send("LOST");
+      await expect.poll(()=>emitted).toEqual([id,"LOST"]);
+      await waitFor("LOST","unknown");
+      terminal.proc.child.kill("SIGKILL");
+      await terminal.exit;
+      terminal=start();
+      send("OTHER");
+      await waitFor("OTHER","void");
+      send("LOST");
+      await expect.poll(terminal.diagnostics).toContain("not dispatched LOST");
+      await restartHost("replay");
+      expect((await operation("LOST"))?.state).toBe("unknown");
+      expect(emitted).toEqual([id,"LOST"]);
+      await expect.poll(async()=> (await dispatch(id))?.state,{timeout:9000}).toBe("completed");
+      await expect.poll(async()=> (await dispatch("REFUSE"))?.state).toBe("cancelled");
+      const uncertain=(await dispatch("LOST"))!;
+      expect(uncertain.state).toBe("unknown");
+      for(const outcome of ["retry","retarget","cancel","complete"]){
+        await expect(submit(page,"build.dispatch.review","build.dispatch",uncertain.id,{outcome,reason:"Not verified",target:"other"},uncertain.revision)).rejects.toThrow();
+      }
+      await expect(async()=>{
+        await submit(page,"field.execution.inspect","field.execution","LOST",{found:true,serial:(await operation("LOST"))!.serial,reason:"Checked the physical item"});
+      }).toPass({timeout:8500});
+      await waitFor("LOST","done");
+      send("LATE");
+      await expect.poll(()=>emitted).toEqual([id,"LOST","LATE"]);
+      await expect.poll(terminal.diagnostics).toContain("unknown LATE");
+      await waitFor("LATE","unknown");
+      await expect.poll(async()=> (await dispatch("LOST"))?.state,{timeout:8000}).toBe("completed");
+      await expect(async()=>{
+        await submit(page,"field.execution.inspect","field.execution","LATE",{found:false,reason:"No item on the output tray"});
+      }).toPass({timeout:8500});
+      await waitFor("LATE","void");
+      await expect.poll(async()=> (await dispatch("LATE"))?.state).toBe("cancelled");
+      const grant=JSON.parse(readFileSync(join(home,"link.json"),"utf8"));
+      const channel=async (body:Record<string,unknown>)=>fetch("http://127.0.0.1:"+process.env.PLATFORM_TRUNK_HOST_PORT+"/v1/field/channel",{
+        method:"POST",headers:{Authorization:"Bearer "+grant.Token,"Platform-Tenant":"blank","Content-Type":"application/json"},body:JSON.stringify(body),
+      });
+      const release=(scan:string,age=0)=>channel({kind:"take",scan,captured:(Date.now()-age)*1000});
+      await release("EXPIRED",6000);
+      await waitFor("EXPIRED","void");
+      await submit(page,"field.endpoint.hold","field.endpoint",endpoint,{});
+      await release("SUSPENDED");
+      await waitFor("SUSPENDED","void");
+      await submit(page,"field.endpoint.enable","field.endpoint",endpoint,{});
+      const pair=await Promise.all([release("RACE"),release("RACE2")]);
+      const grants=await Promise.all(pair.map(async r=>r.ok?(await r.json()).serial:null));
+      expect(grants.filter(Boolean)).toHaveLength(1);
+      const [winner,loser]=grants[0]?["RACE","RACE2"]:["RACE2","RACE"];
+      await waitFor(winner,"unknown");
+      await waitFor(loser,"void");
+      expect((await release(winner)).ok).toBe(false);
+      expect((await channel({kind:"result",scan:winner,serial:tag,value:"done",reason:"late"})).ok).toBe(false);
+      expect((await channel({kind:"scan",scan:tag,serial:(await operation("LOST"))!.serial})).ok).toBe(false);
+      expect(emitted).toEqual([id,"LOST","LATE"]);
+      return tag;
+    } finally {
+      terminal.proc.child.kill("SIGINT");
+      const errors=await terminal.exit;
+      if(!tag) console.log(errors.slice(-450));
+    }
+  } finally {
+    bridge.close();
+    rmSync(home,{recursive:true,force:true});
+  }
 }

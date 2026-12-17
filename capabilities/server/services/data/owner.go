@@ -180,6 +180,14 @@ func (o *Owner) Handles(submission *pb.Submission) bool {
 }
 
 func (o *Owner) Decide(authority platform.Authority, c platform.Caller, submission *pb.Submission, now time.Time) (*pb.ChangeRecord, *platform.Error, bool) {
+	// Device receipts have no human or generic API equivalent. A role
+	// alone cannot attest that a physical controller was present.
+	switch submission.GetSchema().GetName() {
+	case "field.execution.take", "field.execution.rejectjob", "field.execution.result", "field.execution.scan":
+		if !c.Replaying && !c.PairedDevice {
+			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "Use the paired device channel"), true
+		}
+	}
 	if !o.Handles(submission) {
 		return nil, nil, false
 	}

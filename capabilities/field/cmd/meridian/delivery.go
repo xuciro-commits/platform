@@ -36,12 +36,13 @@ func (p pending) key() string {
 }
 
 type Host struct {
-	URL        string
-	Tenant     string
-	Token      string
-	Binding    string
-	Incidents  bool
-	reportedAt int64
+	Source, Capability string
+	URL                string
+	Tenant             string
+	Token              string
+	Binding            string
+	Incidents          bool
+	reportedAt         int64
 }
 
 type refusal string
@@ -178,6 +179,7 @@ func (h *Host) sync(dir string) error {
 var errDenied = errors.New("channel access denied")
 
 type assignment struct {
+	Capability               string
 	Incidents                bool
 	Binding, Station, Source string
 	From                     int64

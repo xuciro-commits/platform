@@ -1,5 +1,6 @@
 {
   "This device can submit measurements, report incidents and confirm when its connection recovers.": "此设备可以提交称量结果、上报异常，并在连接恢复后确认销警。",
+  "Local scans can request one operation, report the outcome and confirm physical receipt.": "现场扫码可领取单次执行许可、上报执行结果并确认实物回执。",
   "Field devices": "现场设备",
   "Pair a verified instrument or revoke its access.": "配对已校验的设备，或撤销设备访问权限。",
   "Instrument assignment": "设备绑定",

@@ -21,6 +21,7 @@ type FieldHost interface {
 }
 
 type FieldRequest struct {
+	Serial   string `json:"serial,omitempty"`
 	Reason   string `json:"reason,omitempty"`
 	Kind     string `json:"kind"`
 	Job      string `json:"job,omitempty"`
@@ -37,14 +38,18 @@ type FieldJob struct {
 	Scan string `json:"scan"`
 }
 type FieldAnswer struct {
-	Binding   string     `json:"binding,omitempty"`
-	Station   string     `json:"station,omitempty"`
-	Source    string     `json:"source,omitempty"`
-	From      int64      `json:"from,omitempty"`
-	Jobs      []FieldJob `json:"jobs,omitempty"`
-	Incidents bool       `json:"incidents,omitempty"`
-	Incident  string     `json:"incident,omitempty"`
-	Change    string     `json:"change,omitempty"`
+	Serial     string     `json:"serial,omitempty"`
+	Expires    int64      `json:"expires,omitempty"`
+	Capability string     `json:"capability,omitempty"`
+	Reason     string     `json:"reason,omitempty"`
+	Binding    string     `json:"binding,omitempty"`
+	Station    string     `json:"station,omitempty"`
+	Source     string     `json:"source,omitempty"`
+	From       int64      `json:"from,omitempty"`
+	Jobs       []FieldJob `json:"jobs,omitempty"`
+	Incidents  bool       `json:"incidents,omitempty"`
+	Incident   string     `json:"incident,omitempty"`
+	Change     string     `json:"change,omitempty"`
 }
 
 type instrument struct {
@@ -65,6 +70,13 @@ func assigned(ctx context.Context, h FieldHost, m platform.Member, id string, no
 }
 
 func PairBinding(ctx context.Context, h FieldHost, m platform.Member, id string, now time.Time) *platform.Error {
+	if endpoint, ok := strings.CutPrefix(id, "endpoint:"); ok {
+		e, err := assignedEndpoint(ctx, h, m, endpoint, now)
+		if err == nil && e.State != "ready" {
+			return &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED}
+		}
+		return err
+	}
 	b, err := assigned(ctx, h, m, id, now)
 	if err != nil {
 		return err
@@ -81,16 +93,21 @@ func FieldChannel(r *http.Request, m platform.Member, h FieldHost, now time.Time
 	var out FieldAnswer
 	invalid := &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
 	denied := &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED}
+	var q FieldRequest
+	if err := DecodeObservationRequest(r.Body, &q); err != nil {
+		return out, err
+	}
+	if len(m.Scopes) == 5 {
+		if id, ok := strings.CutPrefix(m.Scopes[1], "field.endpoint:"); ok {
+			return actuatorChannel(r, h, m, id, q, now)
+		}
+	}
 	if (len(m.Scopes) != 2 && len(m.Scopes) != 4) || !m.Holds("field", "meter") {
 		return out, denied
 	}
 	id, ok := strings.CutPrefix(m.Scopes[1], "field.binding:")
 	if !ok {
 		return out, denied
-	}
-	var q FieldRequest
-	if err := DecodeObservationRequest(r.Body, &q); err != nil {
-		return out, err
 	}
 	b, refusal := assigned(r.Context(), h, m, id, now)
 	if refusal != nil {

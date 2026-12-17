@@ -12,21 +12,21 @@ import (
 )
 
 type Member struct {
-	authorization     AuthorizationEngine
-	AIContext, AskOK  bool              `json:"-"`
-	AICaller          json.RawMessage   `json:"aiCaller,omitempty"`
-	Markings          []string          `json:"markings,omitempty"`
-	Declassifications []string          `json:"declassifications,omitempty"`
-	ID                string            `json:"id"`
-	Tenant            string            `json:"tenant"`
-	Roles             map[string]string `json:"roles"`
-	Grants            []Grant           `json:"grants,omitempty"`
-	Status            string            `json:"status,omitempty"`
-	Invitation        *Invitation       `json:"invitation,omitempty"`
-	Scopes            []string          `json:"scopes,omitempty"`
-	Agent             bool              `json:"agent,omitempty"`
-	Language          string            `json:"language,omitempty"`
-	Timezone          string            `json:"timezone,omitempty"`
+	authorization                  AuthorizationEngine
+	AIContext, AskOK, PairedDevice bool              `json:"-"`
+	AICaller                       json.RawMessage   `json:"aiCaller,omitempty"`
+	Markings                       []string          `json:"markings,omitempty"`
+	Declassifications              []string          `json:"declassifications,omitempty"`
+	ID                             string            `json:"id"`
+	Tenant                         string            `json:"tenant"`
+	Roles                          map[string]string `json:"roles"`
+	Grants                         []Grant           `json:"grants,omitempty"`
+	Status                         string            `json:"status,omitempty"`
+	Invitation                     *Invitation       `json:"invitation,omitempty"`
+	Scopes                         []string          `json:"scopes,omitempty"`
+	Agent                          bool              `json:"agent,omitempty"`
+	Language                       string            `json:"language,omitempty"`
+	Timezone                       string            `json:"timezone,omitempty"`
 }
 
 type Invitation struct {

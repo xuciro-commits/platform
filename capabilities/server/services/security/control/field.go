@@ -60,7 +60,11 @@ func (p *FieldPairs) Start(s protocol.IdentitySessions, tenant string, m platfor
 	}
 	owner, ok := s.MemberByToken(secret, now)
 	base := []string{"field.measurement.capture", "field.binding:" + binding}
-	if !ok || owner.ID != m.ID || !(slices.Equal(owner.Scopes, base) || slices.Equal(owner.Scopes, append(base, "field.incident.create", "field.incident.recoverlink"))) {
+	valid := slices.Equal(owner.Scopes, base) || slices.Equal(owner.Scopes, append(base, "field.incident.create", "field.incident.recoverlink"))
+	if endpoint, paired := strings.CutPrefix(binding, "endpoint:"); paired {
+		valid = endpoint != "" && slices.Equal(owner.Scopes, []string{"field.execution.take", "field.endpoint:" + endpoint, "field.execution.rejectjob", "field.execution.result", "field.execution.scan"})
+	}
+	if !ok || owner.ID != m.ID || !valid {
 		return "", denied
 	}
 	value := key.Seal(nil, nil, []byte(secret), []byte(tenant))
