@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>息壤 · 关系图谱镜头台</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:1280px;height:800px;overflow:hidden;background:#0b0b0b;color:#eee;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+#stage{position:absolute;inset:0;overflow:hidden;isolation:isolate}
+.snapshot{position:absolute;overflow:hidden;border-radius:0;pointer-events:none;contain:layout paint}
+.snapshot [data-cinematic]{outline:1.5px solid #538df6!important;outline-offset:-2px;box-shadow:inset 0 0 32px #538df629,0 0 16px #538df62b!important}
+.snapshot [data-cinematic]:is(td,[role=cell]){background-color:#538df623!important}
+.snapshot [data-cinematic]:is(h1,h2,h3){outline:0!important;box-shadow:none!important;color:#ecf3ff!important;text-shadow:0 0 14px #538df64d}
+#veil{position:absolute;inset:0;background:#060606;pointer-events:none}
+#cursor{position:absolute;top:0;left:0;width:19px;height:26px;pointer-events:none;will-change:transform;filter:drop-shadow(0 1.5px 2px #000c)}
+#cursor svg{width:100%;height:100%;display:block}
+</style>
+</head>
+<body><div id="stage"><div id="veil" hidden></div><div id="cursor" hidden><svg viewBox="0 0 20 28" aria-hidden="true"><path d="M2 2l1.7 22.4 5.1-6.4 5.1 7.6 3-2-5.2-7.5 8.2-1.8z" fill="#f2f2f2" stroke="#131313" stroke-width="1.7" stroke-linejoin="round"/></svg></div></div>
+<script>
+const W=1280,H=800,period=12,rate=24;
+const accent="#538df6";
+const veil=document.getElementById("veil");
+const cursor=document.getElementById("cursor");
+const stage=document.getElementById("stage");
+let spec;
+let layers=[];
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const smooth=(a,b,x)=>{const y=clamp((x-a)/(b-a),0,1);return y*y*(3-2*y);};
+const lerp=(a,b,u)=>a+(b-a)*u;
+const nearest=(a,b,s)=>a?.querySelector(b) ?? a?.querySelector(s);
+const stripColor=(input)=>String(input).replace(/rgba?\(([^)]+)\)/g,(m,b)=>{
+  const parts=b.split(",").map(x=>x.trim());
+  if(parts.length<3) return m;
+  const samples=parts.slice(0,3).map(x=>Number(x));
+  if(!samples.every(Number.isFinite)) return m;
+  const g=Math.round(samples[0]*.24+samples[1]*.64+samples[2]*.12);
+  return parts.length===4 ? "rgba("+g+","+g+","+g+","+parts[3]+")" : "rgb("+g+","+g+","+g+")";
+});
+const inkProps=["color","background-color","background-image","border-top-color","border-right-color","border-bottom-color","border-left-color","outline-color","stroke","fill","box-shadow"];
+function decolor(layer){
+  for (const x of layer.querySelectorAll("*")) {
+    for(const p of inkProps){
+      let v=x.style?.getPropertyValue(p);
+      if(v){
+        const u=stripColor(v);
+        if(u!==v) x.style.setProperty(p,u);
+      }
+    }
+  }
+}
+function pick(layer,selector,needle){
+ return [...layer.querySelectorAll(selector)].find(n=>{
+   const text=(n.innerText||n.textContent||"").replace(/\s+/g," ").trim();
+   return text===needle||text.startsWith(needle+" ");
+ });
+}
+function rect(t){
+  if(!t) throw Error("Cinematic anchor missing from recorded interface");
+  const r=t.getBoundingClientRect();
+  return {x:r.left,y:r.top,w:r.width,h:r.height};
+}
+function xyz(r,sx=.5,sy=.5){return [r.x+r.w*sx,r.y+r.h*sy]}
+function textAnchor(el,value){
+  if(!el) throw Error("No text anchor "+value);
+  const ns=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+  for(let n; (n=ns.nextNode());){
+    const i=n.data.indexOf(value);
+    if(i<0 || !n.parentElement.getClientRects().length) continue;
+    const range=document.createRange(); range.setStart(n,i); range.setEnd(n,i+value.length);
+    const a=range.getBoundingClientRect();
+    if(a.width>5&&a.height>5) return [a.x+a.width/2,a.y+a.height/2];
+  }
+  return xyz(rect(el),.35,.44);
+}
+function place(s,x,y){
+ const layer=document.createElement("div");layer.className="snapshot";
+ layer.style.cssText="position:absolute;left:"+x+"px;top:"+y+"px;width:"+s.box.w+"px;height:"+s.box.h+"px";
+ layer.innerHTML=s.html;
+ decolor(layer);
+ stage.insertBefore(layer,veil);
+ return layer;
+}
+// Use real DOM snapshots from the product. Text, glyphs, SVG links and measured
+// geometry came from Chrome against a disposable PostgreSQL fixture. Film tones,
+// emphasis and synthetic cursor are the only additions.
+window.configureTwin=(stills)=>{
+  layers.forEach(l=>l.remove());
+  const left=Math.round((W-stills[0].box.w)/2),top=64;
+  const detailX=W-stills[3].box.w-40, detailY=98;
+  layers=stills.map((a,i)=>place(a,i===3?detailX:left,i===3?detailY:top));
+  const map=layers[0], filtered=layers[1], list=layers[2], detail=layers[3];
+  const customer=pick(map,".react-flow__node","澄川精密");
+  const linked=pick(filtered,".react-flow__node","成交客户");
+  const initialRelation=pick(map,".react-flow__node","成交客户");
+  const record=pick(list,"tr,[role=row]","澄川精密");
+  const recordCell=record?.querySelector("td,[role=cell]")||record;
+  const name=pick(detail,"h1,h2,h3,[role=heading]","澄川精密");
+  for(const node of [customer,linked,recordCell,name]) if(node) node.setAttribute("data-cinematic","");
+  const p0=textAnchor(customer,"澄川精密");
+  const p01=textAnchor(initialRelation,"成交客户");
+  const p1=textAnchor(linked,"成交客户");
+  const p2=textAnchor(recordCell,"澄川精密");
+  const p3=textAnchor(name,"澄川精密");
+  const hit=(name,p,look,w,elev,azim,t0)=>({t0,name,lookSx:look[0],lookSy:look[1],focusSx:p[0],focusSy:p[1],dist:w,elev,azim});
+  const first=hit("graph",p0,[p0[0]+195,p0[1]+36],755,57.8,-16.2,0);
+  spec={
+    durationSec:period, fps:rate, transitionSec:.94, accentColor:accent,
+    cuts:[
+      {t0:1.75,name:"01-关系图谱"},
+      {t0:4.48,name:"02-筛选成交客户"},
+      {t0:7.33,name:"03-定位同一客户"},
+      {t0:10.12,name:"04-打开真实客户档案"}
+    ],
+    shots:[
+      first,
+      hit("filter",p1,[p1[0]-75,p1[1]+23],635,56.0,-17.8,3.43),
+      hit("row",p2,[p2[0]+55,p2[1]-30],420,56.6,-16.6,6.46),
+      hit("detail",p3,[p3[0]+72,p3[1]+45],460,57.5,-17.0,8.88),
+      {...first,t0:12}
+    ],
+    anchors:{p0,p01,p1,p2,p3},
+    detailX
+  };
+  window.renderAt(0);
+  return spec;
+};
+window.renderAt=(raw)=>{
+  const t=((Math.round(raw*10000)%120000)+120000)%120000/10000;
+  const scene=t<3.32?0:t<6.14?1:2;
+  for(let i=0;i<3;i++) layers[i].style.display=i===scene?"block":"none";
+  const open=smooth(8.58,9.18,t);
+  layers[3].style.display=open>0?"block":"none";
+  layers[3].style.transform="translateX("+((1-open)*350)+"px)";
+  veil.hidden=open===0;
+  veil.style.opacity=String(open*.59);
+  // The tray enters over the original page, just as in the live product.
+  layers[3].style.zIndex="2";
+  veil.style.zIndex="1";
+  cursor.style.zIndex="3";
+  const k=spec.anchors;
+  const p0=[k.p0[0]-78,k.p0[1]+38];
+  const bends=[
+    [.74,1.52,p0,k.p0],[1.86,3.32,k.p0,k.p01],
+    [3.32,3.52,k.p01,k.p1],[4.88,6.52,k.p1,k.p2],
+    [8.16,8.58,k.p2,[k.p2[0]+14,k.p2[1]+4]],
+    [8.65,9.16,[k.p2[0]+14,k.p2[1]+4],[k.p3[0]+62,k.p3[1]+30]]
+  ];
+  let p=p0;
+  for(const [a,b,f,g] of bends){
+    if(t<a) break;
+    const z=smooth(a,b,t);
+    p=[lerp(f[0],g[0],z),lerp(f[1],g[1],z)];
+  }
+  const pressed=(t>=3.24&&t<3.36)||(t>=8.57&&t<8.70);
+  const alpha=smooth(.72,1.24,t)*(1-smooth(9.65,10.0,t));
+  cursor.hidden=alpha<=.002;
+  cursor.style.opacity=String(alpha);
+  cursor.style.transform="translate("+(p[0]+36)+"px,"+(p[1]+12+(pressed?1:0))+"px) scale("+(pressed?.89:1)+")";
+  return {t,scene,open,pressed};
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,1 @@
+{"type": "module", "private": true, "scripts": {"preview": "node render.mjs", "film": "node render.mjs --final"}}

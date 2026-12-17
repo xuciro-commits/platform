@@ -40,6 +40,66 @@ test("Xirang product page: Smart Views show localized product captures without s
   await expect(enlarge).toBeFocused();
 });
 
+test("Smart View film plays in view, respects a manual pause and preserves the original still", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.goto("/site/xirang#smart-views-relationships");
+  const gallery = page.locator("#smart-views");
+  const tab = gallery.getByRole("tab", { name: "Customer relationships", exact: true });
+  const panel = gallery.getByRole("tabpanel");
+  const film = panel.locator("[data-smart-view-film]");
+  const video = film.locator("video");
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await film.scrollIntoViewIfNeeded();
+  const ctl = (label: string) => panel.getByRole("button", { name: label, exact: true });
+  await expect.poll(() => video.evaluate((node: HTMLVideoElement) => node.currentTime)).toBeGreaterThan(0.15);
+  await expect(video.locator("source").first()).toHaveAttribute("type", 'video/mp4; codecs="av01.0.12M.10"');
+  await expect(video.locator("source").nth(1)).toHaveAttribute("src", /-h264\.mp4$/);
+  expect(await video.evaluate((node: HTMLVideoElement) => [node.loop, node.muted, node.playsInline, node.duration]))
+    .toEqual([true, true, true, 12]);
+  await ctl("Pause film").press("Enter");
+  await expect(ctl("Play film")).toBeFocused();
+  await expect.poll(() => video.evaluate((node: HTMLVideoElement) => node.paused)).toBe(true);
+  await page.getByRole("heading", { level: 1 }).evaluate(node => node.scrollIntoView({ block: "start" }));
+  await expect(film).not.toBeInViewport({ ratio: 0.35 });
+  await film.scrollIntoViewIfNeeded();
+  await expect(ctl("Play film")).toBeVisible();
+  expect(await video.evaluate((node: HTMLVideoElement) => node.paused)).toBe(true);
+  await ctl("Play film").click();
+  await expect(ctl("Pause film")).toBeVisible();
+  await page.getByRole("heading", { level: 1 }).evaluate(node => node.scrollIntoView({ block: "start" }));
+  await expect(film).not.toBeInViewport({ ratio: 0.35 });
+  await expect.poll(() => video.evaluate((node: HTMLVideoElement) => node.paused)).toBe(true);
+  await film.scrollIntoViewIfNeeded();
+  await expect(ctl("Pause film")).toBeVisible();
+  await ctl("Enlarge product capture").click();
+  await expect(page.getByRole("dialog").getByRole("img")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await gallery.getByRole("tab", { name: "Generate & save", exact: true }).click();
+  await expect(gallery.locator("video")).toHaveCount(0);
+});
+
+test("Smart View film has an H.264 fallback and never loads motion with reduced motion", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const requestPath = /\/relationship-film\/.*\.mp4$/;
+  const requests: string[] = [];
+  page.on("request", request => { if (requestPath.test(request.url())) requests.push(request.url()); });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/site/xirang#smart-views-relationships");
+  const gallery = page.locator("#smart-views");
+  const film = gallery.locator("[data-smart-view-film]");
+  await film.scrollIntoViewIfNeeded();
+  await expect.poll(() => film.locator("img").evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1440);
+  await expect(film.locator("video")).toHaveCount(0);
+  await expect(gallery.getByRole("button", { name: "Play film", exact: true })).toHaveCount(0);
+  expect(requests).toEqual([]);
+  expect(await gallery.evaluate(node => node.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.route("**/xirang-smart-map-2880p-av1.mp4", route => route.abort());
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const fallback = film.locator("video");
+  await expect.poll(() => fallback.evaluate((node: HTMLVideoElement) => node.videoWidth)).toBe(1920);
+  await expect.poll(() => fallback.evaluate((node: HTMLVideoElement) => node.currentTime)).toBeGreaterThan(0.15);
+});
+
 test.describe.serial("declarative public portal and same-origin knowledge base", () => {
   test("portal: public landing, live four-mode runtime sandbox, bilingual switch, and linked Markdown docs", async ({ page }) => {
     await page.goto("/welcome");

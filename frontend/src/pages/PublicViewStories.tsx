@@ -15,8 +15,10 @@ import { t, useLocale } from "../i18n";
 import { useHash } from "../router";
 import { useIsDark } from "../shell/appearance";
 import { PublicMedia, resolveMediaUrl } from "./PublicMedia";
+import { PublicSmartViewFilm } from "./PublicSmartViewFilm";
 
 const Lightbox = lazy(() => import("@astryxdesign/core/Lightbox").then(module => ({ default: module.Lightbox })));
+const relationshipAsset = "AST-SMART-VIEW-RELATIONSHIPS";
 
 const styles = stylex.create({
   section: { minWidth: 0 },
@@ -71,17 +73,23 @@ export function PublicViewStories({ section, actions, preview }: {
   const uid = useId();
   const anchor = preview ? uid : section.id;
   const items = section.items ?? [];
+  const filmIndex = items.findIndex(item => item.media?.assetId === relationshipAsset);
+  const filmAnchor = hash === "#" + anchor + "-relationships" && filmIndex >= 0;
   const index = items[Number(active)] ? Number(active) : 0;
   const story = items[index];
   const panel = uid + "-story";
   const src = resolveMediaUrl(story?.media, dark, locale);
 
   useEffect(() => {
-    if (preview || hash !== "#" + anchor) return;
+    if (preview || (!filmAnchor && hash !== "#" + anchor)) return;
+    if (filmAnchor) setActive(String(filmIndex));
     root.current?.scrollIntoView({ block: "start" });
-  }, [anchor, hash, preview]);
+  }, [anchor, filmAnchor, filmIndex, hash, preview]);
 
   if (!story) return null;
+  const viewStill = <Button size={compact ? "md" : "sm"} variant="ghost"
+    endContent={<Icon icon={ArrowsPointingOutIcon} size="sm" />}
+    label={t("Enlarge product capture")} onClick={() => setZoom(true)} />;
   return (
     <VStack as="section" id={anchor} ref={root} aria-labelledby={uid + "-title"} gap={compact ? 5 : 6}
       paddingBlock={compact ? 3 : 6} xstyle={styles.section}>
@@ -102,7 +110,7 @@ export function PublicViewStories({ section, actions, preview }: {
         </TabList>
         <VStack role="tabpanel" id={panel} aria-labelledby={uid + "-case-" + index} tabIndex={0}
           gap={compact ? 4 : 6} padding={compact ? 3 : 5} xstyle={[styles.exhibit, !compact && styles.stageSplit]}>
-          {src && (
+          {src && (index === filmIndex ? <PublicSmartViewFilm viewStill={viewStill} /> : (
             <VStack as="figure" gap={1} xstyle={styles.figure}>
               <VStack vAlign="center" xstyle={styles.printField}>
                 <PublicMedia media={story.media} aspect={story.sourceRef === "wide-shot" ? "8:3" : "16:9"}
@@ -110,11 +118,10 @@ export function PublicViewStories({ section, actions, preview }: {
               </VStack>
               <HStack as="figcaption" gap={2} vAlign="center" hAlign="between" width="100%">
                 <Text type="supporting" color="secondary">{story.media?.caption || t("Product capture with demo data")}</Text>
-                <Button size={compact ? "md" : "sm"} variant="ghost" endContent={<Icon icon={ArrowsPointingOutIcon} size="sm" />}
-                  label={t("Enlarge product capture")} onClick={() => setZoom(true)} />
+                {viewStill}
               </HStack>
             </VStack>
-          )}
+          ))}
           <VStack gap={3} paddingInline={compact ? 1 : 2} paddingBlockEnd={compact ? 1 : 0} xstyle={styles.feature}>
             <Heading level={3} type={compact ? undefined : "display-3"} weight="semibold" textWrap="balance">
               {story.title}

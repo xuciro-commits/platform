@@ -1,0 +1,757 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Xirang WebGL2 3-Pass Macro Film Compositor (RGBA16F + 192-Tap DoF)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  canvas { display: none; }
+</style>
+</head>
+<body>
+<canvas id="glcanvas"></canvas>
+<canvas id="outcanvas"></canvas>
+<script>
+  const TAU = Math.PI * 2;
+  const DEG = Math.PI / 180;
+
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const smoothstep = (e0, e1, x) => {
+    if (Math.abs(e1 - e0) < 1e-6) return x >= e1 ? 1 : 0;
+    const u = clamp((x - e0) / (e1 - e0), 0, 1);
+    return u * u * (3 - 2 * u);
+  };
+  const mix = (a, b, t) => a + (b - a) * t;
+
+  let SPEC = null;
+
+  window.configureCompositor = function configureCompositor(spec) {
+    SPEC = spec;
+    return true;
+  };
+
+  function evalBeatCamera(t) {
+    const beats = (SPEC && SPEC.shots) || [];
+    const transDur = Number((SPEC && SPEC.transitionSec) || 1.08);
+    let state = { ...beats[0] };
+    for (let i = 1; i < beats.length; i++) {
+      const b = beats[i];
+      const u = smoothstep(b.t0 - transDur * 0.55, b.t0 + transDur * 0.45, t);
+      state = {
+        lookSx: mix(state.lookSx, b.lookSx, u),
+        lookSy: mix(state.lookSy, b.lookSy, u),
+        focusSx: mix(state.focusSx, b.focusSx, u),
+        focusSy: mix(state.focusSy, b.focusSy, u),
+        dist: mix(state.dist, b.dist, u),
+        elev: mix(state.elev, b.elev, u),
+        azim: mix(state.azim, b.azim, u),
+      };
+    }
+
+    // Intra-beat focus & look tracking (follows typing text, terminal lines, and reordering rows)
+    const tracks = (SPEC && SPEC.tracks) || [];
+    for (const tr of tracks) {
+      if (t >= tr.t0 && t < tr.t1) {
+        const u = smoothstep(tr.moveStart ?? tr.t0, tr.moveEnd ?? tr.t1, t);
+        if (tr.focusSxFrom !== undefined) state.focusSx = mix(tr.focusSxFrom, tr.focusSxTo, u);
+        if (tr.focusSyFrom !== undefined) state.focusSy = mix(tr.focusSyFrom, tr.focusSyTo, u);
+        if (tr.lookSxFrom !== undefined) state.lookSx = mix(tr.lookSxFrom, tr.lookSxTo, u);
+        if (tr.lookSyFrom !== undefined) state.lookSy = mix(tr.lookSyFrom, tr.lookSyTo, u);
+      }
+    }
+    return state;
+  }
+
+  window.shotAt = function shotAt(rawT) {
+    const period = Number((SPEC && SPEC.durationSec) || 22.0);
+    const t = ((rawT % period) + period) % period;
+    const base = evalBeatCamera(t);
+
+    // Imperceptible continuous periodic sine drift across full cycle
+    const phase = (t / period) * TAU;
+    const dist = base.dist + Math.sin(phase) * 7.5;
+    const elevDeg = base.elev + Math.sin(phase + 1.1) * 0.55;
+    const azimDeg = base.azim + Math.cos(phase - 0.6) * 0.42;
+    const rollDeg = -3.0 + Math.sin(phase + 2.2) * 0.14;
+
+    // Loop seam: last ~0.85s and first ~0.60s drop exposure to 15% and scale DoF 6x (reset in darkness, zero crossfade)
+    const fadeOut = smoothstep(period - 0.85, period, t);
+    const fadeIn = 1.0 - smoothstep(0.0, 0.60, t);
+    const seam = Math.max(fadeOut, fadeIn);
+
+    const exposureMul = mix(1.0, 0.15, seam);
+    const dofScale = mix(1.0, 6.0, seam);
+
+    const lookWorld = [base.lookSx - 640.0, 400.0 - base.lookSy, 0.0];
+    const focusWorld = [base.focusSx - 640.0, 400.0 - base.focusSy, 0.0];
+
+    const elev = elevDeg * DEG;
+    const azim = azimDeg * DEG;
+    const roll = rollDeg * DEG;
+
+    const cosE = Math.cos(elev);
+    const sinE = Math.sin(elev);
+    const camPos = [
+      lookWorld[0] + dist * Math.sin(azim) * cosE,
+      lookWorld[1] - dist * Math.cos(azim) * cosE,
+      lookWorld[2] + dist * sinE,
+    ];
+
+    const norm = (v) => {
+      const l = Math.hypot(v[0], v[1], v[2]) || 1;
+      return [v[0] / l, v[1] / l, v[2] / l];
+    };
+    const cross = (a, b) => [
+      a[1] * b[2] - a[2] * b[1],
+      a[2] * b[0] - a[0] * b[2],
+      a[0] * b[1] - a[1] * b[0],
+    ];
+
+    const fwd = norm([
+      lookWorld[0] - camPos[0],
+      lookWorld[1] - camPos[1],
+      lookWorld[2] - camPos[2],
+    ]);
+    const right0 = norm(cross(fwd, [0, 0, 1]));
+    const up0 = norm(cross(right0, fwd));
+
+    const cr = Math.cos(roll);
+    const sr = Math.sin(roll);
+    const right = [
+      right0[0] * cr + up0[0] * sr,
+      right0[1] * cr + up0[1] * sr,
+      right0[2] * cr + up0[2] * sr,
+    ];
+    const up = [
+      -right0[0] * sr + up0[0] * cr,
+      -right0[1] * sr + up0[1] * cr,
+      -right0[2] * sr + up0[2] * cr,
+    ];
+
+    // Row-aligned Scheimpflug focus axis so horizontal UI lines share one sharp focal band
+    const focusAxis = norm([0.018, fwd[1], fwd[2]]);
+    const focusDist =
+      (focusWorld[0] - camPos[0]) * focusAxis[0] +
+      (focusWorld[1] - camPos[1]) * focusAxis[1] +
+      (focusWorld[2] - camPos[2]) * focusAxis[2];
+
+    return {
+      t,
+      camPos,
+      fwd,
+      right,
+      up,
+      focusAxis,
+      fovY: 34.0 * DEG,
+      focusWorld,
+      focusDist,
+      exposureMul,
+      dofScale,
+      seam,
+    };
+  };
+
+  const VERT_QUAD = `#version 300 es
+  precision highp float;
+  out vec2 vUv;
+  void main() {
+    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    vUv = p;
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+  }`;
+
+  // Pass 1: Floating rounded glass (z=0), deep charcoal desk (z=-36pt), contact shadow,
+  // warm light gradient pool (-260, +200, radius 620pt), 1.6pt rim specular, Fresnel pow(1-N.V, 4)
+  const FRAG_SCENE = `#version 300 es
+  precision highp float;
+  in vec2 vUv;
+  out vec4 outScene;
+
+  uniform sampler2D uUiTex;
+  uniform vec2 uResolution;
+  uniform vec3 uCamPos;
+  uniform vec3 uCamFwd;
+  uniform vec3 uCamRight;
+  uniform vec3 uCamUp;
+  uniform vec3 uFocusAxis;
+  uniform float uTanHalfFov;
+  uniform vec2 uFocusXY;
+
+  float sdRoundBox(vec2 p, vec2 b, float r) {
+    vec2 q = abs(p) - b + vec2(r);
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+  }
+
+  void main() {
+    float aspect = uResolution.x / uResolution.y;
+    vec2 ndc = vUv * 2.0 - 1.0;
+    vec3 rd = normalize(
+      uCamFwd +
+      ndc.x * aspect * uTanHalfFov * uCamRight +
+      ndc.y * uTanHalfFov * uCamUp
+    );
+    vec3 ro = uCamPos;
+
+    vec3 color = vec3(0.0014, 0.0015, 0.0018);
+    float hitDepth = 2600.0;
+
+    if (abs(rd.z) > 1e-5) {
+      float tDesk = (-36.0 - ro.z) / rd.z;
+      if (tDesk > 0.0) {
+        vec3 pDesk = ro + rd * tDesk;
+        float shadowSdf = sdRoundBox(pDesk.xy - vec2(10.0, -14.0), vec2(640.0, 400.0), 22.0);
+        float contactShadow = mix(0.08, 1.0, smoothstep(-18.0, 110.0, shadowSdf));
+        float microGrid = 1.0 + 0.03 * sin(pDesk.x * 0.25) * sin(pDesk.y * 0.25);
+
+        vec2 warmCenterDesk = uFocusXY + vec2(-260.0, 200.0);
+        float dWarmDesk = length(pDesk.xy - warmCenterDesk);
+        float warmDesk = exp(-(dWarmDesk * dWarmDesk) / (760.0 * 760.0));
+
+        vec3 deskBase = vec3(0.0024, 0.0025, 0.0028) * microGrid;
+        vec3 deskWarm = vec3(0.0018, 0.0014, 0.0011) * warmDesk;
+        color = (deskBase + deskWarm) * contactShadow;
+        hitDepth = dot(pDesk - ro, uFocusAxis);
+      }
+
+      float tGlass = (0.0 - ro.z) / rd.z;
+      if (tGlass > 0.0) {
+        vec3 p = ro + rd * tGlass;
+        float sdf = sdRoundBox(p.xy, vec2(640.0, 400.0), 18.0);
+        if (sdf <= 0.8) {
+          vec2 uiUv = vec2((p.x + 640.0) / 1280.0, (400.0 - p.y) / 800.0);
+          uiUv = clamp(uiUv, vec2(0.0004), vec2(0.9996));
+
+          vec3 uiLinear = texture(uUiTex, uiUv).rgb;
+          vec3 emissive = max(uiLinear - vec3(0.010), vec3(0.0)) * 1.08;
+
+          vec3 V = -rd;
+          vec3 N = vec3(0.0, 0.0, 1.0);
+          float fresnel = pow(1.0 - max(dot(N, V), 0.0), 4.0);
+
+          vec2 warmCenter = uFocusXY + vec2(-260.0, 200.0);
+          float distWarm = length(p.xy - warmCenter);
+          float warmPool = exp(-(distWarm * distWarm) / (620.0 * 620.0));
+          vec3 warmGlow = vec3(1.0, 0.74, 0.45) * (warmPool * (0.005 + 0.012 * fresnel));
+
+          vec3 glassSheen = vec3(0.74, 0.79, 0.88) * (fresnel * 0.015);
+
+          float rimBand = exp(-pow((sdf + 0.8) / 0.82, 2.0));
+          vec2 edgeGrad = normalize(p.xy / vec2(640.0, 400.0) + vec2(1e-4));
+          float rimDir = clamp(dot(edgeGrad, normalize(vec2(-0.65, 0.76))) * 0.5 + 0.5, 0.15, 1.0);
+          vec3 rimLight = mix(vec3(0.55, 0.62, 0.74), vec3(1.0, 0.83, 0.62), warmPool) * (rimBand * rimDir * 0.38);
+
+          float edgeMask = 1.0 - smoothstep(-0.6, 0.8, sdf);
+          vec3 glassColor = emissive + warmGlow + glassSheen + rimLight;
+          float glassOpticalDepth = dot(p - ro, uFocusAxis);
+          color = mix(color, glassColor, edgeMask);
+          hitDepth = mix(hitDepth, glassOpticalDepth, edgeMask);
+        }
+      }
+    }
+
+    outScene = vec4(max(color, vec3(0.0)), hitDepth);
+  }`;
+
+  // Pass 2: 192-tap golden-angle spiral DoF with disc-coverage gate & mip selection
+  const FRAG_DOF = `#version 300 es
+  precision highp float;
+  in vec2 vUv;
+  layout(location = 0) out vec4 outDof;
+  layout(location = 1) out vec4 outBright;
+
+  uniform sampler2D uSceneTex;
+  uniform vec2 uResolution;
+  uniform float uFocusDist;
+  uniform float uDofScale;
+
+  const int NUM_TAPS = 192;
+  const float GOLDEN_ANGLE = 2.39996323;
+
+  float calcBlurPx(float depth) {
+    float rel = (abs(depth - uFocusDist) / max(uFocusDist, 1.0)) * uDofScale;
+    float band = 0.012;
+    float excess = max(0.0, rel - band);
+    float maxCap = uResolution.x * mix(0.045, 0.092, clamp((uDofScale - 1.0) / 5.0, 0.0, 1.0));
+    float normBlur = clamp(excess / 0.138, 0.0, 1.0);
+    return normBlur * maxCap;
+  }
+
+  void main() {
+    vec2 texel = 1.0 / uResolution;
+    vec4 centerSample = textureLod(uSceneTex, vUv, 0.0);
+    float centerBlur = calcBlurPx(centerSample.a);
+
+    float localMaxBlur = centerBlur;
+    float probeSpan = uResolution.x * 0.045 * min(uDofScale, 2.2);
+    for (int k = 0; k < 12; k++) {
+      float a = float(k) * (6.2831853 / 12.0);
+      float ring = (k % 2 == 0) ? 0.50 : 1.0;
+      vec2 pUv = clamp(vUv + vec2(cos(a), sin(a)) * (probeSpan * ring) * texel, vec2(0.001), vec2(0.999));
+      float d = textureLod(uSceneTex, pUv, 0.0).a;
+      localMaxBlur = max(localMaxBlur, calcBlurPx(d));
+    }
+
+    float centerWeight = 1.0 / (1.0 + centerBlur * centerBlur * 0.35);
+    vec3 accum = centerSample.rgb * centerWeight;
+    float weightSum = centerWeight;
+
+    if (localMaxBlur > 0.55) {
+      float searchRadius = localMaxBlur + 1.25;
+      for (int i = 1; i <= NUM_TAPS; i++) {
+        float fi = float(i);
+        float rNorm = sqrt((fi - 0.5) / float(NUM_TAPS));
+        float theta = fi * GOLDEN_ANGLE;
+        float distPx = rNorm * searchRadius;
+        vec2 offsetPx = vec2(cos(theta), sin(theta)) * distPx;
+        vec2 sUv = clamp(vUv + offsetPx * texel, vec2(0.0005), vec2(0.9995));
+
+        float sDepth = textureLod(uSceneTex, sUv, 0.0).a;
+        float sBlur = calcBlurPx(sDepth);
+
+        float covers = smoothstep(distPx - 1.15, distPx + 1.15, sBlur);
+        if (covers > 0.001) {
+          float mip = clamp(log2(max(1.0, sBlur / 6.8)), 0.0, 2.1);
+          vec3 sCol = textureLod(uSceneTex, sUv, mip).rgb;
+          float discWeight = covers / max(1.0, sBlur * 0.28);
+          accum += sCol * discWeight;
+          weightSum += discWeight;
+        }
+      }
+    }
+
+    vec3 dofCol = accum / max(weightSum, 1e-4);
+    outDof = vec4(dofCol, centerSample.a);
+
+    float peak = max(dofCol.r, max(dofCol.g, dofCol.b));
+    float knee = smoothstep(0.22, 0.46, peak);
+    vec3 bright = max(vec3(0.0), dofCol - vec3(0.22)) * knee;
+    outBright = vec4(bright, 1.0);
+  }`;
+
+  // Pass 3: Exposure 1.75, mip 3/5/7 bloom (>0.22), ACES highlight compression, vignette 0.60, grain 0.05
+  const FRAG_FILM = `#version 300 es
+  precision highp float;
+  in vec2 vUv;
+  out vec4 outColor;
+
+  uniform sampler2D uDofTex;
+  uniform sampler2D uBrightTex;
+  uniform vec2 uResolution;
+  uniform float uExposure;
+  uniform uint uSeed;
+
+  vec3 acesFilm(vec3 x) {
+    const float a = 2.51;
+    const float b = 0.03;
+    const float c = 2.43;
+    const float d = 0.59;
+    const float e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+  }
+
+  vec3 linearToSrgb(vec3 c) {
+    vec3 lo = c * 12.92;
+    vec3 hi = 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
+    return mix(lo, hi, step(vec3(0.0031308), c));
+  }
+
+  uint pcgHash(uint v) {
+    uint state = v * 747796405u + 2891336453u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+  }
+
+  float rand01(uvec2 px, uint seed) {
+    uint h = pcgHash(px.x + pcgHash(px.y + pcgHash(seed)));
+    return float(h) / 4294967295.0;
+  }
+
+  void main() {
+    vec3 base = textureLod(uDofTex, vUv, 0.0).rgb;
+
+    float mipShift = log2(max(uResolution.x, 720.0) / 2880.0);
+    float m3 = max(1.0, 3.0 + mipShift);
+    float m5 = max(2.0, 5.0 + mipShift);
+    float m7 = max(3.0, 7.0 + mipShift);
+
+    vec3 bloom =
+      textureLod(uBrightTex, vUv, m3).rgb * 0.44 +
+      textureLod(uBrightTex, vUv, m5).rgb * 0.34 +
+      textureLod(uBrightTex, vUv, m7).rgb * 0.22;
+
+    vec3 lit = (base + bloom * 0.22) * uExposure;
+
+    vec2 centered = (vUv - 0.5) * vec2(1.12, 1.0);
+    float r2 = dot(centered, centered) * 2.15;
+    float vignette = 1.0 - 0.60 * smoothstep(0.10, 1.22, r2);
+    lit *= vignette;
+
+    vec3 mapped = acesFilm(lit);
+    vec3 srgb = linearToSrgb(mapped);
+
+    uvec2 pix = uvec2(gl_FragCoord.xy);
+    float n1 = rand01(pix, uSeed);
+    float n2 = rand01(pix ^ uvec2(17u, 31u), uSeed + 1013u);
+    float triNoise = (n1 + n2) - 1.0;
+
+    float luma = dot(srgb, vec3(0.2126, 0.7152, 0.0722));
+    float grainResponse = mix(0.28, 1.0, smoothstep(0.015, 0.22, luma)) * (1.0 - 0.55 * smoothstep(0.75, 1.0, luma));
+    srgb = clamp(srgb + vec3(triNoise * 0.05 * grainResponse), 0.0, 1.0);
+
+    outColor = vec4(srgb, 1.0);
+  }`;
+
+  let gl = null;
+  let outCtx = null;
+  let progScene = null;
+  let progDof = null;
+  let progFilm = null;
+  let uiTex = null;
+  let fboScene = null;
+  let texScene = null;
+  let fboDof = null;
+  let texDof = null;
+  let texBright = null;
+  let curW = 0;
+  let curH = 0;
+  let lastDataB64 = "";
+
+  function compileShader(type, src) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      throw new Error("Shader compile error: " + gl.getShaderInfoLog(sh));
+    }
+    return sh;
+  }
+
+  function createProgram(vsSrc, fsSrc) {
+    const p = gl.createProgram();
+    gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fsSrc));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      throw new Error("Program link error: " + gl.getProgramInfoLog(p));
+    }
+    return p;
+  }
+
+  function createFloatTex(w, h) {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return tex;
+  }
+
+  window.initCompositor = function initCompositor(width, height) {
+    const glCanvas = document.getElementById("glcanvas");
+    const outCanvas = document.getElementById("outcanvas");
+    glCanvas.width = width;
+    glCanvas.height = height;
+    outCanvas.width = width;
+    outCanvas.height = height;
+    outCtx = outCanvas.getContext("2d", { alpha: false });
+
+    if (!gl) {
+      gl = glCanvas.getContext("webgl2", {
+        alpha: false,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        premultipliedAlpha: false,
+        preserveDrawingBuffer: true,
+      });
+      if (!gl) throw new Error("WebGL2 unavailable");
+      if (!gl.getExtension("EXT_color_buffer_float")) throw new Error("EXT_color_buffer_float unavailable");
+      gl.getExtension("OES_texture_float_linear");
+      gl.getExtension("EXT_texture_filter_anisotropic");
+
+      progScene = createProgram(VERT_QUAD, FRAG_SCENE);
+      progDof = createProgram(VERT_QUAD, FRAG_DOF);
+      progFilm = createProgram(VERT_QUAD, FRAG_FILM);
+      uiTex = gl.createTexture();
+    }
+
+    if (curW !== width || curH !== height) {
+      curW = width;
+      curH = height;
+      if (texScene) gl.deleteTexture(texScene);
+      if (texDof) gl.deleteTexture(texDof);
+      if (texBright) gl.deleteTexture(texBright);
+      if (fboScene) gl.deleteFramebuffer(fboScene);
+      if (fboDof) gl.deleteFramebuffer(fboDof);
+
+      texScene = createFloatTex(width, height);
+      fboScene = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fboScene);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texScene, 0);
+
+      texDof = createFloatTex(width, height);
+      texBright = createFloatTex(width, height);
+      fboDof = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fboDof);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texDof, 0);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, texBright, 0);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+    return true;
+  };
+
+  function roundRectPath(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function drawPromoTitles(ctx, t) {
+    if (!SPEC || !SPEC.captions) return;
+    const s = curW / 2880.0;
+    const accent = SPEC.accentColor || "#3890ff";
+    const dur = Number(SPEC.durationSec || 22.0);
+    const outro = SPEC.outro || {};
+    const outroStart = Number(outro.t0 ?? (dur - 1.45));
+
+    // Top-left subtle brand pill
+    const hudAlpha = smoothstep(0.55, 0.95, t) * (1.0 - smoothstep(outroStart - 0.30, outroStart, t));
+    if (hudAlpha > 0.005) {
+      ctx.save();
+      ctx.globalAlpha = hudAlpha;
+      const px = 88 * s;
+      const py = 68 * s;
+      ctx.font = `700 ${23 * s}px "SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif`;
+      const pillText = `${SPEC.brandEn || "XIRANG"}  ·  ${SPEC.brandZh || "息壤"}`;
+      const pw = ctx.measureText(pillText).width + 64 * s;
+      const ph = 52 * s;
+
+      roundRectPath(ctx, px, py, pw, ph, 26 * s);
+      ctx.fillStyle = "rgba(11, 13, 17, 0.72)";
+      ctx.fill();
+      ctx.lineWidth = 1.5 * s;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(px + 26 * s, py + ph * 0.5, 6 * s, 0, TAU);
+      ctx.fillStyle = accent;
+      ctx.shadowColor = accent;
+      ctx.shadowBlur = 15 * s;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      ctx.fillStyle = "#ffffff";
+      ctx.textBaseline = "middle";
+      ctx.fillText(pillText, px + 44 * s, py + ph * 0.5 + 1 * s);
+
+      ctx.font = `600 ${19 * s}px "SF Mono", "JetBrains Mono", Menlo, monospace`;
+      ctx.fillStyle = "rgba(220, 228, 240, 0.66)";
+      ctx.fillText(String(SPEC.suiteTag || "").toUpperCase(), px + pw + 22 * s, py + ph * 0.5 + 1 * s);
+      ctx.restore();
+    }
+
+    // Bottom English chapter eyebrow + narration caption
+    for (let i = 0; i < SPEC.captions.length; i++) {
+      const c = SPEC.captions[i];
+      const t0 = Number(c.t0 || 0);
+      const t1 = Number(c.t1 || (t0 + 4.5));
+      if (t < t0 - 0.05 || t > t1 + 0.05) continue;
+      const aIn = smoothstep(t0, t0 + 0.32, t);
+      const aOut = 1.0 - smoothstep(t1 - 0.32, t1, t);
+      const alpha = aIn * aOut;
+      if (alpha <= 0.005) continue;
+
+      const yOff = (1.0 - aIn) * 12 * s;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+
+      const grad = ctx.createLinearGradient(0, curH - 420 * s, 0, curH);
+      grad.addColorStop(0, "rgba(4, 5, 8, 0.0)");
+      grad.addColorStop(0.55, "rgba(4, 5, 8, 0.64)");
+      grad.addColorStop(1, "rgba(4, 5, 8, 0.88)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, curH - 420 * s, curW, 420 * s);
+
+      const lx = 96 * s;
+      const hy = curH - 84 * s + yOff;
+
+      // Headline
+      ctx.font = `600 ${46 * s}px "SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif`;
+      ctx.shadowColor = "rgba(0, 0, 0, 0.92)";
+      ctx.shadowBlur = 26 * s;
+      ctx.fillStyle = "#ffffff";
+      ctx.textBaseline = "alphabetic";
+      ctx.fillText(c.text || "", lx, hy);
+      ctx.shadowBlur = 0;
+
+      // Step badge + eyebrow
+      const ey = hy - 56 * s;
+      const stepStr = String(i + 1).padStart(2, "0");
+      roundRectPath(ctx, lx, ey - 28 * s, 50 * s, 33 * s, 7 * s);
+      ctx.fillStyle = (SPEC.accentDark || accent) + "cc";
+      ctx.fill();
+      ctx.lineWidth = 1.5 * s;
+      ctx.strokeStyle = accent;
+      ctx.stroke();
+
+      ctx.font = `700 ${18 * s}px "SF Mono", "JetBrains Mono", Menlo, monospace`;
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "center";
+      ctx.fillText(stepStr, lx + 25 * s, ey - 5 * s);
+      ctx.textAlign = "left";
+
+      ctx.font = `600 ${20 * s}px "SF Mono", "JetBrains Mono", Menlo, monospace`;
+      ctx.fillStyle = "rgba(206, 216, 230, 0.86)";
+      ctx.fillText(String(c.eyebrow || "").toUpperCase(), lx + 66 * s, ey - 5 * s);
+      ctx.restore();
+    }
+
+    // Brief closing card before dark loop seam
+    if (outro.headline && t >= outroStart && t < dur - 0.12) {
+      const oIn = smoothstep(outroStart, outroStart + 0.30, t);
+      const oOut = 1.0 - smoothstep(dur - 0.38, dur - 0.08, t);
+      const oa = oIn * oOut;
+      if (oa > 0.005) {
+        ctx.save();
+        ctx.globalAlpha = oa;
+        const rg = ctx.createRadialGradient(curW * 0.5, curH * 0.48, 60 * s, curW * 0.5, curH * 0.5, curW * 0.65);
+        rg.addColorStop(0, "rgba(7, 9, 14, 0.72)");
+        rg.addColorStop(1, "rgba(3, 4, 7, 0.90)");
+        ctx.fillStyle = rg;
+        ctx.fillRect(0, 0, curW, curH);
+
+        const bText = outro.badge || `${SPEC.brandEn || "XIRANG"} · ${SPEC.brandZh || "息壤"}`;
+        ctx.font = `700 ${22 * s}px "SF Mono", "JetBrains Mono", Menlo, monospace`;
+        const bw = ctx.measureText(bText).width + 60 * s;
+        const bh = 52 * s;
+        roundRectPath(ctx, (curW - bw) * 0.5, curH * 0.41 - 54 * s, bw, bh, 26 * s);
+        ctx.fillStyle = accent + "24";
+        ctx.fill();
+        ctx.lineWidth = 1.6 * s;
+        ctx.strokeStyle = accent;
+        ctx.stroke();
+
+        ctx.fillStyle = "#ffffff";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(bText, curW * 0.5, curH * 0.41 - 28 * s);
+
+        ctx.font = `700 ${80 * s}px "SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif`;
+        ctx.shadowColor = "rgba(0, 0, 0, 0.85)";
+        ctx.shadowBlur = 36 * s;
+        ctx.fillText(outro.headline, curW * 0.5, curH * 0.50);
+        ctx.shadowBlur = 0;
+
+        ctx.font = `600 ${22 * s}px "SF Mono", "JetBrains Mono", Menlo, monospace`;
+        ctx.fillStyle = "rgba(198, 208, 224, 0.82)";
+        ctx.fillText(String(outro.subline || "").toUpperCase(), curW * 0.5, curH * 0.575);
+        ctx.restore();
+      }
+    }
+  }
+
+  window.composeFrame = async function composeFrame(pngBase64, t, frameIndex, withTitles = true, mime = "image/jpeg", quality = 0.985) {
+    const img = new Image();
+    img.src = "data:image/png;base64," + pngBase64;
+    await img.decode();
+
+    // Lossless 3x DPR PNG uploaded as SRGB8_ALPHA8 so shader samples exact linear light
+    gl.bindTexture(gl.TEXTURE_2D, uiTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const aniso = gl.getExtension("EXT_texture_filter_anisotropic");
+    if (aniso) {
+      const maxA = gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT);
+      gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, maxA));
+    }
+    gl.generateMipmap(gl.TEXTURE_2D);
+
+    const shot = window.shotAt(t);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboScene);
+    gl.viewport(0, 0, curW, curH);
+    gl.useProgram(progScene);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, uiTex);
+    gl.uniform1i(gl.getUniformLocation(progScene, "uUiTex"), 0);
+    gl.uniform2f(gl.getUniformLocation(progScene, "uResolution"), curW, curH);
+    gl.uniform3fv(gl.getUniformLocation(progScene, "uCamPos"), shot.camPos);
+    gl.uniform3fv(gl.getUniformLocation(progScene, "uCamFwd"), shot.fwd);
+    gl.uniform3fv(gl.getUniformLocation(progScene, "uCamRight"), shot.right);
+    gl.uniform3fv(gl.getUniformLocation(progScene, "uCamUp"), shot.up);
+    gl.uniform3fv(gl.getUniformLocation(progScene, "uFocusAxis"), shot.focusAxis);
+    gl.uniform1f(gl.getUniformLocation(progScene, "uTanHalfFov"), Math.tan(shot.fovY * 0.5));
+    gl.uniform2f(gl.getUniformLocation(progScene, "uFocusXY"), shot.focusWorld[0], shot.focusWorld[1]);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.bindTexture(gl.TEXTURE_2D, texScene);
+    gl.generateMipmap(gl.TEXTURE_2D);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboDof);
+    gl.viewport(0, 0, curW, curH);
+    gl.useProgram(progDof);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texScene);
+    gl.uniform1i(gl.getUniformLocation(progDof, "uSceneTex"), 0);
+    gl.uniform2f(gl.getUniformLocation(progDof, "uResolution"), curW, curH);
+    gl.uniform1f(gl.getUniformLocation(progDof, "uFocusDist"), shot.focusDist);
+    gl.uniform1f(gl.getUniformLocation(progDof, "uDofScale"), shot.dofScale);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.bindTexture(gl.TEXTURE_2D, texDof);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.bindTexture(gl.TEXTURE_2D, texBright);
+    gl.generateMipmap(gl.TEXTURE_2D);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, curW, curH);
+    gl.useProgram(progFilm);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texDof);
+    gl.uniform1i(gl.getUniformLocation(progFilm, "uDofTex"), 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, texBright);
+    gl.uniform1i(gl.getUniformLocation(progFilm, "uBrightTex"), 1);
+    gl.uniform2f(gl.getUniformLocation(progFilm, "uResolution"), curW, curH);
+    gl.uniform1f(gl.getUniformLocation(progFilm, "uExposure"), 1.75 * shot.exposureMul);
+    gl.uniform1ui(gl.getUniformLocation(progFilm, "uSeed"), (frameIndex + 1) * 9781 + 31337);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.finish();
+
+    const glCanvas = document.getElementById("glcanvas");
+    const targetCanvas = withTitles ? document.getElementById("outcanvas") : glCanvas;
+    if (withTitles) {
+      outCtx.drawImage(glCanvas, 0, 0, curW, curH);
+      drawPromoTitles(outCtx, t);
+    }
+
+    // Chunked canvas.toBlob -> base64 readout (avoids >4MB CDP Page.captureScreenshot hang)
+    const blob = await new Promise((resolve) => targetCanvas.toBlob(resolve, mime, quality));
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+    lastDataB64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
+    return { length: lastDataB64.length, focusDist: shot.focusDist, seam: shot.seam };
+  };
+
+  window.readChunk = function readChunk(offset, maxLen) {
+    return lastDataB64.slice(offset, offset + maxLen);
+  };
+</script>
+</body>
+</html>
