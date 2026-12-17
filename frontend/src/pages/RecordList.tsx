@@ -214,7 +214,9 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
     return reportView(baseView, described?.entity.view, report);
   }, [declared, described, listPath, report]);
   const view = useMemo(() => readView(new URLSearchParams(currentSearch).get("view"), fallback), [currentSearch, fallback]);
-  const externalDomain = new URLSearchParams(currentSearch).get("domain") ?? "";
+  const params = new URLSearchParams(currentSearch);
+  const externalDomain = params.get("domain") ?? "";
+  const focus = params.get("focus") === "mine";
   const extensions = useMemo(
     () => (described && !id && types.status === "ready" && actions.status === "ready" ? extensionsOf(described.type, types.data, actions.data) : []),
     [described, id, types, actions],
@@ -233,7 +235,7 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
   const ganttAfterField = described ? described.entity.fields.find((field) => (view.after ? field.name === view.after : /(?:after|depend|predecessor)/i.test(field.name)) && field.type === "reference" && field.ref === described.type) : undefined;
   const span = monthSpan(shownMonth(view));
   const ganttWindow = ganttSpan(shownMonth(view), view.scale);
-  const extCalendar = useRecordPages(extDate?.ext.type ?? declared.type, { ...view, filters: [], sort: [], search: "" }, Boolean(extDate && !id), (_field, value) => value, "",
+  const extCalendar = useRecordPages(extDate?.ext.type ?? declared.type, { ...view, filters: [], sort: [], search: "" }, Boolean(extDate && !id && !focus), (_field, value) => value, "",
     extDate ? [[extDate.field.name, ">=", boundOf(extDate.field, span.start)], [extDate.field.name, "<", boundOf(extDate.field, span.end)]] : []);
   const extCalendarRows = new Map((extCalendar.read.status === "ready" && extDate ? extCalendar.answer.records as Row[] : []).filter((row) => row.base != null).map((row) => [String(row.base), row]));
   const range = extDate ? [["id", "in", [...extCalendarRows.keys()]]] : dateField
@@ -242,9 +244,9 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
       ? [[ganttStartField.name, "<", boundOf(ganttStartField, ganttWindow.end)], [ganttEndField.name, ">=", boundOf(ganttEndField, ganttWindow.start)]]
       : [];
   const choiceOf = (field: string, value: string) => keyOf(described?.field(field), value) ?? value;
-  const records = useRecordPages(declared.type, view, Boolean(described && !id && (!extDate || extCalendar.read.status === "ready")), choiceOf, externalDomain, range);
+  const records = useRecordPages(declared.type, view, Boolean(described && !id && !focus && (!extDate || extCalendar.read.status === "ready")), choiceOf, externalDomain, range);
   const unscheduledPath = useMemo(() => {
-    if (view.layout !== "gantt" || !ganttStartField || !ganttEndField || !described || id) return null;
+    if (focus || view.layout !== "gantt" || !ganttStartField || !ganttEndField || !described || id) return null;
     const conditions: unknown[] = [...domainOf(view.filters, choiceOf), "|", emptyDateCondition(ganttStartField), emptyDateCondition(ganttEndField)];
     try {
       const external = externalDomain ? (JSON.parse(externalDomain) as unknown) : [];
@@ -255,13 +257,13 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
     const query = new URLSearchParams({ limit: String(pageSize), actions: "1", domain: JSON.stringify(conditions) });
     if (view.search.trim()) query.set("search", view.search.trim());
     return `/v1/records/${declared.type}?${query}`;
-  }, [view.layout, view.filters, view.search, ganttStartField, ganttEndField, described, id, externalDomain, declared.type]);
+  }, [focus, view.layout, view.filters, view.search, ganttStartField, ganttEndField, described, id, externalDomain, declared.type]);
   const unscheduledRead = useRead<Api.RecordPage>(unscheduledPath);
   const unscheduledRows = unscheduledRead.status === "ready" ? (unscheduledRead.data.records as Row[]) : [];
   const unscheduledActions = unscheduledRead.status === "ready" ? unscheduledRead.data.actions : undefined;
   const kept = records.answer.records as Row[];
   const act = useAct(described);
-  const smartActions = useRecordListActions(!id ? described : undefined, records.read);
+  const smartActions = useRecordListActions(described, records.read, !id && !focus);
   const lifecycle = (described?.lifecycle?.states.length ?? 0) > 1 ? described?.lifecycle : undefined;
   const laneField = (view.lanes ? described?.lanes.find((field) => field.name === view.lanes) : undefined) ?? (lifecycle ? described?.field(lifecycle.field) : described?.lanes[0]);
   const allowed = (id: string, schema: string) => (records.answer.actions?.[id] ?? unscheduledActions?.[id])?.some((action) => action.schema === schema && action.allowed);
@@ -552,7 +554,7 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
           <HStack gap={2} vAlign="center">
             {primaryExtra}
             {types.status === "ready" && actions.status === "ready" && (
-              <ObjectGovernanceButton described={described} entities={types.data} catalog={actions.data} />
+              <ObjectGovernanceButton described={described} catalog={actions.data} />
             )}
             {createAllowed && types.status === "ready" && actions.status === "ready" &&
               <DraftButton entity={described.entity} entities={types.data} actions={actions.data} listPath={listPath} />}

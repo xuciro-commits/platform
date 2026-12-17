@@ -299,6 +299,19 @@ func (g Tools) compileSet(m platform.Member) (runtimeprotocol.ModelToolCatalog, 
 		"search_knowledge": {spec: buildKnowledgeToolSpec(), kind: "knowledge"},
 	}
 	order := []string{"search_knowledge"}
+	if m.InScope("inbox") {
+		order = append(order, "list_my_work")
+		byName["list_my_work"] = generatedTool{kind: "my-work", spec: map[string]any{
+			"name": "list_my_work", "title": "My to-do queue",
+			"description": "Read the current member's existing to-dos in deadline order. Returns what needs attention, why, when it is due, and a target reference. Does not assign, approve or change work.",
+			"annotations": map[string]any{"readOnlyHint": true, "openWorldHint": false},
+			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
+				"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 20, "default": 8},
+				"cursor": map[string]any{"type": "string", "description": "Next cursor from the previous call"},
+			}, "additionalProperties": false},
+		}}
+	}
+
 	entities := map[string]platform.RecordTypeInfo{}
 	for _, info := range surface.Entities {
 		entities[info.Type] = info
@@ -533,6 +546,24 @@ func (g Tools) Call(ctx context.Context, origin string, m platform.Member, name 
 	}
 	if args == nil {
 		args = map[string]any{}
+	}
+	if tool.kind == "my-work" {
+		limit := 8
+		if args["limit"] != nil {
+			n, ok := parseIntArg(args["limit"])
+			if !ok || n < 1 || n > 20 {
+				return answer(map[string]any{"error": "limit must be between 1 and 20"}, true)
+			}
+			limit = n
+		}
+		cursor, _ := args["cursor"].(string)
+		raw, err := g.Host.QueryModelWork(m, limit, cursor, g.Now())
+		if err != nil {
+			return answer(map[string]any{"error": cmp.Or(err.Message, err.Error()), "code": err.Code.String()}, true)
+		}
+		body := map[string]any{}
+		_ = json.Unmarshal(raw, &body)
+		return answer(body, false)
 	}
 	if tool.kind == "knowledge" {
 		q, _ := args["query"].(string)

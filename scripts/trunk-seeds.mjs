@@ -40,6 +40,7 @@ const SCENARIOS = {
     "stage14-industrial-gate": { tenants: ["blank"], seed: [] },
     "stage15-field-gate": { tenants: ["blank"], seed: [] },
     "receiving-exception-gate": { tenants: ["blank"], seed: [] },
+    "work-routing": { tenants: ["blank"], seed: [] },
     portal: { tenants: ["acceptance"] },
   },
   security: {

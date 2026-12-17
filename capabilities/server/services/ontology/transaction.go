@@ -299,6 +299,11 @@ func CheckTransactions(object Object, ctx TransactionContext, engines ...platfor
 					if err := checkTypedTxnStep(ctx, subjectDomain, step, scope, lookup, engines...); err != nil {
 						return fmt.Errorf("%s: %w", where, err)
 					}
+					if step.Work != nil && step.Work.Dispatch {
+						if err := checkWorkRoute(object, action, step, loop); err != nil {
+							return fmt.Errorf("%s: %w", where, err)
+						}
+					}
 					if step.Request != nil && step.Request.Reply != "" {
 						replyVerb := strings.TrimPrefix(step.Request.Reply, subject+".")
 						idx := slices.IndexFunc(object.Actions, func(a Action) bool { return a.Name == replyVerb })

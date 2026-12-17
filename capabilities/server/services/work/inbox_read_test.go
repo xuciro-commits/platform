@@ -48,6 +48,160 @@ func TestInboxCursorAndGrouping(t *testing.T) {
 	}
 }
 
+func TestInboxOldDeadlineDoesNotDisappearFromFirstPage(t *testing.T) {
+	now := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	items := []InboxListItem{{ID: "old", Kind: "record", Open: true, At: now.Add(-48 * time.Hour),
+		Record: &InboxFollowUp{Due: "2026-12-15"}}}
+	for i := range 42 {
+		items = append(items, InboxListItem{ID: fmt.Sprint(i), Kind: "task", Open: true, At: now.Add(time.Duration(i) * time.Second)})
+	}
+	first := inboxPage(items, "todo", inboxCursor{}, 1)
+	if first.Items[0].ID != "old" || first.NextCursor == "" {
+		t.Fatalf("overdue work hidden by recent changes: %+v", first)
+	}
+	raw, _ := base64.RawURLEncoding.DecodeString(first.NextCursor)
+	var cursor inboxCursor
+	if err := json.Unmarshal(raw, &cursor); err != nil || cursor.Due.Format(time.DateOnly) != "2026-12-15" {
+		t.Fatalf("cursor did not keep deadline order: %+v %v", cursor, err)
+	}
+	if next := inboxPage(items, "todo", cursor, 50); len(next.Items) != 42 || next.Items[0].ID != "41" {
+		t.Fatalf("deadline pagination repeated or skipped items: %+v", next)
+	}
+}
+
+func TestInboxKeepsExactDeadlinesAndUsesLocalDates(t *testing.T) {
+	zone := time.FixedZone("UTC+8", 8*60*60)
+	now := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
+	items := []InboxListItem{
+		{ID: "later", Kind: "record", Open: true, At: now.Add(time.Minute), Record: &InboxFollowUp{Due: "2026-12-17T12:30:00+08:00"}},
+		{ID: "day", Kind: "record", Open: true, At: now.Add(2 * time.Minute), Record: &InboxFollowUp{Due: "2026-12-17"}},
+		{ID: "earlier", Kind: "task", Open: true, At: now, Task: &InboxItemTask{WorkTask: protocol.WorkTask{Due: now.Add(2 * time.Hour)}}},
+	}
+	page := inboxFilteredPage(items, "todo", inboxCursor{}, 3, false, "", nil, zone)
+	if len(page.Items) != 3 || page.Items[0].ID != "earlier" || page.Items[1].ID != "later" || page.Items[2].ID != "day" {
+		t.Fatalf("queue lost same-day deadline precision: %+v", page.Items)
+	}
+	entity := platform.RecordTypeInfo{Type: "example.case", Fields: []platform.FieldInfo{{Name: "due", Type: "datetime"}},
+		View: platform.Raw(map[string]any{"inbox": inboxRule{Member: "owner", Due: "due"}})}
+	src := InboxSources{Member: "alice", Now: now, Today: "2026-12-17", Location: zone,
+		Entities: func() []platform.RecordTypeInfo { return []platform.RecordTypeInfo{entity} },
+		Read:     func(string) (any, *platform.Error) { return []any{}, nil },
+		Records: func(_ string, q platform.Query) (InboxRecords, *platform.Error) {
+			var domain [][]string
+			if err := json.Unmarshal(q.Domain, &domain); err != nil || !slices.ContainsFunc(domain, func(clause []string) bool {
+				return slices.Equal(clause, []string{"due", "<=", "2026-12-17T00:00:00Z"})
+			}) {
+				t.Fatalf("scheduled to-do was not bounded by the exact instant: %s", q.Domain)
+			}
+			return InboxRecords{}, nil
+		},
+	}
+	if _, err := src.Page(url.Values{"tab": {"todo"}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInboxScopesBeforePagingAndDoesNotRevealHiddenTargets(t *testing.T) {
+	now := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
+	stamp := platform.Stamp{At: now}
+	duty := platform.Raw(map[string]any{"inbox": inboxRule{Member: "owner", Open: map[string][]string{"state": {"open"}}}})
+	task := func(id, ref, app string, withheld bool) InboxItemTask {
+		return InboxItemTask{WorkTask: protocol.WorkTask{
+			Record: platform.Record{ID: id, Changed: stamp}, State: "open", Ref: ref, Title: id,
+			App: app, Withheld: withheld, Due: now.Add(-time.Hour),
+		}}
+	}
+	tasks := []InboxItemTask{
+		task("direct", "stock.receipt/assigned", "stock", false),
+		task("approval", ApprovalType+"/valid", "work", false),
+		task("hidden", ApprovalType+"/hidden", "work", false),
+		task("withheld", "stock.receipt/assigned", "stock", true),
+	}
+	for i := range 130 {
+		item := task(fmt.Sprintf("unrelated-%03d", i), "sales.case/other", "sales", false)
+		item.Due = now.Add(-2 * time.Hour)
+		tasks = append(tasks, item)
+	}
+	reads := map[string]int{}
+	src := InboxSources{Member: "alice", Now: now, Say: func(s string) string { return s },
+		Entities: func() []platform.RecordTypeInfo {
+			return []platform.RecordTypeInfo{
+				{Type: "sales.case", App: "sales", View: duty},
+				{Type: "stock.receipt", App: "stock", View: duty, Display: "title"},
+			}
+		},
+		Read: func(name string) (any, *platform.Error) {
+			if name == "inbox" {
+				return tasks, nil
+			}
+			return []platform.Notification{}, nil
+		},
+		Readable: func(ref string) bool { return ref == "stock.receipt/assigned" },
+		Records: func(typ string, query platform.Query) (InboxRecords, *platform.Error) {
+			reads[typ]++
+			switch typ {
+			case ApprovalType:
+				return InboxRecords{Records: []any{
+					protocol.ApprovalRequest{Record: platform.Record{ID: "valid"}, Target: "stock.receipt/assigned"},
+					protocol.ApprovalRequest{Record: platform.Record{ID: "hidden"}, Target: "stock.receipt/hidden"},
+				}}, nil
+			case "stock.receipt":
+				return InboxRecords{Records: []any{map[string]any{"id": "final", "title": "Queue duty", "changed": stamp}}, Total: 1}, nil
+			default:
+				return InboxRecords{}, nil
+			}
+		},
+	}
+	q := url.Values{"tab": {"todo"}, "object": {"stock.receipt"}, "limit": {"2"}}
+	first, err := src.Page(q)
+	if err != nil || len(first.Items) != 2 || first.NextCursor == "" || first.Items[0].ID != "direct" || first.Items[1].ID != "approval" {
+		t.Fatalf("scope after pagination, or task/approval scope not authorized: %+v %v", first, err)
+	}
+	q.Set("cursor", first.NextCursor)
+	second, err := src.Page(q)
+	if err != nil || len(second.Items) != 1 || second.Items[0].ID != "stock.receipt/final" || second.NextCursor != "" {
+		t.Fatalf("scoped cursor lost or repeated a duty: %+v %v", second, err)
+	}
+	if reads["sales.case"] != 0 {
+		t.Fatalf("scoped queue read an unrelated business type: %v", reads)
+	}
+	q.Del("cursor")
+	q.Set("app", "stock")
+	q.Set("limit", "20")
+	app, err := src.Page(q)
+	if err != nil || len(app.Items) != 4 {
+		t.Fatalf("app scope and explicit visible object entries should be a union: %+v %v", app, err)
+	}
+	q.Set("tab", "closed")
+	if _, err := src.Page(q); err == nil {
+		t.Fatal("scope must never silently change the closed inbox")
+	}
+}
+
+func TestInboxModelCannotReadAnExcludedReasonOrInferAnExcludedDuty(t *testing.T) {
+	deny := false
+	entity := platform.RecordTypeInfo{Fields: []platform.FieldInfo{
+		{Name: "public", Type: "text"},
+		{Name: "reason", Type: "text", AIInput: &deny},
+		{Name: "due", Type: "date", AIInput: &deny},
+	}}
+	values := map[string]any{"public": "Readable reason", "reason": "Do not share"}
+	human := InboxSources{}
+	model := InboxSources{ForModel: true}
+	if got := human.inboxReason(entity, "reason", values); got != "Do not share" {
+		t.Fatalf("human read lost its authorized reason: %q", got)
+	}
+	if got := model.inboxReason(entity, "reason", values); got != "" {
+		t.Fatal("field excluded from model context")
+	}
+	if (inboxRule{Due: "due"}).modelCanSeeDuty(entity) {
+		t.Fatal("model inferred a private deadline from queue membership")
+	}
+	if got := model.inboxReason(entity, "public", values); got != "Readable reason" {
+		t.Fatalf("public reason unavailable: %q", got)
+	}
+}
+
 func TestInboxActorProjection(t *testing.T) {
 	items := []InboxListItem{
 		{ID: "mention", Ref: "x/1", Kind: "notification", Note: &platform.Notification{Category: protocol.NotificationMention, Key: "mention:c1"}},
@@ -114,7 +268,7 @@ func TestInboxEnterpriseTriageShardingAndSearch(t *testing.T) {
 		applyItemTriage(&items[i], state, byKey, true, now)
 	}
 
-	allPage := inboxFilteredPage(items, "all", inboxCursor{}, 40, false, "", nil)
+	allPage := inboxFilteredPage(items, "all", inboxCursor{}, 40, false, "", nil, time.UTC)
 	for _, it := range allPage.Items {
 		if it.ID == "n-archived" || it.ID == "n-snoozed" || it.ID == "n-watched" || it.ID == "n-alert-resolved" {
 			t.Fatalf("unexpected item in active all shard: %+v", it)
@@ -127,27 +281,27 @@ func TestInboxEnterpriseTriageShardingAndSearch(t *testing.T) {
 		t.Fatalf("expected 1 unread alert, got %d (%+v)", allPage.Unread["alerts"], allPage.Unread)
 	}
 
-	alertsPage := inboxFilteredPage(items, "alerts", inboxCursor{}, 40, false, "", nil)
+	alertsPage := inboxFilteredPage(items, "alerts", inboxCursor{}, 40, false, "", nil, time.UTC)
 	if len(alertsPage.Items) != 2 {
 		t.Fatalf("expected 2 alert items in alerts shard, got %d", len(alertsPage.Items))
 	}
-	notifPage := inboxFilteredPage(items, "notifications", inboxCursor{}, 40, false, "", nil)
+	notifPage := inboxFilteredPage(items, "notifications", inboxCursor{}, 40, false, "", nil, time.UTC)
 	for _, it := range notifPage.Items {
 		if it.Intent == "alert" {
 			t.Fatalf("operational alert leaked into personal notifications shard: %+v", it)
 		}
 	}
-	closedPage := inboxFilteredPage(items, "closed", inboxCursor{}, 40, false, "", nil)
+	closedPage := inboxFilteredPage(items, "closed", inboxCursor{}, 40, false, "", nil, time.UTC)
 	if len(closedPage.Items) != 2 {
 		t.Fatalf("expected archived + snoozed items in closed shard, got %d (%+v)", len(closedPage.Items), closedPage.Items)
 	}
-	unreadSearch := inboxFilteredPage(items, "all", inboxCursor{}, 40, true, "contract", nil)
+	unreadSearch := inboxFilteredPage(items, "all", inboxCursor{}, 40, true, "contract", nil, time.UTC)
 	if len(unreadSearch.Items) != 1 || unreadSearch.Items[0].ID != "n-read-reopened" {
 		t.Fatalf("expected unread search to match reopened contract mention, got %+v", unreadSearch.Items)
 	}
 }
 
-func TestInboxUnifiedEntityDutyAndWarningStates(t *testing.T) {
+func TestInboxExplicitDutyAndDeadline(t *testing.T) {
 	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
 	today := "2026-12-16"
 
@@ -155,13 +309,14 @@ func TestInboxUnifiedEntityDutyAndWarningStates(t *testing.T) {
 		{
 			Type:    "ops.holditem",
 			Title:   "Hold item",
+			Fields:  []platform.FieldInfo{{Name: "details", Type: "longtext"}},
 			App:     "ops",
 			Display: "title",
-			View:    json.RawMessage(`{"inbox":{"member":"owner","due":"dueon","open":{"state":["onhold","active"]}}}`),
+			View:    json.RawMessage(`{"inbox":{"member":"owner","due":"dueon","reason":"details","immediate":true,"open":{"state":["onhold"]}}}`),
 			Lifecycle: &platform.LifecycleInfo{
 				Field: "state",
 				States: []platform.State{
-					{Name: "onhold", Title: "On hold", Tone: "warning"},
+					{Name: "onhold", Title: "On hold", Tone: "neutral"},
 					{Name: "active", Title: "Active", Tone: "info"},
 					{Name: "done", Title: "Done", Tone: "success"},
 				},
@@ -169,10 +324,10 @@ func TestInboxUnifiedEntityDutyAndWarningStates(t *testing.T) {
 		},
 		{
 			Type:    "ops.directqueue",
-			Title:   "Direct queue",
+			Title:   "Scheduled queue",
 			App:     "ops",
 			Display: "title",
-			View:    json.RawMessage(`{"inbox":{"member":"assignee","open":{"state":["open"]}}}`),
+			View:    json.RawMessage(`{"inbox":{"member":"assignee","due":"dueon","open":{"state":["open"]}}}`),
 			Lifecycle: &platform.LifecycleInfo{
 				Field: "state",
 				States: []platform.State{
@@ -185,15 +340,15 @@ func TestInboxUnifiedEntityDutyAndWarningStates(t *testing.T) {
 
 	allRows := map[string][]map[string]any{
 		"ops.holditem": {
-			{"id": "H-WARN-FUTURE", "title": "Held batch due in 2 days", "owner": "sup-a", "state": "onhold", "dueon": "2026-12-18", "changed": map[string]any{"at": now}},
+			{"id": "H-WARN-FUTURE", "title": "Held batch due in 2 days", "owner": "sup-a", "state": "onhold", "details": "Weight variance exceeded", "dueon": "2026-12-18", "changed": map[string]any{"at": now}},
 			{"id": "H-INFO-FUTURE", "title": "Normal active item due next year", "owner": "sup-a", "state": "active", "dueon": "2027-02-15", "changed": map[string]any{"at": now}},
 			{"id": "H-INFO-DUE", "title": "Active item due today", "owner": "sup-a", "state": "active", "dueon": "2026-12-16", "changed": map[string]any{"at": now}},
 			{"id": "H-OTHER-OWNER", "title": "Held batch owned by sup-b", "owner": "sup-b", "state": "onhold", "dueon": "2026-12-16", "changed": map[string]any{"at": now}},
 		},
 		"ops.directqueue": {
-			{"id": "Q-OPEN-A", "title": "Open queue item for sup-a", "assignee": "sup-a", "state": "open", "changed": map[string]any{"at": now}},
+			{"id": "Q-OPEN-A", "title": "Open queue item for sup-a", "assignee": "sup-a", "state": "open", "dueon": "2026-12-16", "changed": map[string]any{"at": now}},
 			{"id": "Q-DONE-A", "title": "Resolved item for sup-a", "assignee": "sup-a", "state": "resolved", "changed": map[string]any{"at": now}},
-			{"id": "Q-OPEN-B", "title": "Open queue item for sup-b", "assignee": "sup-b", "state": "open", "changed": map[string]any{"at": now}},
+			{"id": "Q-OPEN-B", "title": "Open queue item for sup-b", "assignee": "sup-b", "state": "open", "dueon": "2026-12-17", "changed": map[string]any{"at": now}},
 		},
 	}
 
@@ -258,6 +413,9 @@ func TestInboxUnifiedEntityDutyAndWarningStates(t *testing.T) {
 		}
 		var ids []string
 		for _, it := range page.Items {
+			if it.ID == "ops.holditem/H-WARN-FUTURE" && it.Body != "Weight variance exceeded" {
+				t.Fatalf("declared reason not projected: %+v", it)
+			}
 			ids = append(ids, it.ID)
 		}
 		slices.Sort(ids)
@@ -265,13 +423,13 @@ func TestInboxUnifiedEntityDutyAndWarningStates(t *testing.T) {
 	}
 
 	supA := queryFor("sup-a")
-	wantA := []string{"ops.directqueue/Q-OPEN-A", "ops.holditem/H-INFO-DUE", "ops.holditem/H-WARN-FUTURE"}
+	wantA := []string{"ops.directqueue/Q-OPEN-A", "ops.holditem/H-WARN-FUTURE"}
 	if !slices.Equal(supA, wantA) {
 		t.Fatalf("sup-a todo mismatch: got %v, want %v", supA, wantA)
 	}
 
 	supB := queryFor("sup-b")
-	wantB := []string{"ops.directqueue/Q-OPEN-B", "ops.holditem/H-OTHER-OWNER"}
+	wantB := []string{"ops.holditem/H-OTHER-OWNER"}
 	if !slices.Equal(supB, wantB) {
 		t.Fatalf("sup-b todo mismatch: got %v, want %v", supB, wantB)
 	}
@@ -282,7 +440,7 @@ func TestInboxUnifiedEntityDutyAndWarningStates(t *testing.T) {
 	}
 }
 
-func TestInboxAutoDerivationAndPolicyOverride(t *testing.T) {
+func TestInboxNoGuessedDutiesAndPolicyOverride(t *testing.T) {
 	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
 	today := "2026-12-16"
 
@@ -337,58 +495,15 @@ func TestInboxAutoDerivationAndPolicyOverride(t *testing.T) {
 		},
 	}
 
-	actionRoles := map[string][]string{
-		"build.ops.onboarding.begin":    {"coordinator"},
-		"build.ops.onboarding.complete": {"coordinator"},
-		"build.ops.onboarding.cancel":   {"coordinator"},
-		"build.ops.issue.investigate":   {"supervisor"},
-		"build.ops.issue.resolve":       {"supervisor"},
+	nonconformance.View = platform.Raw(map[string]any{"inbox": inboxRule{
+		Member: "owner", Open: map[string][]string{"state": {"open"}},
+	}})
+	disabled := ApplyInboxPolicy(nonconformance, InboxPolicy{App: "ops", Object: "ops.issue", Enabled: false})
+	if view := declaredInbox(disabled.View); !view.Disabled || view.Member != "" {
+		t.Fatalf("tenant opt-out failed: %+v", view)
 	}
 
-	autoOnboarding := ApplyEffectiveInboxView(onboarding, "ops-pkg", actionRoles, nil)
-	var obView struct {
-		Lanes string `json:"lanes"`
-		Inbox struct {
-			Member string              `json:"member"`
-			Roles  []string            `json:"roles"`
-			Open   map[string][]string `json:"open"`
-			Source string              `json:"source"`
-		} `json:"inbox"`
-	}
-	if err := json.Unmarshal(autoOnboarding.View, &obView); err != nil {
-		t.Fatalf("unmarshal auto onboarding view: %v", err)
-	}
-	if obView.Inbox.Member != "" || !slices.Equal(obView.Inbox.Roles, []string{"coordinator"}) || !slices.Equal(obView.Inbox.Open["state"], []string{"inprogress"}) || obView.Lanes != "state" || obView.Inbox.Source != "auto" {
-		t.Fatalf("unexpected auto onboarding inbox derivation: %+v", obView)
-	}
-
-	autoIssue := ApplyEffectiveInboxView(nonconformance, "ops-pkg", actionRoles, nil)
-	var issueView struct {
-		Inbox struct {
-			Member string              `json:"member"`
-			Roles  []string            `json:"roles"`
-			Open   map[string][]string `json:"open"`
-		} `json:"inbox"`
-	}
-	if err := json.Unmarshal(autoIssue.View, &issueView); err != nil {
-		t.Fatalf("unmarshal auto issue view: %v", err)
-	}
-	if issueView.Inbox.Member != "owner" || len(issueView.Inbox.Roles) != 0 || !slices.Equal(issueView.Inbox.Open["state"], []string{"open", "investigating"}) {
-		t.Fatalf("unexpected auto issue inbox derivation: %+v", issueView)
-	}
-
-	disabled := ApplyEffectiveInboxView(onboarding, "ops-pkg", actionRoles, &InboxPolicy{App: "ops", Object: "ops.onboarding", Enabled: false})
-	var disView struct {
-		Inbox struct {
-			Disabled bool `json:"disabled"`
-		} `json:"inbox"`
-	}
-	_ = json.Unmarshal(disabled.View, &disView)
-	if !disView.Inbox.Disabled {
-		t.Fatalf("expected disabled policy override to mark disabled=true, got %s", string(disabled.View))
-	}
-
-	customOverride := ApplyEffectiveInboxView(onboarding, "ops-pkg", actionRoles, &InboxPolicy{
+	customOverride := ApplyInboxPolicy(onboarding, InboxPolicy{
 		App:        "ops",
 		Object:     "ops.onboarding",
 		Enabled:    true,
@@ -443,15 +558,8 @@ func TestInboxAutoDerivationAndPolicyOverride(t *testing.T) {
 			Today:    today,
 			Now:      now,
 			Entities: func() []platform.RecordTypeInfo { return ents },
-			HoldsRole: func(_ string, roles []string) bool {
-				for _, r := range roles {
-					if slices.Contains(roleSet, r) {
-						return true
-					}
-				}
-				return false
-			},
-			Read: func(string) (any, *platform.Error) { return []any{}, nil },
+			Roles:    func(string) []string { return roleSet },
+			Read:     func(string) (any, *platform.Error) { return []any{}, nil },
 			Records: func(typ string, q platform.Query) (InboxRecords, *platform.Error) {
 				var matched []any
 				for _, r := range rowsByType[typ] {
@@ -475,12 +583,12 @@ func TestInboxAutoDerivationAndPolicyOverride(t *testing.T) {
 		return ids
 	}
 
-	coordTodos := queryMember("coord-1", []string{"coordinator"}, []platform.RecordTypeInfo{autoOnboarding, autoIssue})
-	if !slices.Equal(coordTodos, []string{"ops.issue/IS-1", "ops.onboarding/OB-ACTIVE"}) {
-		t.Fatalf("coordinator todos mismatch: got %v", coordTodos)
+	coordTodos := queryMember("coord-1", []string{"coordinator"}, []platform.RecordTypeInfo{onboarding, nonconformance})
+	if !slices.Equal(coordTodos, []string{"ops.issue/IS-1"}) {
+		t.Fatalf("lifecycle and action role did not declare a duty: %v", coordTodos)
 	}
 
-	staffTodos := queryMember("staff-1", []string{"staff"}, []platform.RecordTypeInfo{autoOnboarding, autoIssue})
+	staffTodos := queryMember("staff-1", []string{"staff"}, []platform.RecordTypeInfo{onboarding, nonconformance})
 	if len(staffTodos) != 0 {
 		t.Fatalf("ordinary staff reader should not receive role-pool todos, got %v", staffTodos)
 	}

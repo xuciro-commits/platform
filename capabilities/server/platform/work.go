@@ -6,12 +6,12 @@ import (
 )
 
 type Assignment struct {
-	Close            bool
+	Close, Dispatch  bool
 	Title, Body, Ref string
 	To               []Recipient
 	Due              time.Time
 	Key              string
-	Answers          []string
+	Answers, Actions []string
 }
 
 func (c Caller) Assign(r *pb.ChangeRecord, a Assignment) *Error {

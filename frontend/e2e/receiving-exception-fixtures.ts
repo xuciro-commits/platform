@@ -154,6 +154,9 @@ view:
   search: ""
   inbox:
     member: owner
+    reason: holddetail
+    next: [directrelease, escalatefinance]
+    immediate: true
     due: dueon
     open:
       state: [onhold]

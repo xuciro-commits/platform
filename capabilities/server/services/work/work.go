@@ -95,6 +95,7 @@ func New(tenant string, authorities platform.Authorities) *Work {
 	var actions []platform.Action
 	actions = append(actions, refusalEscalationAction())
 	actions = append(actions, taskActions()...)
+	actions = append(actions, takeAction())
 	for _, e := range w.entities() {
 		actions = append(actions, actioncatalog.EntityActions(e)...)
 	}
@@ -167,7 +168,7 @@ func (w *Work) entities() []platform.RecordType {
 				Actions: []platform.ActionType{
 					{Name: "approve", Title: "Approve", Roles: everyone, Capability: "approvals",
 						Description: "Approve at the level you are an approver of; the last approval runs the held action with the rules of that moment.",
-						Parameters:  []platform.Field{{Name: "note", Type: "string", Description: "Why"}},
+						Parameters:  []platform.Field{{Name: "note", Label: "Approval note", Type: "string", Description: "Why"}},
 						Criteria:    platform.ActionCriteria{State: &platform.FieldCondition{Field: "state", In: []string{"pending"}}},
 						Rules:       []platform.ActionRule{{Function: w.approve}, {Edit: &platform.PropertyRule{Field: "state", Allowed: []string{"pending", "approved", "refused"}}}, {Receipt: w.opened}}},
 					{Name: "reject", Title: "Reject", Roles: everyone, Capability: "approvals",
@@ -184,6 +185,9 @@ func (w *Work) entities() []platform.RecordType {
 		{Type: TaskType, Title: "Task", Model: WorkTask{}, Derived: []platform.Derivation{{From: "ref", Fields: []string{"title", "body"}}}, Withheld: "withheld",
 			Scope: platform.Scope{Participants: func(record any) []string {
 				task := record.(WorkTask)
+				if task.Dispatch != nil {
+					return nil // Routed work is exposed only by the checked work reads.
+				}
 				return append([]string{task.Assignee, task.Created.By}, task.Candidates...)
 			}},
 			Lifecycle: &platform.Lifecycle{Field: "state", Initial: "open",
@@ -236,7 +240,8 @@ var (
 		return out
 	}()
 	workConsumptions = messageBridgeConsumptions()
-	workReads        = []string{"inbox", "requests", "views", "messages"}
+	workReads        = []string{"inbox", "work-available", "work-routing", "work-direct", "requests", "views", "messages"}
+	workReadSources  = map[string]string{"work-available": "record", "work-routing": "record", "work-direct": "record"}
 	workJobs         = []platform.Job{
 		{Name: "overdue", Title: "Tell people about overdue tasks", Every: time.Minute},
 		{Name: "refusals", Title: "Escalate repeated business refusals", Every: time.Second},
@@ -256,9 +261,11 @@ func (w *Work) cachedEntities() []platform.RecordType {
 
 func (w *Work) Manifest() platform.Manifest {
 	return platform.Manifest{ID: ID, Title: platform.BuiltinManifestTitle(ID), Version: "1", Actions: w.authority.Catalog(), Entities: w.cachedEntities(),
-		Consumes: workConsumptions,
-		Reads:    workReads, Everyone: workReads,
-		Jobs: workJobs}
+		Consumes:    workConsumptions,
+		Reads:       workReads,
+		ReadSources: workReadSources,
+		Everyone:    workReads,
+		Jobs:        workJobs}
 }
 
 func (w *Work) Declarations() []*pb.AuthorityDeclaration { return w.authority.Declarations() }
@@ -284,6 +291,8 @@ func (w *Work) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*pb.C
 			return w.view(c, s, now)
 		case schema == SchemaViewPreference:
 			return w.viewPreference(c, s, now)
+		case schema == SchemaInboxTake:
+			return w.take(c, s, now)
 		case schema == SchemaInboxTriage:
 			return w.triageInbox(c, s, now)
 		case strings.HasPrefix(schema, "work.channel."):
@@ -552,7 +561,7 @@ func (w *Work) requester(c platform.Caller, record any, _ json.RawMessage, _ tim
 
 func (w *Work) claim(c platform.Caller, record any, _ json.RawMessage, _ time.Time) *platform.Error {
 	t := record.(*WorkTask)
-	if !slices.Contains(t.Candidates, c.ID) || t.Assignee != "" && t.Assignee != c.ID {
+	if t.Dispatch != nil || !slices.Contains(t.Candidates, c.ID) || t.Assignee != "" && t.Assignee != c.ID {
 		return &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED}
 	}
 	t.Assignee = c.ID
@@ -561,6 +570,9 @@ func (w *Work) claim(c platform.Caller, record any, _ json.RawMessage, _ time.Ti
 
 func (w *Work) completer(c platform.Caller, record any, payload json.RawMessage, _ time.Time) *platform.Error {
 	t := record.(*WorkTask)
+	if t.Dispatch != nil {
+		return platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "Finish dispatched work through its source record")
+	}
 	var p struct{ Answer string }
 	json.Unmarshal(payload, &p)
 	if len(t.Answers) > 0 && !slices.Contains(t.Answers, p.Answer) || len(t.Answers) == 0 && p.Answer != "" {
@@ -579,29 +591,13 @@ func (w *Work) completer(c platform.Caller, record any, payload json.RawMessage,
 
 func (w *Work) reopenTask(c platform.Caller, record any, _ json.RawMessage, _ time.Time) *platform.Error {
 	t := record.(*WorkTask)
-	if strings.HasPrefix(t.Ref, ApprovalType+"/") || strings.HasPrefix(t.Ref, QuestionType+"/") || t.Ref == "read:access-requests" || strings.HasPrefix(t.Ref, "read:proposal:") {
+	if t.Dispatch != nil || strings.HasPrefix(t.Ref, ApprovalType+"/") || strings.HasPrefix(t.Ref, QuestionType+"/") || t.Ref == "read:access-requests" || strings.HasPrefix(t.Ref, "read:proposal:") {
 		return platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "Approval work items close with their approval request")
 	}
 	if t.Assignee != c.ID && t.Created.By != c.ID && !slices.Contains(t.Candidates, c.ID) {
 		return &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED}
 	}
 	return nil
-}
-
-func (w *Work) inbox(c platform.Caller, now time.Time) []WorkTask {
-	open, _ := json.Marshal([]any{[]any{"state", "=", "open"}})
-	tasks, _, _ := platform.Find[WorkTask](c, platform.Query{Domain: open, Sort: []string{"due", "id"}})
-	out := []WorkTask{}
-	for _, t := range tasks {
-		if t.Assignee == c.ID || t.Assignee == "" && slices.Contains(t.Candidates, c.ID) {
-			out = append(out, t)
-		}
-	}
-	slices.SortStableFunc(out, func(a, b WorkTask) int {
-		late := func(t WorkTask) int { return map[bool]int{true: 0, false: 1}[!t.Due.IsZero() && t.Due.Before(now)] }
-		return late(a) - late(b)
-	})
-	return out
 }
 
 func (w *Work) view(c platform.Caller, s *pb.Submission, at time.Time) (func(*pb.ChangeRecord), *platform.Error) {
@@ -635,8 +631,16 @@ func (w *Work) view(c platform.Caller, s *pb.Submission, at time.Time) (func(*pb
 }
 
 func (w *Work) Read(c platform.Caller, name string) (any, *platform.Error) {
-	if name == "inbox" {
-		return w.inbox(c, time.Now()), nil
+	now := time.Now()
+	switch name {
+	case "inbox":
+		return w.legacyPersonalWork(c, now)
+	case "work-direct":
+		return w.dispatchedPersonalWork(c, now)
+	case "work-available":
+		return w.available(c, now)
+	case "work-routing":
+		return w.routing(c, now)
 	}
 	if name == "views" {
 		out, _, err := platform.Find[SavedView](c, platform.Query{Sort: []string{"title"}})
@@ -663,10 +667,12 @@ func (w *Work) Run(c platform.Caller, name string, now time.Time) *platform.Erro
 	}
 	w.expireQuestions(c, now)
 	w.deliverScheduledMessages(c, now)
-	open, _ := json.Marshal([]any{[]any{"state", "=", "open"}})
-	tasks, _, _ := platform.Find[WorkTask](c, platform.Query{Domain: open})
+	tasks, err := workRows(c, []any{"queue", "=", ""})
+	if err != nil {
+		return err
+	}
 	for _, t := range tasks {
-		if t.Due.IsZero() || !t.Due.Before(now) {
+		if t.Dispatch != nil || t.Due.IsZero() || !t.Due.Before(now) {
 			continue
 		}
 		to := []platform.Recipient{}
@@ -683,8 +689,14 @@ func (w *Work) Assign(c platform.Caller, r *pb.ChangeRecord, a platform.Assignme
 		if a.Key == "" {
 			return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Closing an assignment needs its original owner key")
 		}
+		if a.Dispatch {
+			return w.finishDispatch(c, r, c.App+":"+a.Key, a.Ref)
+		}
 		w.Close(c, r, c.App+":"+a.Key)
 		return nil
+	}
+	if a.Dispatch {
+		return w.dispatch(c, r, a)
 	}
 	candidates := w.host.Recipients(c, r.GetRecordedTime().AsTime(), a.To)
 	work := w.host.Automation(c, ID)

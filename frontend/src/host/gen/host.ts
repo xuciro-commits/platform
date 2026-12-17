@@ -2685,6 +2685,8 @@ export type FieldAnswer = {
   source?: string;
   from?: number;
   jobs?: FieldJob[];
+  incidents?: boolean;
+  incident?: string;
   change?: string;
 };
 
@@ -2794,6 +2796,7 @@ export type FieldRef = {
 };
 
 export type FieldRequest = {
+  reason?: string;
   kind: string;
   job?: string;
   scan?: string;
@@ -3130,6 +3133,8 @@ export type InboxItemTask = {
   state: "open" | "done" | "canceled";
   answers?: string[];
   answer?: string;
+  dispatch?: WorkDispatch;
+  queue?: string;
   answerTitles?: string[];
 };
 
@@ -3154,6 +3159,8 @@ export type InboxListItem = {
   task?: InboxItemTask;
   note?: Notification;
   record?: InboxFollowUp;
+  delivery?: string;
+  routeReason?: string;
   occurrences?: number;
 };
 
@@ -3188,6 +3195,8 @@ export type InboxTask = {
   state: "open" | "done" | "canceled";
   answers?: string[];
   answer?: string;
+  dispatch?: WorkDispatch;
+  queue?: string;
   answerTitles?: string[];
 };
 
@@ -7418,6 +7427,8 @@ export type TxnWork = {
   answers?: string[];
   key?: Expr;
   close?: boolean;
+  dispatch?: boolean;
+  next?: string[];
 };
 
 export type Type = {
@@ -7688,6 +7699,15 @@ export type WordsView = {
   words: Word[];
 };
 
+export type WorkDispatch = {
+  member?: string;
+  role?: string;
+  structure?: string;
+  unit?: string;
+  cause?: string;
+  actions?: string[];
+};
+
 export type WorkTask = {
   id: string;
   revision: number;
@@ -7707,6 +7727,8 @@ export type WorkTask = {
   state: "open" | "done" | "canceled";
   answers?: string[];
   answer?: string;
+  dispatch?: WorkDispatch;
+  queue?: string;
 };
 
 export type WorkingState = {

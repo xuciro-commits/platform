@@ -30,7 +30,6 @@ import { compareObjectChanges, RecordComparison } from "./RecordComparison";
 import { type ContributedAction, ExtensionHost, extensionsOf } from "./RecordExtensions";
 import { RecordLines } from "./RecordLines";
 import { RecordPrint } from "./RecordPrint";
-import { ObjectGovernanceButton } from "./ObjectGovernanceDialog";
 import { ObjectPreview } from "./ObjectPreview";
 import { RecordApprovalBanner } from "./RecordApprovalBanner";
 import { useOptions } from "./options";
@@ -269,7 +268,6 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
 
   const actions = kept && (
     <HStack gap={2} vAlign="center" wrap="wrap">
-      <ObjectGovernanceButton described={described} entities={entities} catalog={catalog} variant="ghost" />
       {canCompose && (blockSet || article) && <DraftButton entity={detail.entity} entities={entities} actions={catalog} listPath={listPath} id={id} />}
       <Transitions
         described={described}

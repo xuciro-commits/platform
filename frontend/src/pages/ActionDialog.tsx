@@ -6,7 +6,7 @@ import { HStack, Layout, LayoutContent, LayoutFooter, StackItem, VStack } from "
 import { Selector } from "@astryxdesign/core/Selector";
 import { Text } from "@astryxdesign/core/Text";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
-import { type Api, useRead, reasonOf, send } from "../host";
+import { type Api, type WriteReceipt, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
 import { motionStyles } from "./motion";
 import { ParameterInput } from "./ParameterInput";
@@ -16,7 +16,7 @@ import { grouped } from "./describe";
 import type { ReferenceCreationProps } from "./referenceCreation";
 
 type Values = Record<string, unknown>;
-type Applied = Promise<void>;
+type Applied = Promise<void | WriteReceipt>;
 type Project = { id: string; title: string; name?: string };
 export type ActionDialogProps = {
   action: Api.Action;
@@ -31,7 +31,7 @@ export type ActionDialogProps = {
   quick?: boolean;
   only?: string[];
   onClose: () => void;
-  onDone: (id: string) => void;
+  onDone: (id: string, receipt?: WriteReceipt) => void;
   perform?: (payload: Values) => Applied;
 };
 
@@ -150,13 +150,8 @@ export function ActionDialog({ action, described, heading, confirm, id, revision
     const autoNamed = !id && Boolean(described?.naming) && action.schema === `${described?.type}.create`;
     const target = autoNamed ? "" : (id ?? named ?? `${action.idPrefix ?? ""}${crypto.randomUUID()}`);
     try {
-      let created = target;
-      if (perform) await perform(payload);
-      else {
-        const accepted = await send(action, target, payload, revision);
-        if (accepted.id) created = accepted.id;
-      }
-      onDone(created);
+      const receipt = await (perform ? perform(payload) : send(action, target, payload, revision));
+      onDone(receipt?.id || target, receipt || undefined);
     } catch (problem) {
       setFailure(reasonOf(problem));
       setBusy(false);

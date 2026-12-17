@@ -223,7 +223,7 @@ func TestInvariantK4MonitoringOwnerBoundaries(t *testing.T) {
 		platform.Effect{ID: "writeback-delivery", App: build.ID, Endpoint: dataowner.WritebackEndpoint + "sample", Event: "writeback/sample", Target: "invariantproject.alpha/A1", At: invariantClock, Last: invariantClock, State: "rejected", Body: "hidden payload", Error: "hidden failure"},
 		platform.Effect{ID: "unknown-delivery", Endpoint: "webhook", Event: "probe/unknown", At: invariantClock, State: "unknown"},
 		platform.Effect{ID: "dispatch-delivery", App: build.ID, Endpoint: dataowner.WritebackEndpoint + "dispatch", Event: build.ID + "/dispatch", At: invariantClock, State: "failed"})
-	live.operationsChanged()
+	live.operationsChanged("")
 	live.Lane.Unlock()
 	host := NewHost(Tokens(map[string]string{"admin": "admin", "builder": "builder", "other": "other", "scoped": "scoped", "user": "user"}), live.Tenant)
 	host.Now = func() time.Time { return now }

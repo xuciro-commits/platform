@@ -26,26 +26,7 @@ func (t *Tenant) Entities(m platform.Member) []platform.RecordTypeInfo {
 	if out, ok := t.viewCache().Entities(gen, key); ok {
 		return out
 	}
-	out := objects.EntityView(t.Projection, m, func(et *records.Type) bool { return build.ProjectHidden(t.Projection, t.ID, m, et, t.ResourceRole) }, t.services.Authorization)
-	policies := work.ActiveInboxPolicies(t.Projection)
-	managedByType := map[string]string{}
-	actionRoles := map[string][]string{}
-	for _, def := range t.definitions {
-		if def.Ref.Kind == platform.AssetObject && def.ManagedBy != "" {
-			managedByType[def.Ref.Name] = def.ManagedBy
-		}
-		if def.Action != nil && def.Action.Schema != "" {
-			actionRoles[def.Action.Schema] = def.Action.Roles
-		}
-	}
-	for i := range out {
-		var override *work.InboxPolicy
-		if pol, ok := policies[out[i].Type]; ok {
-			polCopy := pol
-			override = &polCopy
-		}
-		out[i] = work.ApplyEffectiveInboxView(out[i], managedByType[out[i].Type], actionRoles, override)
-	}
+	out := work.ApplyInboxPolicies(t.Projection, objects.EntityView(t.Projection, m, func(et *records.Type) bool { return build.ProjectHidden(t.Projection, t.ID, m, et, t.ResourceRole) }, t.services.Authorization))
 	t.viewCache().StoreEntities(gen, key, out)
 	return out
 }

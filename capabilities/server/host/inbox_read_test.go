@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	pb "platformkernel/gen/platform/kernel/v1alpha1"
+
 	"platformserver/kernel/protocol"
 	"platformserver/platform"
 	"platformserver/services/actions"
@@ -66,5 +68,36 @@ func TestInboxHTTPMemberScopeAndSummary(t *testing.T) {
 	}
 	if len(seen) != 101 {
 		t.Fatalf("got %d notices", len(seen))
+	}
+}
+
+func TestInboxRulesRequireAnExplicitWorkGrant(t *testing.T) {
+	const tenant = "inbox-policy-grants"
+	live := newInvariantTenantWithApps(t, tenant, []platform.Service{work.New(tenant, actions.NewAuthority)},
+		protocol.Seat{Subjects: []string{"operator"}, Member: platform.Member{ID: "operator", Roles: map[string]string{"invariantproject": "warehouse-lead"}}},
+		protocol.Seat{Subjects: []string{"work-owner"}, Member: platform.Member{ID: "work-owner", Roles: map[string]string{"work": "admin"}}})
+	apply := func(member, schema, target, id string, payload any) *platform.Error {
+		m, _ := live.Member(member)
+		submission := live.submission(schema, target, id, payload)
+		submission.Authority, submission.PrincipalId = "work", member
+		_, refusal := live.Submit(m, submission, invariantClock)
+		return refusal
+	}
+	for _, request := range []struct {
+		schema, target string
+		payload        map[string]any
+	}{
+		{work.SchemaInboxPolicySave, work.InboxPolicyType, map[string]any{"app": "invariantproject", "object": "invariantproject.ticket", "enabled": true, "member": "owner", "openStates": []string{"open"}}},
+		{work.SchemaPolicySave, work.PolicyType, map[string]any{"app": "invariantproject", "schema": "invariantproject.ticket.release", "approvals": 2}},
+	} {
+		if err := apply("operator", request.schema, request.target, "policy", request.payload); err == nil || err.Code != pb.ErrorCode_ERROR_CODE_POLICY_DENIED {
+			t.Fatalf("an app role must not manage work policies: %v", err)
+		}
+		if err := apply("builder", request.schema, request.target, "policy", request.payload); err == nil || err.Code != pb.ErrorCode_ERROR_CODE_POLICY_DENIED {
+			t.Fatalf("building an app does not grant policy management: %v", err)
+		}
+		if err := apply("work-owner", request.schema, request.target, "policy", request.payload); err != nil {
+			t.Fatalf("explicit work administrator refused: %v", err)
+		}
 	}
 }

@@ -115,6 +115,15 @@ func TestInvariantK53MCPTypeGeneratedToolSurface(t *testing.T) {
 	}
 
 	initialTools := listTools("builder", session)
+	workTool := initialTools["list_my_work"]
+	annotations, _ := workTool["annotations"].(map[string]any)
+	if annotations["readOnlyHint"] != true {
+		t.Fatal("the authorized work queue is not discoverable as a read-only tool")
+	}
+	if body, isErr := callTool("builder", session, "list_my_work", map[string]any{}); isErr || body["items"] == nil {
+		t.Fatalf("read work queue: %v", body)
+	}
+
 	for name := range initialTools {
 		if strings.HasPrefix(name, "read_") || strings.HasPrefix(name, "load_") || strings.HasPrefix(name, "aggregate_") {
 			t.Fatalf("unexpected legacy handwritten/split tool %q in tools/list", name)

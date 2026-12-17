@@ -22,51 +22,38 @@ import { usePath } from "../router";
 import type { Described } from "./describe";
 import {
   type ApprovalPolicyRecord,
-  discoverObjectRuleEntities,
   type InboxPolicyRecord,
   isGovernableBusinessObject,
   readEffectiveInbox,
   type TransitionRow,
-  useCanManageObjectRules,
+  workRuleActions,
 } from "./objectGovernanceModel";
 import { roleTitle } from "./rebac/shared";
-import { SettingsTableCard } from "./SettingsTables";
-
-export { isGovernableBusinessObject, useCanManageObjectRules };
 
 export function ObjectGovernanceButton({
   described,
-  entities,
   catalog,
-  appId,
-  variant = "secondary",
-  size = "md",
 }: {
   described: Described;
-  entities: Api.EntityInfo[];
   catalog: Api.Action[];
-  appId?: string;
-  variant?: "secondary" | "ghost";
-  size?: "sm" | "md";
 }) {
-  const canManage = useCanManageObjectRules(described, appId);
+  const permissions = workRuleActions(catalog);
+  const canRoute = Boolean(permissions.saveInbox || permissions.removeInbox);
+  const canApprove = Boolean((permissions.saveApproval || permissions.removeApproval) && described.lifecycle?.transitions.length);
   const [open, setOpen] = useState(false);
-  if (!canManage) return null;
+  if (!isGovernableBusinessObject(described.type) || (!canRoute && !canApprove)) return null;
   return (
     <>
       <Button
-        variant={variant}
-        size={size}
+        variant="secondary"
         icon={<Icon icon={AdjustmentsHorizontalIcon} size="sm" />}
-        label={t("Rules & to-dos")}
+        label={t("Work settings")}
         onClick={() => setOpen(true)}
       />
       {open && (
         <ObjectGovernanceDialog
           described={described}
-          entities={entities}
           catalog={catalog}
-          appId={appId}
           onClose={() => setOpen(false)}
         />
       )}
@@ -76,39 +63,28 @@ export function ObjectGovernanceButton({
 
 function ObjectGovernanceDialog({
   described,
-  entities,
   catalog,
-  appId,
   onClose,
 }: {
   described: Described;
-  entities: Api.EntityInfo[];
   catalog: Api.Action[];
-  appId?: string;
   onClose: () => void;
 }) {
   const toast = useToast();
   const currentPath = usePath();
-  const routeApp = appId || currentPath.split("/")[1] || "";
+  const routeApp = currentPath.split("/")[1] || "";
   const objectPrefix = described.type.includes(".") ? described.type.split(".")[0] : described.entity.app;
 
-  const appViewsRead = useRead<Api.ApplicationView[]>("/v1/applications");
   const appsInfoRead = useRead<Api.AppInfo[]>("/v1/apps");
-  const inboxPoliciesRead = useRead<Api.RecordPage>("/v1/records/work.inbox.policy?limit=200");
-  const approvalPoliciesRead = useRead<Api.RecordPage>("/v1/records/work.approval.policy?limit=200");
-
-  const { ruleEntities, settingsPageHref } = useMemo(
-    () => discoverObjectRuleEntities(described, entities, catalog, appViewsRead.status === "ready" ? appViewsRead.data : undefined, routeApp),
-    [described, entities, catalog, appViewsRead, routeApp],
-  );
-
-  const hasTransitions = (described.lifecycle?.transitions.length ?? 0) > 0;
-  const [tab, setTab] = useState<string>(() => (ruleEntities.length > 0 ? "thresholds" : "inbox"));
-  useEffect(() => {
-    if (tab === "thresholds" && ruleEntities.length === 0) setTab("inbox");
-  }, [tab, ruleEntities.length]);
-
-  const [closedTables, setClosedTables] = useState<Set<string>>(() => new Set());
+  const {
+    saveInbox: saveInboxAction, removeInbox: removeInboxAction,
+    saveApproval: saveApprovalPolicyAction, removeApproval: removeApprovalPolicyAction,
+  } = workRuleActions(catalog);
+  const canRoute = Boolean(saveInboxAction || removeInboxAction);
+  const canApprove = Boolean((saveApprovalPolicyAction || removeApprovalPolicyAction) && described.lifecycle?.transitions.length);
+  const inboxPoliciesRead = useRead<Api.RecordPage>(canRoute ? "/v1/records/work.inbox.policy?limit=200" : null);
+  const approvalPoliciesRead = useRead<Api.RecordPage>(canApprove ? "/v1/records/work.approval.policy?limit=200" : null);
+  const [tab, setTab] = useState<string>(canRoute ? "inbox" : "workflow");
 
   const existingInboxPolicy = useMemo<InboxPolicyRecord | undefined>(() => {
     if (inboxPoliciesRead.status !== "ready") return undefined;
@@ -129,13 +105,6 @@ function ObjectGovernanceDialog({
     () => (described.lifecycle?.states ?? []).map((s) => ({ value: s.name, label: t(s.title) })),
     [described.lifecycle],
   );
-  const defaultOpenStates = useMemo(
-    () => (described.lifecycle?.states ?? [])
-      .filter((s) => s.tone !== "success" && s.tone !== "danger" && !/^(?:cancel|canceled|cancelled|closed|archived)$/i.test(s.name))
-      .map((s) => s.name),
-    [described.lifecycle],
-  );
-
   const roleOptions = useMemo(() => {
     const roles = new Set<string>();
     if (appsInfoRead.status === "ready") {
@@ -157,10 +126,10 @@ function ObjectGovernanceDialog({
 
   const [inboxEnabled, setInboxEnabled] = useState<boolean>(initialEnabled);
   const [routingMode, setRoutingMode] = useState<"member" | "roles">(initialMode);
-  const [memberField, setMemberField] = useState<string>(() => existingInboxPolicy?.member || effectiveInbox.member || memberOptions[0]?.value || "");
-  const [dutyRoles, setDutyRoles] = useState<string[]>(() => existingInboxPolicy?.roles ?? effectiveInbox.roles ?? (roleOptions[0] ? [roleOptions[0].value] : []));
+  const [memberField, setMemberField] = useState<string>(() => existingInboxPolicy?.member || effectiveInbox.member || "");
+  const [dutyRoles, setDutyRoles] = useState<string[]>(() => existingInboxPolicy?.roles ?? effectiveInbox.roles ?? []);
   const [dueField, setDueField] = useState<string>(() => existingInboxPolicy?.due || effectiveInbox.due || "");
-  const [openStates, setOpenStates] = useState<string[]>(() => existingInboxPolicy?.openStates ?? effectiveInbox.open?.[stateField] ?? defaultOpenStates);
+  const [openStates, setOpenStates] = useState<string[]>(() => existingInboxPolicy?.openStates ?? effectiveInbox.open?.[stateField] ?? []);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
 
@@ -171,19 +140,14 @@ function ObjectGovernanceDialog({
       : memberOptions.length > 0 && roleOptions.length === 0 ? "member" : "roles";
     setInboxEnabled(nextEnabled);
     setRoutingMode(nextMode);
-    setMemberField(existingInboxPolicy?.member || effectiveInbox.member || memberOptions[0]?.value || "");
-    setDutyRoles(existingInboxPolicy?.roles ?? effectiveInbox.roles ?? (roleOptions[0] ? [roleOptions[0].value] : []));
+    setMemberField(existingInboxPolicy?.member || effectiveInbox.member || "");
+    setDutyRoles(existingInboxPolicy?.roles ?? effectiveInbox.roles ?? []);
     setDueField(existingInboxPolicy?.due || effectiveInbox.due || "");
-    setOpenStates(existingInboxPolicy?.openStates ?? effectiveInbox.open?.[stateField] ?? defaultOpenStates);
-  }, [existingInboxPolicy, effectiveInbox, memberOptions, roleOptions, stateField, defaultOpenStates]);
-
-  const saveInboxAction = catalog.find((a) => a.schema === "work.inbox.policy.save");
-  const removeInboxAction = catalog.find((a) => a.schema === "work.inbox.policy.remove");
-  const saveApprovalPolicyAction = catalog.find((a) => a.schema === "work.approval.policy.save");
-  const removeApprovalPolicyAction = catalog.find((a) => a.schema === "work.approval.policy.remove");
+    setOpenStates(existingInboxPolicy?.openStates ?? effectiveInbox.open?.[stateField] ?? []);
+  }, [existingInboxPolicy, effectiveInbox, memberOptions.length, roleOptions.length, stateField]);
 
   const targetAppScope = routeApp || objectPrefix || described.entity.app || "build";
-  const invalidInbox = inboxEnabled && ((routingMode === "member" && !memberField) || (routingMode === "roles" && dutyRoles.length === 0) || (stateOptions.length > 0 && openStates.length === 0));
+  const invalidInbox = inboxEnabled && ((routingMode === "member" && !memberField) || (routingMode === "roles" && dutyRoles.length === 0) || (stateOptions.length > 0 && openStates.length === 0) || (stateOptions.length === 0 && !dueField));
 
   const saveInboxPolicy = async () => {
     if (!saveInboxAction || invalidInbox || busy) return;
@@ -264,7 +228,7 @@ function ObjectGovernanceDialog({
         await send(saveApprovalPolicyAction, id, { app: ownerApp, schema: row.schema, approvals: count, title: row.title }, row.policy?.revision ?? 0);
       }
       reread();
-      toast({ body: t("Rule updated and published.") });
+      toast({ body: t("Approval requirement saved.") });
     } catch (problem) {
       setFailure(reasonOf(problem));
     } finally {
@@ -321,51 +285,26 @@ function ObjectGovernanceDialog({
     <Dialog isOpen onOpenChange={(open) => !open && !busy && onClose()} width={780}>
       <Layout
         height="fill"
-        header={<DialogHeader title={`${t(described.entity.title)} · ${t("Rules & to-dos")}`} onOpenChange={(open) => !open && !busy && onClose()} />}
+        header={<DialogHeader title={`${t(described.entity.title)} · ${t("Work settings")}`} onOpenChange={(open) => !open && !busy && onClose()} />}
         content={
           <LayoutContent padding={4}>
             <VStack gap={4}>
               {failure && <Banner status="error" title={t("Not saved")} description={failure} />}
-              <TabList value={tab} onChange={setTab} size="md" hasDivider>
-                {ruleEntities.length > 0 && <Tab value="thresholds" label={t("Rules and thresholds")} />}
-                <Tab value="inbox" label={t("To-do routing")} />
-                {hasTransitions && <Tab value="workflow" label={t("Workflow & co-sign")} />}
-              </TabList>
-
-              {tab === "thresholds" && ruleEntities.length > 0 && (
-                <VStack gap={3}>
-                  <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
-                    <Text type="supporting" color="secondary">
-                      {t("Changes apply immediately to new operations; completed records keep their accepted snapshot.")}
-                    </Text>
-                    {settingsPageHref && <Button size="sm" variant="ghost" label={t("Open full rules page")} href={settingsPageHref} />}
-                  </HStack>
-                  {ruleEntities.map((re) => (
-                    <SettingsTableCard
-                      key={re.type}
-                      described={re}
-                      isOpen={!closedTables.has(re.type)}
-                      onOpenChange={(open) =>
-                        setClosedTables((prev) => {
-                          const next = new Set(prev);
-                          if (open) next.delete(re.type);
-                          else next.add(re.type);
-                          return next;
-                        })
-                      }
-                    />
-                  ))}
-                </VStack>
+              {canRoute && canApprove && (
+                <TabList value={tab} onChange={setTab} size="md" hasDivider>
+                  <Tab value="inbox" label={t("To-do routing")} />
+                  <Tab value="workflow" label={t("Workflow & co-sign")} />
+                </TabList>
               )}
 
-              {tab === "inbox" && (
+              {canRoute && (tab === "inbox" || !canApprove) && (
                 <Card padding={4}>
                   <VStack gap={4}>
                     <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
                       <Text type="supporting" color="secondary">
-                        {t("Separate data visibility (who can view or step in) from active duty (whose to-do queue receives open records).")}
+                        {t("Choose who receives this work. This does not grant permission to view or act on records.")}
                       </Text>
-                      <Badge variant="neutral" label={existingInboxPolicy ? t("Custom workspace rule") : t("Automatic duty routing")} />
+                      <Text type="supporting" color="secondary">{existingInboxPolicy ? t("Custom workspace rule") : initialEnabled ? t("From the installed package") : t("No to-do rule set")}</Text>
                     </HStack>
                     <FormLayout defaultOptionality="optional">
                       <CheckboxInput
@@ -389,7 +328,7 @@ function ObjectGovernanceDialog({
                           )}
                           {dueOptions.length > 0 && (
                             <Selector
-                              label={t("Due date field")}
+                              label={t("Due date field")} description={effectiveInbox.immediate ? t("Used to prioritize open work.") : t("Send dated work when it becomes due.")}
                               placeholder={t("Immediate when open")}
                               hasClear
                               options={dueOptions}
@@ -421,7 +360,7 @@ function ObjectGovernanceDialog({
                 </Card>
               )}
 
-              {tab === "workflow" && hasTransitions && (
+              {canApprove && (tab === "workflow" || !canRoute) && (
                 <VStack gap={3}>
                   <Text type="supporting" color="secondary">
                     {t("Changes apply immediately to new operations; completed records keep their accepted snapshot.")}

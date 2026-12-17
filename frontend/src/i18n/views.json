@@ -279,8 +279,13 @@
   "Changes apply immediately to new operations; completed records keep their accepted snapshot.": "修改保存后立即对新单据生效；已办结的历史单据保留当时的确认依据，不会被重算。",
   "Focus actionable": "只看待我处理",
   "Showing items needing your action": "已聚焦待你处理的事项",
-  "Why it needs attention": "阻塞与待办原因",
-  "Next step": "可执行动作",
+  "Why it needs attention": "为什么要处理",
+  "Next step": "下一步",
   "Open inbox": "打开收件箱",
-  "No urgent items waiting on you right now.": "当前没有急需你处理的阻塞或待办事项。"
+  "Nothing waiting on you.": "当前没有待你处理的事项。",
+  "Your work could not be loaded": "暂时无法读取你的待办",
+  "View result": "查看结果",
+  "View progress": "查看进度",
+  "Sent for approval": "已送审",
+  "Decision recorded": "已记录决定"
 }

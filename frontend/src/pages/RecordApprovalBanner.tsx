@@ -6,7 +6,8 @@ import { t } from "../i18n";
 import type { Described } from "./describe";
 import { motionStyles } from "./motion";
 import { useMemberDirectoryMap } from "./rebac/shared";
-import { ApprovalRowActions, offers, pickBlocked, pickLead } from "./workDeskActions";
+import { offers, pickBlocked, pickLead } from "./recordListActions";
+import { ApprovalRowActions } from "./workDeskActions";
 
 type ApprovalRow = Api.ApprovalRequest & { id: string; revision?: number };
 type RecordViewList = Api.RecordView[];
@@ -82,14 +83,13 @@ export function RecordApprovalBanner({
         const needed = step?.all ? (step.approvers?.length ?? 1) : (step?.count && step.count > 0 ? step.count : 1);
         const approvedCount = step?.approved?.length ?? 0;
         const requesterLabel = row.requester ? `${t("Requester")}: ${nameOf(row.requester)}` : "";
-        const stepTitle = step?.title ? t(step.title) : "";
         const progressLabel = step ? `${approvedCount} / ${needed}` : "";
-        const descParts = [stepTitle, progressLabel, requesterLabel].filter(Boolean);
+        const descParts = [progressLabel, requesterLabel].filter(Boolean);
         return (
           <Banner
             key={row.id}
             status="warning"
-            title={`${t("Waiting for approval")} · ${t(row.title || "Approval request")}`}
+            title={t("Waiting for approval")}
             description={descParts.join(" · ")}
             endContent={
               view ? (

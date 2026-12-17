@@ -1,7 +1,6 @@
 package work
 
 import (
-	"cmp"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -51,7 +50,8 @@ func inboxPolicyEntity() platform.RecordType {
 }
 
 func (w *Work) policyActions() []platform.Action {
-	everyone := []string{platform.AnyMember}
+	administrators := []string{Admin}
+	const ask = "Changing this rule affects work for other people."
 	return []platform.Action{
 		{Schema: SchemaPolicySave, Target: PolicyType, New: true, Capability: "approvals", Title: "Require approvals",
 			Description: "Require several distinct approvals for one action.",
@@ -59,10 +59,10 @@ func (w *Work) policyActions() []platform.Action {
 				{Name: "schema", Type: "string", Required: true, Description: "The action's schema"},
 				{Name: "approvals", Type: "number", Required: true, Description: "Distinct members who must approve"},
 				{Name: "title", Type: "string", Description: "Why the rule is there"}},
-			Roles: everyone},
+			Roles: administrators, Ask: true, AskReason: ask},
 		{Schema: SchemaPolicyRemove, Target: PolicyType, Capability: "approvals", Title: "Drop approvals rule",
 			Description: "Remove a required-approvals rule; the action's own levels stay.",
-			Payload:     []platform.Field{}, Roles: everyone},
+			Payload:     []platform.Field{}, Roles: administrators, Ask: true, AskReason: ask},
 		{Schema: SchemaInboxPolicySave, Target: InboxPolicyType, New: true, Capability: "views", Title: "Save inbox routing",
 			Description: "Configure who receives open records of an object in their to-do queue.",
 			Payload: []platform.Field{
@@ -74,54 +74,11 @@ func (w *Work) policyActions() []platform.Action {
 				{Name: "due", Type: "string", Description: "Due"},
 				{Name: "openStates", Type: "string[]", Description: "States"},
 			},
-			Roles: everyone},
+			Roles: administrators, Ask: true, AskReason: ask},
 		{Schema: SchemaInboxPolicyRemove, Target: InboxPolicyType, Capability: "views", Title: "Reset inbox routing",
 			Description: "Remove custom inbox routing for an object and return to its default rule.",
-			Payload:     []platform.Field{}, Roles: everyone},
+			Payload:     []platform.Field{}, Roles: administrators, Ask: true, AskReason: ask},
 	}
-}
-
-func isFrontlineOrReadOnlyRole(role string) bool {
-	switch strings.ToLower(strings.TrimSpace(role)) {
-	case "", "user", "viewer", "reader", "guest", "member", "clerk", "employee", "staff", "operator":
-		return true
-	}
-	return false
-}
-
-func (w *Work) canManageAppRules(c platform.Caller, app, objectType string) bool {
-	if c.Replaying || c.Automation || c.Holds("platform", Admin) || c.Holds(ID, Admin) || c.Holds("build", "builder") {
-		return true
-	}
-	m := c.Member
-	if w.host != nil {
-		if latest, ok := w.host.Member(c.ID); ok {
-			m = latest
-		}
-	}
-	if m.Holds("platform", Admin) || m.Holds(ID, Admin) || m.Holds("build", "builder") {
-		return true
-	}
-	scopes := []string{}
-	if app != "" {
-		scopes = append(scopes, app)
-	}
-	if objectType != "" {
-		if prefix, _, ok := strings.Cut(objectType, "."); ok && prefix != "" && !slices.Contains(scopes, prefix) {
-			scopes = append(scopes, prefix)
-		}
-		if !slices.Contains(scopes, objectType) {
-			scopes = append(scopes, objectType)
-		}
-	}
-	for _, sc := range scopes {
-		for _, r := range m.RolesIn(sc) {
-			if !isFrontlineOrReadOnlyRole(r) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func (w *Work) PolicyCount(c platform.Caller, app, schema string) int {
@@ -172,9 +129,6 @@ func (w *Work) policy(c platform.Caller, s *pb.Submission) (func(*pb.ChangeRecor
 		if !known || existing.Archived {
 			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}
 		}
-		if !w.canManageAppRules(c, existing.App, existing.Schema) {
-			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED}
-		}
 		existing.Archived = true
 		return func(r *pb.ChangeRecord) { c.Put(r, existing) }, nil
 	}
@@ -187,9 +141,6 @@ func (w *Work) policy(c platform.Caller, s *pb.Submission) (func(*pb.ChangeRecor
 	}
 	if json.Unmarshal(s.GetPayload(), &p) != nil {
 		return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
-	}
-	if !w.canManageAppRules(c, p.App, p.Schema) {
-		return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED}
 	}
 	policy := ApprovalPolicy{App: p.App, Schema: p.Schema, Approvals: p.Approvals, Title: p.Title}
 	policy.ID, policy.Archived = id, false
@@ -209,9 +160,6 @@ func (w *Work) inboxPolicy(c platform.Caller, s *pb.Submission) (func(*pb.Change
 		if !known || existing.Archived {
 			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}
 		}
-		if !w.canManageAppRules(c, existing.App, existing.Object) {
-			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED}
-		}
 		existing.Archived = true
 		return func(r *pb.ChangeRecord) { c.Put(r, existing) }, nil
 	}
@@ -226,9 +174,6 @@ func (w *Work) inboxPolicy(c platform.Caller, s *pb.Submission) (func(*pb.Change
 	}
 	if json.Unmarshal(s.GetPayload(), &p) != nil || strings.TrimSpace(p.App) == "" || strings.TrimSpace(p.Object) == "" {
 		return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
-	}
-	if !w.canManageAppRules(c, p.App, p.Object) {
-		return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED}
 	}
 	roles := []string{}
 	for _, r := range p.Roles {
@@ -246,8 +191,8 @@ func (w *Work) inboxPolicy(c platform.Caller, s *pb.Submission) (func(*pb.Change
 	}
 	member := strings.TrimSpace(p.Member)
 	due := strings.TrimSpace(p.Due)
-	if p.Enabled && member == "" && len(roles) == 0 {
-		return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
+	if p.Enabled && ((member == "") == (len(roles) == 0) || (due == "" && len(openStates) == 0)) {
+		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Choose one assignee source and when work enters the to-do queue.")
 	}
 	pol := InboxPolicy{
 		App:        strings.TrimSpace(p.App),
@@ -268,189 +213,68 @@ func (w *Work) inboxPolicy(c platform.Caller, s *pb.Submission) (func(*pb.Change
 	return func(r *pb.ChangeRecord) { c.Put(r, pol) }, nil
 }
 
-func ActiveInboxPolicies(store *records.Store) map[string]InboxPolicy {
-	if store == nil {
-		return nil
-	}
-	et := store.Type(InboxPolicyType)
-	if et == nil {
-		return nil
-	}
-	out := map[string]InboxPolicy{}
-	for _, row := range et.Rows().All() {
-		if !row.Value.IsValid() {
+func ApplyInboxPolicies(store *records.Store, entities []platform.RecordTypeInfo) []platform.RecordTypeInfo {
+	policies := map[string]InboxPolicy{}
+	for _, pol := range storeRows[InboxPolicy](store, InboxPolicyType) {
+		if pol.Object == "" {
 			continue
 		}
-		pol, ok := row.Value.Interface().(InboxPolicy)
-		if !ok || pol.Archived || pol.Object == "" {
-			continue
-		}
-		prev, exists := out[pol.Object]
+		prev, exists := policies[pol.Object]
 		if !exists || pol.Changed.At.After(prev.Changed.At) || (pol.Changed.At.Equal(prev.Changed.At) && pol.ID > prev.ID) {
-			out[pol.Object] = pol
+			policies[pol.Object] = pol
 		}
 	}
-	return out
+	for i := range entities {
+		if policy, ok := policies[entities[i].Type]; ok {
+			entities[i] = ApplyInboxPolicy(entities[i], policy)
+		}
+	}
+	return entities
 }
 
-func isCancelOrClosedState(name string) bool {
-	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "cancel", "canceled", "cancelled", "closed", "archived", "withdrawn", "rejected", "disqualified", "retired", "voided":
-		return true
-	}
-	return false
+type inboxRule struct {
+	Member    string              `json:"member,omitempty"`
+	Roles     []string            `json:"roles,omitempty"`
+	Due       string              `json:"due,omitempty"`
+	Open      map[string][]string `json:"open,omitempty"`
+	Reason    string              `json:"reason,omitempty"`
+	Next      []string            `json:"next,omitempty"`
+	Immediate bool                `json:"immediate,omitempty"`
+	Disabled  bool                `json:"disabled,omitempty"`
+	Source    string              `json:"source,omitempty"`
 }
 
-func isPassiveCreatorField(name string) bool {
-	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "applicant", "reporter", "reportedby", "createdby", "requestedby", "submittedby", "resolvedby", "reviewedby", "verifiedby", "approvedby", "releasedby":
-		return true
+func declaredInbox(view json.RawMessage) inboxRule {
+	var declaration struct {
+		Inbox inboxRule `json:"inbox"`
 	}
-	return false
+	if json.Unmarshal(view, &declaration) != nil {
+		return inboxRule{}
+	}
+	return declaration.Inbox
 }
 
-func ApplyEffectiveInboxView(info platform.RecordTypeInfo, managedBy string, actionRoles map[string][]string, override *InboxPolicy) platform.RecordTypeInfo {
-	stateField := "state"
-	if info.Lifecycle != nil && info.Lifecycle.Field != "" {
-		stateField = info.Lifecycle.Field
+// The package declares duties. Only an accepted workspace policy may override routing.
+// A field's position, state color and action eligibility never create an assignment.
+func ApplyInboxPolicy(info platform.RecordTypeInfo, policy InboxPolicy) platform.RecordTypeInfo {
+	var view map[string]json.RawMessage
+	if json.Unmarshal(info.View, &view) != nil || view == nil {
+		view = map[string]json.RawMessage{"version": json.RawMessage("1"), "layout": json.RawMessage(`"table"`)}
 	}
-	decodeViewMap := func() map[string]any {
-		var m map[string]any
-		if len(info.View) > 0 && json.Unmarshal(info.View, &m) == nil && m != nil {
-			return m
-		}
-		return map[string]any{"version": 1, "layout": "table"}
-	}
-	if override != nil {
-		m := decodeViewMap()
-		if !override.Enabled {
-			m["inbox"] = map[string]any{"disabled": true, "source": "policy"}
-		} else {
-			entry := map[string]any{"source": "policy"}
-			if override.Member != "" {
-				entry["member"] = override.Member
+	rule := inboxRule{Disabled: !policy.Enabled, Source: "policy"}
+	if policy.Enabled {
+		declared := declaredInbox(info.View)
+		rule.Member, rule.Roles, rule.Due = policy.Member, policy.Roles, policy.Due
+		rule.Reason, rule.Immediate, rule.Next = declared.Reason, declared.Immediate, declared.Next
+		if len(policy.OpenStates) > 0 {
+			stateField := "state"
+			if info.Lifecycle != nil && info.Lifecycle.Field != "" {
+				stateField = info.Lifecycle.Field
 			}
-			if len(override.Roles) > 0 {
-				entry["roles"] = override.Roles
-			}
-			if override.Due != "" {
-				entry["due"] = override.Due
-			}
-			if len(override.OpenStates) > 0 {
-				entry["open"] = map[string][]string{stateField: override.OpenStates}
-			}
-			m["inbox"] = entry
-		}
-		if raw, err := json.Marshal(m); err == nil {
-			info.View = raw
-		}
-		return info
-	}
-	var existing struct {
-		Inbox struct {
-			Member   string   `json:"member"`
-			Roles    []string `json:"roles"`
-			Disabled bool     `json:"disabled"`
-		} `json:"inbox"`
-	}
-	if len(info.View) > 0 && json.Unmarshal(info.View, &existing) == nil {
-		if existing.Inbox.Disabled || existing.Inbox.Member != "" || len(existing.Inbox.Roles) > 0 {
-			return info
+			rule.Open = map[string][]string{stateField: policy.OpenStates}
 		}
 	}
-	if managedBy == "" || managedBy == "platform" || info.Lifecycle == nil || len(info.Lifecycle.States) <= 1 || info.ReadOnlyProjection() {
-		return info
-	}
-	stateTone := map[string]string{}
-	for _, st := range info.Lifecycle.States {
-		stateTone[st.Name] = st.Tone
-	}
-	hasForwardOut := func(stName string) bool {
-		for _, tr := range info.Lifecycle.Transitions {
-			if !slices.Contains(tr.From, stName) {
-				continue
-			}
-			for _, to := range tr.To {
-				if to != stName && !isCancelOrClosedState(to) && stateTone[to] != "danger" {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	initial := cmp.Or(info.Lifecycle.Initial, info.Lifecycle.States[0].Name)
-	activeStates := []string{}
-	for _, st := range info.Lifecycle.States {
-		if st.Tone == "success" || st.Tone == "danger" || isCancelOrClosedState(st.Name) {
-			continue
-		}
-		if (st.Name != initial || st.Tone == "warning" || st.Tone == "info") && hasForwardOut(st.Name) {
-			activeStates = append(activeStates, st.Name)
-		}
-	}
-	openStates := activeStates
-	if len(openStates) == 0 && hasForwardOut(initial) && !isCancelOrClosedState(initial) {
-		openStates = []string{initial}
-	}
-	if len(openStates) == 0 {
-		return info
-	}
-	assigneeField := ""
-	for _, f := range info.Fields {
-		if f.Type == "member" && !f.ReadOnly && !isPassiveCreatorField(f.Name) {
-			assigneeField = f.Name
-			break
-		}
-	}
-	roles := []string{}
-	if assigneeField == "" {
-		for _, tr := range info.Lifecycle.Transitions {
-			intersects := false
-			for _, from := range tr.From {
-				if slices.Contains(openStates, from) {
-					intersects = true
-					break
-				}
-			}
-			if !intersects {
-				continue
-			}
-			forward := false
-			for _, to := range tr.To {
-				if !isCancelOrClosedState(to) && stateTone[to] != "danger" {
-					forward = true
-					break
-				}
-			}
-			if !forward {
-				continue
-			}
-			for _, r := range actionRoles[tr.Schema] {
-				if r != "" && r != "*" && r != "user" && r != "viewer" && r != "reader" && r != "guest" && !slices.Contains(roles, r) {
-					roles = append(roles, r)
-				}
-			}
-		}
-	}
-	if assigneeField == "" && len(roles) == 0 {
-		return info
-	}
-	m := decodeViewMap()
-	entry := map[string]any{
-		"open":   map[string][]string{stateField: openStates},
-		"source": "auto",
-	}
-	if assigneeField != "" {
-		entry["member"] = assigneeField
-	} else {
-		entry["roles"] = roles
-	}
-	if m["lanes"] == nil || m["lanes"] == "" {
-		m["lanes"] = stateField
-	}
-	m["inbox"] = entry
-	if raw, err := json.Marshal(m); err == nil {
-		info.View = raw
-	}
+	view["inbox"] = platform.Raw(rule)
+	info.View = platform.Raw(view)
 	return info
 }

@@ -29,6 +29,9 @@ func checkObjectActions(body *object) error {
 	if refusal := ontology.CheckReferenceRecords(&declared); refusal != nil {
 		return fmt.Errorf("%s: %s", declared.Type(), refusal.Message)
 	}
+	if err := ontology.CheckWorkRoutes(declared); err != nil {
+		return err
+	}
 	return ontology.CheckProcess(declared, authoring.ID, declared.Type(), authoring.Builder, authoring.User, protocol.FunctionCallType, nil)
 }
 

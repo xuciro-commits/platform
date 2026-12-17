@@ -185,9 +185,9 @@ func (h *Host) routesRecords(rt *routes) {
 		if err == nil && r.PathValue("type") == build.ObjectType {
 			err = objects.DraftView(&view, func(record any) (any, *platform.Error) { return t.objectDraftRecord(m, record) })
 		}
-		if info, ok := t.Entity(r.PathValue("type")); err == nil && ok {
+		if err == nil {
 			say := func(reason string) string { return t.i18n.Say(lang, reason) }
-			view.Actions, view.Deliveries = actions.RecordActions(t.App(info.App), t.objectCaller(m, info.App), info.Type, r.PathValue("id"), now, t.Entity, say, t.DataOwner().Matched), objects.LocalizeDeliveries(view.Deliveries, say)
+			view.Actions, view.Deliveries = t.recordVerdicts(m, now, say)(r.PathValue("type"), r.PathValue("id")), objects.LocalizeDeliveries(view.Deliveries, say)
 		}
 		return view, err
 	}))

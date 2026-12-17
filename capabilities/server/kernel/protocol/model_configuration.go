@@ -63,6 +63,7 @@ type ModelToolHost interface {
 	TenantID() string
 	ModelToolCatalog(platform.Member) ModelToolCatalog
 	QueryModelObjects(platform.Member, ModelObjectQuery, time.Time) (json.RawMessage, *platform.Error)
+	QueryModelWork(platform.Member, int, string, time.Time) (json.RawMessage, *platform.Error)
 	SearchModelKnowledge(platform.Member, string, int, time.Time) []Passage
 	SubmitModelAction(context.Context, platform.Member, *pb.Submission, time.Time) (*pb.ChangeRecord, *platform.Error, []platform.FieldIssue)
 }

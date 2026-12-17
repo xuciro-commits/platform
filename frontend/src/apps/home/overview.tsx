@@ -47,7 +47,7 @@ const Dashboard = dashboardPage<Directory>({
   ],
 });
 
-function BusinessOverview({ apps }: { apps: App[] }) {
+function BusinessOverview({ apps, canInstall }: { apps: App[]; canInstall?: boolean }) {
   const gutter = useGutter();
   return (
     <Layout
@@ -56,8 +56,8 @@ function BusinessOverview({ apps }: { apps: App[] }) {
         <LayoutContent role="main" padding={0}>
           <VStack gap={6} padding={gutter} paddingBlockStart={3}>
             <PageTitle title={t("Overview")} actions={<RequestAccessButton variant="secondary" size="sm" />} />
-            <WorkDesk apps={apps} />
-            <Grid columns={{ minWidth: 280, repeat: "fit" }} gap={4}>
+            <WorkDesk apps={apps} hideWhenEmpty={!apps.length} />
+            {apps.length === 0 ? <WorkspaceWelcome canInstall={canInstall ?? false} /> : <Grid columns={{ minWidth: 280, repeat: "fit" }} gap={4}>
               {apps.map((app) => {
                 return (
                   <ClickableCard key={app.id} label={t(app.label)} href={pathOf(app)} height="100%">
@@ -71,7 +71,7 @@ function BusinessOverview({ apps }: { apps: App[] }) {
                   </ClickableCard>
                 );
               })}
-            </Grid>
+            </Grid>}
           </VStack>
         </LayoutContent>
       }
@@ -91,12 +91,12 @@ function HomeOverview() {
     || Boolean(gutteredMe.data.hostAdmin)
     || gutteredMe.data.apps.some((entry) => entry.id === "platform" || (entry.id === "build" && entry.role !== "user"));
   if (!builder && installed.status === "ready") {
-    return visible.length > 0 ? <BusinessOverview apps={visible} /> : <WorkspaceWelcome canInstall={false} />;
+    return <BusinessOverview apps={visible} />;
   }
   if (resources.status === "ready" && installed.status === "ready" && resources.data.resources.length === 0 && installed.data.length === 0) {
-    return <WorkspaceWelcome canInstall={builder} />;
+    return <BusinessOverview apps={visible} canInstall={builder} />;
   }
-  return <Dashboard lead={visible.length > 0 ? <WorkDesk apps={visible} /> : undefined} />;
+  return <Dashboard lead={<WorkDesk apps={visible} hideWhenEmpty={!visible.length} />} />;
 }
 
 export default HomeOverview;

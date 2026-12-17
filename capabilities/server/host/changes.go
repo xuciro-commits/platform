@@ -2,13 +2,7 @@ package host
 
 func (t *Tenant) changed() { t.changedOwner("") }
 
-func (t *Tenant) operationsChanged(owner ...string) {
-	name := ""
-	if len(owner) > 0 {
-		name = owner[0]
-	}
-	t.markChanged(false, name)
-}
+func (t *Tenant) operationsChanged(owner string) { t.markChanged(false, owner) }
 
 func (t *Tenant) changedOwner(owner string) {
 	t.runIndex.Changed()

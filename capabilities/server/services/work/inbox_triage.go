@@ -261,16 +261,19 @@ func applyItemTriage(item *InboxListItem, state InboxState, byKey map[string]Inb
 	key := inboxKey(*item)
 	entry, hasEntry := byKey[key]
 
-	if item.Kind == "notification" || item.Note != nil {
+	if item.Kind == "notification" || item.Note != nil || directWorkItem(*item) {
 		if !state.ReadBefore.IsZero() && !item.At.After(state.ReadBefore) {
 			item.Unread = false
 		}
 	}
 	mutedIntent := item.Intent
+	if directWorkItem(*item) {
+		mutedIntent = "assignment"
+	}
 	if item.Note != nil {
 		mutedIntent = noticeIntentOf(*item.Note)
 	}
-	if slices.Contains(state.Muted, mutedIntent) && (item.Kind == "notification" || item.Intent == "alert" || item.Note != nil) {
+	if slices.Contains(state.Muted, mutedIntent) && (item.Kind == "notification" || item.Intent == "alert" || item.Note != nil || directWorkItem(*item)) {
 		item.Unread = false
 		if item.Kind == "notification" || item.Intent == "alert" {
 			item.Open = false

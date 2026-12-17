@@ -6,72 +6,12 @@ import { useState } from "react";
 import { HostRefusal, type Api, reasonOf, request, reread, send, useSession } from "../host";
 import { requireSession } from "../host/session";
 import { t } from "../i18n";
-import { isDangerAction, recordSteps, stepIntent, useAct } from "./act";
-import type { Described, Step } from "./describe";
-import { isForwardChoice } from "./recordListActions";
-import { plain, present } from "./values";
-
-export type Choice = { key: string; action: Api.Action; verdict: Api.RecordAction; step?: Step };
-type RawValues = Record<string, unknown>;
-type RefLabels = Record<string, Record<string, string>>;
-
-const toneOrder = ["success", "info", "neutral", "warning", "danger"];
-const noisyFieldName = /^(?:email|phone|mobile|tel|fax|website|url|avatar|logo|icon|position|idx|seq)$/i;
-
-export function offers(described: Described, row: RawValues, decisions?: Api.RecordAction[]): { current: string; choices: Choice[] } {
-  const { current, offered, more } = recordSteps(described, row, decisions);
-  const choices: Choice[] = [
-    ...offered.map(({ step, verdict }) => ({ key: "step:" + step.transition.name, action: step.action, verdict, step })),
-    ...more.map(({ action, verdict }) => ({ key: "action:" + action.schema, action, verdict })),
-  ];
-  return { current, choices: choices.filter(({ action }) => action.target === described.type && !action.confirmationOnly) };
-}
-
-export function pickLead(described: Described, current: string, choices: Choice[]) {
-  const allowed = choices.filter((choice) => choice.verdict.allowed && isForwardChoice(described, current, choice));
-  return allowed.reduce<Choice | undefined>((best, entry) => {
-    if (!best) return entry;
-    const rankOf = (item: Choice) => {
-      if (!item.step) return 10;
-      const to = item.step.transition.to[0];
-      const tone = described.lifecycle?.states.find((s) => s.name === to)?.tone ?? "neutral";
-      const idx = toneOrder.indexOf(tone);
-      return idx < 0 ? 5 : idx;
-    };
-    return rankOf(entry) < rankOf(best) ? entry : best;
-  }, undefined);
-}
-
-export function pickBlocked(described: Described, current: string, choices: Choice[]) {
-  return choices.find(
-    (choice) =>
-      !choice.verdict.allowed &&
-      Boolean(choice.verdict.reason) &&
-      isForwardChoice(described, current, choice) &&
-      (!choice.step || !current || choice.step.transition.from.includes(current)),
-  );
-}
+import { isDangerAction, stepIntent, useAct } from "./act";
+import type { Described } from "./describe";
+import { offers, pickBlocked, pickLead } from "./recordListActions";
 
 export function trimSentenceEnd(text: string): string {
   return text.trim().replace(/[。.;；，,]+$/g, "");
-}
-
-export function summarizeRecord(described: Described, row: RawValues, refs?: RefLabels): string {
-  const skip = new Set(["id", "revision", "changed", "created", described.entity.display, described.lifecycle?.field ?? ""]);
-  const parts: string[] = [];
-  for (const field of described.entity.fields) {
-    if (parts.length >= 4 || skip.has(field.name) || field.type === "attachment" || field.type === "boolean") continue;
-    if (noisyFieldName.test(field.name)) continue;
-    if (field.type === "integer" && parts.length >= 2 && /count$/i.test(field.name)) continue;
-    const raw = plain(row[field.name]);
-    if (raw == null || raw === "" || raw === false) continue;
-    const text = (field.type === "reference" || field.type === "member")
-      ? (refs?.[field.name]?.[String(raw)] ?? "")
-      : present(field, row[field.name]);
-    const clean = trimSentenceEnd(text);
-    if (clean) parts.push(`${t(field.title)}: ${clean}`);
-  }
-  return parts.join(" · ");
 }
 
 export function ApprovalRowActions({
@@ -79,12 +19,14 @@ export function ApprovalRowActions({
   itemTitle,
   view,
   catalog,
+  resultHref,
   onFailure,
 }: {
   approvalId: string;
   itemTitle: string;
   view: Api.RecordView;
   catalog: Api.Action[];
+  resultHref?: string;
   onFailure: (msg: string) => void;
 }) {
   const session = useSession();
@@ -93,7 +35,7 @@ export function ApprovalRowActions({
   const revision = (view.record as { revision?: number } | null)?.revision ?? 0;
   const values = view.values ?? {};
   const decisions = catalog.filter(
-    (action) => action.target === "work.approval" && !action.new && view.actions?.some((entry) => entry.schema === action.schema && entry.allowed),
+    (action) => (action.schema === "work.approval.approve" || action.schema === "work.approval.reject") && view.actions?.some((entry) => entry.schema === action.schema && entry.allowed),
   );
   if (decisions.length === 0) return null;
 
@@ -121,6 +63,7 @@ export function ApprovalRowActions({
         name: String(values.title ?? itemTitle),
         reversible: Boolean(action.reverse),
         danger: isDangerAction(action),
+        resultHref,
         onRefused: onFailure,
         onDone: reread,
         perform: async (payload) => {
@@ -129,7 +72,8 @@ export function ApprovalRowActions({
             cache: "no-store",
             headers: { "Cache-Control": "no-cache" },
           });
-          if (((verify.record as { revision?: number } | null)?.revision ?? 0) !== revision) {
+          if (((verify.record as { revision?: number } | null)?.revision ?? 0) !== revision ||
+            !verify.actions?.some((entry) => entry.schema === action.schema && entry.allowed)) {
             reread();
             throw new Error(t("This action is no longer available."));
           }
@@ -164,10 +108,14 @@ export function RecordTodoActions({
   described,
   id,
   view,
+  resultHref,
+  allowedActions,
 }: {
   described: Described;
   id: string;
   view: Api.RecordView;
+  resultHref: string;
+  allowedActions?: readonly string[];
 }) {
   const session = useSession();
   const toast = useToast();
@@ -176,7 +124,8 @@ export function RecordTodoActions({
   const revision = (view.record as { revision?: number } | null)?.revision ?? 0;
   const values = view.values ?? {};
   const title = described.name(values, id);
-  const { current, choices } = offers(described, values, view.actions);
+  const { current, choices: all } = offers(described, values, view.actions);
+  const choices = allowedActions ? all.filter((choice) => allowedActions.includes(choice.action.schema)) : all;
   const lead = pickLead(described, current, choices);
   const blocked = !lead ? pickBlocked(described, current, choices) : undefined;
 
@@ -219,6 +168,7 @@ export function RecordTodoActions({
       act.run({
         ...intent,
         confirm: true,
+        resultHref,
         prefill: eligible.verdict.inputs,
         perform: async (payload) => {
           requireSession(session);
@@ -245,7 +195,7 @@ export function RecordTodoActions({
     }
   };
 
-  if (!lead && !blocked?.verdict.reason) return null;
+  if (!lead && !blocked?.verdict.reason) return <Button size="sm" variant="ghost" label={t("Open record")} href={resultHref} />;
   return (
     <HStack gap={1} hAlign="end" vAlign="center">
       {lead && (

@@ -564,6 +564,12 @@ func expandSteps(steps []any, s *exprScope, at string) error {
 			}
 			continue
 		}
+		if work := asObject(step.values["work"]); work != nil {
+			if err := expandWorkStep(step, work, *s, at); err != nil {
+				return err
+			}
+			continue
+		}
 		if use, ok := step.values["request"].(string); ok {
 			if err := expandRequest(step, use, *s, at); err != nil {
 				return err
@@ -1024,6 +1030,7 @@ func expand(dir string, manifest *object, resources []resource, previous *platfo
 		types[name] = fields
 	}
 	types["enterprise.element"] = map[string]exprField{"id": {kind: "text"}, "name": {kind: "text"}, "stereotype": {kind: "text"}, "kind": {kind: "text"}}
+	types["files.file"] = map[string]exprField{"target": {kind: "text"}, "contentType": {kind: "text"}, "hash": {kind: "text"}}
 	definitions := map[string]map[string]*object{}
 	var out []resource
 	for _, r := range resources {

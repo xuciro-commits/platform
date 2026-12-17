@@ -6,7 +6,8 @@ import { currentSession, requireSession, type Session } from "./session";
 
 type Identity = { tenantId: string; principalId: string };
 type Declaration = { dataClass: string; authorityId: string };
-type Accepted = { record?: { changeId: string; revision: number; submission?: { target?: { id?: string } } }; error?: { code?: string; message?: string } };
+export type WriteReceipt = { id?: string; revision: number; submission?: { target?: { id?: string; type?: string } } };
+type Accepted = { record?: WriteReceipt & { changeId: string }; error?: { code?: string; message?: string } };
 
 type SessionMeta = {
   session: Session | null;

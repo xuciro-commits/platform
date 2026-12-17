@@ -3,7 +3,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { useToast } from "@astryxdesign/core/Toast";
 import { useRef, useState } from "react";
 import { useRecordHref } from "../recordRoutes";
-import { type Api, request, reasonOf, send } from "../host";
+import { type Api, type WriteReceipt, request, reasonOf, send } from "../host";
 import { t } from "../i18n";
 import { ActionDialog } from "./ActionDialog";
 import type { Described, Step, Values } from "./describe";
@@ -19,7 +19,7 @@ export function isDangerAction(action: Api.Action, stateTone?: string) {
   return !action.reverse && dangerPattern.test(`${action.schema} ${action.title}`);
 }
 
-type Performed = Promise<{ id?: string; revision: number }>;
+type Performed = Promise<WriteReceipt>;
 
 export type Intent = {
   action: Api.Action;
@@ -39,6 +39,7 @@ export type Intent = {
   reversible: boolean;
   confirm?: boolean;
   undoAction?: Api.Action;
+  resultHref?: string;
   perform?: (payload: Values) => Performed;
   onRefused: (reason: string) => void;
   onDone?: () => void;
@@ -100,6 +101,31 @@ export function useAct(described?: Described) {
     if (typeof id === "string" && id) await navigate(href(type, id));
   };
 
+  function acknowledge(intent: Intent, kept?: WriteReceipt, canUndo = false) {
+    const held = kept?.submission?.target?.type === "work.approval" && intent.action.target !== "work.approval";
+    const decision = intent.action.schema === "work.approval.approve" || intent.action.schema === "work.approval.reject";
+    const body = `${t(held ? "Sent for approval" : decision ? "Decision recorded" : "Done")}: ${intent.label} “${intent.name}”`;
+    const back = canUndo && !held ? intent.undoAction ?? (intent.action.reverse ? described?.action(intent.action.reverse) : undefined) : undefined;
+    if (back && kept) {
+      const dismiss = toast({
+        body,
+        endContent: <Button label={t("Undo")} variant="ghost" onClick={async () => {
+          dismiss();
+          try {
+            await send(back, kept.id || intent.id, {}, kept.revision);
+          } catch (problem) {
+            toast({ body: reasonOf(problem), type: "error" });
+          }
+        }} />,
+      });
+    } else {
+      toast({
+        body,
+        endContent: intent.resultHref ? <Button label={t(held ? "View progress" : "View result")} variant="ghost" href={intent.resultHref} /> : undefined,
+      });
+    }
+  }
+
   const cancel = () => {
     pending?.onCancel?.();
     setPending(undefined);
@@ -114,29 +140,7 @@ export function useAct(described?: Described) {
       const kept = intent.perform
         ? await intent.perform(intent.fixed ?? {})
         : await send(intent.action, intent.id, intent.fixed ?? {}, intent.revision);
-      const back = intent.undoAction ?? (intent.action.reverse ? described?.action(intent.action.reverse) : undefined);
-      if (back) {
-        const targetId = kept.id ?? intent.id;
-        const dismiss = toast({
-          body: `${t("Done")}: ${intent.label} “${intent.name}”`,
-          endContent: (
-            <Button
-              label={t("Undo")}
-              variant="ghost"
-              onClick={async () => {
-                dismiss();
-                try {
-                  await send(back, targetId, {}, kept.revision);
-                } catch (problem) {
-                  toast({ body: reasonOf(problem), type: "error" });
-                }
-              }}
-            />
-          ),
-        });
-      } else {
-        toast({ body: `${t("Done")}: ${intent.label} “${intent.name}”` });
-      }
+      acknowledge(intent, kept, true);
       intent.onDone?.();
       await land(intent);
     } catch (problem) {
@@ -171,10 +175,10 @@ export function useAct(described?: Described) {
       fixed={pending.fixed}
       initial={pending.initial ?? pending.prefill}
       only={pending.only}
-      perform={pending.perform ? async (payload) => void (await pending.perform!(payload)) : undefined}
+      perform={pending.perform}
       onClose={cancel}
-      onDone={() => {
-        toast({ body: `${t("Done")}: ${pending.label} “${pending.name}”` });
+      onDone={(_, receipt) => {
+        acknowledge(pending, receipt);
         pending.onDone?.();
         setPending(undefined);
         void land(pending);

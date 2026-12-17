@@ -9,15 +9,17 @@ import { usePersonDirectory } from "../semantic";
 import { iconOf } from "./icons";
 
 export type InboxItem = Api.InboxListItem & Record<string, unknown>;
-export type InboxTab = "all" | "todo" | "mentions" | "notifications" | "alerts" | "closed";
+export type InboxTab = "all" | "todo" | "available" | "mentions" | "notifications" | "alerts" | "closed" | "routing";
 
 export const inboxTabs: { value: InboxTab; label: string }[] = [
   { value: "all", label: "All" },
   { value: "todo", label: "To do" },
+  { value: "available", label: "Available work" },
   { value: "mentions", label: "Mentions" },
   { value: "notifications", label: "Notifications" },
   { value: "alerts", label: "Alerts" },
   { value: "closed", label: "Closed" },
+  { value: "routing", label: "Work routing" },
 ];
 
 export type InboxIdentityValue = {
@@ -43,10 +45,19 @@ const intentLabels: Record<string, string> = {
 
 export const inboxItemKey = (item: Pick<Api.InboxListItem, "kind" | "id">) => `${item.kind}:${item.id}`;
 
+const deliveryLabels: Record<string, string> = {
+  direct: "Direct assignment",
+  pool: "Team queue",
+  claimed: "Taken",
+  blocked: "Routing blocked",
+};
+
+export const deliveryOf = (item: InboxItem) => item.delivery ? t(deliveryLabels[item.delivery] ?? item.delivery) : "";
+export const directWork = (item: InboxItem) => item.intent === "task" && item.delivery === "direct";
 export const kindOf = (item: InboxItem) =>
-  item.task?.ref?.startsWith("read:proposal:")
+  deliveryOf(item) || (item.task?.ref?.startsWith("read:proposal:")
     ? t("Batch proposal")
-    : t(item.record?.kind ?? intentLabels[item.intent] ?? (item.kind === "task" ? "Task" : "Notification"));
+    : t(item.record?.kind ?? intentLabels[item.intent] ?? (item.kind === "task" ? "Task" : "Notification")));
 
 export const requiresDecision = (item: InboxItem) =>
   item.intent === "question" ||
@@ -78,18 +89,16 @@ export function snoozeChoices(base = new Date()): { id: string; label: string; u
 
 const pageSize = 40;
 
-function pagePath(tab: InboxTab, cursor = "", unreadOnly = false, query = "") {
+function pagePath(tab: InboxTab, cursor: string, options: InboxOptions) {
+  const { unreadOnly, query = "", app, objects = [], limit = pageSize } = options;
   const trimmed = query.trim();
-  return (
-    "/v1/inbox/items?" +
-    new URLSearchParams({
-      tab,
-      limit: String(pageSize),
-      ...(cursor ? { cursor } : {}),
-      ...(unreadOnly ? { unread: "1" } : {}),
-      ...(trimmed ? { q: trimmed } : {}),
-    })
-  );
+  const params = new URLSearchParams({ tab, limit: String(limit) });
+  if (cursor) params.set("cursor", cursor);
+  if (unreadOnly) params.set("unread", "1");
+  if (trimmed) params.set("q", trimmed);
+  if (app) params.set("app", app);
+  for (const object of objects) params.append("object", object);
+  return "/v1/inbox/items?" + params;
 }
 
 export function useInboxSummaryData() {
@@ -141,12 +150,13 @@ export function useInboxIdentity() {
 export type InboxOptions = {
   unreadOnly?: boolean;
   query?: string;
+  app?: string;
+  objects?: string[];
+  limit?: number;
 };
 
-export function useInbox(tab: InboxTab, options?: InboxOptions) {
-  const unreadOnly = Boolean(options?.unreadOnly);
-  const query = options?.query?.trim() ?? "";
-  const scopeKey = `${tab}|${unreadOnly ? "1" : "0"}|${query}`;
+export function useInbox(tab: InboxTab, options: InboxOptions = {}) {
+  const scopeKey = pagePath(tab, "", options);
   const session = useSession();
   const [windowState, setWindowState] = useState<{ session: typeof session; scope: string; cursors: string[]; wanted: number }>({
     session,
@@ -156,8 +166,8 @@ export function useInbox(tab: InboxTab, options?: InboxOptions) {
   });
   const same = windowState.session === session && windowState.scope === scopeKey;
   const cursors = same ? windowState.cursors : [];
-  const first = useRead<Api.InboxListPage>(pagePath(tab, "", unreadOnly, query));
-  const tails = useReads<Api.InboxListPage>(cursors.map((cursor) => pagePath(tab, cursor, unreadOnly, query)));
+  const first = useRead<Api.InboxListPage>(scopeKey);
+  const tails = useReads<Api.InboxListPage>(cursors.map((cursor) => pagePath(tab, cursor, options)));
   const [retained, setRetained] = useState<{ session: typeof session; scope: string; pages: Api.InboxListPage[]; cursors: string[] }>({
     session,
     scope: scopeKey,
@@ -375,6 +385,26 @@ export function useInboxActions() {
     [submitTriage],
   );
 
+  const takeAction = findAction("work.inbox.take");
+  const [taking, setTaking] = useState(false);
+  const takeWork = useCallback(async (item?: InboxItem) => {
+    if (!takeAction || !principalId || taking || (item && !item.task?.changed.change)) return false;
+    setTaking(true);
+    setFailure("");
+    try {
+      await send(takeAction, principalId, item?.task ? { task: item.task.id, observed: item.task.changed.change } : {});
+      reread();
+      toast({ body: t("Moved to your to-do list.") });
+      return true;
+    } catch (problem) {
+      reread();
+      setFailure(reasonOf(problem));
+      return false;
+    } finally {
+      setTaking(false);
+    }
+  }, [takeAction, principalId, taking, toast]);
+
   const runTaskAction = useCallback(
     async (item: InboxItem, schema: string, payload: Record<string, unknown> = {}) => {
       const action = findAction(schema);
@@ -412,6 +442,9 @@ export function useInboxActions() {
 
   return {
     failure,
+    taking,
+    takeWork,
+    canTake: Boolean(takeAction && principalId),
     canTriage: Boolean(triageAction && principalId),
     canReopenTask: Boolean(findAction("work.task.reopen")),
     setUnread,

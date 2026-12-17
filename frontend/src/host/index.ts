@@ -58,7 +58,7 @@ export {
   useAccounts,
   useSession,
 } from "./session";
-export { type BatchRow, applyEditProposal, renderRecordPdf, send, sendBatch } from "./write";
+export { type BatchRow, type WriteReceipt, applyEditProposal, renderRecordPdf, send, sendBatch } from "./write";
 export {
   createWorkspace,
   importWorkspace,

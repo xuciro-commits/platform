@@ -10,7 +10,6 @@ import (
 	"platformserver/kernel/records"
 	"platformserver/platform"
 	"strings"
-	"time"
 )
 
 type ObjectCardsRequest struct {
@@ -20,16 +19,6 @@ type ObjectCardsRequest struct {
 type EphemeralRequest struct {
 	Channel string `json:"channel"`
 	Kind    string `json:"kind"`
-}
-
-func SummaryGuarded(admit func() *platform.Error, allowed bool, store *records.Store, member string, notices []platform.Notification, now time.Time) (InboxSummary, *platform.Error) {
-	if err := admit(); err != nil {
-		return InboxSummary{}, err
-	}
-	if !allowed {
-		return InboxSummary{}, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED}
-	}
-	return SummaryFor(store, member, notices, now), nil
 }
 
 func decodeBounded[T any](w http.ResponseWriter, r *http.Request, maxBytes int64) (*T, bool) {
@@ -46,14 +35,11 @@ func decodeBounded[T any](w http.ResponseWriter, r *http.Request, maxBytes int64
 	return &out, true
 }
 
-func (s MessagesSources) Guarded(admit func() *platform.Error, allowed bool) (MessagesSources, *platform.Error) {
-	if err := admit(); err != nil {
-		return s, err
+func (s MessagesSources) Guarded(admit *platform.Error, allowed bool) AuthedMessages {
+	if admit == nil && !allowed {
+		admit = &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED}
 	}
-	if !allowed {
-		return s, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_POLICY_DENIED}
-	}
-	return s, nil
+	return AuthedMessages{Src: s, Err: admit}
 }
 
 func (s MessagesSources) PublishEphemeral(req EphemeralRequest) (map[string]bool, *platform.Error) {
@@ -73,16 +59,6 @@ func (s MessagesSources) PublishEphemeral(req EphemeralRequest) (map[string]bool
 		s.WakeScope("channel:" + ch)
 	}
 	return map[string]bool{"ok": true}, nil
-}
-
-func BuildPeopleMap(ids []string, displayName func(string) string) map[string]string {
-	out := make(map[string]string, len(ids))
-	for _, id := range ids {
-		if name := displayName(id); name != "" {
-			out[id] = name
-		}
-	}
-	return out
 }
 
 func ChangedMessageScopes(store *records.Store, e platform.Event) []string {

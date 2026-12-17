@@ -33,13 +33,14 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { type Api, reread, useRead } from "../host";
 import { t } from "../i18n";
 import { navigate, usePath, useSearch } from "../router";
-import { TemporalValue } from "../semantic";
+import { PersonLabel, TemporalValue } from "../semantic";
 import { useIsDark } from "../shell/appearance";
 import { openSettingsPanel } from "../shell/MemberMenu";
 import { PageTitle, useGutter } from "./frame";
 import {
   type InboxItem,
   type InboxTab,
+  directWork,
   inboxItemKey,
   inboxTabs,
   kindOf,
@@ -113,8 +114,8 @@ function ReceivedCell({
   actions: InboxActions;
   isOverlaid: boolean;
 }) {
-  const canDone = item.kind === "task" && item.open && !item.task?.answers?.length && !requiresDecision(item);
-  const canToggleRead = actions.canTriage && item.kind === "notification";
+  const canDone = item.kind === "task" && item.open && !item.task?.dispatch && !item.task?.answers?.length && !requiresDecision(item);
+  const canToggleRead = actions.canTriage && (item.kind === "notification" || directWork(item));
   const canArchive = actions.canTriage && (item.kind === "notification" || item.kind === "record" || !item.open);
   const hasQuickActions = canDone || canToggleRead || canArchive;
 
@@ -169,12 +170,15 @@ export function InboxPage() {
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [searchDraft, setSearchDraft] = useState("");
   const [query, setQuery] = useState("");
-  const inbox = useInbox(tab, { unreadOnly, query });
+  const inbox = useInbox(tab, { unreadOnly: tab !== "available" && tab !== "routing" && unreadOnly, query });
   const unreadCount = useInboxSummary();
   const identityOf = useInboxIdentity();
   const gutter = useGutter();
   const dark = useIsDark();
   const actions = useInboxActions();
+  const me = useRead<Api.MeView>("/v1/me");
+  const canRoute = me.status === "ready" && me.data.apps.some((entry) => (entry.id === "platform" || entry.id === "work") && entry.role === "admin");
+  const dispatchTab = tab === "available" || tab === "routing";
   const [chosenId, setChosenId] = useState<string | null | undefined>(undefined);
   const visible = inbox.items;
   const unread = inbox.unread;
@@ -243,7 +247,7 @@ export function InboxPage() {
         return;
       }
       if (!opened || !actions.canTriage) return;
-      if (event.key === "u" && (opened.kind === "notification" || opened.note)) {
+      if (event.key === "u" && (opened.kind === "notification" || opened.note || directWork(opened))) {
         event.preventDefault();
         void actions.setUnread(opened, !opened.unread);
       } else if (event.key === "e") {
@@ -333,7 +337,7 @@ export function InboxPage() {
                   </Text>
                   <Text maxLines={1} color="secondary">
                     {identityOf(item).name}
-                    {item.body ? " · " + item.body : ""}
+                    {item.routeReason || item.body ? " · " + (item.routeReason || item.body) : ""}
                   </Text>
                 </VStack>
               </StackItem>
@@ -345,9 +349,12 @@ export function InboxPage() {
     : [
         {
           key: "from",
-          header: t("From"),
+          header: t(tab === "routing" ? "Who gets it" : "From"),
           width: pixel(170),
-          renderCell: (item) => (
+          renderCell: (item) => tab === "routing" ? (
+            item.task?.assignee ? <PersonLabel name={item.task.assignee} /> :
+              <Text maxLines={2}>{item.task?.dispatch?.role || t("No recipient")}</Text>
+          ) : (
             <HStack gap={2} vAlign="center">
               <InboxIdentity identity={identityOf(item)} />
               <Text maxLines={1}>{identityOf(item).name}</Text>
@@ -365,10 +372,10 @@ export function InboxPage() {
                   {item.title}
                 </Text>
               </StackItem>
-              {item.body && (
+              {(item.routeReason || item.body) && (
                 <StackItem size="fill">
                   <Text maxLines={1} color="secondary">
-                    — {item.body}
+                    · {item.routeReason || item.body}
                   </Text>
                 </StackItem>
               )}
@@ -399,7 +406,7 @@ export function InboxPage() {
           <VStack gap={0}>
             <VStack padding={gutter} paddingBlockStart={3} paddingBlockEnd={2}>
               <PageTitle
-                title={t("Inbox")}
+                title={t(tab === "available" ? "Available work" : tab === "routing" ? "Work routing" : "Inbox")}
                 actions={
                   <HStack gap={1.5} vAlign="center" wrap="wrap">
                     <VStack xstyle={styles.searchField}>
@@ -420,12 +427,11 @@ export function InboxPage() {
                         }}
                       />
                     </VStack>
-                    <ToggleButton
-                      size="sm"
-                      label={t("Unread only")}
-                      isPressed={unreadOnly}
-                      onPressedChange={setUnreadOnly}
-                    />
+                    {!dispatchTab && <ToggleButton size="sm" label={t("Unread only")} isPressed={unreadOnly} onPressedChange={setUnreadOnly} />}
+                    {tab === "available" && actions.canTake && (
+                      <Button size="sm" variant="primary" label={t("Take next")} isDisabled={actions.taking || inbox.status !== "ready" || !visible.length}
+                        onClick={async () => { if (await actions.takeWork()) void navigate(`${base}/todo`); }} />
+                    )}
                     {actions.canTriage && hasReadNotices && tab !== "closed" && (
                       <Button
                         label={t("Archive read")}
@@ -435,7 +441,7 @@ export function InboxPage() {
                         onClick={() => void actions.archiveAllRead()}
                       />
                     )}
-                    {actions.canTriage && (
+                    {!dispatchTab && actions.canTriage && (
                       <Button
                         label={t("Mark all as read")}
                         variant="secondary"
@@ -465,14 +471,16 @@ export function InboxPage() {
                 }
               >
                 <Text type="supporting">
-                  {unreadCount} {t("unread")}
+                  {tab === "available" ? t("Take the first eligible item by deadline, or choose one below.")
+                    : tab === "routing" ? t("See who gets each duty, how it reaches them, and what is blocked.")
+                    : `${unreadCount} ${t("unread")}`}
                 </Text>
               </PageTitle>
             </VStack>
             {!isPaneFullWidth && (
               <VStack paddingInline={gutter}>
                 <TabList hasDivider value={tab} onChange={() => undefined}>
-                  {inboxTabs.map((option) => (
+                  {inboxTabs.filter((option) => option.value !== "routing" || canRoute || tab === "routing").map((option) => (
                     <Tab
                       key={option.value}
                       value={option.value}
@@ -530,7 +538,9 @@ export function InboxPage() {
                   description={
                     unreadOnly || query
                       ? t("Clear the search or unread filter to see other items.")
-                      : t("Work assigned to you and notifications about your records arrive here.")
+                      : tab === "available" ? t("There is no unclaimed work for your roles right now.")
+                        : tab === "routing" ? t("There are no open routed duties you can inspect.")
+                        : t("Work assigned to you and notifications about your records arrive here.")
                   }
                 />
                 {(unreadOnly || query) && (

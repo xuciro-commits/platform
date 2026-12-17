@@ -41,6 +41,10 @@ func (h *stubAssistantHost) QueryModelObjects(_ platform.Member, _ runtimeprotoc
 	}), nil
 }
 
+func (h *stubAssistantHost) QueryModelWork(platform.Member, int, string, time.Time) (json.RawMessage, *platform.Error) {
+	return json.RawMessage(`{"items":[]}`), nil
+}
+
 func (h *stubAssistantHost) SearchModelKnowledge(platform.Member, string, int, time.Time) []runtimeprotocol.Passage {
 	return nil
 }

@@ -12,7 +12,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { colorVars, radiusVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { createReorderable } from "@astryxdesign/core";
 import { List, ListItem } from "@astryxdesign/core/List";
-import { ArchiveBoxIcon, Cog6ToothIcon, PlusIcon } from "@heroicons/react/24/outline";
+import { ArchiveBoxIcon, Cog6ToothIcon, PencilIcon, PlusIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type Api, useRead, reasonOf, send } from "../host";
@@ -21,6 +21,7 @@ import { useHash } from "../router";
 import { ActionDialog } from "./ActionDialog";
 import { useAct } from "./act";
 import { type Described, describe, numeric } from "./describe";
+import { enterable } from "./fieldRules";
 import { PageTitle, useGutter } from "./frame";
 import { iconOf } from "./icons";
 import { palette } from "./options";
@@ -47,12 +48,13 @@ const styles = stylex.create({
   },
 });
 
-export function SettingsTableCard({ described, isOpen, onOpenChange }: { described: Described; isOpen: boolean; onOpenChange: (open: boolean) => void }) {
+function SettingsTableCard({ described, isOpen, onOpenChange }: { described: Described; isOpen: boolean; onOpenChange: (open: boolean) => void }) {
   const entity = described.entity;
   const view = readView(entity.view == null ? null : JSON.stringify(entity.view), newView(described.columns.map((field) => field.name)));
   const sort = view.sort.map((item) => (item.direction === "descending" ? "-" : "") + item.sortKey).join(",");
   const read = useRead<Api.RecordPage>(`/v1/records/${encodeURIComponent(entity.type)}?${new URLSearchParams(sort ? { limit: "200", actions: "1", sort } : { limit: "200", actions: "1" })}`);
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<Row>();
   const [failure, setFailure] = useState("");
   const act = useAct(described);
   const rows = read.status === "ready" ? (read.data.records as Row[]) : [];
@@ -63,6 +65,11 @@ export function SettingsTableCard({ described, isOpen, onOpenChange }: { describ
   const archive = described.action(`${entity.type}.archive`);
   const ordered = described.field("position")?.type === "integer" && view.sort[0]?.sortKey === "position" && Boolean(edit);
   const fields = view.columns.flatMap((name) => (name === "position" && ordered ? [] : described.field(name) ?? []));
+  const editFields = edit?.payload.filter((parameter) =>
+    enterable(parameter) && described.editable.has(parameter.name) && (!ordered || parameter.name !== "position")) ?? [];
+  const editTogether = editFields.length > 1;
+  const input = (row: Row) => Object.fromEntries(editFields.map(({ name }) => [name, row[name]]));
+
 
   const [pending, setPending] = useState<string[]>();
   const shown = pending ? pending.flatMap((key) => rows.find((row) => row.id === key) ?? []) : rows;
@@ -92,7 +99,7 @@ export function SettingsTableCard({ described, isOpen, onOpenChange }: { describ
     const dot = field.name === "color" ? palette[String(plain(row[field.name]))] ?? dots.neutral : undefined;
     const parameter = edit && described.editable.has(field.name) && !field.readOnly && allowed(row.id, edit.schema)
       ? edit.payload.find((candidate) => candidate.name === field.name) : undefined;
-    if (!parameter || !edit) return <PropertyValue field={field} value={row[field.name]} name={name} dot={dot} />;
+    if (editTogether || !parameter || !edit) return <PropertyValue field={field} value={row[field.name]} name={name} dot={dot} />;
     return (
       <PropertyField field={field} parameter={parameter} described={entity} value={row[field.name]} name={name} dot={dot} labelHidden
         onCommit={(next) => (next === row[field.name] ? undefined : send(edit, row.id, { [field.name]: next }, Number(row.revision)))} />
@@ -110,12 +117,16 @@ export function SettingsTableCard({ described, isOpen, onOpenChange }: { describ
     {
       key: "__row",
       header: "",
-      width: pixel(44),
+      width: pixel(editTogether && archive ? 80 : 44),
       align: "end",
       renderCell: (row) => {
         const name = described.name(row, row.id);
         return (
           <HStack gap={0} hAlign="end">
+            {editTogether && allowed(row.id, edit?.schema) && (
+              <IconButton label={`${t("Edit")} ${name}`} tooltip={t("Edit")} variant="ghost" size="sm" icon={<Icon icon={PencilIcon} size="sm" />}
+                onClick={() => setEditing(row)} />
+            )}
             {archive && allowed(row.id, archive.schema) && (
               <IconButton label={`${t("Archive")} ${name}`} tooltip={t("Archive")} variant="ghost" size="sm" icon={<Icon icon={ArchiveBoxIcon} size="sm" />}
                 onClick={() => act.run({ action: archive, id: row.id, revision: Number(row.revision), label: t("Archive"), name, reversible: false, onRefused: setFailure })} />
@@ -177,6 +188,16 @@ export function SettingsTableCard({ described, isOpen, onOpenChange }: { describ
       {creating && described.create && (
         <ActionDialog action={described.create} described={entity} heading={t(described.create.title)} confirm={t("Create")}
           onClose={() => setCreating(false)} onDone={() => setCreating(false)} />
+      )}
+      {editing && edit && (
+        <ActionDialog action={{ ...edit, payload: editFields }} described={entity}
+          heading={`${t("Edit")} ${described.name(editing, editing.id)}`} confirm={t("Save")}
+          id={editing.id} revision={Number(editing.revision)} initial={input(editing)}
+          onClose={() => setEditing(undefined)} onDone={() => setEditing(undefined)}
+          perform={async (values) => {
+            const changes = Object.fromEntries(Object.entries(values).filter(([key, value]) => plain(value) !== plain(editing[key])));
+            if (Object.keys(changes).length) await send(edit, editing.id, changes, Number(editing.revision));
+          }} />
       )}
       {act.element}
     </Card>

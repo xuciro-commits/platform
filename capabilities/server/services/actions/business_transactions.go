@@ -550,7 +550,7 @@ func (b *Runtime) transactAttempt(c platform.Caller, receipt *pb.ChangeRecord, t
 			}
 			if step.Work != nil {
 				w := step.Work
-				assignment := platform.Assignment{Title: w.Title, Ref: txn.Subject + "/" + subjectID, Key: txn.Subject + "/" + subjectID + ":" + stepKey, Close: w.Close, Answers: w.Answers}
+				assignment := platform.Assignment{Title: w.Title, Ref: txn.Subject + "/" + subjectID, Key: txn.Subject + "/" + subjectID + ":" + stepKey, Close: w.Close, Dispatch: w.Dispatch, Answers: w.Answers}
 				if step.Target.Type != "" {
 					target, err := resolve(step.Target, facts, rowID)
 					if err != nil {
@@ -567,7 +567,7 @@ func (b *Runtime) transactAttempt(c platform.Caller, receipt *pb.ChangeRecord, t
 						return err
 					}
 					unit := constructionText(value)
-					if unit == "" {
+					if unit == "" && !w.Dispatch {
 						return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Organizational work needs a nonempty unit / 组织任务须指定单位")
 					}
 					assignment.To = []platform.Recipient{{Structure: w.Structure, Unit: unit, Role: w.Role}}
@@ -598,6 +598,12 @@ func (b *Runtime) transactAttempt(c platform.Caller, receipt *pb.ChangeRecord, t
 					}
 					if err := json.Unmarshal(platform.Raw(value), &assignment.Due); err != nil {
 						return platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Invalid work due time")
+					}
+				}
+				if w.Dispatch {
+					assignment.Key = assignment.Ref + ":" + assignment.Key
+					for _, name := range w.Next {
+						assignment.Actions = append(assignment.Actions, txn.Subject+"."+name)
 					}
 				}
 				if err := c.Assign(receipt, assignment); err != nil {

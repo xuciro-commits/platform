@@ -14,11 +14,10 @@ import type { RowActionSignal } from "./listModel";
 
 type Choice = { key: string; action: Api.Action; verdict: Api.RecordAction; step?: Step };
 
-const toneOrder = ["success", "info", "neutral", "warning", "danger"];
 const nonForwardSchema = /(?:^|[._-])(?:archive|unarchive|reopen|restore|cancel|void|clone|duplicate)(?:$|[._-])/i;
 const closedStateKey = /^(?:archived|cancelled|canceled|closed|rejected|voided)$/i;
 
-function offersFor(described: Described, row: Values, decisions?: Api.RecordAction[]) {
+export function offers(described: Described, row: Values, decisions?: Api.RecordAction[]) {
   const { current, offered, more } = recordSteps(described, row, decisions);
   const choices: Choice[] = [
     ...offered.map(({ step, verdict }) => ({ key: "step:" + step.transition.name, action: step.action, verdict, step })),
@@ -36,38 +35,40 @@ export function isForwardChoice(described: Described, current: string, choice: C
     const states = described.lifecycle.states;
     const fromIdx = states.findIndex((s) => s.name === current);
     const toIdx = states.findIndex((s) => s.name === to);
-    const toState = toIdx >= 0 ? states[toIdx] : undefined;
-    if (toIdx === 0 && fromIdx > 0 && toState?.tone === "neutral") return false;
+    if (toIdx === 0 && fromIdx > 0) return false;
   }
   return true;
 }
 
-function stepRank(described: Described, choice: Choice) {
-  if (!choice.step) return 10;
-  const to = choice.step.transition.to[0];
-  const tone = described.lifecycle?.states.find((state) => state.name === to)?.tone ?? "neutral";
-  const index = toneOrder.indexOf(tone);
-  return index < 0 ? 5 : index;
+function orderedChoices(described: Described, choices: Choice[]) {
+  const declared = (described.entity.view as { inbox?: { next?: unknown } } | undefined)?.inbox?.next;
+  if (!Array.isArray(declared)) return [];
+  return declared.flatMap((name) => {
+    if (typeof name !== "string" || !name) return [];
+    return choices.find(({ step, action }) => action.schema !== described.edit?.schema &&
+      (step?.transition.name === name || action.schema === described.type + "." + name)) ?? [];
+  });
 }
 
-function pickLead(described: Described, current: string, choices: Choice[]) {
-  const allowed = choices.filter((choice) => choice.verdict.allowed && isForwardChoice(described, current, choice));
-  return allowed.reduce<Choice | undefined>((best, entry) => (!best || stepRank(described, entry) < stepRank(described, best) ? entry : best), undefined);
+export function pickLead(described: Described, current: string, choices: Choice[]) {
+  const allowed = choices.filter((choice) => choice.verdict.allowed);
+  const declared = orderedChoices(described, allowed)[0];
+  if (declared) return declared;
+  const forward = allowed.filter((choice) => isForwardChoice(described, current, choice));
+  return forward.length === 1 ? forward[0] : undefined;
 }
 
-function pickBlocked(described: Described, current: string, choices: Choice[]) {
-  return choices.find(
-    (choice) =>
-      !choice.verdict.allowed &&
-      Boolean(choice.verdict.reason) &&
-      isForwardChoice(described, current, choice) &&
-      (!choice.step || !current || choice.step.transition.from.includes(current)),
-  );
+export function pickBlocked(described: Described, current: string, choices: Choice[]) {
+  const refused = choices.filter((choice) => !choice.verdict.allowed && Boolean(choice.verdict.reason));
+  const declared = orderedChoices(described, refused)[0];
+  if (declared) return declared;
+  const forward = refused.filter((choice) => isForwardChoice(described, current, choice));
+  return forward.length === 1 ? forward[0] : undefined;
 }
 
 type PendingApproval = { id: string; revision: number; title: string; target: string; action: Api.Action };
 
-export function useRecordListActions(described: Described | undefined, read: Read<Api.RecordPage>) {
+export function useRecordListActions(described: Described | undefined, read: Read<Api.RecordPage>, enabled: boolean) {
   const act = useAct(described);
   const approvalAct = useAct();
   const toast = useToast();
@@ -75,8 +76,8 @@ export function useRecordListActions(described: Described | undefined, read: Rea
   const path = usePath();
   const opening = useRef(false);
   const [checking, check] = useState(false);
-  const todoRead = useRead<Api.InboxListPage>(session && described ? "/v1/inbox/items?tab=todo&limit=100" : null);
-  const catalogRead = useRead<Api.Action[]>(session && described ? "/v1/actions" : null);
+  const todoRead = useRead<Api.InboxListPage>(session && enabled && described ? "/v1/inbox/items?" + new URLSearchParams({ tab: "todo", limit: "100", object: described.type }) : null);
+  const catalogRead = useRead<Api.Action[]>(session && enabled && described ? "/v1/actions" : null);
 
   const approvalIds = useMemo(() => {
     if (todoRead.status !== "ready") return [];
@@ -152,16 +153,13 @@ export function useRecordListActions(described: Described | undefined, read: Rea
     const state = described.state(row);
     const tone = String(state?.tone ?? "");
     const decisions = read.data.actions?.[id];
-    const { current, choices } = offersFor(described, row, decisions);
+    const { current, choices } = offers(described, row, decisions);
     const lead = pickLead(described, current, choices);
     const approval = approvalsByTarget.get(id);
     const inTodo = todoRecordIds.has(id);
-    const blocked = inTodo && !lead && (tone === "warning" || tone === "danger") ? pickBlocked(described, current, choices) : undefined;
-    let urgency = tone === "danger" ? 30 : tone === "warning" ? 22 : tone === "info" ? 10 : 0;
-    if (inTodo) urgency += 18;
-    if (approval) urgency += 25;
-    const activeLifecycle = !described.lifecycle || (tone !== "success" && !closedStateKey.test(String(state?.name ?? "")));
-    const needsMe = Boolean(approval || (inTodo && lead && activeLifecycle));
+    const blocked = inTodo && !lead ? pickBlocked(described, current, choices) : undefined;
+    const urgency = approval ? 25 : inTodo ? 18 : tone === "danger" ? 3 : tone === "warning" ? 2 : tone === "info" ? 1 : 0;
+    const needsMe = Boolean(approval || inTodo);
     const primaryLabel = approval ? t(approval.action.title) : lead ? t(lead.step?.transition.title ?? lead.action.title) : undefined;
     return {
       urgency,
@@ -191,7 +189,7 @@ export function useRecordListActions(described: Described | undefined, read: Rea
       reread();
       throw new Error(t("This action is no longer available."));
     }
-    const eligible = offersFor(described, fresh.values ?? {}, fresh.actions).choices.find(choice =>
+    const eligible = offers(described, fresh.values ?? {}, fresh.actions).choices.find(choice =>
       choice.key === key && choice.action.schema === schema);
     if (!eligible?.verdict.allowed) {
       reread();
@@ -296,12 +294,10 @@ export function useRecordListActions(described: Described | undefined, read: Rea
         />
       );
     }
-    const state = described.state(row);
-    const tone = String(state?.tone ?? "");
     const decisions = read.data.actions?.[id];
-    const { current, choices } = offersFor(described, row, decisions);
+    const { current, choices } = offers(described, row, decisions);
     const lead = pickLead(described, current, choices);
-    const blocked = todoRecordIds.has(id) && !lead && (tone === "warning" || tone === "danger") ? pickBlocked(described, current, choices) : undefined;
+    const blocked = todoRecordIds.has(id) && !lead ? pickBlocked(described, current, choices) : undefined;
     const signal = rowSignal(row);
     const showLead = Boolean(lead && signal?.needsMe);
     if (!showLead && !blocked) return null;
@@ -331,7 +327,7 @@ export function useRecordListActions(described: Described | undefined, read: Rea
     if (typeof id !== "string" || !id || typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 1) return null;
     const type = described.type;
     const decisions = read.data.actions?.[id];
-    const { current, choices } = offersFor(described, row, decisions);
+    const { current, choices } = offers(described, row, decisions);
     const items = choices.filter(({ verdict }) => verdict.allowed).map((choice) => ({
       id: choice.key,
       label: t(choice.step?.transition.title ?? choice.action.title),

@@ -66,6 +66,9 @@ func (w *Work) createTask(c platform.Caller, s *pb.Submission, now time.Time) (f
 
 func (w *Work) cancelTask(c platform.Caller, record any, _ json.RawMessage, _ time.Time) *platform.Error {
 	task := record.(*WorkTask)
+	if task.Dispatch != nil {
+		return platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "Finish dispatched work through its source record")
+	}
 	if strings.HasPrefix(task.Ref, ApprovalType+"/") || strings.HasPrefix(task.Ref, QuestionType+"/") || strings.HasPrefix(task.Ref, "read:proposal:") {
 		return platform.Refuse(pb.ErrorCode_ERROR_CODE_CONFLICT, "Approval work items close with their approval request")
 	}

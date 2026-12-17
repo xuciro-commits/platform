@@ -320,6 +320,18 @@ func RecordActions(owner platform.Service, c platform.Caller, typ, id string, no
 	return recordActions(owner.Manifest(), c, typ, id, now, lookup, say, match)
 }
 
+func RecordVerdicts(app func(string) platform.Service, caller func(string) platform.Caller, lookup func(string) (platform.RecordTypeInfo, bool), match Matcher, now time.Time, say func(string) string) func(string, string) []objects.RecordAction {
+	if say == nil {
+		say = func(reason string) string { return reason }
+	}
+	return func(typ, id string) []objects.RecordAction {
+		if info, ok := lookup(typ); ok {
+			return RecordActions(app(info.App), caller(info.App), typ, id, now, lookup, say, match)
+		}
+		return nil
+	}
+}
+
 func RecordPageActions(owner platform.Service, c platform.Caller, typ string, rows []any, now time.Time, lookup func(string) (platform.RecordTypeInfo, bool), say func(string) string) map[string][]objects.RecordAction {
 	if owner == nil {
 		return nil

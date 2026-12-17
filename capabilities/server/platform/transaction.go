@@ -220,7 +220,6 @@ type TxnRequest struct {
 	Reply    string   `json:"reply,omitempty"`
 	Payload  []TxnSet `json:"payload,omitempty"`
 }
-
 type TxnWork struct {
 	Title     string   `json:"title"`
 	Body      *Expr    `json:"body,omitempty"`
@@ -232,8 +231,9 @@ type TxnWork struct {
 	Answers   []string `json:"answers,omitempty"`
 	Key       *Expr    `json:"key,omitempty"`
 	Close     bool     `json:"close,omitempty"`
+	Dispatch  bool     `json:"dispatch,omitempty"`
+	Next      []string `json:"next,omitempty"`
 }
-
 type TxnCall struct {
 	Ref        AssetRef `json:"ref"`
 	Version    int      `json:"version"`

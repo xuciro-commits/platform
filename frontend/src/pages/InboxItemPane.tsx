@@ -20,12 +20,14 @@ import {
 import { useEffect, useRef } from "react";
 import { type Api, useRead } from "../host";
 import { t } from "../i18n";
+import { navigate } from "../router";
 import { useRecordHref } from "../recordRoutes";
 import { EntityAvatar, PersonLabel, ResolvedPersonAvatar, StatusValue, TemporalValue } from "../semantic";
 import { useGutter } from "./frame";
 import {
   type InboxIdentityValue,
   type InboxItem,
+  directWork,
   inboxItemKey,
   kindOf,
   requiresDecision,
@@ -87,7 +89,10 @@ export function InboxItemPane({
 }) {
   const task = item.task;
   const gutter = useGutter();
-  const canToggleUnread = actions.canTriage && (item.kind === "notification" || Boolean(item.note));
+  const { unitName } = useUnitChoices();
+  const route = task?.dispatch;
+  const routeView = item.intent === "routing" || item.intent === "available";
+  const canToggleUnread = actions.canTriage && (!routeView && (item.kind === "notification" || Boolean(item.note) || directWork(item)));
   const unreadButton = canToggleUnread ? (
     <IconButton
       variant="ghost"
@@ -114,7 +119,7 @@ export function InboxItemPane({
       : []),
   ];
 
-  const snoozeButton = actions.canTriage ? (
+  const snoozeButton = actions.canTriage && !routeView ? (
     <DropdownMenu
       hasChevron={false}
       placement="below"
@@ -230,6 +235,20 @@ export function InboxItemPane({
             </VStack>
           )}
           <MetadataList>
+            {route && (
+              <>
+                <MetadataListItem label={t("Delivery mode")}>
+                  <Text type="body">{t(item.delivery === "direct" ? "Personal inbox and bell" : item.delivery === "pool"
+                    ? "Visible to eligible staff; no group alert" : item.delivery === "claimed"
+                      ? "Taken from the team queue" : "Not delivered")}</Text>
+                </MetadataListItem>
+                {route.role && <MetadataListItem label={t("Queue")}>
+                  <Text type="body">{route.unit ? `${unitName(route.unit)} · ${t(route.role)}` : t(route.role)}</Text>
+                </MetadataListItem>}
+                {route.cause && <MetadataListItem label={t("Originating action")}><Text type="body">{route.cause}</Text></MetadataListItem>}
+                {item.routeReason && <MetadataListItem label={t("Why it is blocked")}><Text type="body">{item.routeReason}</Text></MetadataListItem>}
+              </>
+            )}
             {record && (
               <MetadataListItem label={t("Record")}>
                 <RelatedRecord reference={record} withheld={item.note?.withheld || item.task?.withheld} />
@@ -270,7 +289,15 @@ export function InboxItemPane({
           {questionId && <InboxQuestionSection questionId={questionId} />}
           {approvalId && <InboxApprovalSection id={approvalId} />}
           {proposalEngine && proposalCallId && <InboxBatchProposalSection engine={proposalEngine} callId={proposalCallId} />}
-          {task?.state === "open" && !requiresDecision(item) && (
+          {item.intent === "available" && actions.canTake && (
+            <HStack gap={2} wrap="wrap">
+              <Button label={t("Take ownership")} variant="primary" isDisabled={actions.taking}
+                onClick={async () => {
+                  if (await actions.takeWork(item)) void navigate("/home/inbox/todo?focus=" + encodeURIComponent(inboxItemKey(item)));
+                }} />
+            </HStack>
+          )}
+          {task?.state === "open" && !task.dispatch && !requiresDecision(item) && (
             <HStack gap={2} wrap="wrap">
               {task.answers?.length ? (
                 task.answers.map((answer, index) => (
@@ -292,7 +319,7 @@ export function InboxItemPane({
               {!task.assignee && <Button label={t("Take")} variant="secondary" onClick={() => void actions.runTaskAction(item, "work.task.claim")} />}
             </HStack>
           )}
-          {task && task.state !== "open" && !requiresDecision(item) && actions.canReopenTask && (
+          {task && !task.dispatch && task.state !== "open" && !requiresDecision(item) && actions.canReopenTask && (
             <HStack gap={2} wrap="wrap">
               <Button
                 label={t("Reopen")}

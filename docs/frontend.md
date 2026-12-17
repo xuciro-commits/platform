@@ -39,8 +39,7 @@ export default recordList({
 ```
 
 - 文件路径就是地址 `/<应用>/<入口>`，由 `src/apps/entries.ts` 自动收集，不在别处登记。
-- 入口注册表只供应用装配与外壳读取；页面通过 recordRoutes 解析记录地址，通过 commandScope 注册命令，不反向装载入口。
-- Vite 生产构建检查实际源码模块的静态及动态依赖图；循环依赖直接拒绝构建，类型依赖用 import type。
+- 入口注册表只供应用装配与外壳读取；页面通过 recordRoutes 解析记录地址，通过 commandScope 注册命令，不反向装载入口。Vite 生产构建检查实际源码模块的静态及动态依赖图；循环依赖直接拒绝构建，类型依赖用 import type。
 - 列、可分组的字段、新建与编辑的表单都取自类型描述。入口里不写界面代码。
 - 归项目所有的类型写 `project: true`，新建时多一个必填的项目选择。
 - 记录若指向另一处的一组记录（如对象类型指向它安装出的类型），写 `instances: { field, path }`，记录页多一个“打开记录”。
@@ -80,6 +79,7 @@ export default recordList({
 | 专业视图沙箱制品 | `GET /v1/custom-views/<包>/<视图>/<sha256摘要>`（`sandbox allow-scripts` 与内联脚本哈希 CSP） |
 | 记录集合 | `GET /v1/records/<类型>` |
 | 单条记录 | `GET /v1/records/<类型>/<标识>` |
+| 当前人的待办 | `GET /v1/inbox/items?tab=todo`，可按应用或入口对象限范围后翻页；不从已加载的记录推断 |
 | 写入 | `send(动作, 标识, 载荷, 期望修订)`，经 host 内部唯一提交实现；重试沿用幂等键 |
 
 - 读取用 `useRead(路径)`，结果是加载、就绪、拒绝、出错四态之一；表现四态都要画。

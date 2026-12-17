@@ -155,20 +155,32 @@ type WorkDelegation struct {
 	End   platform.Date `json:"end" field:"required" type:"date" title:"Last day"`
 }
 
+// WorkDispatch records the requested destination, not a grant or a delivery receipt.
+type WorkDispatch struct {
+	Member    string   `json:"member,omitempty"`
+	Role      string   `json:"role,omitempty"`
+	Structure string   `json:"structure,omitempty"`
+	Unit      string   `json:"unit,omitempty"`
+	Cause     string   `json:"cause,omitempty"`
+	Actions   []string `json:"actions,omitempty"`
+}
+
 type WorkTask struct {
 	platform.Record
-	Title      string    `json:"title" field:"readonly,search" source:"generated"`
-	Body       string    `json:"body,omitempty" field:"readonly" type:"longtext" source:"generated"`
-	Withheld   bool      `json:"withheld,omitempty" field:"readonly"`
-	Ref        string    `json:"ref,omitempty" field:"readonly" source:"record"`
-	App        string    `json:"app" field:"readonly" source:"record"`
-	Key        string    `json:"key,omitempty" field:"readonly" source:"record"`
-	Candidates []string  `json:"candidates" field:"readonly"`
-	Assignee   string    `json:"assignee,omitempty" field:"readonly" source:"record"`
-	Due        time.Time `json:"due,omitzero" field:"readonly"`
-	State      string    `json:"state" field:"readonly" choices:"open,done,canceled"`
-	Answers    []string  `json:"answers,omitempty" field:"readonly"`
-	Answer     string    `json:"answer,omitempty" field:"readonly"`
+	Title      string        `json:"title" field:"readonly,search" source:"generated"`
+	Body       string        `json:"body,omitempty" field:"readonly" type:"longtext" source:"generated"`
+	Withheld   bool          `json:"withheld,omitempty" field:"readonly"`
+	Ref        string        `json:"ref,omitempty" field:"readonly" source:"record"`
+	App        string        `json:"app" field:"readonly" source:"record"`
+	Key        string        `json:"key,omitempty" field:"readonly" source:"record"`
+	Candidates []string      `json:"candidates" field:"readonly"`
+	Assignee   string        `json:"assignee,omitempty" field:"readonly" source:"record"`
+	Due        time.Time     `json:"due,omitzero" field:"readonly"`
+	State      string        `json:"state" field:"readonly" choices:"open,done,canceled"`
+	Answers    []string      `json:"answers,omitempty" field:"readonly"`
+	Answer     string        `json:"answer,omitempty" field:"readonly"`
+	Dispatch   *WorkDispatch `json:"dispatch,omitempty" field:"readonly" type:"json"`
+	Queue      string        `json:"queue,omitempty" field:"readonly"`
 }
 
 type SavedView struct {

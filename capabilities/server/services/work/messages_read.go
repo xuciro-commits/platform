@@ -2,6 +2,7 @@ package work
 
 import (
 	"cmp"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/url"
@@ -90,12 +91,12 @@ type MessagesSources struct {
 	Now         time.Time
 	Store       *records.Store
 	Ephemeral   *EphemeralHub
-	People      func(ids []string) map[string]string
+	MemberName  func(id string) string
 	Directory   func() []protocol.MessageMemberEntry
 	InOrgUnit   func(memberID, orgUnit string) bool
 	InspectCard func(ref string) protocol.ObjectCardItem
-	SearchSQL   func(channels []string, q string, filesOnly bool, limit int) ([]string, bool)
-	WakeScope   func(scopes ...string)
+	SearchSQL   func(ctx context.Context, channels []string, q string, filesOnly bool, limit int) ([]string, bool)
+	WakeScope   func(scope string)
 }
 
 func (s MessagesSources) hub() *EphemeralHub {
@@ -210,15 +211,14 @@ func (s MessagesSources) resolvePeople(ids []string) map[string]string {
 	if len(clean) == 0 {
 		return nil
 	}
-	var out map[string]string
-	if s.People != nil {
-		out = s.People(clean)
-	}
-	if out == nil {
-		out = make(map[string]string, len(clean))
-	}
+	out := make(map[string]string, len(clean))
 	_, agentNames := storeAgentIdentities(s.Store)
 	for _, id := range clean {
+		if s.MemberName != nil {
+			if name := s.MemberName(id); name != "" {
+				out[id] = name
+			}
+		}
 		if out[id] == "" {
 			if label, ok := agentNames[id]; ok {
 				out[id] = label
@@ -957,7 +957,7 @@ func (s MessagesSources) Search(q url.Values) ([]protocol.MessageSearchHit, *pla
 	allMessages := storeRows[WorkMessage](s.Store, MessageType)
 	var allowedSQL map[string]bool
 	if s.SearchSQL != nil {
-		if ids, ok := s.SearchSQL(readableIDs, needle, filesOnly, 50); ok {
+		if ids, ok := s.SearchSQL(context.Background(), readableIDs, needle, filesOnly, 50); ok {
 			allowedSQL = make(map[string]bool, len(ids))
 			for _, id := range ids {
 				allowedSQL[id] = true

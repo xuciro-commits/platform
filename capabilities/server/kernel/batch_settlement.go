@@ -16,7 +16,7 @@ func retainChanges(apps []platform.Service, retain bool) {
 }
 func StageImport(apps []platform.Service, enqueue func(time.Time), fault *error) Settlement {
 	retainChanges(apps, true)
-	return Settlement{Quarantine: func(err error) { *fault = err }, Applied: func() {}, Enqueue: enqueue, ChangedOwner: func(string) {}, OperationsChanged: func(...string) {}}
+	return Settlement{Quarantine: func(err error) { *fault = err }, Applied: func() {}, Enqueue: enqueue, ChangedOwner: func(string) {}, OperationsChanged: func(string) {}}
 }
 
 func (s *Sequence) SettleAcceptedBatch(ctx context.Context, apps []platform.Service, member platform.Member, batch []persistence.AcceptedAppend, at time.Time, h CommittedResult, quarantined func() bool, info platform.RecordTypeInfo, ids, keys []string) (failure *platform.Error) {
@@ -51,7 +51,7 @@ func (s *Sequence) SettleAcceptedBatch(ctx context.Context, apps []platform.Serv
 		Applied:           func() {},
 		Enqueue:           func(time.Time) {},
 		ChangedOwner:      func(app string) { changed[app] = true },
-		OperationsChanged: func(...string) {},
+		OperationsChanged: func(string) {},
 	}
 	for i, item := range batch {
 		if !item.Matches(raw[i]) {

@@ -7,7 +7,7 @@ type Settlement struct {
 	Applied           func()
 	Enqueue           func(time.Time)
 	ChangedOwner      func(app string)
-	OperationsChanged func(app ...string)
+	OperationsChanged func(app string)
 }
 
 func (s Settlement) Settled(at time.Time, app string, changed bool) {

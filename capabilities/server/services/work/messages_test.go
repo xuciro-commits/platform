@@ -128,18 +128,12 @@ func TestMessagesReadViewsSecurityAndEphemeralTTL(t *testing.T) {
 	hub := &EphemeralHub{buckets: map[string]map[string]ephemeralEntry{}}
 	woken := []string{}
 	bobSrc := MessagesSources{
-		Tenant:    "t-1",
-		Member:    "bob",
-		Now:       now,
-		Store:     store,
-		Ephemeral: hub,
-		People: func(ids []string) map[string]string {
-			out := map[string]string{}
-			for _, id := range ids {
-				out[id] = "Name:" + id
-			}
-			return out
-		},
+		Tenant:     "t-1",
+		Member:     "bob",
+		Now:        now,
+		Store:      store,
+		Ephemeral:  hub,
+		MemberName: func(id string) string { return "Name:" + id },
 		InspectCard: func(ref string) protocol.ObjectCardItem {
 			if ref == "order/PO-1" {
 				return protocol.ObjectCardItem{
@@ -154,7 +148,7 @@ func TestMessagesReadViewsSecurityAndEphemeralTTL(t *testing.T) {
 				Values:   map[string]any{"leaked": "must-be-stripped"},
 			}
 		},
-		WakeScope: func(scopes ...string) { woken = append(woken, scopes...) },
+		WakeScope: func(scope string) { woken = append(woken, scope) },
 	}
 
 	summary := bobSrc.Summary()

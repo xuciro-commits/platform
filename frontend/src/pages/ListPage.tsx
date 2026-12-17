@@ -32,10 +32,10 @@ import { ListOptions } from "./ListOptions";
 import { type Cells, idKey, ListCell, ListDetail } from "./ListDetail";
 import { boardCard, buildFilterChips, tableColumns, formatFilterLabel, prepareRows, type ListProjection, type RawRow, sortPreparedRows, stuck } from "./listModel";
 import { useSavedViews } from "./SavedViews";
+import { WorkDesk } from "./WorkDesk";
 import type { Dot } from "./Transitions";
 import { useNestedGroupedRows } from "./useNestedGroupedRows";
 import { type GanttScale, newView, readView, hasFilters, shownMonth, type ViewSort, type ViewState } from "./view";
-
 import type { ListShape } from "./listShape";
 export type { ListColumn, ListGroup, ListShape, Move } from "./listShape";
 
@@ -85,7 +85,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
   const compactSurface = useMediaQuery(compactQuery);
   const [power, setPower] = useState(false);
   const [viewsOpen, setViewsOpen] = useState(false);
-  const [onlyActionable, setOnlyActionable] = useState(false);
+  const onlyActionable = Boolean(definition.peekType) && new URLSearchParams(currentSearch).get("focus") === "mine";
   const [active, setActive] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; key: string } | null>(null);
   const fallback = useMemo(() => {
@@ -99,7 +99,8 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
     const changed: ViewState = { ...view, ...next, version: 1 };
     const params = new URLSearchParams(currentSearch);
     const hadLens = params.has("lens");
-    if (!hadLens && JSON.stringify(changed) === JSON.stringify(view)) return;
+    if (!onlyActionable && !hadLens && JSON.stringify(changed) === JSON.stringify(view)) return;
+    params.delete("focus");
     params.delete("lens");
     params.set("view", JSON.stringify(changed));
     navigate(currentPath + "?" + params, history.state);
@@ -119,6 +120,8 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
   const legacyWorkbenchLens = new URLSearchParams(currentSearch).get("lens") === "workbench";
   const hasSmartWorkbench = Boolean(definition.smart && hasWorkbenchLens(definition.smart.described));
   const hasWorkbench = Boolean(definition.custom || hasSmartWorkbench);
+  const duty = (definition.defaultView as { inbox?: { disabled?: boolean } } | undefined)?.inbox;
+  const hasDeclaredDuty = Boolean(duty && !duty.disabled);
   const wantsWorkbench = view.layout === "workbench" || view.layout === "custom" || (view.layout === "smart" && legacyWorkbenchLens);
   const workbenchCustom = wantsWorkbench && definition.custom ? definition.custom : undefined;
   const workbenchSmart = wantsWorkbench && !workbenchCustom && hasSmartWorkbench ? definition.smart : undefined;
@@ -167,10 +170,6 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
     () => (rowSignal ? all.filter((entry) => rowSignal(entry.row as RawRow)?.needsMe).length : 0),
     [all, rowSignal],
   );
-  useEffect(() => {
-    if (onlyActionable && actionableTotal === 0) setOnlyActionable(false);
-  }, [onlyActionable, actionableTotal]);
-
   const baseShown = useMemo(() => {
     if (definition.remote === "all") return sortPreparedRows(all, view.sort, group?.order, subGroup?.order);
     const query = definition.remote === "search" ? "" : view.search.trim().toLowerCase();
@@ -183,12 +182,11 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
     if (!rowSignal) return baseShown;
     const urg = (cells: Cells) => rowSignal(rowOf.get(cells[idKey]) as RawRow)?.urgency ?? 0;
     const mine = (cells: Cells) => Boolean(rowSignal(rowOf.get(cells[idKey]) as RawRow)?.needsMe);
-    if (onlyActionable) return baseShown.filter(mine).sort((a, b) => urg(b) - urg(a));
     if (actionableTotal > 0 && view.sort.length === 0 && activeGroup === "none") {
       return [...baseShown.filter(mine).sort((a, b) => urg(b) - urg(a)), ...baseShown.filter((c) => !mine(c))];
     }
     return baseShown;
-  }, [baseShown, onlyActionable, rowSignal, rowOf, actionableTotal, view.sort.length, activeGroup]);
+  }, [baseShown, rowSignal, rowOf, actionableTotal, view.sort.length, activeGroup]);
 
   if (exportRef) exportRef.current = () => ({ headers: orderedColumns.map((column) => t(column.header)), rows: shown.map((cells) => orderedColumns.map((column) => cells[column.key] ?? "")) });
   const primaryGroup = useMemo(() => group ? { label: group.label, of: (cells: Cells) => cells.__group, order: group.order } : undefined, [group]);
@@ -293,23 +291,26 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
 
   const saved = useSavedViews({ entity: definition.savedViews ?? "", view, fallback, columnCount: definition.columns.length, filterLabel, compact: compactSurface });
   const params = new URLSearchParams(currentSearch);
-  const dirty = hasFilters(view, params.get("domain")) || onlyActionable;
+  const dirty = hasFilters(view, params.get("domain"));
   const total = definition.page?.total ?? all.length;
   const unfiltered = definition.remote ? definition.unfiltered : definition.page?.hasMore ? undefined : all.length;
-  const matched = (definition.remote === "all" && !onlyActionable) || !dirty ? total : shown.length;
+  const matched = definition.remote === "all" || !dirty ? total : shown.length;
   const count = dirty && unfiltered !== undefined ? `${matched} / ${unfiltered}`
     : `${matched}${definition.page?.hasMore && definition.remote !== "all" ? "+" : ""}`;
   const clearAll = () => {
-    setOnlyActionable(false);
     params.delete("domain");
     params.set("view", JSON.stringify({ ...view, filters: [], search: "" }));
     void navigate(currentPath + "?" + params, history.state);
   };
+  const selectFocus = (mine: boolean) => {
+    if (mine) params.set("focus", "mine");
+    else params.delete("focus");
+    setActive(null); setSelected(new Set());
+    void navigate(currentPath + (params.size ? "?" + params : ""), history.state);
+  };
   const powerLabel = power ? t("Switch to filter chips") : t("Advanced search");
-  const powerToggle = (
-    <ToggleButton label={powerLabel} tooltip={powerLabel} isIconOnly size="sm" isPressed={power}
-      icon={<Icon icon={AdjustmentsHorizontalIcon} size="sm" />} pressedIcon={<Icon icon={AdjustmentsHorizontalSolidIcon} size="sm" />} onPressedChange={setPower} />
-  );
+  const powerToggle = <ToggleButton label={powerLabel} tooltip={powerLabel} isIconOnly size="sm" isPressed={power}
+    icon={<Icon icon={AdjustmentsHorizontalIcon} size="sm" />} pressedIcon={<Icon icon={AdjustmentsHorizontalSolidIcon} size="sm" />} onPressedChange={setPower} />;
   const filterBar = (
     <FilterBar chips={chips} filters={view.filters} onFilters={(filters) => update({ filters })}
       search={view.search} onSearch={(search) => update({ search })} count={count} onClear={dirty ? clearAll : undefined} compact={compactSurface} />
@@ -327,11 +328,11 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
     onExpandLevelOne: () => setCollapsed(new Set(grouped.l2Keys)),
     onCollapseAll: () => setCollapsed(new Set(grouped.allKeys)),
   }), [allGroupsCollapsed, subGroup, grouped.l2Keys, grouped.allKeys]);
-  const bulk = definition.bulk?.(chosen, () => setSelected(new Set()));
+  const bulk = !onlyActionable && definition.bulk?.(chosen, () => setSelected(new Set()));
   const ready = read.status === "ready";
   const empty = ready && shown.length === 0;
   const hasAlternateViews = Boolean(hasWorkbench || lanes || definition.calendar?.fields.length || definition.gantt || definition.summary || definition.plan || definition.smart);
-  const toolbar = definition.columns.length > 0 && read.status !== "error" && read.status !== "refused"
+  const toolbar = onlyActionable || definition.columns.length > 0 && read.status !== "error" && read.status !== "refused"
     && (!empty || dirty || definition.remote === "search" || hasAlternateViews);
 
   const activeCells = active ? shown.find((cells) => cells[idKey] === active) : undefined;
@@ -362,14 +363,14 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
         header={
           <LayoutHeader label={t("List filters and actions")}>
             <VStack gap={0} xstyle={styles.headerWrap}>
-              {definition.page?.loading && <ProgressBar label={t("Loading…")} isLabelHidden isIndeterminate xstyle={styles.progress} />}
+              {!onlyActionable && definition.page?.loading && <ProgressBar label={t("Loading…")} isLabelHidden isIndeterminate xstyle={styles.progress} />}
               <Section variant="transparent" padding={gutter} paddingBlockStart={3} paddingBlockEnd={3} xstyle={styles.toolbarContainer}>
                 <VStack gap={4}>
-                  <PageTitle title={t(definition.title)} back={back && { href: back.href, label: t(back.label) }} actions={(!empty || dirty || Boolean(board) || Boolean(calendar) || Boolean(gantt) || Boolean(plan) || Boolean(workbenchCustom) || Boolean(activeSmart)) && primary} />
+                  <PageTitle title={t(definition.title)} back={back && { href: back.href, label: t(back.label) }} actions={!onlyActionable && (!empty || dirty || Boolean(board) || Boolean(calendar) || Boolean(gantt) || Boolean(plan) || Boolean(workbenchCustom) || Boolean(activeSmart)) && primary} />
                   {toolbar && (
                     <HStack gap={3} vAlign="center" wrap="wrap" minHeight={32}>
-                      <StackItem size="fill" xstyle={styles.toolbarPrimary}>
-                        {power ? (
+                      <StackItem size="fill" xstyle={!onlyActionable ? styles.toolbarPrimary : undefined}>
+                        {onlyActionable ? <ToggleButton size="sm" label={t("Focus actionable")} isPressed onPressedChange={selectFocus}>{t("Focus actionable")}</ToggleButton> : power ? (
                           <PowerSearch config={config} filters={tokens} label={t("Filter")} placeholder={t("Search or filter by any column")} resultCount={count}
                             onChange={(next) => {
                               const text = next.filter((filter) => filter.field === textKey).at(-1)?.value;
@@ -378,14 +379,14 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
                         ) : filterBar}
                       </StackItem>
                       <HStack gap={2} vAlign="center" wrap="wrap" xstyle={styles.toolbarEnd}>
-                        {actionableTotal > 0 && (
-                          <ToggleButton size="sm" label={t("Focus actionable")} isPressed={onlyActionable} onPressedChange={setOnlyActionable}>
-                            {`${t("Needs your action")} · ${actionableTotal}`}
+                        {!onlyActionable && definition.peekType && (activeLayout === "table" || activeLayout === "workbench") && (hasWorkbench || hasDeclaredDuty || actionableTotal > 0) && (
+                          <ToggleButton size="sm" label={t("Focus actionable")} isPressed={false} onPressedChange={selectFocus}>
+                            {t("Focus actionable")}
                           </ToggleButton>
                         )}
                         <IconButton label={t("Refresh")} tooltip={t("Refresh")} variant="ghost" size="sm" icon={<Icon icon={ArrowPathIcon} size="sm" />} onClick={reread} />
-                        {powerToggle}
-                        <Divider orientation="vertical" />
+                        {!onlyActionable && powerToggle}
+                        {(!onlyActionable || !compactSurface) && <><Divider orientation="vertical" />
                         <HStack gap={1} vAlign="center" wrap="wrap" role="group" aria-label={t("View options")}>
                           {hasAlternateViews && (
                             <SegmentedControl size="sm" label={t("Layout")} value={activeLayout} onChange={(layout) => update({ layout: layout as ViewState["layout"], lanes: lanes?.key ?? view.lanes })}>
@@ -399,7 +400,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
                               {Boolean(definition.summary) && <SegmentedControlItem value="summary" label={t("Summary")} icon={<Icon icon={ChartBarIcon} size="sm" />} />}
                             </SegmentedControl>
                           )}
-                          {group && grouped.l1Keys.length > 0 && activeLayout === "table" && (
+                          {!onlyActionable && group && grouped.l1Keys.length > 0 && activeLayout === "table" && (
                             <Button
                               label={allGroupsCollapsed ? t("Expand all") : t("Collapse all")}
                               variant="ghost"
@@ -408,9 +409,9 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
                               onClick={allGroupsCollapsed ? collapseActions.onExpandAll : collapseActions.onCollapseAll}
                             />
                           )}
-                          <ListOptions view={view} update={update} columns={definition.columns} locked={orderedColumns[0]?.key ?? ""} defaults={fallback.columns}
-                            groups={definition.groups ?? []} onGroups={onGroups} collapseActions={collapseActions} compact={compactSurface} />
-                          {definition.savedViews && (
+                          {!onlyActionable && <ListOptions view={view} update={update} columns={definition.columns} locked={orderedColumns[0]?.key ?? ""} defaults={fallback.columns}
+                            groups={definition.groups ?? []} onGroups={onGroups} collapseActions={collapseActions} compact={compactSurface} />}
+                          {!onlyActionable && definition.savedViews && (
                             <>
                               {saved.createButton}
                               <ToggleButton label={t("Saved views")} tooltip={t("Saved views")} isIconOnly size="sm" isPressed={viewsOpen}
@@ -418,11 +419,11 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
                                 onPressedChange={setViewsOpen} />
                             </>
                           )}
-                        </HStack>
+                        </HStack></>}
                       </HStack>
                     </HStack>
                   )}
-                  {definition.savedViews && (
+                  {!onlyActionable && definition.savedViews && (
                     <VStack
                       ref={(node) => { if (node) node.inert = !viewsOpen; }}
                       aria-hidden={!viewsOpen || undefined}
@@ -431,7 +432,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
                       <VStack xstyle={motionStyles.collapseInner}>{saved.bar}</VStack>
                     </VStack>
                   )}
-                  {saved.unsaved}
+                  {!onlyActionable && saved.unsaved}
                 </VStack>
               </Section>
             </VStack>
@@ -442,7 +443,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
           <Layout
             height="fill"
             padding={0}
-            end={!compactSurface ? (
+            end={!compactSurface && !onlyActionable ? (
               <ListDetail
                 recordType={definition.peekType}
                 activeId={active}
@@ -456,6 +457,9 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
             ) : undefined}
             content={
               <LayoutContent role="main" padding={0} label={t(definition.title)}>
+            {onlyActionable ? (
+              <VStack paddingInline={gutter} paddingBlockEnd={gutter}><WorkDesk object={definition.peekType} /></VStack>
+            ) : <>
             {read.status === "loading" && !activeSmart && (
               <VStack gap={2} paddingInline={gutter}>
                 {[0, 1, 2, 3, 4, 5].map((index) => (
@@ -579,12 +583,13 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
                 />
               </VStack>
             )}
+            </>}
               </LayoutContent>
             }
           />
         }
       />
-      {compactSurface && (
+      {compactSurface && !onlyActionable && (
         <ListDetail recordType={definition.peekType} activeId={active} columns={definition.columns} title={orderedColumns[0]}
           cells={activeCells} actions={activeCells ? definition.detail?.(activeCells[idKey]) : undefined} surface="drawer" onClose={() => setActive(null)} />
       )}

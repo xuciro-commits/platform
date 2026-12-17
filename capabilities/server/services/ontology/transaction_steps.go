@@ -377,6 +377,9 @@ func checkTypedTxnStep(ctx TransactionContext, subjectDomain string, step platfo
 		if (w.Structure == "") != (w.Unit == nil) || w.Unit != nil && (w.Role == "" || w.Member != nil) {
 			return fmt.Errorf("Organizational work needs its original structure, unit and role")
 		}
+		if w.Dispatch && !w.Close && (w.Role == platform.AnyMember || strings.TrimSpace(w.Role) != w.Role || len(w.Answers) > 0) {
+			return fmt.Errorf("Dispatched work needs a specific person or role, not everyone or a question")
+		}
 		if err := check(w.Unit, "text", "reference"); err != nil {
 			return err
 		}

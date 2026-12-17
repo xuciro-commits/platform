@@ -9,6 +9,7 @@ import (
 	"platformserver/services/actions"
 	trialowner "platformserver/services/devops/trials"
 	build "platformserver/services/resources/authoring"
+	"platformserver/services/work"
 	"slices"
 	"time"
 )
@@ -120,10 +121,8 @@ func (t *Tenant) trialSandbox() trialowner.Sandbox {
 		},
 		Inbox: func(actor platform.Member) ([]protocol.WorkTask, bool) {
 			inbox, err := t.read(actor, "inbox")
-			if err != nil {
-				return nil, false
-			}
-			return inbox.([]protocol.WorkTask), true
+			routed, _ := t.read(actor, "work-direct")
+			return work.MergeTasks(inbox, routed), err == nil
 		},
 		Waiting: func() (bool, bool) {
 			effects := t.outboundEffects()

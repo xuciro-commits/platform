@@ -1,4 +1,13 @@
 {
+  "Take available work": "领取团队待领工作",
+  "Take authorized work from your team queue. Does not execute a business action.": "从你有权领取的团队队列中领活，不代你执行业务动作。",
+  "Missing or invalid destination": "没有可用的接收人或队列。",
+  "The assignee is not active": "指定的人尚未加入或已停用。",
+  "The assignee cannot perform the declared work": "指定的人没有办理这项业务的权限。",
+  "No active member can perform the declared work": "这个队列暂时没有人有权办理。",
+  "This work is not available to you": "这件工作不在你的可领取范围内。",
+  "This work is no longer available. Refresh the queue.": "这件工作已被处理或领取，请刷新队列。",
+  "Finish dispatched work through its source record": "请在原业务单据上办理，不能直接把任务点掉。",
   "{a} or {b}": "{a}或{b}",
   "{a}, {b}": "{a}、{b}",
   "{action} {target}: {state}": "{action} {target}：{state}",
@@ -3245,5 +3254,7 @@
   "Save inbox routing": "保存待办推送策略",
   "Configure who receives open records of an object in their to-do queue.": "配置某类对象的在途记录推送到谁的待办队列。",
   "Reset inbox routing": "恢复默认待办策略",
-  "Remove custom inbox routing for an object and return to its default rule.": "移除某类对象的自定义待办推送策略，恢复为默认规则。"
+  "Remove custom inbox routing for an object and return to its default rule.": "移除某类对象的自定义待办推送策略，恢复为默认规则。",
+  "Changing this rule affects work for other people.": "这项规则会影响其他人的工作。",
+  "Choose one assignee source and when work enters the to-do queue.": "请选择一种责任分配方式，并指定何时进入待办。"
 }
