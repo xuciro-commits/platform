@@ -71,7 +71,7 @@ function orderKeys(keys: string[], preferred?: string[]): string[] {
 
 const styles = stylex.create({
   rowPrimary: {
-    backgroundColor: colorVars["--color-background-muted"],
+    backgroundColor: "var(--_table-group-bg)",
     cursor: "pointer",
   },
   rowSecondary: {

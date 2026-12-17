@@ -34,6 +34,7 @@ type ParameterInputProps = {
   form?: Record<string, unknown>;
   status?: InputStatus;
   onChange: (value: unknown) => void;
+  onDismiss?: () => void;
   onEnter?: () => void;
   onReferenceName?: (label: string) => void;
   align?: "start" | "end";
@@ -402,7 +403,7 @@ function ObjectTypeInput({ value, label, description, required, labelHidden, sta
     isDisabled={entities.status !== "ready"} hasSearch options={options} value={String(value ?? "")} onChange={next => onChange(next ?? "")} />;
 }
 
-export function ParameterInput({ parameter, described, parameters, value, form, status, onChange, onEnter, onReferenceName, align, focused, referenceName, labelHidden, quiet }: ParameterInputProps) {
+export function ParameterInput({ parameter, described, parameters, value, form, status, onChange, onDismiss, onEnter, onReferenceName, align, focused, referenceName, labelHidden, quiet }: ParameterInputProps) {
   const [switchID, setSwitchID] = useState("");
   const baseControl = quiet && !status ? styles.quiet : undefined;
   const control = align === "end" ? [baseControl, styles.endText] : baseControl;
@@ -426,17 +427,17 @@ export function ParameterInput({ parameter, described, parameters, value, form, 
     const target = form?.[dynamic];
     if (typeof target !== "string" || !target) return <Text type="supporting" color="secondary">{t("Fill in the fields this choice depends on first")}</Text>;
     return <ReferenceInput key={target} type={target} id={String(value ?? "")} label={label} description={description} required={parameter.required}
-      focused={focused} labelHidden={labelHidden} status={status} onChange={onChange} control={baseControl} allowCreate={false} />;
+      labelHidden={labelHidden} status={status} onChange={onChange} onDismiss={onDismiss} control={baseControl} allowCreate={false} />;
   }
   const reference = parameter.ref ?? (field?.type === "reference" ? field.ref : undefined);
   if (reference) {
     return <ReferenceInput type={reference} filter={parameter.refWhere ?? field?.refWhere} form={form} id={String(value ?? "")} name={referenceName} label={label} description={description}
-      stereotypes={stereotypesOf(parameter) ?? stereotypesOf(field)} required={parameter.required} focused={focused} labelHidden={labelHidden} status={status}
-      onNameChange={onReferenceName} onChange={onChange} control={baseControl} />;
+      stereotypes={stereotypesOf(parameter) ?? stereotypesOf(field)} required={parameter.required} labelHidden={labelHidden} status={status}
+      onNameChange={onReferenceName} onChange={onChange} onDismiss={onDismiss} control={baseControl} />;
   }
   if (field?.type === "member" || parameter.type === "member") {
     return <MemberInput id={String(value ?? "")} name={referenceName} label={label} description={description}
-      isRequired={parameter.required} isLabelHidden={labelHidden} hasAutoFocus={focused} status={status} onChange={onChange} controlXstyle={control} />;
+      isRequired={parameter.required} isLabelHidden={labelHidden} status={status} onChange={onChange} onDismiss={onDismiss} controlXstyle={control} />;
   }
   if (iconField(parameter.name, parameter.type)) {
     return (
@@ -463,6 +464,8 @@ export function ParameterInput({ parameter, described, parameters, value, form, 
         isRequired={parameter.required}
         status={status}
         controlXstyle={control}
+        hasSearch={parameter.choices.length > 8}
+        searchPlaceholder={t("Search")}
         value={String(value ?? "")}
         onChange={onChange}
         options={parameter.choices.map((choice) => ({ value: choice, label: t(field?.choiceTitles?.[field.choices?.indexOf(choice) ?? -1] ?? choice) }))}

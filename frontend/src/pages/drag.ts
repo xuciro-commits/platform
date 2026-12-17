@@ -40,8 +40,8 @@ export const dragStyles = stylex.create({
     "@media (prefers-reduced-motion: reduce)": { transition: "none" },
   },
   targetOver: {
-    backgroundColor: "var(--color-overlay-hover)",
-    boxShadow: "inset 0 0 0 1.5px var(--color-border-emphasized)",
+    backgroundColor: "var(--_accent-soft)",
+    boxShadow: "inset 0 0 0 1.5px var(--_accent-line)",
   },
   floating: {
     position: "fixed",
@@ -60,11 +60,11 @@ export const dragStyles = stylex.create({
     height,
     flexShrink: 0,
     borderRadius: "var(--radius-container)",
-    backgroundColor: "var(--color-background-muted)",
+    backgroundColor: "var(--_accent-soft)",
     borderWidth: 1.5,
     borderStyle: "dashed",
-    borderColor: "var(--color-border-emphasized)",
-    opacity: 0.82,
+    borderColor: "var(--_accent-line)",
+    opacity: 0.9,
   }),
 });
 
@@ -383,6 +383,12 @@ export function useDrag(
       const changed = update(performance.now());
       cleanup();
       if (!started) return;
+      const suppressClick = (clickEvent: MouseEvent) => {
+        clickEvent.preventDefault();
+        clickEvent.stopPropagation();
+      };
+      window.addEventListener("click", suppressClick, true);
+      window.setTimeout(() => window.removeEventListener("click", suppressClick, true), 60);
       const destination = target;
       const destinationIndex = index;
       const isReorder = !!destination && destination === from && columnSlots.has(destination) && destinationIndex !== startIndex;

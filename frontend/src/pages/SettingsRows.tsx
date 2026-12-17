@@ -8,12 +8,13 @@ import { SelectableCard } from "@astryxdesign/core/SelectableCard";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Theme } from "@astryxdesign/core/theme";
-import { colorVars, radiusVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
+import { borderVars, colorVars, radiusVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { ComputerDesktopIcon, MoonIcon, SunIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
 import { Children, type ComponentType, type ReactNode, type SVGProps, useEffect, useState } from "react";
 import { defaultThemeSlug, themes } from "../astryx-themes";
 import { t } from "../i18n";
+import type { AccentTone } from "../shell/appearance";
 
 export type IconComponent = ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -35,11 +36,22 @@ export const row = stylex.create({
 
 const preview = stylex.create({
   bar: { height: 4, width: "50%", borderRadius: 999, backgroundColor: colorVars["--color-border-emphasized"] },
+  barAccent: { backgroundColor: colorVars["--color-accent"] },
   barWide: { width: "66%" },
   clip: { overflow: "hidden", borderRadius: radiusVars["--radius-element"] },
   mutedSurface: { backgroundColor: colorVars["--color-background-muted"] },
   contentSurface: { backgroundColor: colorVars["--color-background-surface"] },
   inert: { pointerEvents: "none" },
+  swatchDot: (hue: string) => ({
+    width: 14,
+    height: 14,
+    borderRadius: "50%",
+    flexShrink: 0,
+    backgroundColor: `var(--color-data-categorical-${hue})`,
+    borderWidth: borderVars["--border-width"],
+    borderStyle: "solid",
+    borderColor: colorVars["--color-border"],
+  }),
 });
 
 export function SettingsCard({ title, children }: { title?: string; children: ReactNode }) {
@@ -100,12 +112,12 @@ function PreviewCanvas({ mode }: { mode: "light" | "dark" }) {
     <Theme theme={themes[defaultThemeSlug]} mode={mode}>
       <VStack padding={2} gap={1.5} height="100%" xstyle={preview.mutedSurface}>
         <VStack gap={1} align="center">
-          <VStack xstyle={[preview.bar, preview.barWide]} />
+          <VStack xstyle={[preview.bar, preview.barWide, preview.barAccent]} />
           <VStack xstyle={preview.bar} />
         </VStack>
         <StackItem size="fill">
           <VStack padding={2} gap={1} justify="center" height="100%" xstyle={preview.contentSurface}>
-            {[0, 1, 2].map((line) => <VStack key={line} xstyle={preview.bar} />)}
+            {[0, 1, 2].map((line) => <VStack key={line} xstyle={[preview.bar, line === 0 && preview.barAccent]} />)}
           </VStack>
         </StackItem>
       </VStack>
@@ -143,6 +155,41 @@ export function ThemeChoiceCards({ value, onChange, isDisabled }: { value: strin
                 <Text type="supporting" weight={isSelected ? "semibold" : undefined}>{t(choice.label)}</Text>
               </HStack>
             </VStack>
+          </SelectableCard>
+        );
+      })}
+    </Grid>
+  );
+}
+
+const accentChoices: readonly { value: AccentTone; label: string; hue: string }[] = [
+  { value: "indigo", label: "Indigo", hue: "indigo" },
+  { value: "blue", label: "Blue", hue: "blue" },
+  { value: "violet", label: "Violet", hue: "purple" },
+  { value: "teal", label: "Teal", hue: "teal" },
+  { value: "rose", label: "Rose", hue: "pink" },
+  { value: "slate", label: "Slate", hue: "gray" },
+];
+
+export function AccentChoiceCards({ value, onChange }: { value: AccentTone; onChange: (value: AccentTone) => void }) {
+  return (
+    <Grid role="radiogroup" aria-label={t("Accent color")} columns={{ minWidth: 86, max: 6 }} gap={2} maxWidth={540}>
+      {accentChoices.map((choice) => {
+        const isSelected = choice.value === value;
+        return (
+          <SelectableCard
+            key={choice.value}
+            label={t(choice.label)}
+            isSelected={isSelected}
+            padding={2}
+            onChange={() => { if (!isSelected) onChange(choice.value); }}
+          >
+            <HStack gap={1.5} vAlign="center" hAlign="center">
+              <HStack aria-hidden="true" xstyle={preview.swatchDot(choice.hue)} />
+              <Text type="supporting" weight={isSelected ? "semibold" : undefined} maxLines={1}>
+                {t(choice.label)}
+              </Text>
+            </HStack>
           </SelectableCard>
         );
       })}

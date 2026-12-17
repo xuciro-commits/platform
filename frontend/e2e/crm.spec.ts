@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { crc32 } from "node:zlib";
 import { type Page, expect, test } from "@playwright/test";
-import { signIn, property, edit, expectRevision, submit } from "./support";
+import { signIn, property, edit, expectRevision, searchDropdown, submit } from "./support";
 
 const choose = async (form: ReturnType<Page["getByRole"]> | Page, page: Page, name: string, label: string) => {
-  await form.getByRole("combobox", { name: new RegExp("^" + name + "(?: Required)?$") }).fill(label);
+  await searchDropdown(page, form, new RegExp("^" + name + "(?: Required)?$"), label);
   await page.getByRole("option", { name: label, exact: true }).click();
 };
 
@@ -349,7 +349,8 @@ test("import: an Excel workbook of leads, accounts and contacts maps by column t
   await contactSearch.press("Enter");
   await page.getByRole("link", { name: `Evan Li ${tag}`, exact: true }).click();
   await expect(property(page, "Account")).toContainText(`Nebula Robotics ${tag}`);
-  await page.getByRole("main").getByRole("link", { name: `Nebula Robotics ${tag}`, exact: true }).first().click();
+  await property(page, "Account").getByText(`Nebula Robotics ${tag}`, { exact: true }).hover();
+  await page.getByRole("button", { name: "Expand details", exact: true }).click();
   const drawer = page.getByRole("dialog", { name: `Nebula Robotics ${tag}` });
   await expect(drawer.getByRole("heading", { level: 2, name: `Nebula Robotics ${tag}`, exact: true })).toBeVisible();
   await expect(drawer).toContainText("Customer");
@@ -453,7 +454,7 @@ test("defaults and naming: activities get consecutive numbers and a creator, and
   await expect(property(page, "Probability %")).toHaveText("10%");
   await expect(page.getByText("From Stage", { exact: true }).first()).toBeVisible();
   await edit(page, "Stage");
-  await page.getByRole("combobox", { name: "Stage", exact: true }).fill("Proposal");
+  await searchDropdown(page, page, "Stage", "Proposal");
   await page.getByRole("option", { name: /Proposal/ }).click();
   await expect(property(page, "Probability %")).toHaveText("50%");
   await edit(page, "Probability %");
@@ -506,7 +507,7 @@ test("roles: sales reps see only business menu entries and actions, and see a le
   await as(page, "manager-1");
   await page.goto(`/crm/crm.lead/${handedId}`);
   await edit(page, "Lead owner");
-  await page.getByRole("combobox", { name: "Lead owner", exact: true }).fill("田雪");
+  await searchDropdown(page, page, "Lead owner", "田雪");
   await page.getByRole("option", { name: /田雪/ }).click();
   await expect(property(page, "Lead owner")).toContainText("田雪");
 
@@ -517,20 +518,20 @@ test("roles: sales reps see only business menu entries and actions, and see a le
   await expect(page.getByRole("link", { name: handed, exact: true })).toBeVisible();
 });
 
-test("peek: clicking a reference opens the record drawer without leaving the page, and a reference input creates a competitor inline", async ({ page }) => {
+test("reference hover card: expanding opens full detail dialog without leaving the page, and reference dropdown creates a competitor inline", async ({ page }) => {
   await as(page, "manager-1");
   const id = await deal(page, { title: `Peek ${unique()}` });
   await page.goto(`/crm/crm.deal/${id}`);
   const dealURL = page.url();
-  await page.getByRole("main").getByRole("link", { name: "Northwind Precision Manufacturing", exact: true }).first().click();
-  const drawer = page.getByRole("dialog", { name: "Northwind Precision Manufacturing" });
-  await expect(drawer.getByRole("heading", { level: 2, name: "Northwind Precision Manufacturing", exact: true })).toBeVisible();
+  await page.getByRole("main").getByText("Northwind Precision Manufacturing", { exact: true }).first().hover();
+  await page.getByRole("button", { name: "Expand details", exact: true }).click();
+  const expanded = page.getByRole("dialog", { name: "Northwind Precision Manufacturing" });
+  await expect(expanded.getByRole("heading", { level: 2, name: "Northwind Precision Manufacturing", exact: true })).toBeVisible();
   await expect(page).toHaveURL(dealURL);
-  await page.keyboard.press("Escape");
-  await expect(drawer).toBeHidden();
+  await page.mouse.click(8, 8);
+  await expect(expanded).toBeHidden();
 
   await edit(page, "Main competitor");
-  await page.getByRole("combobox", { name: "Main competitor", exact: true }).click();
   await page.getByRole("option", { name: /New Competitor…/ }).click();
   const create = page.getByRole("dialog");
   const rival = `Rival ${unique()}`;
@@ -653,9 +654,9 @@ test("semantic: currency settings, minor units, compact KPIs, person cards, refe
   await expect(page.getByRole("heading", { level: 4, name: "田雪" })).toBeVisible();
 
   await page.mouse.move(0, 0);
-  const accountLink = property(page, "Account").getByRole("link", { name: `Semantic Org ${tag}`, exact: true });
-  await expect(accountLink).toBeVisible();
-  await accountLink.hover();
+  const accountRef = property(page, "Account").getByText(`Semantic Org ${tag}`, { exact: true });
+  await expect(accountRef).toBeVisible();
+  await accountRef.hover();
   await expect(page.getByText("¥25,000 JPY").first()).toBeVisible();
 
   await page.goto(`/crm/crm.lead/${leadId}`);

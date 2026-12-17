@@ -53,7 +53,10 @@ const styles = stylex.create({
     borderRadius: radiusVars["--radius-element"],
   },
   surface: { backgroundColor: colorVars["--color-background-surface"] },
-  fill: { backgroundColor: colorVars["--color-overlay-pressed"] },
+  fill: {
+    backgroundColor: "var(--_accent-soft)",
+    borderColor: "var(--_accent-line)",
+  },
   popover: { width: 300 },
   empty: { fontWeight: fontWeightVars["--font-weight-normal"], color: colorVars["--color-text-secondary"] },
 });

@@ -44,21 +44,8 @@ export type GanttProps = {
 };
 
 type DragMode = "move" | "resize-start" | "resize-end";
-
-type DragSession = {
-  id: string;
-  mode: DragMode;
-  originStart: string;
-  originEnd: string;
-  deltaDays: number;
-};
-
-type ScheduleDrag = {
-  item: GanttUnscheduledItem;
-  clientX: number;
-  clientY: number;
-  dropStart: string | null;
-};
+type DragSession = { id: string; mode: DragMode; originStart: string; originEnd: string; deltaDays: number };
+type ScheduleDrag = { item: GanttUnscheduledItem; clientX: number; clientY: number; dropStart: string | null };
 
 const dragThreshold = 4;
 const overscan = 12;
@@ -66,9 +53,7 @@ const headerHeight = 52;
 const defaultDurationOf: Record<GanttScale, number> = { day: 3, week: 7, month: 14 };
 
 function nextDates(mode: DragMode, originStart: string, originEnd: string, deltaDays: number) {
-  if (mode === "move") {
-    return { start: addDays(originStart, deltaDays), end: addDays(originEnd, deltaDays) };
-  }
+  if (mode === "move") return { start: addDays(originStart, deltaDays), end: addDays(originEnd, deltaDays) };
   if (mode === "resize-start") {
     const candidate = addDays(originStart, deltaDays);
     return { start: diffDays(candidate, originEnd) < 0 ? originEnd : candidate, end: originEnd };
@@ -91,6 +76,8 @@ export function GanttView({
   const [optimistic, setOptimistic] = useState<Record<string, { start: string; end: string }>>({});
   const [drag, setDrag] = useState<DragSession | null>(null);
   const [scheduling, setScheduling] = useState<ScheduleDrag | null>(null);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [resizingHover, setResizingHover] = useState(false);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(600);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
@@ -99,10 +86,7 @@ export function GanttView({
   const teardown = useRef<(() => void) | null>(null);
 
   useEffect(() => () => teardown.current?.(), []);
-
-  useEffect(() => {
-    if (unscheduled.length > 0) setShowUnscheduled(true);
-  }, [unscheduled.length]);
+  useEffect(() => { if (unscheduled.length > 0) setShowUnscheduled(true); }, [unscheduled.length]);
 
   useEffect(() => {
     const node = scrollerRef.current;
@@ -132,8 +116,7 @@ export function GanttView({
       if (!override || scheduledIds.has(entry.id)) return [];
       return [{ id: entry.id, title: entry.title, start: override.start, end: override.end, group: entry.group, dot: entry.dot, href: entry.href }];
     });
-    const merged = [...items, ...promoted];
-    return merged.map((item) => {
+    return [...items, ...promoted].map((item) => {
       const override = optimistic[item.id];
       const base = override ? { ...item, start: override.start, end: override.end } : item;
       if (drag && drag.id === item.id) {
@@ -144,16 +127,8 @@ export function GanttView({
     });
   }, [items, unscheduled, optimistic, drag]);
 
-  const visibleUnscheduled = useMemo(
-    () => unscheduled.filter((entry) => !(entry.id in optimistic)),
-    [unscheduled, optimistic],
-  );
-
-  const rows = useMemo(
-    () => buildGanttRows(effectiveItems, grouped, groupOrder, collapsed, t("Ungrouped")),
-    [effectiveItems, grouped, groupOrder, collapsed],
-  );
-
+  const visibleUnscheduled = useMemo(() => unscheduled.filter((entry) => !(entry.id in optimistic)), [unscheduled, optimistic]);
+  const rows = useMemo(() => buildGanttRows(effectiveItems, grouped, groupOrder, collapsed, t("Ungrouped")), [effectiveItems, grouped, groupOrder, collapsed]);
   const itemIds = useMemo(() => rows.flatMap((row) => (row.kind === "item" ? [row.item.id] : [])), [rows]);
   const visibleCount = Math.ceil(viewportHeight / rowHeight);
   const firstRow = Math.max(0, Math.floor(scrollTop / rowHeight) - overscan);
@@ -173,9 +148,7 @@ export function GanttView({
       return rest;
     });
     const pending = onMove(id, nextStart, nextEnd);
-    if (pending && typeof pending.then === "function") {
-      pending.catch(revert);
-    }
+    if (pending && typeof pending.then === "function") pending.catch(revert);
   };
 
   const canEdit = (id: string) => Boolean(onMove && (!accepts || accepts(id)));
@@ -208,9 +181,10 @@ export function GanttView({
     const onPointerUp = () => {
       teardown.current?.();
       setDrag(null);
+      setResizingHover(false);
       if (!started) return;
       suppressClick.current = true;
-      setTimeout(() => { suppressClick.current = false; }, 0);
+      setTimeout(() => { suppressClick.current = false; }, 60);
       if (latestDelta === 0) return;
       const moved = nextDates(mode, item.start, item.end, latestDelta);
       if (moved.start !== item.start || moved.end !== item.end) commitMove(item.id, moved.start, moved.end);
@@ -244,9 +218,9 @@ export function GanttView({
       const node = scrollerRef.current;
       if (!node) return null;
       const rect = node.getBoundingClientRect();
-      const insideX = clientX >= rect.left + nameColumnWidth && clientX <= rect.right;
-      const insideY = clientY >= rect.top + headerHeight && clientY <= rect.bottom;
-      if (!insideX || !insideY) return null;
+      const outsideX = clientX < rect.left + nameColumnWidth || !(clientX <= rect.right);
+      const outsideY = clientY < rect.top + headerHeight || !(clientY <= rect.bottom);
+      if (outsideX || outsideY) return null;
       const xInTrack = clientX - rect.left + node.scrollLeft - nameColumnWidth;
       const dayIndex = Math.max(0, Math.min(span.days - 1, Math.floor(xInTrack / timeline.dayWidth)));
       return addDays(span.start, dayIndex);
@@ -268,10 +242,9 @@ export function GanttView({
       setScheduling(null);
       if (!started) return;
       suppressClick.current = true;
-      setTimeout(() => { suppressClick.current = false; }, 0);
+      setTimeout(() => { suppressClick.current = false; }, 60);
       if (!latestDrop) return;
-      const duration = defaultDurationOf[scale];
-      commitMove(entry.id, latestDrop, addDays(latestDrop, duration - 1));
+      commitMove(entry.id, latestDrop, addDays(latestDrop, defaultDurationOf[scale] - 1));
     };
 
     teardown.current = () => {
@@ -313,20 +286,18 @@ export function GanttView({
     }
   };
 
-  const toggleGroup = (label: string) => {
-    setCollapsed((previous) => {
-      const next = new Set(previous);
-      if (!next.delete(label)) next.add(label);
-      return next;
-    });
-  };
+  const toggleGroup = (label: string) => setCollapsed((previous) => {
+    const next = new Set(previous);
+    if (!next.delete(label)) next.add(label);
+    return next;
+  });
 
   const step = stepMonthsFor(scale);
   const previewDuration = defaultDurationOf[scale];
   const previewOffset = scheduling?.dropStart ? diffDays(span.start, scheduling.dropStart) : -1;
   const previewLeft = previewOffset >= 0 ? previewOffset * timeline.dayWidth : 0;
   const previewWidth = Math.max(24, Math.min(span.days - Math.max(0, previewOffset), previewDuration) * timeline.dayWidth - 2);
-  const hoveringEnabled = !drag && !scheduling;
+  const hoveringEnabled = !drag && !scheduling && !resizingHover;
 
   return (
     <VStack gap={3} paddingInline={gutter} paddingBlockEnd={gutter} xstyle={styles.root}>
@@ -349,23 +320,13 @@ export function GanttView({
               options={fields.map((choice) => ({ value: choice.key, label: choice.label }))} />
           </HStack>
         )}
-        <ToggleButton
-          label={`${t("Unscheduled")} (${visibleUnscheduled.length})`}
-          size="sm"
-          isPressed={showUnscheduled}
-          icon={<Icon icon={QueueListIcon} size="sm" />}
-          onPressedChange={setShowUnscheduled}
-        />
+        <ToggleButton label={`${t("Unscheduled")} (${visibleUnscheduled.length})`} size="sm" isPressed={showUnscheduled}
+          icon={<Icon icon={QueueListIcon} size="sm" />} onPressedChange={setShowUnscheduled} />
         {page?.hasMore && <Button label={t("Load more")} variant="secondary" size="sm" isLoading={page.loading} onClick={page.loadMore} />}
       </HStack>
 
       <HStack gap={0} xstyle={styles.shell}>
-        <VStack
-          ref={scrollerRef}
-          gap={0}
-          xstyle={styles.scroller}
-          onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
-        >
+        <VStack ref={scrollerRef} gap={0} xstyle={styles.scroller} onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}>
           <VStack gap={0} xstyle={styles.canvas(nameColumnWidth + timeline.totalWidth)}>
             <HStack gap={0} xstyle={styles.headerRow}>
               <VStack gap={0} xstyle={styles.corner}>
@@ -400,22 +361,9 @@ export function GanttView({
                 if (row.kind === "group") {
                   return (
                     <HStack key={row.key} gap={0} vAlign="center" xstyle={[styles.row, styles.groupRow]}>
-                      <HStack
-                        gap={1.5}
-                        vAlign="center"
-                        role="button"
-                        tabIndex={0}
-                        aria-expanded={!row.collapsed}
-                        aria-label={row.label}
-                        xstyle={[styles.nameCell, styles.groupNameCell]}
-                        onClick={() => toggleGroup(row.label)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" || event.key === " ") {
-                            event.preventDefault();
-                            toggleGroup(row.label);
-                          }
-                        }}
-                      >
+                      <HStack gap={1.5} vAlign="center" role="button" tabIndex={0} aria-expanded={!row.collapsed} aria-label={row.label}
+                        xstyle={[styles.nameCell, styles.groupNameCell]} onClick={() => toggleGroup(row.label)}
+                        onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggleGroup(row.label); } }}>
                         <Icon icon={row.collapsed ? ChevronRightIcon : ChevronDownIcon} size="sm" />
                         <Text type="label" color="primary" maxLines={1}>{row.label}</Text>
                         <Text type="supporting" color="secondary" hasTabularNumbers>{row.count}</Text>
@@ -430,6 +378,7 @@ export function GanttView({
                 const entry = row.item;
                 const editable = canEdit(entry.id);
                 const isSelected = activeId === entry.id;
+                const isHovered = hoveredId === entry.id && !isSelected;
                 const isDragging = drag?.id === entry.id;
                 const startOffset = diffDays(span.start, entry.start);
                 const durationDays = Math.max(1, diffDays(entry.start, entry.end) + 1);
@@ -438,87 +387,64 @@ export function GanttView({
                 const visibleBar = clippedEnd > clippedStart;
                 const left = clippedStart * timeline.dayWidth;
                 const width = Math.max(24, (clippedEnd - clippedStart) * timeline.dayWidth - 2);
+                const narrowBar = width < 44;
+                const labelInside = width >= 96;
                 const accent = laneAccentColor(entry.dot);
                 const rangeSummary = `${entry.title || entry.id} (${entry.start} – ${entry.end})`;
                 return (
-                  <HStack key={row.key} gap={0} vAlign="center" xstyle={[styles.row, isSelected && styles.activeRow]}>
-                    <HStack
-                      gap={2}
-                      vAlign="center"
-                      role="button"
-                      tabIndex={0}
-                      aria-current={isSelected ? "true" : undefined}
-                      xstyle={[styles.nameCell, isSelected && styles.activeNameCell]}
+                  <HStack key={row.key} gap={0} vAlign="center" xstyle={[styles.row, isHovered && styles.hoveredRow, isSelected && styles.activeRow]}
+                    onPointerEnter={() => setHoveredId(entry.id)} onPointerLeave={() => setHoveredId((cur) => (cur === entry.id ? null : cur))}>
+                    <HStack gap={2} vAlign="center" role="button" tabIndex={0} aria-label={entry.title || entry.id}
+                      aria-current={isSelected ? "true" : undefined} xstyle={[styles.nameCell, isHovered && styles.hoveredNameCell, isSelected && styles.activeNameCell]}
                       onClick={() => onSelect(entry.id)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter" || event.key === " ") {
-                          event.preventDefault();
-                          onSelect(entry.id);
-                        }
-                      }}
-                    >
+                      onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(entry.id); } }}>
                       {entry.dot && <DotMark dot={entry.dot} label={entry.title || entry.id} />}
-                      <Text type="body" color="primary" maxLines={1}>{entry.title || entry.id}</Text>
+                      <Text type="body" color="primary" weight="medium" maxLines={1} xstyle={styles.nameTitle}>{entry.title || entry.id}</Text>
                     </HStack>
                     <HStack gap={0} xstyle={styles.track(timeline.totalWidth)}>
                       {timeline.weekends.map((band, index) => <VStack key={index} xstyle={styles.weekendBand(band.left, band.width)} />)}
                       {timeline.todayX !== null && <VStack xstyle={styles.todayLine(timeline.todayX)} />}
                       {visibleBar && (
-                        <HoverCard
-                          isEnabled={hoveringEnabled}
-                          delay={240}
-                          hideDelay={120}
-                          placement="above"
-                          xstyle={styles.hoverCard}
-                          content={<GanttBarCard item={entry} durationDays={durationDays} editable={editable} />}
-                        >
-                          <HStack
-                            ref={(node: HTMLElement | null) => {
-                              if (node) barRefs.current.set(entry.id, node);
-                              else barRefs.current.delete(entry.id);
-                            }}
-                            role="button"
-                            tabIndex={0}
-                            aria-label={rangeSummary}
-                            aria-current={isSelected ? "true" : undefined}
-                            gap={1}
-                            vAlign="center"
-                            xstyle={[
-                              styles.barBase,
-                              styles.barAt(left, width, accent),
-                              editable ? styles.barDraggable : styles.barFixed,
-                              isSelected && styles.barActive,
-                              isDragging && styles.barDragging,
-                            ]}
-                            onPointerDown={(event) => startPointerDrag(event, entry, "move")}
-                            onClick={() => { if (!suppressClick.current) onSelect(entry.id); }}
-                            onKeyDown={(event) => handleBarKeyDown(event, entry)}
-                          >
-                            {editable && (
-                              <VStack
-                                role="presentation"
-                                aria-label={t("Resize start date")}
-                                xstyle={styles.resizeStart}
-                                onPointerDown={(event) => startPointerDrag(event, entry, "resize-start")}
-                              >
-                                <VStack xstyle={styles.resizeGrip} />
-                              </VStack>
-                            )}
-                            <Text type="supporting" color="primary" weight="medium" maxLines={1} xstyle={styles.barLabel}>
-                              {entry.title || entry.id}
-                            </Text>
-                            {editable && (
-                              <VStack
-                                role="presentation"
-                                aria-label={t("Resize end date")}
-                                xstyle={styles.resizeEnd}
-                                onPointerDown={(event) => startPointerDrag(event, entry, "resize-end")}
-                              >
-                                <VStack xstyle={styles.resizeGrip} />
-                              </VStack>
-                            )}
-                          </HStack>
-                        </HoverCard>
+                        <>
+                          <HoverCard isEnabled={hoveringEnabled} delay={240} hideDelay={120} placement="above" xstyle={styles.hoverCard}
+                            content={<GanttBarCard item={entry} durationDays={durationDays} editable={editable} />}>
+                            <HStack
+                              ref={(node: HTMLElement | null) => { if (node) barRefs.current.set(entry.id, node); else barRefs.current.delete(entry.id); }}
+                              role="button" tabIndex={0} aria-label={rangeSummary} aria-current={isSelected ? "true" : undefined} gap={1} vAlign="center"
+                              xstyle={[
+                                styles.barBase, !labelInside && styles.barCompact, styles.barAt(left, width, accent),
+                                editable ? styles.barDraggable : styles.barFixed, isSelected && styles.barActive, isDragging && styles.barDragging,
+                              ]}
+                              onPointerDown={(event) => startPointerDrag(event, entry, "move")}
+                              onClick={() => { if (!suppressClick.current) onSelect(entry.id); }}
+                              onKeyDown={(event) => handleBarKeyDown(event, entry)}>
+                              {editable && (
+                                <VStack role="presentation" aria-label={t("Resize start date")} xstyle={styles.resizeStart(narrowBar)}
+                                  onPointerEnter={() => setResizingHover(true)} onPointerLeave={() => setResizingHover(false)}
+                                  onPointerDown={(event) => startPointerDrag(event, entry, "resize-start")}>
+                                  <VStack xstyle={styles.resizeGrip} />
+                                </VStack>
+                              )}
+                              {labelInside && (
+                                <Text type="supporting" color="primary" weight="medium" maxLines={1} xstyle={styles.barLabel}>
+                                  {entry.title || entry.id}
+                                </Text>
+                              )}
+                              {editable && (
+                                <VStack role="presentation" aria-label={t("Resize end date")} xstyle={styles.resizeEnd(narrowBar)}
+                                  onPointerEnter={() => setResizingHover(true)} onPointerLeave={() => setResizingHover(false)}
+                                  onPointerDown={(event) => startPointerDrag(event, entry, "resize-end")}>
+                                  <VStack xstyle={styles.resizeGrip} />
+                                </VStack>
+                              )}
+                            </HStack>
+                          </HoverCard>
+                          {!labelInside && (
+                            <HStack vAlign="center" xstyle={[styles.barOutsideLabel, styles.barOutsideAt(left + width + 8)]}>
+                              <Text type="supporting" color="secondary" weight="medium" maxLines={1}>{entry.title || entry.id}</Text>
+                            </HStack>
+                          )}
+                        </>
                       )}
                     </HStack>
                   </HStack>
@@ -534,9 +460,7 @@ export function GanttView({
                     {timeline.weekends.map((band, index) => <VStack key={index} xstyle={styles.weekendBand(band.left, band.width)} />)}
                     {timeline.todayX !== null && <VStack xstyle={styles.todayLine(timeline.todayX)} />}
                     <HStack gap={1} vAlign="center" xstyle={[styles.barBase, styles.barAt(previewLeft, previewWidth, laneAccentColor(scheduling.item.dot)), styles.barPreview]}>
-                      <Text type="supporting" color="primary" weight="medium" maxLines={1} xstyle={styles.barLabel}>
-                        {scheduling.dropStart}
-                      </Text>
+                      <Text type="supporting" color="primary" weight="medium" maxLines={1} xstyle={styles.barLabel}>{scheduling.dropStart}</Text>
                     </HStack>
                   </HStack>
                 </HStack>
@@ -546,12 +470,8 @@ export function GanttView({
                 <VStack xstyle={styles.depLayer(timeline.totalWidth)}>
                   {dependencies.map((dep) => (
                     <VStack key={dep.key} role="img" aria-label={`${t("Dependency")}: ${dep.fromTitle} → ${dep.toTitle}`} xstyle={styles.depGroup}>
-                      {dep.segments.map((seg) => (
-                        <VStack key={seg.key} xstyle={styles.depSegment(seg.left, seg.top, seg.width, seg.height)} />
-                      ))}
-                      <VStack xstyle={styles.depTip(dep.tipLeft, dep.tipTop)}>
-                        <Icon icon={ChevronRightIcon} size="sm" />
-                      </VStack>
+                      {dep.segments.map((seg) => <VStack key={seg.key} xstyle={styles.depSegment(seg.left, seg.top, seg.width, seg.height)} />)}
+                      <VStack xstyle={styles.depTip(dep.tipLeft, dep.tipTop)}><Icon icon={ChevronRightIcon} size="sm" /></VStack>
                     </VStack>
                   ))}
                 </VStack>
@@ -561,14 +481,8 @@ export function GanttView({
         </VStack>
 
         {showUnscheduled && (
-          <GanttUnscheduled
-            items={visibleUnscheduled}
-            hoveringEnabled={hoveringEnabled}
-            draggingId={scheduling?.item.id}
-            canEdit={canEdit}
-            onDragStart={startUnscheduledDrag}
-            onSelect={(id) => { if (!suppressClick.current) onSelect(id); }}
-          />
+          <GanttUnscheduled items={visibleUnscheduled} hoveringEnabled={hoveringEnabled} draggingId={scheduling?.item.id}
+            canEdit={canEdit} onDragStart={startUnscheduledDrag} onSelect={(id) => { if (!suppressClick.current) onSelect(id); }} />
         )}
       </HStack>
       {scheduling && (

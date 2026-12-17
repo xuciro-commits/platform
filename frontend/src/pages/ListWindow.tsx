@@ -1,6 +1,5 @@
 import { Section } from "@astryxdesign/core/Section";
 import type { TablePlugin } from "@astryxdesign/core/Table";
-import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { type Ref, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { t } from "../i18n";
@@ -13,8 +12,8 @@ const step = 4;
 const heights: Record<Density, number> = { compact: 36, balanced: 48, spacious: 60 };
 
 const styles = stylex.create({
-  scroller: { height: "100%", overflow: "auto" },
-  header: { position: "sticky", insetBlockStart: 0, zIndex: 2, backgroundColor: colorVars["--color-background-surface"] },
+  scroller: { flexShrink: 1, minHeight: 0, maxHeight: "100%", overflow: "auto" },
+  header: { position: "sticky", insetBlockStart: 0, zIndex: 2 },
   pinned: { zIndex: 3 },
 });
 

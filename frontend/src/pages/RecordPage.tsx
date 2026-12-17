@@ -90,12 +90,12 @@ function Rail({ described, editor, kept, refs, people, restricted, collaboration
   const technical = described.type.startsWith("build.") || described.type.startsWith("platform.");
   const showIdInHeader = technical || Boolean(described.entity.naming);
   return (
-    <VStack gap={6}>
-      <FieldGroup described={described} editor={editor} sections={[{ title: "Properties", fields: described.aside }]} direction="vertical" refs={refs} restricted={restricted} />
+    <VStack gap={5}>
+      <FieldGroup described={described} editor={editor} sections={[{ title: "Properties", fields: described.aside }]} direction="horizontal-labels" inspector refs={refs} restricted={restricted} />
       {collaboration}
-      <VStack gap={4}>
-        <Heading level={3} accessibilityLevel={2}>{t("Record")}</Heading>
-        <MetadataList>
+      <VStack gap={3}>
+        <Heading level={4} accessibilityLevel={3}>{t("Record")}</Heading>
+        <MetadataList columns="single" label={{ position: "start", width: 128 }}>
           <MetadataListItem label={t("Created")}>
             <VStack gap={0.5}>
               {kept.created.at && <TemporalValue value={kept.created.at} kind="datetime" mode="absolute" size="md" surface="detail" />}
@@ -313,9 +313,11 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
         <LayoutHeader padding={0} hasDivider>
           <VStack gap={4} padding={gutter} paddingBlockStart={3} paddingBlockEnd={0}>
             <PageTitle title={name} back={origin ? { href: origin.href, label: origin.title || t(listTitle) } : { href: listHref, label: t(listTitle) }} actions={!narrow && actions}>
-              <HStack gap={4} vAlign="center" wrap="wrap">
+              <HStack gap={3} vAlign="center" wrap="wrap">
                 {showIdInHeader && <CodeValue value={id} size="sm" copyable />}
-                {status && <StatusValue label={t(status.title)} tone={status.tone} size="md" appearance="pill" />}
+                {status && (kept?.archived || !heading.some((field) => field.name === described.lifecycle?.field)) && (
+                  <StatusValue label={t(status.title)} tone={status.tone} size="sm" appearance="pill" />
+                )}
                 {heading.map((field) => {
                   const value = editor.values[field.name];
                   const parameter = parameters.get(field.name);

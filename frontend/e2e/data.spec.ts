@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { type Locator, type Page, expect, test } from "@playwright/test";
-import { metadata, open, property, signIn, submit } from "./support";
+import { metadata, open, property, searchDropdown, signIn, submit } from "./support";
 
 const legacy = process.env.TRUNK_LEGACY_DATABASE ?? "";
 const legacySQL = (query: string) => execFileSync("docker", [...JSON.parse(process.env.TRUNK_LEGACY_PSQL ?? "[]") as string[], query], { encoding: "utf8" });
@@ -78,7 +78,7 @@ test("data: a legacy PostgreSQL table becomes customers, and an external change 
   await create(page, "legacycustomers", "旧客户");
   await pick(page, "Profile", "table");
   await property(page, "Connection").click();
-  await page.getByRole("combobox", { name: "Connection", exact: true }).fill("旧 CRM");
+  await searchDropdown(page, page, "Connection", "旧 CRM");
   await Promise.all([saved(page), page.getByRole("option", { name: /旧 CRM 数据库/ }).first().click()]);
   await pick(page, "Source entity", "crm.customers");
   await pick(page, "Target object", /sales\.customer/);

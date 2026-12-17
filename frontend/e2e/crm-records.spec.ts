@@ -1,8 +1,8 @@
 import { type Page, expect, test } from "@playwright/test";
-import { signIn, property, edit, submit } from "./support";
+import { signIn, property, edit, searchDropdown, submit } from "./support";
 
 const choose = async (form: ReturnType<Page["getByRole"]> | Page, page: Page, name: string, label: string) => {
-  await form.getByRole("combobox", { name: new RegExp("^" + name + "(?: Required)?$") }).fill(label);
+  await searchDropdown(page, form, new RegExp("^" + name + "(?: Required)?$"), label);
   await page.getByRole("option", { name: label, exact: true }).click();
 };
 
@@ -36,16 +36,16 @@ test("crm: a note and activity link to actual CRM leads and deals", async ({ pag
   await expect(page.getByRole("link", { name: "Northwind Regional CRM Expansion", exact: true })).toBeVisible();
   const activity = await submit(page, "crm.activity.create", "crm.activity", "acceptance-activity", { subject: "Linked follow-up", lead: "demo-lead-1" }, 0);
   await page.goto(`/ontology/objects/crm.activity/${activity.record.submission.target.id}`);
-  await expect(page.getByRole("link", { name: "Zhao Ming", exact: true })).toBeVisible();
+  await expect(page.getByText("Zhao Ming", { exact: true }).first()).toBeVisible();
   await page.getByRole("radio", { name: "Deal", exact: true }).click();
-  await page.getByRole("combobox", { name: "Deal", exact: true }).fill("Northwind Regional CRM Expansion");
+  await searchDropdown(page, page, "Deal", "Northwind Regional CRM Expansion");
   await Promise.all([
     page.waitForResponse((response) => response.url().endsWith("/v1/submissions") && response.ok()),
     page.getByRole("option", { name: "Northwind Regional CRM Expansion", exact: true }).click(),
   ]);
   await page.reload();
-  await expect(page.getByRole("link", { name: "Northwind Regional CRM Expansion", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Zhao Ming", exact: true })).toHaveCount(0);
+  await expect(page.getByText("Northwind Regional CRM Expansion", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Zhao Ming", { exact: true })).toHaveCount(0);
 });
 
 test("crm: date filters stay available while reference choices load", async ({ page }) => {

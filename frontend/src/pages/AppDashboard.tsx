@@ -214,7 +214,7 @@ function Share({ shown }: { shown: Shown }) {
           <VStack key={point.key} gap={1} xstyle={styles.sliceCard}>
             {point.href ? <Link href={point.href}><Swatch hue={point.hue} label={point.label} /></Link> : <Swatch hue={point.hue} label={point.label} />}
             <Text type="supporting" color="secondary" hasTabularNumbers>{`${shown.format(point.amount)} · ${Math.round((point.amount / total) * 100)}%`}</Text>
-            <ProportionBar ratio={point.amount / total} tone="accent" size="hairline" />
+            <ProportionBar ratio={point.amount / total} tone={point.hue} size="hairline" />
           </VStack>
         ))}
       </HStack>

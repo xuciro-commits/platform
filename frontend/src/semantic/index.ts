@@ -64,3 +64,19 @@ export {
   UrlValue,
 } from "./TemporalAndScalar";
 export { formatSemanticText, SemanticValue, shownPlain } from "./SemanticValue";
+export {
+  CATEGORICAL_HUES,
+  type CategoricalHue,
+  type DeadlineUrgency,
+  dotToTokenColor,
+  hashSeed,
+  isDeadlineFieldName,
+  isTerminalRecordState,
+  type PaletteColor,
+  resolveAppHue,
+  resolveChoiceDot,
+  resolveDeadlineUrgency,
+  resolveSemanticDot,
+  resolveTagColor,
+  toneFromExplicit,
+} from "./palette";

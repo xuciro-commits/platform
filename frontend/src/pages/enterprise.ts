@@ -11,9 +11,9 @@ export function stereotypesOf(field?: { stereotype?: string; stereotypes?: strin
 }
 
 export async function findElements(stereotypes: string[] | undefined, query: string) {
-  const params = new URLSearchParams({ limit: "9" });
+  const params = new URLSearchParams({ limit: "200" });
   if (stereotypes?.length) params.set("stereotype", stereotypes.join(","));
   if (query.trim()) params.set("q", query.trim());
   const answer = await request<Api.EnterpriseQueryResult>(`/v1/enterprise-query?${params}`);
-  return answer.elements.map((element) => ({ id: element.id, label: element.name }));
+  return answer.elements.map((element) => ({ id: element.id, label: element.name || element.id }));
 }

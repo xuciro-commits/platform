@@ -7,6 +7,7 @@ import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Token } from "@astryxdesign/core/Token";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { useToast } from "@astryxdesign/core/Toast";
+import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
 import {
   CheckIcon,
   ClipboardDocumentIcon,
@@ -17,14 +18,25 @@ import {
   PhoneIcon,
   PhotoIcon,
 } from "@heroicons/react/24/outline";
+import * as stylex from "@stylexjs/stylex";
 import { useCallback, useState } from "react";
-import { type Api, useRead, reasonOf, send } from "../host";
+import { type Api, reasonOf, send, useRead } from "../host";
 import { currentTimeZone, dateText, dayText, t, useFormatConfig } from "../i18n";
 import { MediaThumbnail } from "../pages/AttachmentGallery";
 import { kindOf, MediaPreview } from "../pages/MediaPreview";
 import { motionStyles } from "../pages/motion";
 import { extractUrlDisplay, normalizeExternalUrl } from "./format";
+import type { DeadlineUrgency } from "./palette";
 import { iconSizeOf, type SemanticSize, type SemanticSurface, textTypeOf, tokenSizeOf } from "./types";
+
+const styles = stylex.create({
+  overdue: {
+    color: colorVars["--color-text-error"],
+  },
+  soon: {
+    color: colorVars["--color-text-warning"],
+  },
+});
 
 function CopyAction({ value, size = "sm" }: { value: string; size?: SemanticSize }) {
   const [copied, setCopied] = useState(false);
@@ -61,6 +73,7 @@ export function TemporalValue({
   surface = "detail",
   color,
   weight,
+  urgency,
 }: {
   value: unknown;
   kind?: "date" | "datetime";
@@ -69,6 +82,7 @@ export function TemporalValue({
   surface?: SemanticSurface;
   color?: "primary" | "secondary";
   weight?: "normal" | "semibold";
+  urgency?: DeadlineUrgency;
 }) {
   const formatConfig = useFormatConfig();
   const timeTitle = useCallback((node: HTMLTimeElement | null) => {
@@ -78,12 +92,14 @@ export function TemporalValue({
   const raw = String(value).trim();
   if (!raw) return null;
   const zone = currentTimeZone();
-  const effectiveColor = color ?? (surface === "cell" || surface === "card" || size === "xs" ? "secondary" : "primary");
+  const effectiveColor = urgency ? undefined : (color ?? (surface === "cell" || surface === "card" || size === "xs" ? "secondary" : "primary"));
+  const urgencyStyle = urgency === "overdue" ? styles.overdue : urgency === "soon" ? styles.soon : undefined;
+  const effectiveWeight = weight ?? (urgency === "overdue" ? "semibold" : undefined);
 
   if (kind === "date" && /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
     const shown = dayText(raw);
     return (
-      <Text type={textTypeOf(size)} color={effectiveColor} hasTabularNumbers maxLines={1}>
+      <Text type={textTypeOf(size)} color={effectiveColor} weight={effectiveWeight} hasTabularNumbers maxLines={1} xstyle={urgencyStyle}>
         {shown}
       </Text>
     );
@@ -98,9 +114,10 @@ export function TemporalValue({
         timezoneID={zone}
         type={textTypeOf(size)}
         color={effectiveColor}
-        weight={weight}
+        weight={effectiveWeight}
         hasTooltip={surface === "detail"}
         ref={surface === "detail" ? undefined : timeTitle}
+        xstyle={urgencyStyle}
       />
     );
   }
@@ -114,7 +131,7 @@ export function TemporalValue({
     ? dateText(raw, sameDay ? { hour: "numeric", minute: "2-digit" } : { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }), timeZone: zone || undefined })
     : dateText(raw);
   return (
-    <Text type={textTypeOf(size)} color={effectiveColor} weight={weight} hasTabularNumbers maxLines={1}>
+    <Text type={textTypeOf(size)} color={effectiveColor} weight={effectiveWeight} hasTabularNumbers maxLines={1} xstyle={urgencyStyle}>
       {absolute}
     </Text>
   );
@@ -132,7 +149,7 @@ export function BooleanValue({
   if (value == null || value === "") return null;
   const checked = value === true || value === "true" || value === t("Yes");
   if (surface === "cell" || surface === "card") {
-    return checked ? <Icon icon={CheckIcon} size={iconSizeOf(size)} label={t("Yes")} /> : null;
+    return checked ? <Icon icon={CheckIcon} size={iconSizeOf(size)} color="success" label={t("Yes")} /> : null;
   }
   return (
     <HStack gap={1.5} vAlign="center">
@@ -198,7 +215,7 @@ export function UrlValue({
       onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
     >
-      <Icon icon={GlobeAltIcon} size={iconSizeOf(size)} color="secondary" />
+      <Icon icon={GlobeAltIcon} size={iconSizeOf(size)} color="accent" />
       <Tooltip content={href} hasHoverIndication={false}>
         <Link href={href} target="_blank" rel="noopener noreferrer" type={textTypeOf(size)} maxLines={1}>
           {label}
@@ -347,7 +364,7 @@ export function AttachmentValue({
         ) : (
           <Token
             size={tokenSizeOf(size)}
-            color="default"
+            color={mediaKind === "image" ? "teal" : "blue"}
             icon={<Icon icon={FileIcon} size={iconSizeOf(size)} />}
             label={fileName}
             onClick={mediaKind ? () => setPreviewing(true) : undefined}

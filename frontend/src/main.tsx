@@ -18,7 +18,7 @@ import { RecordRoutesProvider } from "./recordRoutes";
 import { defaultThemeSlug, themes } from "./astryx-themes";
 import { useLiveChanges, useSession } from "./host";
 import { useLocale } from "./i18n";
-import { PeekProvider } from "./pages/RecordPeek";
+import { ReferenceDialogProvider } from "./pages/ReferenceDialog";
 import { CreateReferenceDialog } from "./pages/ActionDialog";
 import { ReferenceCreation } from "./pages/referenceCreation";
 import { RouterLink } from "./router";
@@ -49,9 +49,9 @@ function Root() {
           <LinkProvider component={RouterLink}>
             <RecordRoutesProvider homes={recordHomes}>
               <ReferenceCreation.Provider value={CreateReferenceDialog}>
-                <PeekProvider key={`${locale} ${tenant}`}>
+                <ReferenceDialogProvider key={`${locale} ${tenant}`}>
                   <Shell />
-                </PeekProvider>
+                </ReferenceDialogProvider>
               </ReferenceCreation.Provider>
             </RecordRoutesProvider>
           </LinkProvider>

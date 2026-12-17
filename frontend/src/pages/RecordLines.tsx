@@ -333,7 +333,7 @@ export function RecordLines({ parent, id, set, child, parentView, canAddRows, ca
         <StepLines key={id} binding={steps} child={savedChild} id={id} rows={savedRows} withheld={withheld} refs={answer.refs} partial={partial} />
       )}
       {answer && hasRows && !structured && (
-        <Table aria-label={title} density="compact" xstyle={styles.minWidth(tableMinWidth)}>
+        <Table aria-label={title} density="compact" dividers="grid" xstyle={styles.minWidth(tableMinWidth)}>
           <TableHeader>
             <TableRow>
               {fields.map((field, index) => (
@@ -450,6 +450,7 @@ function LineRow({ row, child, fields, columnWidths, withheld, refs, activeField
                   form={editor.values}
                   name={refs?.[field.name]?.[String(editor.values[field.name] ?? "")]}
                   align={numericCol ? "end" : "start"}
+                  surface="cell"
                   status={editor.status[field.name]}
                   saving={editor.saving.has(field.name)}
                   labelHidden
@@ -510,6 +511,7 @@ function DraftRow({ draft, child, fields, columnWidths, createParams, activeFiel
               form={draft.values}
               name={refName}
               align={numericCol ? "end" : "start"}
+              surface="cell"
               status={error ? { type: "error", message: error } : undefined}
               labelHidden
               open={activeField === field.name}

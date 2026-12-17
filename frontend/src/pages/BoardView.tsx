@@ -1,23 +1,23 @@
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { ClickableCard } from "@astryxdesign/core/ClickableCard";
+import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
 import { HStack, Layout, LayoutContent, LayoutHeader, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Link } from "@astryxdesign/core/Link";
 import { Heading, Text } from "@astryxdesign/core/Text";
-import { Icon } from "@astryxdesign/core/Icon";
-import { IconButton } from "@astryxdesign/core/IconButton";
 import { PlusIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
-import { Fragment, type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { t, useFormatConfig } from "../i18n";
 import { MoneyValue, NumberValue } from "../semantic";
-import { type Cells, ListCell } from "./ListDetail";
-import type { DisplayColumn } from "./listShape";
+import { DotMark } from "./DotMark";
 import { dragStyles, useDrag } from "./drag";
 import { useGutter } from "./frame";
+import { type Cells, ListCell } from "./ListDetail";
+import type { DisplayColumn } from "./listShape";
 import { motionStyles } from "./motion";
 import type { Dot } from "./Transitions";
-import { DotMark } from "./DotMark";
 
 export type BoardCard = {
   id: string;
@@ -37,6 +37,7 @@ type BoardProps = {
   total?: string;
   partial?: boolean;
   solo?: boolean;
+  embedded?: boolean;
   onMove?: (id: string, to: string) => MoveResult;
   accepts?: (id: string, to: string) => boolean;
   onCreate?: (column: string) => void;
@@ -53,19 +54,34 @@ const styles = stylex.create({
   fluidColumn: { flexGrow: 1, flexBasis: 266 },
   column: { flexShrink: 0, flexBasis: columnWidth, height: "100%" },
   cardBody: { minWidth: 0 },
+  clickableCard: { cursor: "pointer" },
 });
 
-export function CardBody({ card, onSelect }: { card: BoardCard; onSelect?: (id: string) => void }) {
+export function CardBody({ card, onSelect, embedded }: { card: BoardCard; onSelect?: (id: string) => void; embedded?: boolean }) {
   return (
     <VStack gap={2} xstyle={styles.cardBody}>
       <VStack gap={1} xstyle={styles.cardBody}>
         <HStack gap={1} vAlign="center">
           <StackItem size="fill" xstyle={styles.cardBody}>
             <Heading level={4}>
-              <Link href={onSelect ? undefined : card.cells.__href} onClick={onSelect ? () => onSelect(card.id) : undefined} maxLines={card.actions ? 2 : 1}>{card.title || card.id}</Link>
+              <Link
+                href={card.cells.__href || undefined}
+                onClick={embedded && onSelect ? (event) => {
+                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  onSelect(card.id);
+                } : undefined}
+                maxLines={card.actions ? 2 : 1}
+              >
+                {card.title || card.id}
+              </Link>
             </Heading>
           </StackItem>
-          {card.actions}
+          {card.actions && (
+            <HStack onClick={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
+              {card.actions}
+            </HStack>
+          )}
         </HStack>
         {card.lines.map(column => {
           const labeled = column.boolean || ["percent", "number", "date", "time", "quantity"].includes(column.kind ?? "");
@@ -93,7 +109,7 @@ export function InteractiveCard({ card, onSelect, selected }: { card: BoardCard;
   return (
     <ClickableCard padding={3} variant={selected ? "blue" : "default"} xstyle={[styles.cardBody, motionStyles.pressable]}
       label={card.title} onClick={() => onSelect(card.id)}>
-      <CardBody card={card} onSelect={onSelect} />
+      <CardBody card={card} onSelect={onSelect} embedded />
     </ClickableCard>
   );
 }
@@ -111,10 +127,10 @@ const sortColumn = (items: BoardCard[], ids?: string[]) => {
   });
 };
 
-export function BoardView({ columns, cards, onMove, accepts, onCreate, onSelect, selectedId, page, total, solo, partial = page?.hasMore }: BoardProps) {
+export function BoardView({ columns, cards, onMove, accepts, onCreate, onSelect, selectedId, page, total, solo, embedded = false, partial = page?.hasMore }: BoardProps) {
   useFormatConfig();
   const shellGutter = useGutter();
-  const gutter = onSelect ? 0 : shellGutter;
+  const gutter = embedded ? 0 : shellGutter;
   const columnsScroll = useRef<HTMLDivElement | null>(null);
   const [optimistic, setOptimistic] = useState<Record<string, string>>({});
   const [order, setOrder] = useState<Record<string, string[]>>({});
@@ -183,12 +199,18 @@ export function BoardView({ columns, cards, onMove, accepts, onCreate, onSelect,
 
   const lifted = drag ? shownCards.find((card) => card.id === drag.id) : undefined;
   const heights = new Map<string, number>();
-  if (onSelect) for (const card of shownCards) {
+  if (embedded) for (const card of shownCards) {
     const height = (card.actions ? 80 : 56) + card.lines.length * 24 + (card.owner || card.updated ? 28 : 0);
     heights.set(card.column, (heights.get(card.column) ?? 0) + height);
   }
   const peekHeight = (total ? 96 : 60) + Math.max(144, ...heights.values());
   const missing = shownCards.filter((card) => !known.has(card.column));
+
+  const handleCardClick = (event: ReactMouseEvent<HTMLElement>, id: string) => {
+    if (!onSelect) return;
+    if (event.target instanceof Element && event.target.closest("a, button, input, select, textarea, [role=menuitem]")) return;
+    onSelect(id);
+  };
 
   const column = ({ key, label, dot, control }: BoardProps["columns"][number]): ReactNode => {
     const raw = key ? shownCards.filter((card) => card.column === key) : missing;
@@ -206,7 +228,7 @@ export function BoardView({ columns, cards, onMove, accepts, onCreate, onSelect,
     const subtotalEntries: [string, string | number][] = [...amounts].map(([currency, amount]) => [currency, String(amount)]);
     if (numeric !== undefined) subtotalEntries.push(["", numeric]);
     return (
-      <Card key={key} variant="muted" padding={0} xstyle={[styles.column, Boolean(onSelect) && styles.fluidColumn]}>
+      <Card key={key} variant="muted" padding={0} xstyle={[styles.column, embedded && styles.fluidColumn]}>
         <Layout
           height="fill"
           header={
@@ -258,14 +280,15 @@ export function BoardView({ columns, cards, onMove, accepts, onCreate, onSelect,
                 {resting.map((card, index) => (
                   <Fragment key={card.id}>
                     {drag && ghostIndex === index && <VStack ref={landing} xstyle={dragStyles.ghost(drag.height)} />}
-                    {onSelect && !onMove ? <InteractiveCard card={card} onSelect={onSelect} selected={card.id === selectedId} /> : (
+                    {embedded && onSelect && !onMove ? <InteractiveCard card={card} onSelect={onSelect} selected={card.id === selectedId} /> : (
                       <Card
                         padding={3}
                         variant={selectedId === card.id ? "blue" : "default"}
-                        xstyle={[dragStyles.item, drag && dragStyles.dragging, !onMove && dragStyles.fixed]}
+                        xstyle={[dragStyles.item, drag && dragStyles.dragging, !onMove && dragStyles.fixed, Boolean(onSelect) && !onMove && styles.clickableCard]}
                         ref={item(card.id, key)}
+                        onClick={(event: ReactMouseEvent<HTMLElement>) => handleCardClick(event, card.id)}
                         onPointerDown={(event: ReactPointerEvent) => press(event, card.id, card.column)}>
-                        <CardBody card={card} onSelect={onSelect} />
+                        <CardBody card={card} onSelect={onSelect} embedded={embedded} />
                       </Card>
                     )}
                   </Fragment>
@@ -282,13 +305,13 @@ export function BoardView({ columns, cards, onMove, accepts, onCreate, onSelect,
 
   return (
     <>
-      <HStack gap={onSelect ? 2 : 4} paddingInline={gutter} paddingBlockEnd={gutter} ref={columnsScroll} xstyle={[styles.columns, Boolean(onSelect) && styles.embedded(peekHeight), solo && styles.solo]}>
+      <HStack gap={embedded ? 2 : 3} paddingInline={gutter} paddingBlockEnd={gutter} ref={columnsScroll} xstyle={[styles.columns, embedded && styles.embedded(peekHeight), solo && styles.solo]}>
         {columns.map(column)}
         {missing.length > 0 && column({ key: "", label: t("None") })}
       </HStack>
       {drag && lifted && (
         <Card ref={floating} padding={3} xstyle={[dragStyles.floating, dragStyles.floatingAt(drag.x, drag.y, drag.width)]}>
-          <CardBody card={lifted} />
+          <CardBody card={lifted} embedded={embedded} />
         </Card>
       )}
     </>

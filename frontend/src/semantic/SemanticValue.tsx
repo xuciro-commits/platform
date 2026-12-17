@@ -22,6 +22,7 @@ import {
 import { MoneyValue, NumberValue, PercentValue, QuantityValue } from "./MoneyValue";
 import { personName, PersonStack, PersonValue, useMentionInlinePlugins } from "./PersonValue";
 import { ReferenceListValue, ReferenceValue } from "./ReferenceValue";
+import { resolveDeadlineUrgency } from "./palette";
 import { ChoiceValue, StatusValue, TagListValue } from "./StatusAndTags";
 import { AttachmentValue, BooleanValue, CodeValue, ContactValue, parseAttachment, TemporalValue, UrlValue } from "./TemporalAndScalar";
 import { iconSizeOf, type SemanticSize, type SemanticSurface, textTypeOf } from "./types";
@@ -104,6 +105,7 @@ export function SemanticValue({
   align = "start",
   compactMoney = false,
   interactive = true,
+  editable = false,
   dynamicRefType,
   recordType,
   recordId,
@@ -120,6 +122,7 @@ export function SemanticValue({
   align?: "start" | "end";
   compactMoney?: boolean;
   interactive?: boolean;
+  editable?: boolean;
   dynamicRefType?: string;
   recordType?: string;
   recordId?: string;
@@ -190,7 +193,7 @@ export function SemanticValue({
   }
 
   if (field.type === "date" || field.type === "datetime") {
-    return <TemporalValue value={given} kind={field.type} size={size} surface={surface} />;
+    return <TemporalValue value={given} kind={field.type} size={size} surface={surface} urgency={resolveDeadlineUrgency(field.name, given)} />;
   }
 
   if (field.type === "attachment" || parseAttachment(given)) {
@@ -204,7 +207,7 @@ export function SemanticValue({
         value={given}
         size={size}
         surface={surface}
-        interactive={interactive}
+        interactive={interactive && !editable}
       />
     );
   }
@@ -216,7 +219,7 @@ export function SemanticValue({
         value={given}
         size={size}
         surface={surface}
-        interactive={interactive}
+        interactive={interactive && !editable}
         recordType={recordType}
         recordId={recordId}
         recordRevision={recordRevision}
@@ -225,11 +228,11 @@ export function SemanticValue({
   }
 
   if (isUrlField(field, given)) {
-    return <UrlValue value={given} size={size} surface={surface} interactive={interactive} />;
+    return <UrlValue value={given} size={size} surface={surface} interactive={interactive && !editable} />;
   }
 
   if (isCodeField(field)) {
-    return <CodeValue value={given} size={size} copyable={interactive && surface === "detail" && Boolean(field.readOnly)} />;
+    return <CodeValue value={given} size={size} copyable={interactive && !editable && surface === "detail" && Boolean(field.readOnly)} />;
   }
 
   const text = formatSemanticText(field, given, name);

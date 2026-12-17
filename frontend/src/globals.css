@@ -2,6 +2,36 @@
 @import "@astryxdesign/core/astryx.css";
 @import "@xyflow/react/dist/base.css";
 
+:root {
+  --_acc-light: #4858d6;
+  --_acc-dark: #8492f6;
+}
+
+:root[data-accent="blue"] {
+  --_acc-light: #2b68cf;
+  --_acc-dark: #6ea4f2;
+}
+
+:root[data-accent="violet"] {
+  --_acc-light: #7147c8;
+  --_acc-dark: #ac90f0;
+}
+
+:root[data-accent="teal"] {
+  --_acc-light: #187d77;
+  --_acc-dark: #55c2b7;
+}
+
+:root[data-accent="rose"] {
+  --_acc-light: #b83b68;
+  --_acc-dark: #ea88ac;
+}
+
+:root[data-accent="slate"] {
+  --_acc-light: #2d3139;
+  --_acc-dark: #d5d8e0;
+}
+
 [data-astryx-theme] {
   --font-family-body: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
   --font-family-heading: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
@@ -15,14 +45,224 @@
   --ease-apple: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-apple-out: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-spring: cubic-bezier(0.22, 1.04, 0.36, 1);
+
+  --color-background-body: light-dark(#f4f4f2, #141517);
+  --color-background-surface: light-dark(#ffffff, #1b1c1f);
+  --color-background-card: light-dark(#ffffff, #202226);
+  --color-background-popover: light-dark(#ffffff, #222428);
+  --color-background-muted: light-dark(#f5f5f3, #16171a);
+  --color-text-primary: light-dark(#18181b, #ededf0);
+  --color-text-secondary: light-dark(#585960, #9d9fa8);
+  --color-text-disabled: light-dark(#93949c, #5c5e68);
+  --color-icon-primary: light-dark(#18181b, #ededf0);
+  --color-icon-secondary: light-dark(#64666e, #9497a1);
+  --color-icon-disabled: light-dark(#9a9ba3, #555760);
+
+  --color-border: light-dark(rgba(24, 24, 28, 0.085), rgba(236, 238, 245, 0.095));
+  --color-border-subtle: light-dark(rgba(24, 24, 28, 0.055), rgba(236, 238, 245, 0.06));
+  --color-border-emphasized: light-dark(#d5d7de, #383b44);
+  --color-overlay-hover: light-dark(rgba(24, 24, 32, 0.045), rgba(255, 255, 255, 0.048));
+  --color-overlay-pressed: light-dark(rgba(24, 24, 32, 0.08), rgba(255, 255, 255, 0.085));
+
+  --color-accent: light-dark(var(--_acc-light), var(--_acc-dark));
+  --color-on-accent: light-dark(#ffffff, #10121e);
+  --color-text-accent: light-dark(var(--_acc-light), var(--_acc-dark));
+  --color-icon-accent: light-dark(var(--_acc-light), var(--_acc-dark));
+  --color-accent-muted: color-mix(in srgb, var(--color-accent) 14%, var(--color-background-surface));
+  --_accent-soft: color-mix(in srgb, var(--color-accent) 10%, var(--color-background-surface));
+  --_accent-line: color-mix(in srgb, var(--color-accent) 36%, var(--color-background-surface));
+  --astryx-theme-neutral-color-status-fill-accent: var(--color-accent);
+  --shadow-inset-hover: inset 0 0 0 1.5px color-mix(in srgb, var(--color-accent) 32%, transparent);
+  --shadow-inset-selected: inset 0 0 0 1.5px color-mix(in srgb, var(--color-accent) 56%, transparent);
+
+  --color-success: light-dark(#248252, #54ba84);
+  --color-warning: light-dark(#c58212, #dfb04a);
+  --color-error: light-dark(#c43b31, #e8776b);
+  --color-info: light-dark(#2b68cf, #6fa3f2);
+  --color-text-success: light-dark(#1e6e44, #70ce9b);
+  --color-text-warning: light-dark(#945f08, #e8be63);
+  --color-text-error: light-dark(#b43228, #f28f85);
+  --color-text-info: light-dark(#2359b8, #8bb6f7);
+  --color-success-muted: color-mix(in srgb, var(--color-success) 14%, var(--color-background-surface));
+  --color-warning-muted: color-mix(in srgb, var(--color-warning) 15%, var(--color-background-surface));
+  --color-error-muted: color-mix(in srgb, var(--color-error) 13%, var(--color-background-surface));
+  --color-info-muted: color-mix(in srgb, var(--color-info) 14%, var(--color-background-surface));
+  --color-on-success-muted: var(--color-text-success);
+  --color-on-warning-muted: var(--color-text-warning);
+  --color-on-error-muted: var(--color-text-error);
+  --color-on-info-muted: var(--color-text-info);
+
+  --color-status-success: var(--color-success);
+  --color-status-warning: var(--color-warning);
+  --color-status-error: var(--color-error);
+  --color-status-info: var(--color-info);
+
+  --color-data-categorical-blue: light-dark(#3272cc, #70a5ef);
+  --color-data-categorical-indigo: light-dark(#4858d6, #8492f6);
+  --color-data-categorical-purple: light-dark(#7850c8, #ad8ef0);
+  --color-data-categorical-pink: light-dark(#c04272, #ea88ac);
+  --color-data-categorical-red: light-dark(#c43e33, #e67c70);
+  --color-data-categorical-orange: light-dark(#c56627, #e4945c);
+  --color-data-categorical-yellow: light-dark(#b57d14, #ddb048);
+  --color-data-categorical-green: light-dark(#268052, #58bc86);
+  --color-data-categorical-teal: light-dark(#1d847e, #54c2b8);
+  --color-data-categorical-cyan: light-dark(#1c7ea6, #5eb8de);
+  --color-data-categorical-gray: light-dark(#767780, #8f919b);
+
+  --color-background-blue: color-mix(in srgb, var(--color-data-categorical-blue) 13%, var(--color-background-surface));
+  --color-border-blue: color-mix(in srgb, var(--color-data-categorical-blue) 30%, var(--color-background-surface));
+  --color-icon-blue: light-dark(#2459a8, #8ab7f5);
+  --color-text-blue: light-dark(#21529c, #99c1f8);
+
+  --color-background-purple: color-mix(in srgb, var(--color-data-categorical-purple) 13%, var(--color-background-surface));
+  --color-border-purple: color-mix(in srgb, var(--color-data-categorical-purple) 30%, var(--color-background-surface));
+  --color-icon-purple: light-dark(#613ba8, #bca2f4);
+  --color-text-purple: light-dark(#59349e, #c7b1f7);
+
+  --color-background-pink: color-mix(in srgb, var(--color-data-categorical-pink) 13%, var(--color-background-surface));
+  --color-border-pink: color-mix(in srgb, var(--color-data-categorical-pink) 30%, var(--color-background-surface));
+  --color-icon-pink: light-dark(#9e2f59, #ef9dba);
+  --color-text-pink: light-dark(#942952, #f3adc7);
+
+  --color-background-red: color-mix(in srgb, var(--color-data-categorical-red) 13%, var(--color-background-surface));
+  --color-border-red: color-mix(in srgb, var(--color-data-categorical-red) 30%, var(--color-background-surface));
+  --color-icon-red: light-dark(#a32d23, #ee9187);
+  --color-text-red: light-dark(#99281e, #f3a198);
+
+  --color-background-orange: color-mix(in srgb, var(--color-data-categorical-orange) 14%, var(--color-background-surface));
+  --color-border-orange: color-mix(in srgb, var(--color-data-categorical-orange) 30%, var(--color-background-surface));
+  --color-icon-orange: light-dark(#9e4e18, #eca777);
+  --color-text-orange: light-dark(#924714, #f0b58b);
+
+  --color-background-yellow: color-mix(in srgb, var(--color-data-categorical-yellow) 15%, var(--color-background-surface));
+  --color-border-yellow: color-mix(in srgb, var(--color-data-categorical-yellow) 32%, var(--color-background-surface));
+  --color-icon-yellow: light-dark(#8c5e08, #e6be63);
+  --color-text-yellow: light-dark(#7f5506, #ecc978);
+
+  --color-background-green: color-mix(in srgb, var(--color-data-categorical-green) 13%, var(--color-background-surface));
+  --color-border-green: color-mix(in srgb, var(--color-data-categorical-green) 30%, var(--color-background-surface));
+  --color-icon-green: light-dark(#1c6840, #72cb9a);
+  --color-text-green: light-dark(#185f3a, #85d4a8);
+
+  --color-background-teal: color-mix(in srgb, var(--color-data-categorical-teal) 13%, var(--color-background-surface));
+  --color-border-teal: color-mix(in srgb, var(--color-data-categorical-teal) 30%, var(--color-background-surface));
+  --color-icon-teal: light-dark(#156863, #6ed0c7);
+  --color-text-teal: light-dark(#115e59, #82d8d0);
+
+  --color-background-cyan: color-mix(in srgb, var(--color-data-categorical-cyan) 13%, var(--color-background-surface));
+  --color-border-cyan: color-mix(in srgb, var(--color-data-categorical-cyan) 30%, var(--color-background-surface));
+  --color-icon-cyan: light-dark(#146384, #7bc7e6);
+  --color-text-cyan: light-dark(#105978, #8ed1ec);
+
+  --color-background-gray: color-mix(in srgb, var(--color-data-categorical-gray) 13%, var(--color-background-surface));
+  --color-border-gray: color-mix(in srgb, var(--color-data-categorical-gray) 26%, var(--color-background-surface));
+  --color-icon-gray: light-dark(#585960, #a2a4ae);
+  --color-text-gray: light-dark(#46474d, #c2c4cc);
+
+  --_table-header-bg: color-mix(in srgb, var(--color-background-body) 64%, var(--color-background-surface));
+  --_table-header-border: color-mix(in srgb, var(--color-border-emphasized) 48%, var(--color-background-surface));
+  --_table-header-grid: color-mix(in srgb, var(--color-border-emphasized) 24%, var(--_table-header-bg));
+  --_table-grid-hairline: color-mix(in srgb, var(--color-border-emphasized) 24%, var(--color-background-surface));
+  --_table-group-bg: color-mix(in srgb, var(--color-background-body) 46%, var(--color-background-surface));
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
   font-variant-numeric: tabular-nums;
 }
 
+@media not ((width < 1024px) and (pointer: coarse)) {
+  [data-astryx-theme] {
+    --font-size-xs: 0.6875rem;
+    --font-size-sm: 0.75rem;
+    --font-size-base: 0.8125rem;
+    --font-size-lg: 0.9375rem;
+    --font-size-xl: 1.125rem;
+    --font-size-2xl: 1.375rem;
+    --text-label-size: 0.78125rem;
+    --text-label-leading: 1.4;
+    --text-body-leading: 1.45;
+    --text-code-size: 0.78125rem;
+    --text-supporting-leading: 1.45;
+    --size-element-sm: 26px;
+    --size-element-md: 30px;
+    --size-element-lg: 34px;
+  }
+}
+
+@media screen {
+  .astryx-table-scroll-wrapper {
+    width: 100% !important;
+    margin-inline: 0 !important;
+    --container-padding-inline-start: 0px;
+    --container-padding-inline-end: 0px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-container);
+    background-color: var(--color-background-surface);
+  }
+
+  .astryx-table-header-cell {
+    background-color: var(--_table-header-bg) !important;
+    --table-sticky-background: var(--_table-header-bg);
+    font-size: var(--font-size-sm) !important;
+    font-weight: var(--font-weight-medium) !important;
+    color: var(--color-text-secondary) !important;
+    letter-spacing: 0.01em;
+    border-bottom: 1px solid var(--_table-header-border) !important;
+    border-inline-end: 1px solid var(--_table-header-grid) !important;
+  }
+
+  .astryx-table-header-cell:last-child {
+    border-inline-end-width: 0 !important;
+  }
+
+  .astryx-table-cell {
+    border-bottom: 1px solid var(--_table-grid-hairline) !important;
+    border-inline-end: 1px solid var(--_table-grid-hairline) !important;
+  }
+
+  .astryx-table-cell:last-child {
+    border-inline-end-width: 0 !important;
+  }
+
+  tbody > tr:last-child:not([data-table-final-row="false"]) > .astryx-table-cell {
+    border-bottom-width: 0 !important;
+  }
+
+  .astryx-table-footer .astryx-table-cell {
+    background-color: var(--_table-header-bg);
+    border-top: 1px solid var(--_table-header-border);
+    border-bottom-width: 0 !important;
+  }
+
+  .astryx-metadata-list dl {
+    row-gap: 4px !important;
+    align-items: center;
+  }
+
+  .astryx-metadata-list dt {
+    font-size: var(--text-label-size);
+    color: var(--color-text-secondary);
+    min-height: 28px;
+    display: flex;
+    align-items: center;
+  }
+
+  .astryx-metadata-list dd {
+    min-height: 28px;
+    display: flex;
+    align-items: center;
+  }
+
+  .astryx-form-layout[data-direction="horizontal-labels"] .astryx-field-label {
+    color: var(--color-text-secondary);
+    font-weight: var(--font-weight-normal);
+    font-size: var(--text-label-size);
+    min-height: 28px;
+  }
+}
+
 .astryx-side-nav {
-  --text-label-size: calc((var(--font-size-sm) + var(--font-size-base)) / 2);
+  --text-label-size: 0.78125rem;
   --text-label-leading: 1.3846;
 }
 
@@ -59,8 +299,13 @@
   color: var(--color-text-primary) !important;
   font-weight: var(--font-weight-medium) !important;
   box-shadow:
+    inset 2px 0 0 var(--color-accent),
     inset 0 0 0 1px var(--color-border),
-    0 1px 2px light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.32)) !important;
+    0 1px 2px light-dark(rgba(0, 0, 0, 0.04), rgba(0, 0, 0, 0.28)) !important;
+}
+
+.astryx-side-nav .astryx-side-nav-item[data-selected] svg {
+  color: var(--color-icon-accent) !important;
 }
 
 .astryx-side-nav [data-nav-child="true"] {

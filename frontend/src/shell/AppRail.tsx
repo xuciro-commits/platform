@@ -8,7 +8,7 @@ import { Kbd } from "@astryxdesign/core/Kbd";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
-import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
+import { borderVars, colorVars, radiusVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { ChatBubbleLeftRightIcon, MagnifyingGlassIcon, SparklesIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
@@ -19,7 +19,7 @@ import { t } from "../i18n";
 import { AssistantPanel } from "../pages/AssistantPanel";
 import { useMessagesSummary } from "../pages/messagesModel";
 import { motionStyles } from "../pages/motion";
-import { EntityAvatar } from "../semantic";
+import { type CategoricalHue, EntityAvatar, resolveAppHue } from "../semantic";
 import { BellPopover } from "./BellPopover";
 import { MemberMenu } from "./MemberMenu";
 import { PRODUCT_MAJOR_VERSION } from "./useAppRailDrawer";
@@ -39,9 +39,36 @@ const styles = stylex.create({
   expandedAvatarButton: { justifyContent: "flex-start", paddingInlineStart: 4, paddingInlineEnd: 8 },
   expandedButtonWithTrailing: { paddingInlineEnd: 44 },
   expandedButtonWithKbd: { paddingInlineEnd: 52 },
+  appTile: (hue: CategoricalHue) => ({
+    width: 22,
+    height: 22,
+    borderRadius: radiusVars["--radius-inner"],
+    flexShrink: 0,
+    backgroundColor: `var(--color-background-${hue})`,
+    borderWidth: borderVars["--border-width"],
+    borderStyle: "solid",
+    borderColor: `var(--color-border-${hue})`,
+    color: `var(--color-icon-${hue})`,
+  }),
+  appTileGlyph: {
+    lineHeight: 1,
+    userSelect: "none",
+  },
 });
 
 const middle: RailGroup[] = ["installed", "build", "run"];
+
+function AppTile({ id, label }: { id: string; label: string }) {
+  const hue = resolveAppHue(id);
+  const glyph = [...label.trim()][0]?.toUpperCase() ?? "•";
+  return (
+    <HStack hAlign="center" vAlign="center" aria-hidden="true" xstyle={styles.appTile(hue)}>
+      <Text type="supporting" weight="semibold" xstyle={styles.appTileGlyph}>
+        {glyph}
+      </Text>
+    </HStack>
+  );
+}
 
 function Tip({ label, keys, below, children }: { label: string; keys?: string; below?: boolean; children: ReactElement }) {
   const content = keys ? (
@@ -114,7 +141,7 @@ export function AppRail({
           width="100%"
           label={t("Assistant")}
           variant={asking ? "secondary" : "ghost"}
-          icon={<Icon icon={SparklesIcon} />}
+          icon={<Icon icon={SparklesIcon} color={asking ? "accent" : undefined} />}
           onClick={() => setAsking(!asking)}
           xstyle={styles.expandedButton}
         />
@@ -123,7 +150,7 @@ export function AppRail({
           <IconButton
             label={t("Assistant")}
             variant={asking ? "secondary" : "ghost"}
-            icon={<Icon icon={SparklesIcon} />}
+            icon={<Icon icon={SparklesIcon} color={asking ? "accent" : undefined} />}
             onClick={() => {
               if (compact) closeMobileNav();
               setAsking(!asking);
@@ -146,7 +173,7 @@ export function AppRail({
             <IconButton
               label={t("Messages")}
               variant={current.id === "messages" ? "secondary" : "ghost"}
-              icon={<Icon icon={ChatBubbleLeftRightIcon} />}
+              icon={<Icon icon={ChatBubbleLeftRightIcon} color={current.id === "messages" ? "accent" : undefined} />}
               href="/messages/unreads"
               onClick={closeMobileNav}
             />
@@ -189,7 +216,7 @@ export function AppRail({
             {app.badge ? (
               <HStack gap={2} vAlign="center">
                 {icon}
-                <Text type="body" maxLines={1}>{t(app.label)}</Text>
+                <Text type="body" weight={active ? "medium" : undefined} maxLines={1}>{t(app.label)}</Text>
               </HStack>
             ) : undefined}
           </Button>
@@ -233,9 +260,15 @@ export function AppRail({
   const of = (group: RailGroup) =>
     apps
       .filter((app) => app.group === group)
-      .map((app) =>
-        link(app, app.badge ? <EntityAvatar name={t(app.label)} size="sm" shape="square" /> : <Icon icon={app.icon} />),
-      );
+      .map((app) => {
+        const active = app.id === current.id;
+        return link(
+          app,
+          app.badge
+            ? <AppTile id={app.id} label={t(app.label)} />
+            : <Icon icon={app.icon} color={active ? "accent" : undefined} />,
+        );
+      });
   const groups = middle.map(of).filter((links) => links.length);
 
   const logo = expanded ? (

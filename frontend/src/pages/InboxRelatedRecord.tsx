@@ -1,8 +1,8 @@
 import { Button } from "@astryxdesign/core/Button";
-import { t } from "../i18n";
 import { Text } from "@astryxdesign/core/Text";
 import { type Api, useRead } from "../host";
-import { ReferenceLink } from "./ReferenceField";
+import { t } from "../i18n";
+import { ReferenceValue } from "../semantic";
 
 export function RelatedRecord({ reference, withheld }: { reference: string; withheld?: boolean }) {
   const [type, id] = reference.split("/");
@@ -14,5 +14,5 @@ export function RelatedRecord({ reference, withheld }: { reference: string; with
   const values = record.status === "ready" ? record.data.values : undefined;
   const name = entity?.display && values?.[entity.display] != null ? String(values[entity.display]) : id;
   if (record.status !== "ready") return <Text type="body">{id}</Text>;
-  return <ReferenceLink type={type} id={id} name={name} />;
+  return <ReferenceValue type={type} id={id} name={name} />;
 }

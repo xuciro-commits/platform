@@ -1,14 +1,15 @@
 import { HoverCard } from "@astryxdesign/core/HoverCard";
-import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { Icon } from "@astryxdesign/core/Icon";
+import { HStack } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
 import { Token } from "@astryxdesign/core/Token";
-import { Icon } from "@astryxdesign/core/Icon";
 import type { ComponentProps } from "react";
 import type { Api } from "../host";
 import { t } from "../i18n";
 import { DotMark } from "../pages/DotMark";
 import { icons } from "../pages/icons";
 import type { Dot } from "../pages/Transitions";
+import { resolveChoiceDot, resolveTagColor } from "./palette";
 import { iconSizeOf, type SemanticSize, textTypeOf, tokenSizeOf } from "./types";
 
 export type TokenColor = NonNullable<ComponentProps<typeof Token>["color"]>;
@@ -32,7 +33,16 @@ export function toneToDot(tone?: string): Dot {
   if (tone === "warning") return "warning";
   if (tone === "danger" || tone === "error") return "error";
   if (tone === "info" || tone === "accent") return "accent";
-  if (tone === "blue" || tone === "purple" || tone === "cyan" || tone === "pink" || tone === "green" || tone === "orange" || tone === "red") {
+  if (
+    tone === "blue" ||
+    tone === "purple" ||
+    tone === "teal" ||
+    tone === "cyan" ||
+    tone === "pink" ||
+    tone === "green" ||
+    tone === "orange" ||
+    tone === "red"
+  ) {
     return tone;
   }
   return "neutral";
@@ -61,7 +71,7 @@ export function StatusValue({
       <Token
         size={tokenSizeOf(size)}
         color={pillColor}
-        icon={<DotMark dot={effectiveDot} label={label} />}
+        icon={<DotMark dot={effectiveDot} label={label} decorative />}
         label={label}
       />
     );
@@ -79,15 +89,19 @@ export function StatusValue({
 export function ChoiceValue({
   field,
   value,
+  rawKey,
   dot,
   tone,
   size = "md",
+  color,
 }: {
   field?: Pick<Api.FieldInfo, "choices" | "choiceTitles">;
   value: unknown;
+  rawKey?: string;
   dot?: Dot;
   tone?: string;
   size?: SemanticSize;
+  color?: "primary" | "secondary";
 }) {
   if (value == null || value === "") return null;
   const raw = String(value);
@@ -95,13 +109,24 @@ export function ChoiceValue({
   const rawTitle = index >= 0 ? (field?.choiceTitles?.[index] ?? raw) : raw;
   const label = t(rawTitle);
   if (dot) {
-    return <StatusValue label={label} dot={dot} tone={tone} size={size} appearance="dot" />;
+    return <StatusValue label={label} dot={dot} tone={tone} size={size} color={color} appearance="dot" />;
   }
   if (tone) {
     return <Token size={tokenSizeOf(size)} color={toneToTokenColor(tone)} label={label} />;
   }
+  const inferredDot = resolveChoiceDot(field, rawKey ?? raw);
+  if (inferredDot) {
+    return (
+      <HStack gap={size === "xs" ? 1.5 : 2} vAlign="center">
+        <DotMark dot={inferredDot} label={label} decorative />
+        <Text type={textTypeOf(size)} color={color} maxLines={1}>
+          {label}
+        </Text>
+      </HStack>
+    );
+  }
   return (
-    <Text type={textTypeOf(size)} maxLines={1}>
+    <Text type={textTypeOf(size)} color={color} maxLines={1}>
       {label}
     </Text>
   );
@@ -121,7 +146,22 @@ export function TagListValue({
   defaultColor?: TokenColor;
 }) {
   const normalized = items
-    .map((item) => (typeof item === "string" ? { label: item.trim(), color: defaultColor, icon: undefined } : { ...item, label: item.label.trim() }))
+    .map((item) => {
+      if (typeof item === "string") {
+        const clean = item.trim();
+        return {
+          label: clean,
+          color: defaultColor === "default" ? resolveTagColor(clean) : defaultColor,
+          icon: undefined,
+        };
+      }
+      const clean = item.label.trim();
+      return {
+        ...item,
+        label: clean,
+        color: item.color ?? (defaultColor === "default" ? resolveTagColor(clean) : defaultColor),
+      };
+    })
     .filter((item) => item.label.length > 0);
   if (normalized.length === 0) return null;
 

@@ -33,7 +33,7 @@ const scales: GanttScale[] = ["day", "week", "month"];
 
 export function newView(columns: string[], group = "none", lanes = "", subGroup = "none"): ViewState {
   const normalizedSub = group === "none" || subGroup === group ? "none" : subGroup;
-  return { version: 1, layout: "table", columns: [...columns], sort: [], filters: [], search: "", group, subGroup: normalizedSub, lanes, dates: "", until: "", after: "", scale: "day", month: "", density: "balanced", stickyStart: "none", stickyEnd: "none" };
+  return { version: 1, layout: "table", columns: [...columns], sort: [], filters: [], search: "", group, subGroup: normalizedSub, lanes, dates: "", until: "", after: "", scale: "day", month: "", density: "compact", stickyStart: "none", stickyEnd: "none" };
 }
 
 export function readView(raw: string | null, fallback: ViewState): ViewState {

@@ -200,16 +200,16 @@ export function buildGanttRows(items: GanttItem[], grouped: boolean, groupOrder:
   return rows;
 }
 
-const categoricalHues = new Set(["blue", "purple", "cyan", "pink", "green", "orange", "red"]);
+const categoricalHues = new Set(["blue", "purple", "teal", "cyan", "pink", "green", "orange", "red"]);
 
 export function laneAccentColor(dot?: Dot) {
   if (!dot) return "var(--color-accent)";
   if (categoricalHues.has(dot)) return `var(--color-data-categorical-${dot})`;
-  if (dot === "success") return "var(--color-status-success)";
-  if (dot === "warning") return "var(--color-status-warning)";
-  if (dot === "error") return "var(--color-status-error)";
+  if (dot === "success") return "var(--color-success)";
+  if (dot === "warning") return "var(--color-warning)";
+  if (dot === "error") return "var(--color-error)";
   if (dot === "accent") return "var(--color-accent)";
-  return "var(--color-border-emphasized)";
+  return "var(--color-data-categorical-gray)";
 }
 
 export function buildDependencyArrows(

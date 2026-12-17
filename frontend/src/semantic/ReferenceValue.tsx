@@ -1,23 +1,111 @@
+import { Divider } from "@astryxdesign/core/Divider";
 import { HoverCard } from "@astryxdesign/core/HoverCard";
 import { Icon } from "@astryxdesign/core/Icon";
-import { HStack, VStack } from "@astryxdesign/core/Layout";
-import { Link } from "@astryxdesign/core/Link";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import { Token } from "@astryxdesign/core/Token";
-import { BuildingOffice2Icon, CubeIcon } from "@heroicons/react/24/outline";
-import { useState } from "react";
-import { useRecordHref } from "../recordRoutes";
+import { colorVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
+import { ArrowsPointingOutIcon, BuildingOffice2Icon, CubeIcon } from "@heroicons/react/24/outline";
+import * as stylex from "@stylexjs/stylex";
+import { type SyntheticEvent, useEffect, useRef, useState } from "react";
 import { type Api, useRead } from "../host";
 import { t } from "../i18n";
-import { elementHref, elementType } from "../pages/enterprise";
+import { elementType } from "../pages/enterprise";
 import { iconOf } from "../pages/icons";
 import { usePeek } from "../peekScope";
 import { formatMoneyValue, formatQuantityValue, formatTenantNumber, isExactDecimalText, isPercentField, unwrapPlain } from "./format";
+import { type CategoricalHue, resolveAppHue } from "./palette";
 import { PersonValue } from "./PersonValue";
 import { StatusValue } from "./StatusAndTags";
-import { BooleanValue, TemporalValue } from "./TemporalAndScalar";
+import { BooleanValue, CodeValue, TemporalValue } from "./TemporalAndScalar";
 import { iconSizeOf, type SemanticSize, textTypeOf, tokenSizeOf } from "./types";
+
+const styles = stylex.create({
+  trigger: {
+    minWidth: 0,
+    maxWidth: "100%",
+  },
+  entityTint: (hue: CategoricalHue) => ({
+    color: `var(--color-icon-${hue})`,
+    display: "inline-flex",
+    flexShrink: 0,
+  }),
+  hoverLabel: {
+    textDecorationLine: { default: "none", ":hover": "underline" },
+    textDecorationStyle: "dashed",
+    textDecorationColor: colorVars["--color-border-emphasized"],
+    textUnderlineOffset: spacingVars["--spacing-1"],
+  },
+  card: {
+    minWidth: 280,
+    maxWidth: 348,
+  },
+  titleWrap: {
+    minWidth: 0,
+  },
+});
+
+function stopEvent(event: SyntheticEvent) {
+  event.stopPropagation();
+}
+
+function useExpandableHoverCard() {
+  const peek = usePeek();
+  const [open, setOpen] = useState(false);
+  const [expanding, setExpanding] = useState(false);
+  const [restored, setRestored] = useState(false);
+  const cardRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!restored) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && cardRef.current?.contains(event.target)) return;
+      setRestored(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [restored]);
+
+  const controlledOpen = expanding ? false : restored ? true : undefined;
+
+  const onOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (!next) setRestored(false);
+  };
+
+  const expand = (type: string, id: string, name?: string) => {
+    if (!peek) return;
+    setExpanding(true);
+    setRestored(false);
+    peek.expand({
+      type,
+      id,
+      name,
+      onCollapse: () => {
+        setExpanding(false);
+        setRestored(true);
+      },
+      onDismiss: () => {
+        setExpanding(false);
+        setRestored(false);
+      },
+    });
+  };
+
+  return {
+    canExpand: Boolean(peek),
+    active: open || restored,
+    controlledOpen,
+    cardRef,
+    onOpenChange,
+    onMouseLeave: () => {
+      if (restored) setRestored(false);
+    },
+    expand,
+  };
+}
 
 function PreviewFieldValue({ field, value, refs }: { field: Api.FieldInfo; value: unknown; refs?: Record<string, string> }) {
   const given = unwrapPlain(value);
@@ -67,45 +155,79 @@ function ElementReferenceValue({
   id,
   name,
   size = "md",
-  compact = false,
   showIcon = true,
+  color,
 }: {
   id: string;
   name: string;
   size?: SemanticSize;
-  compact?: boolean;
   showIcon?: boolean;
+  color?: "primary" | "secondary" | "accent";
 }) {
-  const [open, setOpen] = useState(false);
-  const resolved = useRead<Api.EnterpriseQueryResult>(open ? `/v1/enterprise-resolve?ids=${encodeURIComponent(id)}` : null);
+  const hover = useExpandableHoverCard();
+  const resolved = useRead<Api.EnterpriseQueryResult>(hover.active ? `/v1/enterprise-resolve?ids=${encodeURIComponent(id)}` : null);
   const element = resolved.status === "ready" ? resolved.data.elements.find((item) => item.id === id) : undefined;
-  const link = (
-    <Link href={elementHref(id)} label={compact ? name : undefined} type={textTypeOf(size)} maxLines={compact ? undefined : 1}>
-      {compact ? <Icon icon="externalLink" size="sm" /> : name}
-    </Link>
+  const displayTitle = element?.name || name;
+  const hasMetadata = Boolean(element && (element.kind || element.shortName || element.closed));
+  const labelNode = (
+    <Text type={textTypeOf(size)} color={color} maxLines={1} xstyle={styles.hoverLabel}>
+      {name}
+    </Text>
   );
-  const trigger = compact || !showIcon ? link : (
-    <HStack gap={1.5} vAlign="center">
+  const trigger = showIcon ? (
+    <HStack gap={1.5} vAlign="center" xstyle={styles.trigger}>
       <Icon icon={BuildingOffice2Icon} size={iconSizeOf(size)} color="secondary" />
-      {link}
+      {labelNode}
     </HStack>
-  );
+  ) : labelNode;
+
   return (
     <HoverCard
-      onOpenChange={setOpen}
+      isOpen={hover.controlledOpen}
+      onOpenChange={hover.onOpenChange}
       placement="below"
+      alignment="start"
+      xstyle={styles.card}
       content={
-        <VStack gap={2}>
-          <HStack gap={1.5} vAlign="center">
-            <Icon icon={BuildingOffice2Icon} size="sm" color="secondary" />
-            <Heading level={4}>{element?.name || name}</Heading>
+        <VStack
+          ref={hover.cardRef}
+          gap={2}
+          onClick={stopEvent}
+          onPointerDown={stopEvent}
+          onMouseUp={stopEvent}
+          onMouseLeave={hover.onMouseLeave}
+        >
+          <HStack gap={2} vAlign="center">
+            <StackItem size="fill" xstyle={styles.titleWrap}>
+              <HStack gap={1.5} vAlign="center">
+                <Icon icon={BuildingOffice2Icon} size="sm" color="secondary" />
+                <Heading level={4} maxLines={1}>{displayTitle}</Heading>
+              </HStack>
+            </StackItem>
+            {hover.canExpand && (
+              <IconButton
+                variant="ghost"
+                size="sm"
+                icon={<Icon icon={ArrowsPointingOutIcon} size="sm" />}
+                label={t("Expand details")}
+                tooltip={t("Expand details")}
+                onClick={() => hover.expand(elementType, id, displayTitle)}
+              />
+            )}
           </HStack>
-          {element && (
-            <MetadataList>
-              {element.kind && <MetadataListItem label={t("Type")}>{t(element.kind)}</MetadataListItem>}
-              {element.shortName && <MetadataListItem label={t("Code")}>{element.shortName}</MetadataListItem>}
-              {element.closed && <MetadataListItem label={t("State")}>{t("Closed")}</MetadataListItem>}
-            </MetadataList>
+          <HStack gap={1.5} vAlign="center" wrap="wrap">
+            <Text type="supporting" color="secondary">{element?.kind ? t(element.kind) : t("Organization element")}</Text>
+            {id !== displayTitle && <CodeValue value={id} size="xs" />}
+          </HStack>
+          {hasMetadata && element && (
+            <>
+              <Divider />
+              <MetadataList>
+                {element.kind && <MetadataListItem label={t("Type")}>{t(element.kind)}</MetadataListItem>}
+                {element.shortName && <MetadataListItem label={t("Code")}>{element.shortName}</MetadataListItem>}
+                {element.closed && <MetadataListItem label={t("State")}>{t("Closed")}</MetadataListItem>}
+              </MetadataList>
+            </>
           )}
         </VStack>
       }
@@ -120,7 +242,6 @@ export function ReferenceValue({
   id,
   name,
   size = "md",
-  compact = false,
   showIcon = true,
   color,
 }: {
@@ -128,21 +249,18 @@ export function ReferenceValue({
   id: string;
   name?: string;
   size?: SemanticSize;
-  compact?: boolean;
   showIcon?: boolean;
   color?: "primary" | "secondary" | "accent";
 }) {
-  const [open, setOpen] = useState(false);
-  const href = useRecordHref();
-  const peek = usePeek();
+  const hover = useExpandableHoverCard();
   const types = useRead<Api.EntityInfo[]>("/v1/entities");
   const target = types.status === "ready" ? types.data.find((item) => item.type === type) : undefined;
   const needsName = Boolean(id && !name);
-  const read = useRead<Api.RecordView>(open || needsName ? `/v1/records/${encodeURIComponent(type)}/${encodeURIComponent(id)}` : null);
+  const read = useRead<Api.RecordView>(hover.active || needsName ? `/v1/records/${encodeURIComponent(type)}/${encodeURIComponent(id)}` : null);
 
   if (!id) return null;
   if (type === elementType) {
-    return <ElementReferenceValue id={id} name={name || id} size={size} compact={compact} showIcon={showIcon} />;
+    return <ElementReferenceValue id={id} name={name || id} size={size} showIcon={showIcon} color={color} />;
   }
 
   const values = read.status === "ready" ? read.data.values : undefined;
@@ -157,54 +275,74 @@ export function ReferenceValue({
     .filter((field) => field.name !== target.display && field.name !== lifecycle?.field && values?.[field.name] != null && values?.[field.name] !== "")
     .slice(0, 4);
 
-  const linkNode = (
-    <Link
-      href={href(type, id)}
-      label={compact ? resolvedDisplay : undefined}
-      type={textTypeOf(size)}
-      color={color}
-      maxLines={compact ? undefined : 1}
-      onClick={(event) => {
-        if (!peek || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-        event.preventDefault();
-        event.stopPropagation();
-        setOpen(false);
-        peek.open({ type, id, name: resolvedDisplay });
-      }}
-    >
-      {compact ? <Icon icon="externalLink" size="sm" /> : resolvedDisplay}
-    </Link>
+  const labelNode = (
+    <Text type={textTypeOf(size)} color={color} maxLines={1} xstyle={styles.hoverLabel}>
+      {resolvedDisplay}
+    </Text>
   );
 
-  const trigger = compact || !showIcon ? linkNode : (
-    <HStack gap={1.5} vAlign="center">
-      <Icon icon={EntityIcon} size={iconSizeOf(size)} color="secondary" />
-      {linkNode}
+  const entityHue = resolveAppHue(type);
+  const trigger = showIcon ? (
+    <HStack gap={1.5} vAlign="center" xstyle={styles.trigger}>
+      <HStack xstyle={styles.entityTint(entityHue)}>
+        <Icon icon={EntityIcon} size={iconSizeOf(size)} />
+      </HStack>
+      {labelNode}
     </HStack>
-  );
+  ) : labelNode;
 
   return (
     <HoverCard
-      onOpenChange={setOpen}
+      isOpen={hover.controlledOpen}
+      onOpenChange={hover.onOpenChange}
       placement="below"
+      alignment="start"
+      xstyle={styles.card}
       content={
-        <VStack gap={2}>
-          <HStack gap={1.5} vAlign="center">
-            <Icon icon={EntityIcon} size="sm" color="secondary" />
-            <Text type="supporting" color="secondary">{target ? t(target.title) : type}</Text>
+        <VStack
+          ref={hover.cardRef}
+          gap={2}
+          onClick={stopEvent}
+          onPointerDown={stopEvent}
+          onMouseUp={stopEvent}
+          onMouseLeave={hover.onMouseLeave}
+        >
+          <HStack gap={2} vAlign="center">
+            <StackItem size="fill" xstyle={styles.titleWrap}>
+              <HStack gap={1.5} vAlign="center">
+                <HStack xstyle={styles.entityTint(entityHue)}>
+                  <Icon icon={EntityIcon} size="sm" />
+                </HStack>
+                <Heading level={4} maxLines={1}>{resolvedDisplay}</Heading>
+              </HStack>
+            </StackItem>
+            {hover.canExpand && (
+              <IconButton
+                variant="ghost"
+                size="sm"
+                icon={<Icon icon={ArrowsPointingOutIcon} size="sm" />}
+                label={t("Expand details")}
+                tooltip={t("Expand details")}
+                onClick={() => hover.expand(type, id, resolvedDisplay)}
+              />
+            )}
           </HStack>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Heading level={4}>{resolvedDisplay}</Heading>
+          <HStack gap={1.5} vAlign="center" wrap="wrap">
+            <Text type="supporting" color="secondary">{target ? t(target.title) : type}</Text>
+            {id !== resolvedDisplay && <CodeValue value={id} size="xs" />}
             {state && <StatusValue label={t(state.title)} tone={state.tone} size="xs" appearance="pill" />}
           </HStack>
           {previewFields && previewFields.length > 0 && (
-            <MetadataList>
-              {previewFields.map((field) => (
-                <MetadataListItem key={field.name} label={t(field.title)}>
-                  <PreviewFieldValue field={field} value={values?.[field.name]} refs={read.status === "ready" ? read.data.refs?.[field.name] : undefined} />
-                </MetadataListItem>
-              ))}
-            </MetadataList>
+            <>
+              <Divider />
+              <MetadataList>
+                {previewFields.map((field) => (
+                  <MetadataListItem key={field.name} label={t(field.title)}>
+                    <PreviewFieldValue field={field} value={values?.[field.name]} refs={read.status === "ready" ? read.data.refs?.[field.name] : undefined} />
+                  </MetadataListItem>
+                ))}
+              </MetadataList>
+            </>
           )}
         </VStack>
       }
@@ -241,7 +379,7 @@ export function ReferenceListValue({
         <HoverCard
           placement="below"
           content={
-            <VStack gap={1.5}>
+            <VStack gap={1.5} onClick={stopEvent} onPointerDown={stopEvent} onMouseUp={stopEvent}>
               {hidden.map((id) => (
                 <ReferenceValue key={id} type={type} id={id} name={names?.[id]} size="xs" />
               ))}

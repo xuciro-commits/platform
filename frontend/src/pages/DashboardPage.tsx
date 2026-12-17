@@ -8,8 +8,7 @@ import { IconButton } from "@astryxdesign/core/IconButton";
 import { HStack, Layout, LayoutContent, VStack } from "@astryxdesign/core/Layout";
 import { Link } from "@astryxdesign/core/Link";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
-import { Table, pixel, proportional } from "@astryxdesign/core/Table";
-import type { TableColumn } from "@astryxdesign/core/Table";
+import { pixel, proportional, Table, type TableColumn } from "@astryxdesign/core/Table";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import { ArrowPathIcon } from "@heroicons/react/24/outline";
 import { reread, useRead } from "../host";
@@ -44,16 +43,16 @@ export function dashboardPage<Answer>(definition: DashboardDefinition<Answer>) {
         height="fill"
         content={
           <LayoutContent role="main" padding={0}>
-            <VStack gap={6} padding={gutter} paddingBlockStart={3}>
+            <VStack gap={4} padding={gutter} paddingBlockStart={3}>
               <PageTitle
                 title={t(definition.title)}
                 actions={<IconButton label={t("Refresh")} tooltip={t("Refresh")} variant="ghost" size="sm" icon={<Icon icon={ArrowPathIcon} size="sm" />} onClick={reread} />}
               />
               {lead}
               {read.status === "loading" && (
-                <Grid columns={{ minWidth: 200, max: 4 }} gap={4}>
+                <Grid columns={{ minWidth: 200, max: 4 }} gap={3}>
                   {definition.metrics.map((metric, index) => (
-                    <Skeleton key={metric.title} height={120} index={index} />
+                    <Skeleton key={metric.title} height={104} index={index} />
                   ))}
                 </Grid>
               )}
@@ -73,13 +72,13 @@ export function dashboardPage<Answer>(definition: DashboardDefinition<Answer>) {
                 />
               )}
               {read.status === "ready" && (
-                <Grid columns={{ minWidth: 200, max: 4 }} gap={4}>
+                <Grid columns={{ minWidth: 200, max: 4 }} gap={3}>
                   {definition.metrics.map((metric) => (
                     <Card key={metric.title}>
-                      <VStack gap={2}>
+                      <VStack gap={1.5}>
                         <Heading level={4} accessibilityLevel={2}>{t(metric.title)}</Heading>
-                        <NumberValue value={metric.value(read.data)} size="lg" />
-                        <Link href={metric.href}>{t("View all")}</Link>
+                        <NumberValue value={metric.value(read.data)} size="lg" weight="semibold" />
+                        <Link href={metric.href} type="supporting">{t("View all")}</Link>
                       </VStack>
                     </Card>
                   ))}
@@ -101,15 +100,15 @@ export function dashboardPage<Answer>(definition: DashboardDefinition<Answer>) {
                     }));
                     return (
                       <Card key={table.title}>
-                        <VStack gap={6}>
+                        <VStack gap={3}>
                           <HStack hAlign="between" vAlign="center">
                             <Heading level={4} accessibilityLevel={2}>{t(table.title)}</Heading>
-                            <Link href={table.href}>{t(table.label)}</Link>
+                            <Link href={table.href} type="supporting">{t(table.label)}</Link>
                           </HStack>
                           {data.length === 0 ? (
                             <EmptyState isCompact headingLevel={3} title={t(table.empty ?? "Nothing here yet")} />
                           ) : (
-                            <Table<Cells> data={data} columns={columns} idKey="id" density="compact" dividers="rows" hasHover />
+                            <Table<Cells> data={data} columns={columns} idKey="id" density="compact" dividers="grid" hasHover />
                           )}
                         </VStack>
                       </Card>

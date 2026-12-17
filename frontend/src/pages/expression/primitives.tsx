@@ -3,12 +3,25 @@ import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
 import { borderVars, colorVars, durationVars, easeVars, radiusVars } from "@astryxdesign/core/theme/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { Fragment } from "react";
 import { t } from "../../i18n";
 import { MoneyValue, NumberValue } from "../../semantic";
 import type { ConservationBalance, ExactTotal } from "./exactMath";
 
-export type ExpressionTone = "accent" | "success" | "warning" | "error" | "info" | "neutral";
+export type ExpressionTone =
+  | "accent"
+  | "success"
+  | "warning"
+  | "error"
+  | "info"
+  | "neutral"
+  | "blue"
+  | "purple"
+  | "teal"
+  | "cyan"
+  | "pink"
+  | "green"
+  | "orange"
+  | "red";
 
 const styles = stylex.create({
   track: {
@@ -38,6 +51,7 @@ const styles = stylex.create({
   toneWarning: { backgroundColor: colorVars["--color-warning"] },
   toneError: { backgroundColor: colorVars["--color-error"] },
   toneNeutral: { backgroundColor: colorVars["--color-border-emphasized"] },
+  toneCategorical: (hue: string) => ({ backgroundColor: `var(--color-data-categorical-${hue})` }),
   benchmarkTick: (pct: number) => ({
     position: "absolute",
     insetBlock: 0,
@@ -46,17 +60,16 @@ const styles = stylex.create({
     backgroundColor: colorVars["--color-text-secondary"],
     pointerEvents: "none",
   }),
-  strip: {
-    borderBottomWidth: borderVars["--border-width"],
-    borderBottomStyle: "solid",
-    borderBottomColor: colorVars["--color-border"],
+  metricCard: {
+    minWidth: 180,
+    flexGrow: 1,
+    flexBasis: 200,
+    borderWidth: borderVars["--border-width"],
+    borderStyle: "solid",
+    borderColor: colorVars["--color-border"],
+    borderRadius: radiusVars["--radius-container"],
+    backgroundColor: colorVars["--color-background-surface"],
   },
-  divider: {
-    width: borderVars["--border-width"],
-    alignSelf: "stretch",
-    backgroundColor: colorVars["--color-border"],
-  },
-  metricItem: { minWidth: 0 },
 });
 
 function fillToneStyle(tone: ExpressionTone = "accent") {
@@ -71,6 +84,15 @@ function fillToneStyle(tone: ExpressionTone = "accent") {
       return styles.toneInfo;
     case "neutral":
       return styles.toneNeutral;
+    case "blue":
+    case "purple":
+    case "teal":
+    case "cyan":
+    case "pink":
+    case "green":
+    case "orange":
+    case "red":
+      return styles.toneCategorical(tone);
     default:
       return styles.toneAccent;
   }
@@ -162,50 +184,44 @@ export function MetricStrip({
 }) {
   if (!items.length && !conservation) return null;
   return (
-    <HStack gap={4} paddingBlockEnd={3} wrap="wrap" vAlign="center" xstyle={styles.strip}>
-      {items.map((item, idx) => (
-        <Fragment key={item.key}>
-          {idx > 0 && <Stack aria-hidden="true" xstyle={styles.divider} />}
-          <VStack gap={0.5} xstyle={styles.metricItem}>
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {item.label}
-            </Text>
-            <HStack gap={1.5} vAlign="center">
-              {item.tone && <StatusDot variant={item.tone} label={item.label} />}
-              {item.total ? (
-                <ExactTotalValue total={item.total} size="sm" weight="semibold" />
-              ) : (
-                <Text type="body" weight="semibold" hasTabularNumbers>
-                  {item.text ?? "—"}
-                </Text>
-              )}
-            </HStack>
-          </VStack>
-        </Fragment>
+    <HStack gap={3} wrap="wrap" vAlign="stretch">
+      {items.map((item) => (
+        <VStack key={item.key} gap={0.5} paddingBlock={2} paddingInline={3} xstyle={styles.metricCard}>
+          <Text type="supporting" color="secondary" maxLines={1}>
+            {item.label}
+          </Text>
+          <HStack gap={1.5} vAlign="center">
+            {item.tone && <StatusDot variant={item.tone} label={item.label} />}
+            {item.total ? (
+              <ExactTotalValue total={item.total} size="sm" weight="semibold" />
+            ) : (
+              <Text type="body" weight="semibold" hasTabularNumbers>
+                {item.text ?? "—"}
+              </Text>
+            )}
+          </HStack>
+        </VStack>
       ))}
       {conservation && (
-        <>
-          {items.length > 0 && <Stack aria-hidden="true" xstyle={styles.divider} />}
-          <VStack gap={0.5} xstyle={styles.metricItem}>
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {t(conservation.leftField.title)} / {t(conservation.rightField.title)}
-            </Text>
-            <HStack gap={2} vAlign="center">
-              <StatusDot
-                variant={conservation.balanced ? "success" : "warning"}
-                label={conservation.balanced ? t("Equilibrium") : t("Imbalance")}
-              />
-              <ExactTotalValue total={conservation.left} size="sm" weight="medium" />
-              <Text type="supporting" color="secondary">/</Text>
-              <ExactTotalValue total={conservation.right} size="sm" weight="medium" />
-              {!conservation.balanced && conservation.deltaText && (
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  ({t("Variance")} {conservation.deltaText}{conservation.currency ? " " + conservation.currency : ""})
-                </Text>
-              )}
-            </HStack>
-          </VStack>
-        </>
+        <VStack gap={0.5} paddingBlock={2} paddingInline={3} xstyle={styles.metricCard}>
+          <Text type="supporting" color="secondary" maxLines={1}>
+            {t(conservation.leftField.title)} / {t(conservation.rightField.title)}
+          </Text>
+          <HStack gap={2} vAlign="center">
+            <StatusDot
+              variant={conservation.balanced ? "success" : "warning"}
+              label={conservation.balanced ? t("Equilibrium") : t("Imbalance")}
+            />
+            <ExactTotalValue total={conservation.left} size="sm" weight="medium" />
+            <Text type="supporting" color="secondary">/</Text>
+            <ExactTotalValue total={conservation.right} size="sm" weight="medium" />
+            {!conservation.balanced && conservation.deltaText && (
+              <Text type="supporting" color="secondary" hasTabularNumbers>
+                ({t("Variance")} {conservation.deltaText}{conservation.currency ? " " + conservation.currency : ""})
+              </Text>
+            )}
+          </HStack>
+        </VStack>
       )}
     </HStack>
   );

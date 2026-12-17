@@ -271,7 +271,7 @@ export function Records(props: BlockProps & { order?: "groups" }) {
         columns={columns}
         idKey={idKey}
         density={projection.density}
-        dividers="rows"
+        dividers="grid"
         textOverflow="truncate"
         hasHover
         plugins={projection.plugins}

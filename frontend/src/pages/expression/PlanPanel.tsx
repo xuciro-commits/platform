@@ -19,8 +19,8 @@ import { type Field, labelOf, type Surface } from "./data";
 import { focusRows, type Slice, toggle } from "./focus";
 
 const styles = stylex.create({
-  block: { minWidth: 0 },
-  header: { minHeight: 28 },
+  block: { minWidth: 0, height: "100%" },
+  header: { minHeight: 26 },
   chip: { maxWidth: "100%" },
 });
 

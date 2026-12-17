@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Api } from "../host";
+import type { DeadlineUrgency } from "../semantic";
 import type { CellEdit } from "./PropertyField";
 import type { Dot } from "./Transitions";
 import type { Described } from "./describe";
@@ -36,6 +37,7 @@ export type ListColumn<Row> = {
   integer?: boolean;
   dot?: (row: Row) => Dot | undefined;
   tone?: (row: Row) => string | undefined;
+  urgency?: (row: Row) => DeadlineUrgency | undefined;
   value?: (row: Row) => unknown;
   raw?: (row: Row) => unknown;
   memberId?: (row: Row) => string | undefined;
@@ -68,6 +70,7 @@ export type ListCalendar<Row> = {
   of: (row: Row, field: string) => string;
   accepts?: (id: string) => boolean;
   move?: (id: string, field: string, day: string) => Done;
+  create?: (field: string, day: string) => void;
 };
 
 export type ListGantt<Row> = {

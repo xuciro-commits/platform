@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { type Locator, type Page, expect, test } from "@playwright/test";
 import { input } from "./package-inputs";
 import { createWorkspace, screencast, serveCatalog, sha, verifyByMailbox } from "./saas";
-import { open, property, submit } from "./support";
+import { open, property, searchDropdown, submit } from "./support";
 
 type Call = { id: string; type: "function"; function: { name: string; arguments: string } };
 type Message = { role: string; content: string; tool_calls?: Call[] };
@@ -160,7 +160,7 @@ test("data and AI stage 6 gate: a legacy table becomes customers, the assistant 
       await create(page, name, title);
       await pick(page, "Profile", "table");
       await property(page, "Connection").click();
-      await page.getByRole("combobox", { name: "Connection", exact: true }).fill("旧 CRM");
+      await searchDropdown(page, page, "Connection", "旧 CRM");
       await Promise.all([saved(page), page.getByRole("option", { name: /旧 CRM 数据库/ }).first().click()]);
       await pick(page, "Source entity", "crm.customers");
       await pick(page, "Target object", target);

@@ -59,11 +59,12 @@ test("ERP stage 4 step 7: sales order through MRP, procurement, production, deli
     await expect(page.getByRole("listitem").filter({ hasText: `${id} · ${version}` })).toBeVisible({ timeout: 30_000 });
   }
 
-  const followReference = async (link: ReturnType<typeof page.getByRole>, recordTitle: string, idSuffix: RegExp) => {
-    await link.click();
-    const peek = page.getByRole("dialog", { name: recordTitle });
-    await expect(peek).toBeVisible({ timeout: 15_000 });
-    await peek.getByRole("link", { name: "Open full page", exact: true }).click();
+  const followReference = async (target: ReturnType<typeof page.getByText>, recordTitle: string, idSuffix: RegExp) => {
+    await target.hover();
+    await page.getByRole("button", { name: "Expand details", exact: true }).click();
+    const expanded = page.getByRole("dialog", { name: recordTitle });
+    await expect(expanded).toBeVisible({ timeout: 15_000 });
+    await expanded.getByRole("link", { name: "Open full page", exact: true }).click();
     await expect(page).toHaveURL(idSuffix);
   };
 
@@ -127,7 +128,7 @@ test("ERP stage 4 step 7: sales order through MRP, procurement, production, deli
   await page.goto("/manufacturing/manufacturing.plannedrequisition/PREQ-00001");
   await expect(page.getByText("sales_order:SO-S7 -> FG-BOT -> SUB-ARM").first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("gross 33 - supply 0 = net 33").first()).toBeVisible();
-  await followReference(property(page, "Source document").getByRole("link", { name: "SO-S7", exact: true }), "SO-S7", /\/SO-S7$/);
+  await followReference(property(page, "Source document").getByText("SO-S7", { exact: true }), "SO-S7", /\/SO-S7$/);
 
   await submit(page, "manufacturing.plannedrequisition.confirm", "manufacturing.plannedrequisition", "PREQ-00001", {});
   await expect.poll(async () => (await readRecord("manufacturing.plannedrequisition", "PREQ-00001"))?.generatedid, { timeout: 30_000 })
@@ -167,7 +168,7 @@ test("ERP stage 4 step 7: sales order through MRP, procurement, production, deli
   const inflightTable = page.getByRole("table", { name: "Journal voucher In-Flights" });
   await expect(inflightTable).toBeVisible();
   await expect(inflightTable.getByRole("row").filter({ hasText: "Purchase receipt inventory posting" })).toBeVisible();
-  await followReference(inflightTable.locator('a[href$="/RCV-S7"]').first(), "RCV-S7", /\/RCV-S7$/);
+  await followReference(inflightTable.getByText("RCV-S7", { exact: true }).first(), "RCV-S7", /\/RCV-S7$/);
 
   await expect(submit(page, "accounting.period.closeperiod", "accounting.period", "2026-10", {}))
     .rejects.toThrow(/reconciliation=330, inflight=1/);
@@ -272,7 +273,7 @@ test("ERP stage 4 step 7: sales order through MRP, procurement, production, deli
   await tb.getByRole("row").filter({ hasText: "Accounts Receivable" }).getByRole("link", { name: /1,?130/ }).first().click();
   const arJournalRow = page.getByRole("row").filter({ hasText: "Accounts Receivable" }).filter({ hasText: "SINV-S7" }).first();
   await expect(arJournalRow).toBeVisible({ timeout: 30_000 });
-  await followReference(arJournalRow.locator('a[href$="/SINV-S7"]').first(), "SINV-S7", /\/SINV-S7$/);
+  await followReference(arJournalRow.getByText("SINV-S7", { exact: true }).first(), "SINV-S7", /\/SINV-S7$/);
 
   await submit(page, "purchasing.receipt.create", "purchasing.receipt", "RCV-BACK-S7", {
     title: "RCV-BACK-S7", supplier: "SUP-S7", warehouse: "MAIN", receivedon: "2026-10-28",

@@ -3,7 +3,7 @@ import { pixel, proportional, type TableColumn, type TablePlugin } from "@astryx
 import type { PowerSearchFilter } from "@astryxdesign/core/PowerSearch";
 import { t } from "../i18n";
 import { formatTenantNumber } from "../semantic";
-import { type Cells, dotOf, hrefOf, idKey, rawOf, targetOf, toneOf, typeOf } from "./ListDetail";
+import { type Cells, dotOf, hrefOf, idKey, rawOf, targetOf, toneOf, typeOf, urgencyOf } from "./ListDetail";
 import type { DisplayColumn as Column, ListBoard, ListCalendar, ListColumn, ListGantt, ListGroup, ListShape } from "./listShape";
 import type { Chip } from "./ListFilters";
 import type { ReactNode } from "react";
@@ -113,7 +113,7 @@ export function tableColumns<C extends Column>(columns: C[], rows: Cells[], comp
 export function boardCard(cells: Cells, title: string, details: Column[], metadata: Column[], column: string): BoardCard {
   const owner = metadata.find(c => c.kind === "member" && cells[c.key]);
   const updated = metadata.find(c => c.key === "changed" && cells[c.key]);
-  const lines = details.filter(c => c.key !== updated?.key && c.key !== owner?.key && cells[c.key]);
+  const lines = details.filter(c => c.key !== updated?.key && c.key !== owner?.key && cells[c.key] && !(c.boolean && cells[rawOf(c.key)] === "false"));
   return { id: cells[idKey], column, title, cells, lines, owner, updated };
 }
 
@@ -236,6 +236,8 @@ export function prepareRows<Answer, Row>({
       if (dot) cells[dotOf(column.key)] = dot;
       const tone = column.tone?.(row);
       if (tone) cells[toneOf(column.key)] = tone;
+      const urgency = column.urgency?.(row);
+      if (urgency) cells[urgencyOf(column.key)] = urgency;
       const reference = cells[column.key] ? column.reference?.(row) : undefined;
       if (reference) [cells[typeOf(column.key)], cells[targetOf(column.key)]] = [reference.type, reference.id];
       const cellHref = cells[column.key] ? column.href?.(row) : undefined;

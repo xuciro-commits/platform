@@ -2,7 +2,7 @@ import { Grid } from "@astryxdesign/core/Grid";
 import { VStack } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
 import { ToggleButton } from "@astryxdesign/core/ToggleButton";
-import { borderVars, colorVars, fontWeightVars } from "@astryxdesign/core/theme/tokens.stylex";
+import { borderVars, colorVars, fontWeightVars, radiusVars } from "@astryxdesign/core/theme/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useMemo } from "react";
 import { dateText, t, useFormatConfig } from "../../i18n";
@@ -16,6 +16,13 @@ import { selected } from "./focus";
 import { useWindowed } from "./Pager";
 
 const styles = stylex.create({
+  agendaBox: {
+    borderWidth: borderVars["--border-width"],
+    borderStyle: "solid",
+    borderColor: colorVars["--color-border"],
+    borderRadius: radiusVars["--radius-container"],
+    backgroundColor: colorVars["--color-background-surface"],
+  },
   day: {
     borderInlineStartWidth: borderVars["--border-width"],
     borderInlineStartStyle: "solid",
@@ -99,6 +106,7 @@ export function FlowBoard(props: BlockProps) {
   return (
     <VStack gap={2}>
       <BoardView
+        embedded
         solo={props.solo}
         columns={columns}
         cards={cards}
@@ -141,7 +149,7 @@ export function Agenda(props: BlockProps) {
   }, [field, props.rows, locale, zone]);
   const { visible, pager } = useWindowed(days, 12, t("Records"), JSON.stringify(props.filters));
   return (
-    <VStack gap={2}>
+    <VStack gap={2} padding={3} xstyle={styles.agendaBox}>
       {visible.map((item, i) => (
         <VStack gap={1} key={String(item.row.id)} paddingInlineStart={3} xstyle={styles.day}>
           {visible[i - 1]?.key !== item.key && (

@@ -6,21 +6,21 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { HStack, Layout, LayoutContent, LayoutFooter, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Heading, Text } from "@astryxdesign/core/Text";
+import { spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { ChevronDownIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
-import { type Api, HostRefusal, request, reread, reasonOf, send } from "../host";
+import { type Api, HostRefusal, reasonOf, request, reread, send } from "../host";
 import { t } from "../i18n";
 import { beforeLeave } from "../router";
+import { ReferenceValue, SemanticValue } from "../semantic";
 import type { Described, Section, Values } from "./describe";
-import { ParameterInput } from "./ParameterInput";
-import { type InputStatus, enterable, settles, dependentReferences, changeInput } from "./fieldRules";
-import { SemanticValue } from "../semantic";
-import { plain, present, shown } from "./values";
-import { OneOfInput, ReferenceLink } from "./ReferenceField";
+import { changeInput, dependentReferences, enterable, type InputStatus, settles } from "./fieldRules";
+import { fieldTypeIcon } from "./fieldTypeIcon";
 import { motionStyles } from "./motion";
-import { PropertyField } from "./PropertyField";
-import { MemberLabel } from "../semantic";
+import { picks, PropertyField } from "./PropertyField";
+import { OneOfInput } from "./ReferenceField";
+import { plain, present, shown } from "./values";
 
 type Conflict = { name: string; before: unknown; mine: unknown; saved: unknown; revision: number; together?: Values };
 export type Editor = {
@@ -272,13 +272,37 @@ export function EditorConflict({ editor, described }: { editor: Editor; describe
   );
 }
 
-type FieldGroupProps = { described: Described; editor: Editor; sections: Section[]; direction: "horizontal-labels" | "vertical"; focusEmpty?: boolean; fold?: boolean; refs?: Api.RecordView["refs"]; restricted?: ReadonlySet<string> };
+type FieldGroupProps = {
+  described: Described;
+  editor: Editor;
+  sections: Section[];
+  direction: "horizontal-labels" | "vertical";
+  inspector?: boolean;
+  hideSingleHeading?: boolean;
+  focusEmpty?: boolean;
+  fold?: boolean;
+  refs?: Api.RecordView["refs"];
+  options?: Record<string, { value: string; label: string; dot?: import("./Transitions").Dot }[]>;
+  restricted?: ReadonlySet<string>;
+};
 
 const styles = stylex.create({
-  aligned: { gridTemplateColumns: { default: "minmax(0, 1fr) minmax(0, 3fr)", "@media (max-width: 480px)": "100%" } },
+  aligned: {
+    gridTemplateColumns: { default: "152px minmax(0, 1fr)", "@media (max-width: 480px)": "100%" },
+    rowGap: spacingVars["--spacing-1-5"],
+    columnGap: spacingVars["--spacing-3"],
+  },
+  inspectorGrid: {
+    gridTemplateColumns: { default: "128px minmax(0, 1fr)", "@media (max-width: 420px)": "100%" },
+    rowGap: spacingVars["--spacing-0-5"],
+    columnGap: spacingVars["--spacing-2"],
+  },
+  longTextStack: {
+    rowGap: spacingVars["--spacing-2"],
+  },
 });
 
-export function FieldGroup({ described, editor, sections, direction, focusEmpty, fold, refs, restricted }: FieldGroupProps) {
+export function FieldGroup({ described, editor, sections, direction, inspector = false, hideSingleHeading = false, focusEmpty, fold, refs, options, restricted }: FieldGroupProps) {
   const parameters = new Map((described.edit?.payload ?? []).filter(enterable).map((parameter) => [parameter.name, parameter]));
   const [folded] = useState(() => new Set(fold ? sections.flatMap((section) => section.fields)
     .filter((field) => parameters.has(field.name) && !field.required && !field.when && !field.oneOf && !restricted?.has(field.name) && present(field, editor.values[field.name]) === "")
@@ -302,15 +326,17 @@ export function FieldGroup({ described, editor, sections, direction, focusEmpty,
     return { title: section.title, primary, extra };
   }).filter((section) => section.primary.length > 0 || section.extra.length > 0);
   if (prepared.length === 0 && hidden === 0) return null;
-  const typed = (parameter?: Api.Field) => parameter && !parameter.choices && parameter.type !== "boolean" && parameter.type !== "attachment";
+  const typed = (field: Api.FieldInfo, parameter?: Api.Field) => parameter && !picks(parameter, field) && parameter.type !== "boolean" && parameter.type !== "attachment";
   const first = focusEmpty
-    ? prepared.flatMap((section) => (more ? [...section.primary, ...section.extra] : section.primary)).find((field) => !restricted?.has(field.name) && typed(parameters.get(field.name)) && shown(editor.values[field.name]) === "")?.name
+    ? prepared.flatMap((section) => (more ? [...section.primary, ...section.extra] : section.primary)).find((field) => !restricted?.has(field.name) && typed(field, parameters.get(field.name)) && shown(editor.values[field.name]) === "")?.name
     : undefined;
-  const renderField = (field: Api.FieldInfo) => {
+
+  const renderField = (field: Api.FieldInfo, blockVertical = false) => {
     const parameter = parameters.get(field.name);
     const value = editor.values[field.name];
     const id = String(value ?? "");
     const referenceName = refs?.[field.name]?.[id];
+    const dot = options?.[field.name]?.find((option) => option.value === id)?.dot;
     if (field.oneOf) {
       const members = described.members(field);
       const editable = members.flatMap((member) => parameters.get(member.name) ?? []);
@@ -318,36 +344,62 @@ export function FieldGroup({ described, editor, sections, direction, focusEmpty,
       if (editable.length === members.length) {
         return <OneOfInput key={field.name} title={t(field.oneOf)} members={members} values={editor.values} names={names}
           status={members.map((member) => editor.status[member.name]).find(Boolean)}
-          onChange={(name, next) => editor.change(editable.find((parameter) => parameter.name === name)!, next)} />;
+          onChange={(name, next) => editor.change(editable.find((candidate) => candidate.name === name)!, next)} />;
       }
       const linked = members.find((member) => !blank(editor.values[member.name]));
-      return <Field key={field.name} label={t(field.oneOf)} inputID={`shown-${field.name}`}>
-        {linked && names[linked.name] ? <ReferenceLink type={String(linked.ref)} id={String(editor.values[linked.name])} name={String(names[linked.name])} /> : <Text type="body">{present(field, editor.values[linked?.name ?? field.name])}</Text>}
+      return <Field key={field.name} label={t(field.oneOf)} inputID={`shown-${field.name}`} labelIcon={inspector && !blockVertical ? fieldTypeIcon(field) : undefined}>
+        {linked && names[linked.name] ? <ReferenceValue type={String(linked.ref)} id={String(editor.values[linked.name])} name={String(names[linked.name])} /> : <Text type="body">{present(field, editor.values[linked?.name ?? field.name])}</Text>}
       </Field>;
     }
     if (restricted?.has(field.name)) {
-      return <Field key={field.name} label={t(field.title)} inputID={`restricted-${field.name}`}>
+      return <Field key={field.name} label={t(field.title)} inputID={`restricted-${field.name}`} labelIcon={inspector && !blockVertical ? fieldTypeIcon(field) : undefined}>
         <Text type="supporting" color="secondary">{t("Cannot view")}</Text>
       </Field>;
     }
     return <PropertyField key={field.name} field={field} parameter={parameter} described={described.entity} value={value} form={editor.values}
-      name={referenceName} status={editor.status[field.name]} saving={editor.saving.has(field.name)} open={field.name === first}
+      name={referenceName} dot={dot} inspector={inspector && !blockVertical} status={editor.status[field.name]} saving={editor.saving.has(field.name)} open={field.name === first}
       onChange={parameter && ((next: unknown) => editor.change(parameter, next))} onCommit={() => editor.commit(field.name)} />;
   };
-  const layoutStyle = direction === "horizontal-labels" ? styles.aligned : undefined;
+
+  const renderBatch = (list: Api.FieldInfo[]) => {
+    if (list.length === 0) return null;
+    if (!inspector) {
+      const layoutStyle = direction === "horizontal-labels" ? styles.aligned : undefined;
+      return (
+        <FormLayout direction={direction} defaultOptionality="optional" xstyle={layoutStyle}>
+          {list.map((field) => renderField(field, false))}
+        </FormLayout>
+      );
+    }
+    const scalars = list.filter((field) => field.type !== "longtext");
+    const longTexts = list.filter((field) => field.type === "longtext");
+    return (
+      <VStack gap={3}>
+        {scalars.length > 0 && (
+          <FormLayout direction="horizontal-labels" defaultOptionality="optional" xstyle={styles.inspectorGrid}>
+            {scalars.map((field) => renderField(field, false))}
+          </FormLayout>
+        )}
+        {longTexts.length > 0 && (
+          <FormLayout direction="vertical" defaultOptionality="optional" xstyle={styles.longTextStack}>
+            {longTexts.map((field) => renderField(field, true))}
+          </FormLayout>
+        )}
+      </VStack>
+    );
+  };
+
+  const omitHeading = (hideSingleHeading || (!inspector && prepared[0]?.title === "Details")) && prepared.length === 1;
+
   return (
-    <VStack gap={6} onBlur={editor.settle}>
+    <VStack gap={inspector ? 4 : 5} onBlur={editor.settle}>
       {editor.conflict && sections.some((section) => section.fields.some((field) => field.name === editor.conflict?.name)) && <EditorConflict editor={editor} described={described} />}
       {prepared.map((section) => {
         const onlyExtra = section.primary.length === 0;
         const block = (
-          <VStack gap={3}>
-            <Heading level={3} accessibilityLevel={2}>{t(section.title)}</Heading>
-            {section.primary.length > 0 && (
-              <FormLayout direction={direction} defaultOptionality="optional" xstyle={layoutStyle}>
-                {section.primary.map(renderField)}
-              </FormLayout>
-            )}
+          <VStack gap={inspector ? 2 : 3}>
+            {!omitHeading && <Heading level={inspector ? 4 : 3} accessibilityLevel={3}>{t(section.title)}</Heading>}
+            {renderBatch(section.primary)}
             {section.extra.length > 0 && !onlyExtra && (
               <VStack
                 ref={(node) => { if (node) node.inert = !more; }}
@@ -355,17 +407,11 @@ export function FieldGroup({ described, editor, sections, direction, focusEmpty,
                 xstyle={[motionStyles.collapseGrid, more && motionStyles.collapseOpen]}
               >
                 <VStack xstyle={motionStyles.collapseInner}>
-                  <FormLayout direction={direction} defaultOptionality="optional" xstyle={layoutStyle}>
-                    {section.extra.map(renderField)}
-                  </FormLayout>
+                  {renderBatch(section.extra)}
                 </VStack>
               </VStack>
             )}
-            {onlyExtra && (
-              <FormLayout direction={direction} defaultOptionality="optional" xstyle={layoutStyle}>
-                {section.extra.map(renderField)}
-              </FormLayout>
-            )}
+            {onlyExtra && renderBatch(section.extra)}
           </VStack>
         );
         if (!onlyExtra) return <VStack key={section.title}>{block}</VStack>;

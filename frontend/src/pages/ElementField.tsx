@@ -1,11 +1,11 @@
 import type { StyleXStyles } from "@stylexjs/stylex";
-import { Typeahead } from "@astryxdesign/core/Typeahead";
-import { useMemo, useState } from "react";
+import { BuildingOffice2Icon } from "@heroicons/react/24/outline";
+import { useCallback, useState } from "react";
 import { type Api, useRead } from "../host";
 import { t } from "../i18n";
-import { ReferenceValue } from "../semantic";
-import { elementType, findElements } from "./enterprise";
+import { findElements } from "./enterprise";
 import type { InputStatus } from "./fieldRules";
+import { ReferenceDropdown, type ReferenceOption } from "./ReferenceDropdown";
 
 type ElementInputProps = {
   control?: StyleXStyles;
@@ -15,42 +15,61 @@ type ElementInputProps = {
   label: string;
   description?: string;
   required?: boolean;
-  focused?: boolean;
   labelHidden?: boolean;
   status?: InputStatus;
   onChange: (value: string) => void;
+  onDismiss?: () => void;
 };
 
-export function ElementInput({ id, name, stereotypes, label, description, required, focused, labelHidden, status, onChange, control }: ElementInputProps) {
-  const [picked, setPicked] = useState<{ id: string; label: string }>();
-  const resolved = useRead<Api.EnterpriseQueryResult>(id && !name && picked?.id !== id ? `/v1/enterprise-resolve?ids=${encodeURIComponent(id)}` : null);
+export function ElementInput({
+  id,
+  name,
+  stereotypes,
+  label,
+  description,
+  required,
+  labelHidden,
+  status,
+  onChange,
+  onDismiss,
+  control,
+}: ElementInputProps) {
+  const [picked, setPicked] = useState<ReferenceOption>();
+  const resolved = useRead<Api.EnterpriseQueryResult>(
+    id && !name && picked?.id !== id ? `/v1/enterprise-resolve?ids=${encodeURIComponent(id)}` : null,
+  );
   const known = resolved.status === "ready" ? resolved.data.elements.find((element) => element.id === id)?.name : undefined;
   const kinds = (stereotypes ?? []).join(",");
-  const source = useMemo(() => ({ bootstrap: () => findElements(stereotypes, ""), search: (query: string) => findElements(stereotypes, query) }), [kinds]);
-  const selection = id ? { id, label: name ?? (picked?.id === id ? picked.label : known ?? id) } : null;
+  const loadOptions = useCallback(async (query: string) => {
+    const items = await findElements(stereotypes, query);
+    return {
+      items: items.map((entry) => ({
+        id: entry.id,
+        label: entry.label,
+        icon: BuildingOffice2Icon,
+      })),
+    };
+  }, [kinds]);
+  const selection = id ? { id, label: name ?? (picked?.id === id ? picked.label : known ?? id), icon: BuildingOffice2Icon } : null;
   return (
-    <Typeahead
+    <ReferenceDropdown
       label={label}
-      isLabelHidden={labelHidden}
+      labelHidden={labelHidden}
       description={description}
-      isRequired={required}
+      required={required}
       status={status}
-      controlXstyle={control}
-      hasAutoFocus={focused}
-      hasEntriesOnFocus
-      maxMenuItems={9}
-      placeholder={t("Find in the organization")}
-      emptySearchText={t("Nothing in the organization matches")}
-      searchSource={source}
+      control={control}
+      startIcon={BuildingOffice2Icon}
+      placeholder={t("Select…")}
+      searchPlaceholder={t("Search organization…")}
+      emptyText={t("Nothing in the organization matches")}
       value={selection}
+      loadOptions={loadOptions}
       onChange={(next) => {
         setPicked(next ?? undefined);
         onChange(next?.id ?? "");
       }}
+      onDismiss={onDismiss}
     />
   );
-}
-
-export function ElementLink({ id, name, compact }: { id: string; name: string; compact?: boolean }) {
-  return <ReferenceValue type={elementType} id={id} name={name} compact={compact} />;
 }

@@ -8,6 +8,7 @@ import { CheckIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
 import { useRef } from "react";
 import { t } from "../../i18n";
+import { resolveChoiceDot } from "../../semantic";
 import { DotMark } from "../DotMark";
 import { dotOf } from "../ListDetail";
 import { motionStyles } from "../motion";
@@ -31,6 +32,18 @@ function toneForDot(dot: Dot | undefined, active: boolean): ExpressionTone {
   if (dot === "warning") return "warning";
   if (dot === "error") return "error";
   if (dot === "accent") return "info";
+  if (
+    dot === "blue" ||
+    dot === "purple" ||
+    dot === "teal" ||
+    dot === "cyan" ||
+    dot === "pink" ||
+    dot === "green" ||
+    dot === "orange" ||
+    dot === "red"
+  ) {
+    return dot;
+  }
   return "neutral";
 }
 
@@ -45,8 +58,8 @@ const styles = stylex.create({
     cursor: "pointer",
   },
   rowActive: {
-    backgroundColor: colorVars["--color-background-muted"],
-    borderColor: colorVars["--color-border-emphasized"],
+    backgroundColor: "var(--_accent-soft)",
+    borderColor: "var(--_accent-line)",
     boxShadow: shadowVars["--shadow-inset-selected"],
   },
   disabled: { cursor: "default", backgroundColor: "transparent" },
@@ -54,11 +67,12 @@ const styles = stylex.create({
   restingLabel: { fontWeight: fontWeightVars["--font-weight-normal"] },
   share: { width: 38, flexShrink: 0 },
   legend: { minWidth: 0 },
-  meterBox: {
+  blockCard: {
+    flexGrow: 1,
     borderWidth: borderVars["--border-width"],
     borderStyle: "solid",
     borderColor: colorVars["--color-border"],
-    borderRadius: radiusVars["--radius-element"],
+    borderRadius: radiusVars["--radius-container"],
     backgroundColor: colorVars["--color-background-surface"],
   },
 });
@@ -98,7 +112,7 @@ function Choice({
       xstyle={[styles.row, active && styles.rowActive, !disabled && motionStyles.pressable, disabled && styles.disabled]}
     >
       <HStack gap={1.5} vAlign="center">
-        {dot && <DotMark dot={dot} label={slice.label} />}
+        {dot && <DotMark dot={dot} label={slice.label} decorative />}
         <StackItem size="fill" xstyle={styles.legend}>
           <ToggleButton
             size="sm"
@@ -148,8 +162,8 @@ export function Bars(props: BlockProps) {
   const useValueRatio = Boolean(grandTotal && grandTotal.kind !== "mixed" && grandTotal.scaled > 0n);
 
   return (
-    <VStack gap={1}>
-      {visible.map((group) => {
+    <VStack gap={1} padding={3} xstyle={styles.blockCard}>
+      {visible.map((group, index) => {
         const matched = rowsByBucket.get(group.key) ?? [];
         const bucketMeasure = rollupRows(matched, measure);
         const ratio =
@@ -158,6 +172,7 @@ export function Bars(props: BlockProps) {
             : props.rows.length
               ? matched.length / props.rows.length
               : 0;
+        const resolvedDot = bucketDot(props, group) ?? (group.key ? resolveChoiceDot(field, group.key, undefined, index) : "neutral");
         return (
           <Choice
             key={group.key}
@@ -165,7 +180,7 @@ export function Bars(props: BlockProps) {
             count={matched.length}
             total={props.rows.length}
             ratio={ratio}
-            dot={bucketDot(props, group)}
+            dot={resolvedDot}
             measureTotal={bucketMeasure}
             surface={props}
           />
@@ -183,7 +198,7 @@ export function Coverage(props: BlockProps) {
   const missing = rows.length - present;
   const ratio = rows.length ? present / rows.length : 0;
   return (
-    <VStack gap={2} padding={3} xstyle={styles.meterBox}>
+    <VStack gap={2} padding={3} xstyle={styles.blockCard}>
       <HStack vAlign="center" hAlign="between" gap={2}>
         <Text type="supporting" color="secondary">
           {t("Completeness")}

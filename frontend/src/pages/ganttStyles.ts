@@ -1,4 +1,4 @@
-import { borderVars, colorVars, radiusVars } from "@astryxdesign/core/theme/tokens.stylex";
+import { borderVars, colorVars, radiusVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
 const nameColumnWidth = 240;
@@ -97,6 +97,7 @@ export const ganttStyles = stylex.create({
     position: "relative",
   },
   groupRow: { backgroundColor: colorVars["--color-background-body"] },
+  hoveredRow: { backgroundColor: colorVars["--color-overlay-hover"] },
   activeRow: { backgroundColor: colorVars["--color-overlay-pressed"] },
   dropRow: { backgroundColor: colorVars["--color-accent-muted"] },
   nameCell: {
@@ -115,7 +116,13 @@ export const ganttStyles = stylex.create({
     overflow: "hidden",
   },
   groupNameCell: { backgroundColor: colorVars["--color-background-body"] },
+  hoveredNameCell: { backgroundColor: colorVars["--color-background-muted"] },
   activeNameCell: { backgroundColor: colorVars["--color-background-muted"] },
+  nameTitle: {
+    textDecorationLine: { default: "none", ":hover": "underline" },
+    textDecorationColor: colorVars["--color-border-emphasized"],
+    textUnderlineOffset: spacingVars["--spacing-1"],
+  },
   track: (width: number) => ({
     width,
     flexShrink: 0,
@@ -150,10 +157,10 @@ export const ganttStyles = stylex.create({
     backgroundColor: colorVars["--color-accent-muted"],
     borderWidth: borderVars["--border-width"],
     borderStyle: "solid",
-    borderColor: colorVars["--color-border-emphasized"],
+    borderColor: { default: colorVars["--color-border-emphasized"], ":hover": colorVars["--color-accent"] },
     borderInlineStartWidth: 4,
-    paddingInlineStart: 10,
-    paddingInlineEnd: 12,
+    paddingInlineStart: 8,
+    paddingInlineEnd: 8,
     alignItems: "center",
     userSelect: "none",
     touchAction: "none",
@@ -162,6 +169,10 @@ export const ganttStyles = stylex.create({
     outlineStyle: { default: "none", ":focus-visible": "solid" },
     outlineColor: { default: "transparent", ":focus-visible": colorVars["--color-accent"] },
     outlineOffset: 1,
+  },
+  barCompact: {
+    paddingInlineStart: 4,
+    paddingInlineEnd: 4,
   },
   barAt: (left: number, width: number, accent: string) => ({
     insetInlineStart: left,
@@ -174,7 +185,7 @@ export const ganttStyles = stylex.create({
     borderColor: colorVars["--color-accent"],
     backgroundColor: colorVars["--color-background-surface"],
   },
-  barDragging: { opacity: 0.85, cursor: "grabbing", zIndex: 3 },
+  barDragging: { opacity: 0.85, cursor: "grabbing", zIndex: 4 },
   barPreview: {
     opacity: 0.9,
     borderStyle: "dashed",
@@ -183,30 +194,42 @@ export const ganttStyles = stylex.create({
     zIndex: 3,
   },
   barLabel: { minWidth: 0, whiteSpace: "nowrap", overflow: "hidden" },
-  resizeStart: {
+  barOutsideLabel: {
     position: "absolute",
     insetBlockStart: 0,
     insetBlockEnd: 0,
-    insetInlineStart: -4,
-    width: 10,
+    alignItems: "center",
+    whiteSpace: "nowrap",
+    pointerEvents: "none",
+    zIndex: 2,
+  },
+  barOutsideAt: (left: number) => ({
+    insetInlineStart: left,
+  }),
+  resizeStart: (narrow: boolean) => ({
+    position: "absolute",
+    insetBlockStart: 0,
+    insetBlockEnd: 0,
+    insetInlineStart: -3,
+    width: narrow ? 6 : 8,
     zIndex: 3,
     cursor: "ew-resize",
     alignItems: "center",
     justifyContent: "center",
     opacity: { default: 0, ":hover": 1 },
-  },
-  resizeEnd: {
+  }),
+  resizeEnd: (narrow: boolean) => ({
     position: "absolute",
     insetBlockStart: 0,
     insetBlockEnd: 0,
-    insetInlineEnd: 0,
-    width: 10,
+    insetInlineEnd: -3,
+    width: narrow ? 6 : 8,
     zIndex: 3,
     cursor: "ew-resize",
     alignItems: "center",
     justifyContent: "center",
-    opacity: { default: 0.45, ":hover": 1 },
-  },
+    opacity: { default: 0.4, ":hover": 1 },
+  }),
   resizeGrip: {
     width: 2,
     height: 12,
@@ -238,10 +261,10 @@ export const ganttStyles = stylex.create({
     paddingInline: 8,
     paddingBlock: 6,
     borderRadius: radiusVars["--radius-element"],
-    backgroundColor: colorVars["--color-background-surface"],
+    backgroundColor: { default: colorVars["--color-background-surface"], ":hover": colorVars["--color-background-muted"] },
     borderWidth: borderVars["--border-width"],
     borderStyle: "solid",
-    borderColor: colorVars["--color-border"],
+    borderColor: { default: colorVars["--color-border"], ":hover": colorVars["--color-border-emphasized"] },
     cursor: "pointer",
     userSelect: "none",
     touchAction: "none",

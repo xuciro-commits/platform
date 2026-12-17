@@ -1,5 +1,5 @@
 import { type Page, expect, test } from "@playwright/test";
-import { signIn, open, property, metadata, edit, submit } from "./support";
+import { signIn, open, property, metadata, edit, searchDropdown, submit } from "./support";
 
 test.describe.serial("builder and applications", () => {
 test("publish: a draft type goes live from its record page and takes records", async ({ page }) => {
@@ -420,8 +420,7 @@ test("reference field editor converts an existing text field and filters the rec
   await expect(publish).toBeHidden();
   await page.goto("/ontology/objects/" + source + "/ORDER");
   await edit(page, "Material");
-  const choice = page.getByRole("combobox", { name: "Material", exact: true });
-  await choice.fill("Reference");
+  await searchDropdown(page, page, "Material", "Reference");
   await expect(page.getByRole("option", { name: "Reference eligible", exact: true })).toBeVisible();
   await expect(page.getByRole("option", { name: "Reference excluded", exact: true })).toHaveCount(0);
   await expect(page.getByRole("option", { name: "Reference disabled", exact: true })).toHaveCount(0);

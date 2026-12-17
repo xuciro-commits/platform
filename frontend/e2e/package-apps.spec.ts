@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { open, property, edit, signIn, submit } from "./support";
+import { open, property, edit, searchDropdown, signIn, submit } from "./support";
 import { selectPackage } from "./package-inputs";
 
 test.describe.serial("publisher tenant", () => {
@@ -63,7 +63,7 @@ test("publisher tenant: projects lays its tasks on the Gantt chart and hours log
   await page.goto("/projects/projects.timelog");
   await page.getByRole("button", { name: "New", exact: true }).click();
   const entry = page.getByRole("dialog");
-  await entry.getByRole("combobox", { name: /^Task(?: Required)?$/ }).fill("Wireframes");
+  await searchDropdown(page, entry, /^Task(?: Required)?$/, "Wireframes");
   await page.getByRole("option", { name: /Wireframes/ }).click();
   const hours = entry.getByRole("spinbutton", { name: /^Hours(?: Required)?$/ });
   await hours.fill("2.5");
@@ -82,7 +82,7 @@ test("publisher tenant: the custodian checks an asset out to a member, who sees 
   await expect(page.getByRole("heading", { level: 1, name: "Design laptop 16", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Check out", exact: true }).click();
   const checkout = page.getByRole("dialog", { name: "Check out", exact: true });
-  await checkout.getByRole("combobox", { name: /^Check out to(?: Required)?$/ }).fill("田雪");
+  await searchDropdown(page, checkout, /^Check out to(?: Required)?$/, "田雪");
   await page.getByRole("option", { name: /田雪/ }).click();
   await checkout.getByRole("button", { name: "Check out", exact: true }).click();
   await expect(checkout).toBeHidden();
@@ -96,7 +96,7 @@ test("publisher tenant: the custodian checks an asset out to a member, who sees 
   await page.getByRole("button", { name: "New", exact: true }).click();
   const report = page.getByRole("dialog");
   await report.getByRole("textbox", { name: /^Problem or task(?: Required)?$/ }).fill("Battery drains in an hour");
-  await report.getByRole("combobox", { name: /^Asset(?: Required)?$/ }).fill("Design");
+  await searchDropdown(page, report, /^Asset(?: Required)?$/, "Design");
   await page.getByRole("option", { name: /Design laptop 16/ }).click();
   await report.getByRole("button", { name: "Create", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Battery drains in an hour", exact: true })).toBeVisible();
@@ -118,11 +118,11 @@ test("publisher tenant: a business partner stores country and division reference
   await expect(page.getByRole("heading", { name: "Structured address company", exact: true }).first()).toBeVisible();
 
   await edit(page, "Country or region");
-  await page.getByRole("combobox", { name: "Country or region", exact: true }).fill("China");
+  await searchDropdown(page, page, "Country or region", "China");
   await page.getByRole("option", { name: /^China$/ }).click();
   await expect(property(page, "Country or region")).toContainText("China");
   await edit(page, "Region");
-  await page.getByRole("combobox", { name: "Region", exact: true }).fill("110105");
+  await searchDropdown(page, page, "Region", "110105");
   await page.getByRole("option", { name: /北京市朝阳区/ }).click();
   await expect(property(page, "Region")).toContainText("北京市朝阳区");
   await edit(page, "Street address");

@@ -1,15 +1,19 @@
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { AvatarGroup, AvatarGroupOverflow } from "@astryxdesign/core/AvatarGroup";
 import { HoverCard } from "@astryxdesign/core/HoverCard";
-import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import type { MarkdownInlinePlugin } from "@astryxdesign/core/Markdown";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import { Token } from "@astryxdesign/core/Token";
-import { type ComponentProps, useMemo, useState } from "react";
+import { ArrowsPointingOutIcon } from "@heroicons/react/24/outline";
+import { type ComponentProps, type SyntheticEvent, useEffect, useMemo, useRef, useState } from "react";
 import { type Api, readSnapshot, useRead } from "../host";
 import { t } from "../i18n";
 import { defaultAvatarFor, useAvatarDirectory, useAvatarUrl } from "../pages/avatars";
+import { usePeek } from "../peekScope";
 import { avatarSizeOf, type SemanticSize, textTypeOf } from "./types";
 
 type AvatarPropSize = ComponentProps<typeof Avatar>["size"];
@@ -186,18 +190,24 @@ export function EntityAvatar({
   return <Avatar name={name} src={src} size={toAvatarSize(size)} shape={shape} tooltip={tooltip} aria-hidden={!tooltip} />;
 }
 
+function stopPersonEvent(event: SyntheticEvent) {
+  event.stopPropagation();
+}
+
 function PersonCardContent({
   id,
   name,
   avatar,
   unit,
   agent,
+  onExpand,
 }: {
   id?: string;
   name: string;
   avatar?: string;
   unit?: string;
   agent?: boolean;
+  onExpand?: () => void;
 }) {
   const members = useRead<Api.MemberView[]>(id ? "/v1/members" : null);
   const matched = members.status === "ready" ? members.data.find((entry) => entry.id === id) : undefined;
@@ -213,16 +223,28 @@ function PersonCardContent({
     : "";
   return (
     <VStack gap={2}>
-      <HStack gap={2} vAlign="center">
+      <HStack gap={2} vAlign="start">
         <PersonAvatar name={name} id={id} avatar={avatar} agent={isAgent} size="lg" tooltip={false} />
-        <VStack gap={0.5}>
-          <HStack gap={1.5} vAlign="center">
-            <Heading level={4}>{name}</Heading>
-            {isAgent && <Token size="sm" color="purple" label={t("AI")} />}
-          </HStack>
-          {jobTitle && <Text type="supporting" color="secondary">{jobTitle}</Text>}
-          {!jobTitle && id && id !== name && <Text type="code" color="secondary">{id}</Text>}
-        </VStack>
+        <StackItem size="fill">
+          <VStack gap={0.5}>
+            <HStack gap={1.5} vAlign="center">
+              <Heading level={4} maxLines={1}>{name}</Heading>
+              {isAgent && <Token size="sm" color="purple" label={t("AI")} />}
+            </HStack>
+            {jobTitle && <Text type="supporting" color="secondary">{jobTitle}</Text>}
+            {!jobTitle && id && id !== name && <Text type="code" color="secondary">{id}</Text>}
+          </VStack>
+        </StackItem>
+        {onExpand && !isAgent && id && (
+          <IconButton
+            variant="ghost"
+            size="sm"
+            icon={<Icon icon={ArrowsPointingOutIcon} size="sm" />}
+            label={t("Expand details")}
+            tooltip={t("Expand details")}
+            onClick={onExpand}
+          />
+        )}
       </HStack>
       {(email || unit || roleSummary) && (
         <MetadataList>
@@ -256,7 +278,11 @@ export function PersonValue({
   weight?: "normal" | "medium" | "semibold";
   card?: boolean;
 }) {
+  const peek = usePeek();
   const [open, setOpen] = useState(false);
+  const [expanding, setExpanding] = useState(false);
+  const [restored, setRestored] = useState(false);
+  const cardRef = useRef<HTMLElement>(null);
   const directory = usePersonDirectory();
   const normalizedSize: SemanticSize = size === "xsm" ? "xs" : size;
   const resolved = directory.resolve(id, name);
@@ -272,6 +298,16 @@ export function PersonValue({
   const effectiveId = id ?? resolved?.id;
   const effectiveAvatar = avatar ?? resolved?.avatar;
   const isAgent = isAgentIdentity(effectiveId, agent ?? resolved?.agent);
+
+  useEffect(() => {
+    if (!restored) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && cardRef.current?.contains(event.target)) return;
+      setRestored(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [restored]);
 
   const trigger = variant === "avatar-only" ? (
     <PersonAvatar
@@ -306,19 +342,54 @@ export function PersonValue({
 
   if (!card) return trigger;
 
+  const controlledOpen = expanding ? false : restored ? true : undefined;
+  const shown = open || restored;
+
   return (
     <HoverCard
-      onOpenChange={setOpen}
+      isOpen={controlledOpen}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setRestored(false);
+      }}
       placement="below"
+      alignment="start"
       content={
-        open ? (
-          <PersonCardContent
-            id={effectiveId}
-            name={effectiveName}
-            avatar={effectiveAvatar}
-            unit={resolved?.unit}
-            agent={isAgent}
-          />
+        shown ? (
+          <VStack
+            ref={cardRef}
+            onClick={stopPersonEvent}
+            onPointerDown={stopPersonEvent}
+            onMouseUp={stopPersonEvent}
+            onMouseLeave={() => {
+              if (restored) setRestored(false);
+            }}
+          >
+            <PersonCardContent
+              id={effectiveId}
+              name={effectiveName}
+              avatar={effectiveAvatar}
+              unit={resolved?.unit}
+              agent={isAgent}
+              onExpand={peek && effectiveId && !isAgent ? () => {
+                setExpanding(true);
+                setRestored(false);
+                peek.expand({
+                  type: "member",
+                  id: effectiveId,
+                  name: effectiveName,
+                  onCollapse: () => {
+                    setExpanding(false);
+                    setRestored(true);
+                  },
+                  onDismiss: () => {
+                    setExpanding(false);
+                    setRestored(false);
+                  },
+                });
+              } : undefined}
+            />
+          </VStack>
         ) : null
       }
     >

@@ -1,58 +1,33 @@
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
+import { Divider } from "@astryxdesign/core/Divider";
 import { Drawer, DrawerHeader } from "@astryxdesign/core/Drawer";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
+import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
 import { HStack, Layout, LayoutContent, LayoutFooter, LayoutPanel, VStack } from "@astryxdesign/core/Layout";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
+import { Tab, TabList } from "@astryxdesign/core/TabList";
 import { Text } from "@astryxdesign/core/Text";
-import { CodeValue, StatusValue, TemporalValue } from "../semantic";
-import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { useRecordHref } from "../recordRoutes";
-import { PeekContext, type PeekContextValue, type PeekTarget } from "../peekScope";
+import { ArrowsPointingOutIcon } from "@heroicons/react/24/outline";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { type Api, useRead } from "../host";
 import { t } from "../i18n";
+import type { PeekTarget } from "../peekScope";
+import { useRecordHref } from "../recordRoutes";
+import { CodeValue, StatusValue, TemporalValue } from "../semantic";
 import { describe, headerStatus, statusField, withRestrictedFields } from "./describe";
-import { useOptions } from "./options";
 import { motionStyles, motionTimings, usePresence } from "./motion";
-import { enterable } from "./fieldRules";
-import { PropertyField } from "./PropertyField";
+import { useOptions } from "./options";
+import { Collaboration, RecordActivity } from "./RecordActivity";
+import { RecordFiles } from "./RecordAttachments";
 import { FieldGroup, useEditor } from "./RecordFields";
-import { dots, Transitions } from "./Transitions";
+import { RecordLines } from "./RecordLines";
+import { Transitions } from "./Transitions";
 import { plain } from "./values";
 
 export type PeekSurfaceMode = "drawer" | "panel";
-type PeekEntry = PeekTarget & { key: number; open: boolean };
-
-export function PeekProvider({ children }: { children: ReactNode }) {
-  const [entries, setEntries] = useState<PeekEntry[]>([]);
-  const nextKey = useRef(1);
-  const value = useMemo<PeekContextValue>(() => ({
-    open: (target) => setEntries((previous) => {
-      const alive = previous.filter((entry) => entry.open);
-      const existing = alive.findIndex((entry) => entry.type === target.type && entry.id === target.id);
-      if (existing >= 0) return alive.slice(0, existing + 1);
-      return [...alive, { ...target, key: nextKey.current++, open: true }];
-    }),
-    close: () => setEntries((previous) => previous.map((entry, index) => index === previous.length - 1 ? { ...entry, open: false } : entry)),
-  }), []);
-  return (
-    <PeekContext.Provider value={value}>
-      {children}
-      {entries.map((entry) => (
-        <RecordPeek
-          key={entry.key}
-          type={entry.type}
-          id={entry.id}
-          name={entry.name}
-          isOpen={entry.open}
-          onOpenChange={(open) => {
-            if (!open) setEntries((previous) => previous.map((item) => item.key === entry.key ? { ...item, open: false } : item));
-          }}
-        />
-      ))}
-    </PeekContext.Provider>
-  );
-}
+const inspectorWidth = 480;
 
 type PeekDrawerProps = {
   isOpen: boolean;
@@ -61,13 +36,14 @@ type PeekDrawerProps = {
   title: ReactNode;
   subtitle?: ReactNode;
   endContent?: ReactNode;
+  fullHref?: string;
   hasScrim?: boolean;
   surface?: PeekSurfaceMode;
   footer?: ReactNode;
   children: ReactNode;
 };
 
-export function PeekDrawer({ isOpen, onOpenChange, label, title, subtitle, endContent, hasScrim = true, surface = "drawer", footer, children }: PeekDrawerProps) {
+export function PeekDrawer({ isOpen, onOpenChange, label, title, subtitle, endContent, fullHref, hasScrim = true, surface = "drawer", footer, children }: PeekDrawerProps) {
   useEffect(() => {
     if (surface !== "panel" || !isOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -79,11 +55,26 @@ export function PeekDrawer({ isOpen, onOpenChange, label, title, subtitle, endCo
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [surface, isOpen, onOpenChange]);
 
+  const headerEnd = fullHref ? (
+    <HStack gap={1} vAlign="center">
+      {endContent}
+      <IconButton
+        variant="ghost"
+        size="sm"
+        icon={<Icon icon={ArrowsPointingOutIcon} size="sm" />}
+        label={t("Expand to full page")}
+        tooltip={t("Expand to full page")}
+        href={fullHref}
+        onClick={() => onOpenChange(false)}
+      />
+    </HStack>
+  ) : endContent;
+
   const inner = (
     <Layout
       height="fill"
       padding={surface === "panel" ? 4 : undefined}
-      header={<DrawerHeader title={title} subtitle={subtitle} endContent={endContent} onOpenChange={onOpenChange} />}
+      header={<DrawerHeader title={title} subtitle={subtitle} endContent={headerEnd} onOpenChange={onOpenChange} />}
       content={<LayoutContent>{children}</LayoutContent>}
       footer={footer ? <LayoutFooter>{footer}</LayoutFooter> : undefined}
     />
@@ -95,7 +86,7 @@ export function PeekDrawer({ isOpen, onOpenChange, label, title, subtitle, endCo
     if (!presence.mounted) return null;
     return (
       <LayoutPanel
-        width={440}
+        width={inspectorWidth}
         hasDivider
         padding={0}
         isScrollable={false}
@@ -108,7 +99,7 @@ export function PeekDrawer({ isOpen, onOpenChange, label, title, subtitle, endCo
     );
   }
   return (
-    <Drawer isOpen={isOpen} onOpenChange={onOpenChange} label={label} width={440} hasScrim={hasScrim}>
+    <Drawer isOpen={isOpen} onOpenChange={onOpenChange} label={label} width={inspectorWidth} hasScrim={hasScrim}>
       {inner}
     </Drawer>
   );
@@ -120,7 +111,7 @@ function Bullet() {
   return <Text type="supporting" color="secondary">{"・"}</Text>;
 }
 
-function RecordPeekFields({ described, detail, id, values, kept, refs, restricted, allowed, heading, sections, options, parameters, title, onFailure }: {
+function RecordPeekBody({ described, detail, id, values, kept, refs, restricted, allowed, sections, options, title, entities, catalog, onFailure }: {
   described: ReturnType<typeof describe>;
   detail: ReturnType<typeof describe>;
   id: string;
@@ -129,16 +120,40 @@ function RecordPeekFields({ described, detail, id, values, kept, refs, restricte
   refs?: Api.RecordView["refs"];
   restricted: ReadonlySet<string>;
   allowed?: Api.RecordAction[];
-  heading: Api.FieldInfo[];
   sections: { title: string; fields: Api.FieldInfo[] }[];
   options: ReturnType<typeof useOptions>;
-  parameters: Map<string, Api.Field>;
   title: string;
+  entities: Api.EntityInfo[];
+  catalog: Api.Action[];
   onFailure: (reason: string) => void;
 }) {
-  const editor = useEditor(described, id, values, kept.revision);
+  const editor = useEditor(detail, id, values, kept.revision);
+  const [bottomTab, setBottomTab] = useState("activity");
+  const sectionRoot = `/v1/records/${encodeURIComponent(described.type)}/${encodeURIComponent(id)}/sections`;
+  const comments = useRead<Api.RecordSectionView>(`${sectionRoot}/comments`);
+  const files = useRead<Api.RecordSectionView>(bottomTab === "files" ? `${sectionRoot}/files` : null);
+  const attach = catalog.find((action) => action.schema === "files.file.attach" && action.target !== described.type);
+  const detach = catalog.find((action) => action.schema === "files.file.detach" && action.target !== described.type);
+  const inlineSets = useMemo(
+    () =>
+      (described.entity.sets ?? []).flatMap((set) => {
+        if (set.direction !== "inverse") return [];
+        const childEntity = entities.find((entry) => entry.type === set.object);
+        const isBlockSet = childEntity?.fields.some((f) => f.name === "sectionkind" && f.type === "choice");
+        return childEntity && !isBlockSet && (childEntity.lifecycle?.states?.length ?? 0) <= 1 && !childEntity.ledger
+          ? [{ set, childEntity }]
+          : [];
+      }),
+    [described.entity.sets, entities],
+  );
+  const editAllowed = Boolean(detail.edit);
+  const initial = described.lifecycle?.initial ?? described.lifecycle?.states?.[0]?.name;
+  const currentState = described.lifecycle ? String(values[described.lifecycle.field] ?? "") : "";
+  const pastDraft = Boolean(described.lifecycle && (described.lifecycle.states?.length ?? 0) > 1 && initial && currentState && currentState !== initial);
+  const canAddRows = !kept.archived && !pastDraft;
+
   return (
-    <>
+    <VStack gap={4}>
       <Transitions
         described={described}
         id={id}
@@ -149,35 +164,49 @@ function RecordPeekFields({ described, detail, id, values, kept, refs, restricte
         refreshing={editor.refreshing}
         onFailure={onFailure}
       />
-      {heading.length > 0 && (
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          {heading.map((field) => {
-            const value = editor.values[field.name];
-            const parameter = parameters.get(field.name);
-            return (
-              <Fragment key={field.name}>
-                <PropertyField
-                  field={field}
-                  parameter={parameter}
-                  described={described.entity}
-                  value={value}
-                  form={editor.values}
-                  name={refs?.[field.name]?.[String(value ?? "")]}
-                  dot={options[field.name]?.find((option) => option.value === String(value ?? ""))?.dot}
-                  status={editor.status[field.name]}
-                  saving={editor.saving.has(field.name)}
-                  labelHidden
-                  hint={t(field.title)}
-                  onChange={parameter && ((next: unknown) => editor.change(parameter, next))}
-                  onCommit={() => editor.commit(field.name)}
-                />
-              </Fragment>
-            );
-          })}
-        </HStack>
-      )}
-      <FieldGroup described={detail} editor={editor} sections={sections} direction="vertical" fold refs={refs} restricted={restricted} />
-    </>
+      <FieldGroup
+        described={detail}
+        editor={editor}
+        sections={sections}
+        direction="horizontal-labels"
+        inspector
+        hideSingleHeading
+        fold
+        refs={refs}
+        options={options}
+        restricted={restricted}
+      />
+      {inlineSets.map(({ set, childEntity }) => (
+        <VStack key={set.name} gap={2}>
+          <Divider />
+          <RecordLines
+            parent={described.type}
+            id={id}
+            set={set}
+            child={describe(childEntity, catalog)}
+            parentView={described.entity.view}
+            canAddRows={canAddRows}
+            canEditRows={canAddRows && editAllowed}
+          />
+        </VStack>
+      ))}
+      <Divider />
+      <VStack gap={3}>
+        <TabList value={bottomTab} onChange={setBottomTab} size="sm" hasDivider>
+          <Tab value="activity" label={t("Activity")} />
+          {Boolean(attach) && <Tab value="files" label={t("Files")} />}
+        </TabList>
+        {bottomTab === "activity" && (
+          <VStack gap={3}>
+            <Collaboration target={`${described.type}/${id}`} comments={comments} catalog={catalog} entities={entities} />
+            <RecordActivity described={described} id={id} comments={comments} catalog={catalog} entities={entities} />
+          </VStack>
+        )}
+        {bottomTab === "files" && Boolean(attach) && (
+          <RecordFiles read={files} attach={attach} detach={detach} target={`${described.type}/${id}`} />
+        )}
+      </VStack>
+    </VStack>
   );
 }
 
@@ -216,27 +245,32 @@ export function RecordPeek({ type, id, name, isOpen, onOpenChange, hasScrim = tr
   const refs = read.status === "ready" ? read.data.refs : undefined;
   const restrictedFields = read.status === "ready" ? read.data.restrictedFields : undefined;
   const restricted = new Set(read.status === "ready" ? read.data.restricted : undefined);
-  const detail = useMemo(
-    () => (described && restrictedFields?.length ? describe(withRestrictedFields(described.entity, restrictedFields), actions.status === "ready" ? actions.data : []) : described),
-    [actions, described, restrictedFields],
-  );
+  const editAllowed = Boolean(described?.edit) && read.status === "ready" && (read.data.actions ?? []).some((action) => action.schema === described?.edit?.schema && action.allowed);
+  const detail = useMemo(() => {
+    if (!described) return undefined;
+    const baseDetail = restrictedFields?.length ? describe(withRestrictedFields(described.entity, restrictedFields), actions.status === "ready" ? actions.data : []) : described;
+    return editAllowed ? baseDetail : { ...baseDetail, edit: undefined, editable: new Set<string>() };
+  }, [actions, described, restrictedFields, editAllowed]);
   const laneField = described ? statusField(described) : undefined;
   const ownerField = described?.entity.fields.find((field) => field.type === "member");
-  const heading = kept ? [laneField, ownerField].flatMap((field) => field && !restricted.has(field.name) ? [field] : []) : [];
-  const headed = heading.map((field) => field.name).join(",");
-  const body = useMemo(() => {
-    if (!detail) return undefined;
-    const rest = (fields: Api.FieldInfo[]) => fields.filter((field) => !headed.split(",").includes(field.name));
-    return { ...detail, aside: rest(detail.aside), sections: detail.sections.map((section) => ({ ...section, fields: rest(section.fields) })) };
-  }, [detail, headed]);
+  const topFields = kept ? [laneField, ownerField].flatMap((field) => field && !restricted.has(field.name) ? [field] : []) : [];
+  const topSet = new Set(topFields.map((field) => field.name));
+  const sections = useMemo(() => {
+    if (!detail) return [];
+    const rest = (fields: Api.FieldInfo[]) => fields.filter((field) => !topSet.has(field.name) && field.name !== detail.entity.display);
+    const baseSections = detail.sections.map((section) => ({ ...section, fields: rest(section.fields) })).filter((section) => section.fields.length > 0);
+    const asideRest = rest(detail.aside);
+    const combined = [...baseSections, ...(asideRest.length ? [{ title: "Properties", fields: asideRest }] : [])];
+    if (topFields.length === 0) return combined;
+    if (combined.length === 0) return [{ title: "Details", fields: topFields }];
+    return [{ title: combined[0].title, fields: [...topFields, ...combined[0].fields] }, ...combined.slice(1)];
+  }, [detail, topFields.map((f) => f.name).join(",")]);
   const options = useOptions(described, laneField ? [laneField.name] : []);
-  const parameters = new Map((described?.edit?.payload ?? []).filter(enterable).map((parameter) => [parameter.name, parameter]));
   const status = described ? headerStatus(described, values, kept?.archived) : undefined;
 
   if (!active) return null;
   const title = described && kept ? described.name(values, active.id) : active.name || active.id;
   const fullHref = href(active.type, active.id);
-  const sections = body ? [...body.sections, ...(body.aside.length ? [{ title: "Properties", fields: body.aside }] : [])] : [];
   const subtitle = (
     <HStack gap={1.5} vAlign="center" wrap="wrap">
       <CodeValue value={active.id} size="xs" />
@@ -266,6 +300,7 @@ export function RecordPeek({ type, id, name, isOpen, onOpenChange, hasScrim = tr
       label={label ?? title}
       title={title}
       subtitle={subtitle}
+      fullHref={fullHref}
       hasScrim={hasScrim}
       surface={surface}
       footer={
@@ -274,18 +309,18 @@ export function RecordPeek({ type, id, name, isOpen, onOpenChange, hasScrim = tr
         </HStack>
       }
     >
-      <VStack gap={4}>
+      <VStack gap={3}>
         {loading && (
-          <VStack gap={2}>
-            {[0, 1, 2, 3].map((index) => <Skeleton key={index} height={28} index={index} />)}
+          <VStack gap={1.5}>
+            {[0, 1, 2, 3, 4].map((index) => <Skeleton key={index} height={24} index={index} />)}
           </VStack>
         )}
         {failed && <Banner status="error" title={t("This record could not be loaded")} description={failed || t("Reload the page to try again.")} />}
         {refused && <EmptyState headingLevel={3} title={t("You cannot see this record")} description={refused || t("Ask an administrator of this workspace for access.")} />}
         {refusal && <VStack xstyle={motionStyles.bannerEnter}><Banner status="error" title={t("Not done")} description={refusal} /></VStack>}
-        {kept && described && detail && body && (
-          <VStack key={activeKey} gap={4} xstyle={motionStyles.fadeEnter}>
-            <RecordPeekFields
+        {kept && described && detail && types.status === "ready" && actions.status === "ready" && (
+          <VStack key={activeKey} gap={3} xstyle={motionStyles.fadeEnter}>
+            <RecordPeekBody
               described={described}
               detail={detail}
               id={active.id}
@@ -294,11 +329,11 @@ export function RecordPeek({ type, id, name, isOpen, onOpenChange, hasScrim = tr
               refs={refs}
               restricted={restricted}
               allowed={read.status === "ready" ? read.data.actions : undefined}
-              heading={heading}
               sections={sections}
               options={options}
-              parameters={parameters}
               title={title}
+              entities={types.data}
+              catalog={actions.data}
               onFailure={setRefusal}
             />
           </VStack>

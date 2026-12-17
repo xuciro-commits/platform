@@ -10,8 +10,7 @@ import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Section } from "@astryxdesign/core/Section";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
-import { pixel, Table, useTableSelection, useTableSelectionState, useTableSortable, useTableStickyColumns } from "@astryxdesign/core/Table";
-import type { TablePlugin } from "@astryxdesign/core/Table";
+import { pixel, Table, type TablePlugin, useTableSelection, useTableSelectionState, useTableSortable, useTableStickyColumns } from "@astryxdesign/core/Table";
 import { ToggleButton } from "@astryxdesign/core/ToggleButton";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
@@ -24,19 +23,20 @@ import { t } from "../i18n";
 import { navigate, usePath, useSearch } from "../router";
 import { hasWorkbenchLens } from "./expression/data";
 import { PageTitle, useGutter } from "./frame";
-import { motionStyles } from "./motion";
-import { useListWindow } from "./ListWindow";
-import { CellProperty } from "./PropertyField";
-import { FilterBar } from "./ListFilters";
-import { ListOptions } from "./ListOptions";
 import { type Cells, idKey, ListCell, ListDetail } from "./ListDetail";
-import { boardCard, buildFilterChips, tableColumns, formatFilterLabel, prepareRows, type ListProjection, type RawRow, sortPreparedRows, stuck } from "./listModel";
+import { FilterBar } from "./ListFilters";
+import { boardCard, buildFilterChips, formatFilterLabel, type ListProjection, prepareRows, type RawRow, sortPreparedRows, stuck, tableColumns } from "./listModel";
+import { ListOptions } from "./ListOptions";
+import type { ListShape } from "./listShape";
+import { buildListTablePlugins } from "./listTablePlugins";
+import { useListWindow } from "./ListWindow";
+import { motionStyles } from "./motion";
+import { CellProperty } from "./PropertyField";
 import { useSavedViews } from "./SavedViews";
-import { WorkDesk } from "./WorkDesk";
 import type { Dot } from "./Transitions";
 import { useNestedGroupedRows } from "./useNestedGroupedRows";
-import { type GanttScale, newView, readView, hasFilters, shownMonth, type ViewSort, type ViewState } from "./view";
-import type { ListShape } from "./listShape";
+import { type GanttScale, hasFilters, newView, readView, shownMonth, type ViewSort, type ViewState } from "./view";
+import { WorkDesk } from "./WorkDesk";
 export type { ListColumn, ListGroup, ListShape, Move } from "./listShape";
 
 const BoardView = lazy(() => import("./BoardView").then((module) => ({ default: module.BoardView })));
@@ -56,14 +56,8 @@ const styles = stylex.create({
   toolbarContainer: { containerName: "toolbar", containerType: "inline-size" },
   toolbarPrimary: { flexBasis: { default: 0, "@container toolbar (max-width: 860px)": "100%" } },
   toolbarEnd: { marginInlineStart: "auto" },
-  clickable: { cursor: "pointer" },
-  activeRow: {
-    backgroundColor: colorVars["--color-overlay-pressed"],
-    "--table-row-overlay": colorVars["--color-overlay-pressed"],
-    "--table-sticky-background": colorVars["--color-background-muted"],
-  },
-  editable: { cursor: "text" },
   surface: { backgroundColor: colorVars["--color-background-surface"], "--table-sticky-background": colorVars["--color-background-surface"] },
+  tableBox: { minHeight: 0 },
 });
 
 type ListViewProps<Answer, Row> = {
@@ -85,6 +79,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
   const compactSurface = useMediaQuery(compactQuery);
   const [power, setPower] = useState(false);
   const [viewsOpen, setViewsOpen] = useState(false);
+  const hasPeek = Boolean(definition.peekType || definition.detail);
   const onlyActionable = Boolean(definition.peekType) && new URLSearchParams(currentSearch).get("focus") === "mine";
   const [active, setActive] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; key: string } | null>(null);
@@ -208,54 +203,28 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
   const keys = orderedColumns.map((column) => column.key);
   const sticky = useTableStickyColumns<Cells>({ startKeys: stuck(compactSurface ? "none" : view.stickyStart, keys, false), endKeys: stuck(compactSurface ? "none" : view.stickyEnd, keys, true) });
   const chosen = shown.filter((cells) => selected.has(cells[idKey])).map((cells) => cells[idKey]);
-  const activation: TablePlugin<Cells> = {
-    transformBodyRow: (props, cells) => {
-      if (group && isHeader(cells)) return props;
-      const id = cells[idKey];
-      const open = id === active;
-      return {
-        ...props,
-        htmlProps: {
-          ...props.htmlProps,
-          tabIndex: 0,
-          "aria-current": open ? true : undefined,
-          onClick: (event) => {
-            if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target) || event.target.closest("input, button, a, select, textarea, [role=menuitem]")) return;
-            setActive(id);
-          },
-          onKeyDown: (event) => {
-            if (event.target !== event.currentTarget) return;
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              setActive(id);
-            }
-          },
-        },
-        xstyle: open ? [...props.xstyle, styles.clickable, motionStyles.pressableRow, styles.activeRow] : [...props.xstyle, styles.clickable, motionStyles.pressableRow],
-      };
-    },
-  };
 
-  const editableKeys = orderedColumns.slice(1).filter((column) => Boolean(column.edit)).map((column) => column.key);
-  const advanceCell = (rowId: string, key: string, shift: boolean) => {
-    const colIdx = editableKeys.indexOf(key);
-    const rowIds = shown.map((cells) => cells[idKey]);
-    const rowIdx = rowIds.indexOf(rowId);
-    if (colIdx < 0 || rowIdx < 0) return;
-    const step = shift ? -1 : 1;
-    const nextCol = colIdx + step;
-    if (nextCol >= 0 && nextCol < editableKeys.length) { setActive(rowId); setEditing({ id: rowId, key: editableKeys[nextCol] }); return; }
-    const targetId = rowIds[rowIdx + step];
-    if (targetId) { setActive(targetId); setEditing({ id: targetId, key: shift ? editableKeys[editableKeys.length - 1] : editableKeys[0] }); }
-  };
+  const { canEditCellAt, activation, frame, advanceCell } = buildListTablePlugins({
+    orderedColumns,
+    shown,
+    rowOf,
+    hasPeek,
+    active,
+    setActive,
+    editing,
+    setEditing,
+    canEditSmartCell,
+    grouped: Boolean(group),
+    isHeader,
+  });
 
   const groupDepth = subGroup ? 2 : group ? 1 : 0;
   const columns = tableColumns(orderedColumns, shown, compactSurface, groupDepth, (column, cells, position) => {
     if (group && isHeader(cells)) return null;
     const row = rowOf.get(cells[idKey]);
-    return column.edit && row && editing?.id === cells[idKey] && editing.key === column.key
+    return column.edit && row && editing?.id === cells[idKey] && editing.key === column.key && canEditCellAt(cells[idKey], column)
       ? <CellProperty edit={column.edit} row={row} close={() => setEditing(null)} onTab={(shift) => advanceCell(cells[idKey], column.key, shift)} />
-      : <ListCell column={column} cells={cells} first={position === 0} />;
+      : <ListCell column={column} cells={cells} first={position === 0} onPeek={position === 0 && hasPeek ? setActive : undefined} />;
   });
   if (primaryRowAction && shown.some((c) => Boolean(rowOf.get(c[idKey]) && primaryRowAction(rowOf.get(c[idKey]) as RawRow)))) {
     columns.push({ key: "__primary", header: "", width: pixel(176), align: "end", renderCell: (c) => (group && isHeader(c) ? null : rowOf.get(c[idKey]) ? <HStack hAlign="end">{primaryRowAction(rowOf.get(c[idKey]) as RawRow)}</HStack> : null) });
@@ -266,28 +235,6 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
   const rows = group ? grouped.data : shown;
   const groupRows = useMemo(() => group ? rows.map(isHeader) : undefined, [group, rows, isHeader]);
   const { first, last, plugin: windowing } = useListWindow<Cells>({ count: rows.length, groupRows, density: view.density, scrollKey, ready: read.status, page: definition.page });
-  const frame: TablePlugin<Cells> = {
-    transformBodyCell: (props, column, cells) => {
-      if (column.key === orderedColumns[0]?.key || !definition.columns.find((candidate) => candidate.key === column.key)?.edit || (group && isHeader(cells))) return props;
-      const isActive = active === cells[idKey];
-      return {
-        ...props,
-        htmlProps: {
-          ...props.htmlProps,
-          onClick: isActive ? (event) => {
-            event.stopPropagation();
-            setEditing({ id: cells[idKey], key: column.key });
-          } : props.htmlProps.onClick,
-          onDoubleClick: (event) => {
-            event.stopPropagation();
-            setActive(cells[idKey]);
-            setEditing({ id: cells[idKey], key: column.key });
-          },
-        },
-        xstyle: isActive ? [...props.xstyle, styles.editable] : props.xstyle,
-      };
-    },
-  };
 
   const saved = useSavedViews({ entity: definition.savedViews ?? "", view, fallback, columnCount: definition.columns.length, filterLabel, compact: compactSurface });
   const params = new URLSearchParams(currentSearch);
@@ -365,10 +312,10 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
             <VStack gap={0} xstyle={styles.headerWrap}>
               {!onlyActionable && definition.page?.loading && <ProgressBar label={t("Loading…")} isLabelHidden isIndeterminate xstyle={styles.progress} />}
               <Section variant="transparent" padding={gutter} paddingBlockStart={3} paddingBlockEnd={3} xstyle={styles.toolbarContainer}>
-                <VStack gap={4}>
+                <VStack gap={3}>
                   <PageTitle title={t(definition.title)} back={back && { href: back.href, label: t(back.label) }} actions={!onlyActionable && (!empty || dirty || Boolean(board) || Boolean(calendar) || Boolean(gantt) || Boolean(plan) || Boolean(workbenchCustom) || Boolean(activeSmart)) && primary} />
                   {toolbar && (
-                    <HStack gap={3} vAlign="center" wrap="wrap" minHeight={32}>
+                    <HStack gap={3} vAlign="center" wrap="wrap" minHeight={30}>
                       <StackItem size="fill" xstyle={!onlyActionable ? styles.toolbarPrimary : undefined}>
                         {onlyActionable ? <ToggleButton size="sm" label={t("Focus actionable")} isPressed onPressedChange={selectFocus}>{t("Focus actionable")}</ToggleButton> : power ? (
                           <PowerSearch config={config} filters={tokens} label={t("Filter")} placeholder={t("Search or filter by any column")} resultCount={count}
@@ -443,7 +390,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
           <Layout
             height="fill"
             padding={0}
-            end={!compactSurface && !onlyActionable ? (
+            end={!compactSurface && !onlyActionable && hasPeek ? (
               <ListDetail
                 recordType={definition.peekType}
                 activeId={active}
@@ -463,7 +410,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
             {read.status === "loading" && !activeSmart && (
               <VStack gap={2} paddingInline={gutter}>
                 {[0, 1, 2, 3, 4, 5].map((index) => (
-                  <Skeleton key={index} height={36} index={index} />
+                  <Skeleton key={index} height={32} index={index} />
                 ))}
               </VStack>
             )}
@@ -500,6 +447,8 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
                   columns={board.lanes}
                   page={definition.page}
                   total={board.total?.label}
+                  selectedId={active}
+                  onSelect={hasPeek ? setActive : undefined}
                   cards={shown.map((cells) => {
                     const card = boardCard(cells, cells[orderedColumns[0].key], orderedColumns.slice(1, 5).filter((c) => c.key !== board.key), definition.columns, cells.__lane);
                     const raw = rowOf.get(cells[idKey]);
@@ -520,6 +469,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
                   fields={calendar.fields}
                   onMonth={(month) => update({ month })}
                   onField={(dates) => update({ dates })}
+                  onCreate={calendar.create && ((day) => calendar.create?.(dateField, day))}
                   page={definition.page}
                   items={shown.map((cells) => ({ id: cells[idKey], day: cells.__day, title: cells[orderedColumns[0].key], href: cells.__href }))}
                   accepts={calendar.accepts}
@@ -568,7 +518,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
               </Suspense>
             )}
             {ready && shown.length > 0 && !board && !calendar && !gantt && !summary && !plan && !workbenchCustom && !activeSmart && (
-              <VStack key="table" height="100%" paddingInline={gutter} xstyle={motionStyles.fadeEnter}>
+              <VStack key="table" height="100%" paddingInline={gutter} paddingBlockEnd={gutter} xstyle={[styles.tableBox, motionStyles.fadeEnter]}>
                 <Table
                   data={rows.slice(first, last)}
                   columns={columns}
@@ -576,7 +526,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
                   rowIndexStart={first + 1}
                   rowCount={definition.remote === "all" ? definition.page?.total : undefined}
                   density={view.density}
-                  dividers="rows"
+                  dividers="grid"
                   textOverflow="truncate"
                   hasHover
                   plugins={{ ...(definition.bulk ? { selection } : {}), sortable, sortIndicator, sticky, activation, ...(group ? { grouped: grouped.plugin } : {}), frame, windowing }}
@@ -589,7 +539,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
           />
         }
       />
-      {compactSurface && !onlyActionable && (
+      {compactSurface && !onlyActionable && hasPeek && (
         <ListDetail recordType={definition.peekType} activeId={active} columns={definition.columns} title={orderedColumns[0]}
           cells={activeCells} actions={activeCells ? definition.detail?.(activeCells[idKey]) : undefined} surface="drawer" onClose={() => setActive(null)} />
       )}

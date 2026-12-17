@@ -33,8 +33,9 @@ import { type Api, endSession, reasonOf, request, reread, useRead } from "../../
 import { dateText, t } from "../../i18n";
 import { AvatarPicker } from "../../pages/AvatarPicker";
 import { useInboxActions, useInboxSummaryData } from "../../pages/inbox";
-import { controlWidth, SettingsCard, SettingsRow, TextSetting, ThemeChoiceCards } from "../../pages/SettingsRows";
+import { AccentChoiceCards, controlWidth, SettingsCard, SettingsRow, TextSetting, ThemeChoiceCards } from "../../pages/SettingsRows";
 import { type ProfileValues, useAccount } from "../account";
+import { setAccentTone, useAccentTone } from "../appearance";
 
 type Account = ReturnType<typeof useAccount>;
 
@@ -216,6 +217,7 @@ export function SecurityPanel() {
 }
 
 export function AppearancePanel({ account }: { account: Account }) {
+  const accent = useAccentTone();
   return (
     <SettingsCard>
       <SettingsRow
@@ -223,6 +225,12 @@ export function AppearancePanel({ account }: { account: Account }) {
         icon={PaintBrushIcon}
         description={t("Follows you to every device you sign in on.")}
         detail={<ThemeChoiceCards value={text(account, "theme") || "system"} isDisabled={!account.canSave} onChange={(theme) => account.save({ theme })} />}
+      />
+      <SettingsRow
+        title={t("Accent color")}
+        icon={PaintBrushIcon}
+        description={t("Choose the primary highlight color across buttons, active tabs and focus rings.")}
+        detail={<AccentChoiceCards value={accent} onChange={setAccentTone} />}
       />
     </SettingsCard>
   );

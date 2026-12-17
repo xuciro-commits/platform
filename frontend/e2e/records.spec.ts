@@ -1,6 +1,6 @@
 import { type Page, expect, test } from "@playwright/test";
 import type { Api } from "../src/host";
-import { signIn, open, property, metadata, edit, expectRevision, submit } from "./support";
+import { signIn, open, property, metadata, edit, expectRevision, searchDropdown, submit } from "./support";
 
 test.describe.serial("opportunities and records", () => {
 test("records: open a list, open a record, change a field in place", async ({ page }) => {
@@ -38,7 +38,7 @@ test("records: open a list, open a record, change a field in place", async ({ pa
   await expect(property(page, "Next step")).toHaveText("Call the plant manager");
 
   await edit(page, "Owner");
-  await page.getByRole("combobox", { name: "Owner", exact: true }).fill("韩奥");
+  await searchDropdown(page, page, "Owner", "韩奥");
   await Promise.all([
     page.waitForResponse((response) => response.url().endsWith("/v1/submissions") && response.ok()),
     page.getByRole("option", { name: /韩奥/ }).click(),
@@ -55,8 +55,7 @@ test("cells: a list cell edits in place with the input its type asks for", async
   await page.getByRole("link", { name: "Opportunities" }).click();
   const row = page.getByRole("row", { name: /会员数据集成/ });
   await row.getByText("Lost", { exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Details" })).toBeVisible();
-  await row.getByText("Lost", { exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Details" })).toHaveCount(0);
   await Promise.all([
     page.waitForResponse((response) => response.url().endsWith("/v1/submissions") && response.ok()),
     page.getByRole("option", { name: "Qualifying", exact: true }).click(),
@@ -65,7 +64,6 @@ test("cells: a list cell edits in place with the input its type asks for", async
   await page.reload();
   const saved = page.getByRole("row", { name: /会员数据集成/ });
   await expect(saved.getByText("Qualifying", { exact: true })).toBeVisible();
-  await saved.getByText("Qualifying", { exact: true }).click();
   await saved.getByText("Qualifying", { exact: true }).click();
   await Promise.all([
     page.waitForResponse((response) => response.url().endsWith("/v1/submissions") && response.ok()),
@@ -165,7 +163,7 @@ test("conflict: the second writer sees both values and chooses", async ({ browse
   await expectRevision(first, 2);
 
   await edit(second, "Owner");
-  await second.getByRole("combobox", { name: "Owner", exact: true }).fill("韩奥");
+  await searchDropdown(second, second, "Owner", "韩奥");
   await second.getByRole("option", { name: /韩奥/ }).click();
   await expectRevision(second, 3);
   await expect(second.getByRole("dialog")).toHaveCount(0);
@@ -297,27 +295,33 @@ test("leave: a refused inline edit asks whether to stay or discard", async ({ pa
 });
 
 
-test("reference: search by name, save the selected record and follow its link", async ({ page }) => {
+test("reference: click to edit with full-catalog dropdown search, hover card expand to dialog and collapse", async ({ page }) => {
   await signIn(page);
   await open(page, "Ontology", "Objects");
   await page.getByRole("link", { name: "Opportunities" }).click();
   await page.getByRole("link", { name: "冲压线改造" }).click();
-  await edit(page, "Customer");
-  await page.getByRole("combobox", { name: "Customer", exact: true }).fill("哈特");
+  await property(page, "Customer").click();
+  await expect(page.getByRole("dialog", { name: "北风工具" })).toHaveCount(0);
+  await searchDropdown(page, page, "Customer", "哈特");
   await Promise.all([
     page.waitForResponse((response) => response.url().endsWith("/v1/submissions") && response.ok()),
     page.getByRole("option", { name: /哈特曼/ }).click(),
   ]);
-  await expect(page.getByRole("link", { name: "哈特曼制造", exact: true })).toBeVisible();
+  await expect(property(page, "Customer").getByText("哈特曼制造", { exact: true })).toBeVisible();
   await page.reload();
-  const customer = page.getByRole("link", { name: "哈特曼制造", exact: true });
+  const customer = property(page, "Customer").getByText("哈特曼制造", { exact: true });
   await expect(customer).toBeVisible();
   await customer.hover();
   await expect(page.getByRole("heading", { name: "哈特曼制造", exact: true })).toBeVisible();
-  await customer.click();
-  const peek = page.getByRole("dialog", { name: "哈特曼制造" });
-  await expect(peek.getByRole("heading", { level: 2, name: "哈特曼制造", exact: true })).toBeVisible();
-  await peek.getByRole("link", { name: "Open full page", exact: true }).click();
+  await page.getByRole("button", { name: "Expand details", exact: true }).click();
+  const expanded = page.getByRole("dialog", { name: "哈特曼制造" });
+  await expect(expanded.getByRole("heading", { level: 2, name: "哈特曼制造", exact: true })).toBeVisible();
+  await expanded.getByRole("button", { name: "Collapse details", exact: true }).click();
+  await expect(expanded).toBeHidden();
+  await expect(page.getByRole("button", { name: "Expand details", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Expand details", exact: true }).click();
+  await expect(expanded).toBeVisible();
+  await expanded.getByRole("link", { name: "Open full page", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "哈特曼制造", exact: true })).toBeVisible();
 });
 
@@ -527,12 +531,13 @@ test("keyboard: create and edit an opportunity without using a pointer", async (
   await tabTo(form.getByRole("button", { name: "Create", exact: true }));
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { level: 1, name: "Keyboard renewal" })).toBeVisible();
-  const customer = page.getByRole("combobox", { name: "Customer", exact: true });
-  await expect(customer).toBeFocused();
+  await tabTo(page.getByRole("button", { name: "Edit Customer", exact: true }));
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox", { name: "Search options" })).toBeFocused();
   await page.keyboard.insertText("北风");
   await expect(page.getByRole("option", { name: /北风工具/ })).toBeVisible();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("link", { name: "北风工具", exact: true })).toBeVisible();
+  await expect(property(page, "Customer").getByText("北风工具", { exact: true })).toBeVisible();
   await tabTo(page.getByRole("button", { name: "Edit Next step", exact: true }));
   await page.keyboard.press("Enter");
   await expect(page.getByRole("textbox", { name: "Next step" })).toBeFocused();
@@ -800,19 +805,20 @@ test("list: one bar searches and filters, identities are quiet and references op
   await expect(identity.locator('[data-type="code"]')).toBeVisible();
   await page.goto("/ontology/objects/sales.opportunity");
   const table = page.getByRole("table");
-  await expect(table.getByRole("link", { name: "北风工具" }).first()).toBeVisible();
+  await expect(table.getByText("北风工具", { exact: true }).first()).toBeVisible();
   const bar = page.getByRole("textbox", { name: "Search this list" });
   await bar.fill("冲压");
   await bar.press("Enter");
   await expect(page).toHaveURL(new RegExp(encodeURIComponent('"search":"冲压"')));
   const found = table.locator("tbody tr").filter({ has: page.getByRole("link") });
   await expect(found).toHaveCount(1);
-  const customer = found.getByRole("link").nth(1);
-  const name = (await customer.textContent()) ?? "";
-  await customer.click();
-  const peek = page.getByRole("dialog", { name });
-  await expect(peek.getByRole("heading", { level: 2, name, exact: true })).toBeVisible();
-  await peek.getByRole("link", { name: "Open full page", exact: true }).click();
+  const customerCell = found.locator("td").nth(1);
+  const name = ((await customerCell.textContent()) ?? "").trim();
+  await customerCell.getByText(name, { exact: true }).hover();
+  await page.getByRole("button", { name: "Expand details", exact: true }).click();
+  const expanded = page.getByRole("dialog", { name });
+  await expect(expanded.getByRole("heading", { level: 2, name, exact: true })).toBeVisible();
+  await expanded.getByRole("link", { name: "Open full page", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
 });
 
@@ -1081,10 +1087,13 @@ test("list: chips filter on the host, a row opens its details and selection open
   await expect(rows).toHaveCount(5);
   await expect(header.getByText(/^5 \/ [1-9]\d*$/).filter({ hasNotText: "5 / 5" })).toBeVisible();
 
-  await rows.filter({ hasText: "机器人工作站集成" }).getByRole("cell").nth(2).click();
+  const targetRow = rows.filter({ hasText: "机器人工作站集成" });
+  await targetRow.hover();
+  await targetRow.getByRole("button", { name: "Open side peek", exact: true }).click();
   const details = page.getByRole("dialog", { name: "Details" });
   await expect(details.getByRole("heading", { level: 2, name: "机器人工作站集成" })).toBeVisible();
   await expect(details.getByText("红隼机器人").first()).toBeVisible();
+  await expect(details.getByRole("link", { name: "Expand to full page", exact: true })).toBeVisible();
   await expect(page).toHaveURL(/sales\.opportunity\?/);
   await page.keyboard.press("Escape");
   await expect(details).toBeHidden();
@@ -1354,12 +1363,12 @@ test("lines heavy entry and A4 print: pure keyboard Tab entry with inline refere
   await page.keyboard.press("Enter");
 
   const table = page.getByRole("table", { name: "Quote lines" });
-  const itemCombo = table.getByRole("combobox", { name: "Item" });
-  await expect(itemCombo).toBeFocused();
-  await itemCombo.fill("Servo Spindle H6");
+  const itemSearch = page.getByRole("textbox", { name: "Search options" });
+  await expect(itemSearch).toBeFocused();
+  await itemSearch.fill("Servo Spindle H6");
   await expect(page.getByRole("option", { name: "Linear Guide G4" })).toHaveCount(0);
   await expect(page.getByRole("option", { name: "New Catalog item…" })).toBeVisible();
-  await itemCombo.press("Enter");
+  await itemSearch.press("Enter");
 
   const createDialog = page.getByRole("dialog");
   const itemNameInput = createDialog.getByRole("textbox", { name: "Item name" });
@@ -1387,12 +1396,12 @@ test("lines heavy entry and A4 print: pure keyboard Tab entry with inline refere
   await row1Fee.fill("15.5");
   await row1Fee.press("Tab");
 
-  const row2Item = table.getByRole("combobox", { name: "Item" });
-  await expect(row2Item).toBeFocused();
-  await row2Item.fill("Linear Guide G4");
+  const row2Search = page.getByRole("textbox", { name: "Search options" });
+  await expect(row2Search).toBeFocused();
+  await row2Search.fill("Linear Guide G4");
   await expect(page.getByRole("option", { name: "Servo Spindle H6" })).toHaveCount(0);
   await expect(page.getByRole("option", { name: "Linear Guide G4" })).toBeVisible();
-  await row2Item.press("Enter");
+  await row2Search.press("Enter");
 
   await page.keyboard.press("Tab");
   const row2Qty = table.getByRole("spinbutton", { name: "Quantity" });
@@ -1531,9 +1540,7 @@ test("input semantics: dynamic reference selects a real record and changing its 
   await expect(page.getByRole("heading", { level: 1, name: "Input audit 1" })).toBeVisible();
   await expectRevision(page, 1);
   await edit(page, "Source record");
-  const ref = page.getByRole("combobox", { name: "Source record", exact: true });
-  await expect(ref).toBeVisible();
-  await ref.fill("冲压线改造");
+  await searchDropdown(page, page, "Source record", "冲压线改造");
   await page.getByRole("option", { name: /冲压线改造/ }).click();
   await expectRevision(page, 2);
   await expect(property(page, "Source record")).toContainText("冲压线改造");

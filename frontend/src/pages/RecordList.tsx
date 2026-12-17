@@ -27,7 +27,7 @@ import { type Options, useOptions, useRelatedCounts } from "./options";
 import { ExtensionListLoaders, type ExtensionMap, extensionListColumns, extensionsOf } from "./RecordExtensions";
 import { type RecordPanel, RecordPage } from "./RecordPage";
 import { type Dot, dots, Transitions } from "./Transitions";
-import { isCodeField, isEmailField, isPercentField, isPhoneField, isUrlField, parseQuantity } from "../semantic";
+import { isCodeField, isDeadlineFieldName, isEmailField, isPercentField, isPhoneField, isTerminalRecordState, isUrlField, parseQuantity, resolveChoiceDot, resolveDeadlineUrgency } from "../semantic";
 import { readPlanDeclaration } from "./planModel";
 import { money, plain, present } from "./values";
 import { domainOf, ganttSpan, monthSpan, newView, parseDomain, readView, reportView, shownMonth } from "./view";
@@ -151,13 +151,12 @@ function shape(described: Described, declared: Declared, listPath: string, extra
         hiddenByDefault: !defaults.includes(field),
         dot: dot(field),
         tone: (row: Row) => field.name === lifecycle?.field ? described.state(row)?.tone : formats(row)[field.name]?.tone,
+        urgency: (field.type === "date" || field.type === "datetime") && isDeadlineFieldName(field.name)
+          ? (row: Row) => resolveDeadlineUrgency(field.name, plain(row[field.name]), isTerminalRecordState(lifecycle ? String(row[lifecycle.field] ?? "") : undefined, Boolean(row.archived))) : undefined,
         memberId: field.type === "member" ? (row: Row) => (row[field.name] ? String(row[field.name]) : undefined) : undefined,
         raw: (row: Row) => {
           const val = plain(row[field.name]);
-          if (field.type === "date" || field.type === "datetime" || field.type === "money" || field.type === "tags" || field.type === "attachment" || isPercentField(field) || numeric.has(field.type) || isUrlField(field, val) || parseQuantity(val)) {
-            return val;
-          }
-          return undefined;
+          return (field.type === "choice" || field.type === "date" || field.type === "datetime" || field.type === "money" || field.type === "tags" || field.type === "attachment" || isPercentField(field) || numeric.has(field.type) || isUrlField(field, val) || parseQuantity(val)) ? val : undefined;
         },
         reference: (field.type === "reference" && field.ref) || field.refType ? (row: Row) => {
           const target = linked(field, row), ref = target.refType ? plain(row[target.refType]) : target.ref;
@@ -340,9 +339,9 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
   const create = described?.create;
   const board: RecordShape["board"] = laneField ? {
     key: laneField.name,
-    lanes: lifecycle && laneField.name === lifecycle.field ? lifecycle.states.map((state) => ({ key: state.name, label: t(state.title) }))
+    lanes: lifecycle && laneField.name === lifecycle.field ? lifecycle.states.map((state) => ({ key: state.name, label: t(state.title), dot: resolveChoiceDot(laneField, state.name, state.tone) }))
       : laneField.type === "reference" ? (options[laneField.name] ?? []).map((option) => ({ key: option.value, label: option.label, dot: option.dot }))
-      : (laneField.choices ?? []).map((key, index) => ({ key, label: t(laneField.choiceTitles?.[index] ?? key) })),
+      : (laneField.choices ?? []).map((key, index) => ({ key, label: t(laneField.choiceTitles?.[index] ?? key), dot: resolveChoiceDot(laneField, key, undefined, index) })),
     of: (row) => String(row[laneField.name] ?? ""),
     accepts: (id, to) => Boolean(actionFor(id, to)),
     move,
@@ -364,14 +363,18 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
   const calendar: RecordShape["calendar"] = dateFields.length || extensionDates.length ? {
     fields: [...dateFields.map((field) => ({ key: field.name, label: t(field.title) })), ...extensionDates.map(({ key, field }) => ({ key, label: t(field.title) }))],
     of: (row, field) => dayOf(extDate && extDate.key === field ? extCalendarRows.get(String(row.id))?.[extDate.field.name] : row[field]),
-      accepts: (id) => !extDate && Boolean(editFor(id)),
+    accepts: (id) => !extDate && Boolean(editFor(id)),
     move: reschedule,
+    create: create && !extDate ? (field, day) => {
+      const target = described?.field(field);
+      setCreating(target && create.payload.some((p) => p.name === field && enterable(p)) ? { [field]: dayValue(target, undefined, day) } : {});
+    } : undefined,
   } : undefined;
   const laneDot = (row: Row, rowFormats?: Formats): Dot | undefined => {
     if (!laneField) return undefined;
     if (laneField.type === "reference") return options[laneField.name]?.find((option) => option.value === String(row[laneField.name]))?.dot;
     const tone = laneField.name === described?.lifecycle?.field ? described.state(row)?.tone : (rowFormats ?? formats(row))[laneField.name]?.tone;
-    return tone ? (dots as Record<string, Dot | undefined>)[tone] ?? dots.neutral : undefined;
+    return resolveChoiceDot(laneField, plain(row[laneField.name]), tone) ?? (tone ? (dots as Record<string, Dot | undefined>)[tone] ?? dots.neutral : undefined);
   };
   const unscheduledItems = useMemo(() => {
     if (unscheduledRead.status !== "ready" || !described) return [];

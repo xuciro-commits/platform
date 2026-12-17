@@ -6,19 +6,20 @@ import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
 import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
 import { useClickableContainer, usePressFeedback } from "@astryxdesign/core/hooks";
-import { radiusVars, sizeVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
+import { colorVars, radiusVars, sizeVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { focusOutlineStyles, interactionOverlayStyles } from "@astryxdesign/core/utils";
 import { ArrowPathIcon, ArrowTurnDownRightIcon, CalculatorIcon, CheckIcon, LockClosedIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
-import { type FocusEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, useEffect, useId, useRef, useState } from "react";
 import { type Api, reasonOf } from "../host";
 import { t } from "../i18n";
 import { SemanticValue } from "../semantic";
+import type { Values } from "./describe";
+import type { InputStatus } from "./fieldRules";
+import { fieldTypeIcon } from "./fieldTypeIcon";
 import { iconField } from "./icons";
 import { motionStyles } from "./motion";
 import { ParameterInput } from "./ParameterInput";
-import type { InputStatus } from "./fieldRules";
-import type { Values } from "./describe";
 import type { Dot } from "./Transitions";
 
 const layers = "[role=listbox], [role=dialog], [role=menu], [role=grid], [role=tooltip]";
@@ -34,9 +35,47 @@ const sources = {
 const styles = stylex.create({
   surface: {
     minHeight: sizeVars["--size-element-md"],
-    paddingInline: spacingVars["--spacing-2"],
-    borderRadius: radiusVars["--radius-element"],
+    paddingInline: spacingVars["--spacing-1-5"],
+    borderRadius: radiusVars["--radius-inner"],
     minWidth: 0,
+  },
+  inspectorSurface: {
+    minHeight: sizeVars["--size-element-sm"],
+    paddingInline: spacingVars["--spacing-1-5"],
+    borderRadius: radiusVars["--radius-inner"],
+    minWidth: 0,
+  },
+  cellSurface: {
+    width: "100%",
+    minHeight: sizeVars["--size-element-sm"],
+    paddingInline: spacingVars["--spacing-1"],
+    borderRadius: radiusVars["--radius-inner"],
+    minWidth: 0,
+  },
+  readOnlySurface: {
+    cursor: "default",
+  },
+  pickerCursor: {
+    cursor: "pointer",
+  },
+  textCursor: {
+    cursor: "text",
+  },
+  cellEditable: {
+    outlineWidth: { default: 0, ":hover": 1 },
+    outlineStyle: "solid",
+    outlineColor: { default: "transparent", ":hover": colorVars["--color-border-emphasized"] },
+    outlineOffset: -1,
+    backgroundColor: { default: "transparent", ":hover": colorVars["--color-overlay-hover"] },
+  },
+  cellEditing: {
+    width: "100%",
+    borderRadius: radiusVars["--radius-inner"],
+    outlineWidth: 2,
+    outlineStyle: "solid",
+    outlineColor: colorVars["--color-accent"],
+    outlineOffset: -1,
+    backgroundColor: colorVars["--color-background-surface"],
   },
   value: { alignSelf: "stretch", display: "flex", alignItems: "center", minWidth: 0 },
   valueEnd: { justifyContent: "flex-end", textAlign: "end" },
@@ -53,6 +92,9 @@ export function PropertyValue({
   dot,
   tone,
   align,
+  surface = "detail",
+  compact = false,
+  editable = false,
   dynamicRefType,
   recordType,
   recordId,
@@ -64,6 +106,9 @@ export function PropertyValue({
   dot?: Dot;
   tone?: string;
   align?: "start" | "end";
+  surface?: "detail" | "cell";
+  compact?: boolean;
+  editable?: boolean;
   dynamicRefType?: string;
   recordType?: string;
   recordId?: string;
@@ -77,8 +122,9 @@ export function PropertyValue({
       dot={dot}
       tone={tone}
       align={align}
-      size="md"
-      surface="detail"
+      size={surface === "cell" || compact ? "sm" : "md"}
+      surface={surface}
+      editable={editable}
       dynamicRefType={dynamicRefType}
       recordType={recordType}
       recordId={recordId}
@@ -96,14 +142,14 @@ export type CellEdit<Row> = {
   save(row: Row, value: unknown): Promise<unknown>;
 };
 
-export function CellProperty<Row>({ edit, row, close, onTab, open = true, onSaved }: {
-  edit: CellEdit<Row>; row: Row; close?: () => void; onTab?: (shift: boolean) => void; open?: boolean; onSaved?: () => void;
+export function CellProperty<Row>({ edit, row, close, onTab, open = true, surface = "cell", onSaved }: {
+  edit: CellEdit<Row>; row: Row; close?: () => void; onTab?: (shift: boolean) => void; open?: boolean; surface?: "form" | "cell"; onSaved?: () => void;
 }) {
   const original = useRef<Row | undefined>(open ? row : undefined);
   const value = edit.value(row);
   const field = edit.described?.fields.find((candidate) => candidate.name === edit.parameter.name) ??
     { name: edit.parameter.name, title: edit.parameter.label ?? edit.parameter.name, type: "text" as const };
-  return <PropertyField field={field} parameter={edit.parameter} described={edit.described} value={value} form={edit.form?.(row)} name={edit.name?.(row)} labelHidden open={open}
+  return <PropertyField field={field} parameter={edit.parameter} described={edit.described} value={value} form={edit.form?.(row)} name={edit.name?.(row)} surface={surface} labelHidden open={open}
     onBegin={() => { original.current = row; }}
     onCommit={async (next) => {
       const basis = original.current ?? row;
@@ -124,6 +170,8 @@ type PropertyFieldProps = {
   dot?: Dot;
   tone?: string;
   align?: "start" | "end";
+  surface?: "form" | "cell";
+  inspector?: boolean;
   hint?: string;
   status?: InputStatus;
   saving?: boolean;
@@ -142,8 +190,10 @@ type PropertyFieldProps = {
 };
 
 export function PropertyField(props: PropertyFieldProps) {
-  const { field, described, value, form, name, status, saving, labelHidden, onChange } = props;
+  const { field, described, value, form, name, status, saving, labelHidden, surface: fieldSurface = "form", inspector = false, onChange } = props;
+  const isCell = fieldSurface === "cell";
   const parameter = props.parameter && !field.readOnly ? props.parameter : undefined;
+  const isPicker = Boolean(parameter && picks(parameter, field));
   const label = t(field.title);
   const id = useId();
   const [editing, setEditing] = useState(Boolean(props.open));
@@ -187,8 +237,8 @@ export function PropertyField(props: PropertyFieldProps) {
     box.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
     const target = box.current?.querySelector<HTMLElement>("input, textarea") ?? box.current?.querySelector<HTMLElement>("button");
     target?.focus();
-    if (target instanceof HTMLButtonElement) target.click();
-  }, [editing, props.open]);
+    if (target instanceof HTMLButtonElement && parameter?.type !== "boolean") target.click();
+  }, [editing, props.open, parameter?.type]);
 
   useEffect(() => {
     if (open || !restoreFocus.current) return;
@@ -272,19 +322,81 @@ export function PropertyField(props: PropertyFieldProps) {
     }
   };
 
+  const stopRowBubble = (event: { stopPropagation(): void }) => {
+    if (isCell && parameter) event.stopPropagation();
+  };
+
+  const source = field.provenance && sources[field.provenance];
+  const sourceField = field.fromField ? described?.fields.find((candidate) => candidate.name === field.fromField) : undefined;
+  const fromNote = sourceField ? t("From {field}").replace("{field}", t(sourceField.title)) : undefined;
+  const about = [field.help && t(field.help), fromNote, source && t(source.text)].filter(Boolean).join(" ");
+  const resolvedIcon = inspector ? fieldTypeIcon(field) : source?.icon;
+
   if (parameter && direct.has(parameter.type)) {
-    return <ParameterInput parameter={parameter} described={described} value={value} form={form} status={shownStatus} labelHidden={labelHidden}
-      onChange={(next) => { onChange?.(next); void leave(next); }} />;
+    const useFieldWrap = inspector && !labelHidden && (parameter.type === "boolean" || parameter.type === "attachment");
+    const directInput = (
+      <ParameterInput parameter={parameter} described={described} value={value} form={form} status={shownStatus} labelHidden={labelHidden || useFieldWrap}
+        onChange={(next) => { latest.current = next; onChange?.(next); void leave(next); }} />
+    );
+    if (isCell) {
+      return (
+        <HStack ref={box} vAlign="center" onBlur={props.open ? blur : undefined} onKeyDown={props.open ? keys : undefined}
+          onClick={stopRowBubble} onPointerDown={stopRowBubble}>
+          {directInput}
+        </HStack>
+      );
+    }
+    return useFieldWrap ? (
+      <Field label={label} inputID={id} labelIcon={resolvedIcon} labelTooltip={about || undefined}>
+        <HStack paddingInlineStart={1.5} vAlign="center">{directInput}</HStack>
+      </Field>
+    ) : directInput;
   }
+
   const savedCheck = !saving && shownStatus?.type === "success";
+  const baseSurface = isCell ? styles.cellSurface : inspector ? styles.inspectorSurface : styles.surface;
   const shown = open && parameter ? (
-    <VStack ref={box} onBlur={blur} onKeyDown={keys} xstyle={shownStatus?.type === "error" ? motionStyles.shakeError : undefined}>
+    <VStack
+      ref={box}
+      onBlur={blur}
+      onKeyDown={keys}
+      onClick={stopRowBubble}
+      onPointerDown={stopRowBubble}
+      xstyle={[isCell && styles.cellEditing, shownStatus?.type === "error" && motionStyles.shakeError]}
+    >
       <ParameterInput parameter={parameter} described={described} value={editing ? draft : value} form={form} referenceName={name} status={shownStatus}
-        align={props.align} onReferenceName={props.onReferenceName} labelHidden onChange={change} onEnter={() => void leave(latest.current).then(() => props.onEnter?.())} />
+        align={props.align} onReferenceName={props.onReferenceName} labelHidden onChange={change}
+        onDismiss={finish} onEnter={() => void leave(latest.current).then(() => props.onEnter?.())} />
     </VStack>
   ) : (
-    <HStack ref={surface} id={id} gap={2} vAlign="center" onKeyDown={surfaceKeys} xstyle={parameter ? [styles.surface, motionStyles.overlayBadge, interactionOverlayStyles.backgroundColor, focusOutlineStyles.focusWithin] : [styles.surface, motionStyles.overlayBadge]}
-      {...(parameter ? { ...pressable, onClick: clickable.onClick, onMouseUp: clickable.onMouseUp, onPointerDown: clickable.onPointerDown } : {})}>
+    <HStack
+      ref={surface}
+      id={id}
+      gap={1.5}
+      vAlign="center"
+      onKeyDown={surfaceKeys}
+      xstyle={
+        parameter
+          ? isCell
+            ? [baseSurface, motionStyles.overlayBadge, styles.cellEditable, isPicker ? styles.pickerCursor : styles.textCursor, focusOutlineStyles.focusWithin]
+            : [baseSurface, motionStyles.overlayBadge, isPicker ? styles.pickerCursor : styles.textCursor, interactionOverlayStyles.backgroundColor, focusOutlineStyles.focusWithin]
+          : [baseSurface, motionStyles.overlayBadge, styles.readOnlySurface]
+      }
+      {...(parameter
+        ? {
+            ...pressable,
+            onClick: (event: MouseEvent<HTMLDivElement>) => {
+              stopRowBubble(event);
+              clickable.onClick(event);
+            },
+            onMouseUp: clickable.onMouseUp,
+            onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
+              stopRowBubble(event);
+              clickable.onPointerDown(event);
+            },
+          }
+        : {})}
+    >
       <StackItem size="fill" role="group" aria-label={label} xstyle={props.align === "end" ? [styles.value, styles.valueEnd] : styles.value}>
         {props.hint && blank(value) ? (
           <Text type="body" color="secondary">{props.hint}</Text>
@@ -296,6 +408,9 @@ export function PropertyField(props: PropertyFieldProps) {
             dot={props.dot}
             tone={props.tone}
             align={props.align}
+            surface={isCell ? "cell" : "detail"}
+            compact={inspector}
+            editable={Boolean(parameter)}
             dynamicRefType={field.refType && typeof form?.[field.refType] === "string" ? String(form[field.refType]) : undefined}
             recordType={described?.type}
             recordId={props.recordId ?? (typeof form?.id === "string" ? form.id : undefined)}
@@ -312,10 +427,6 @@ export function PropertyField(props: PropertyFieldProps) {
       {parameter && <VisuallyHidden><Button ref={control} label={`${t("Edit")} ${label}`} onClick={begin} /></VisuallyHidden>}
     </HStack>
   );
-  const source = field.provenance && sources[field.provenance];
-  const sourceField = field.fromField ? described?.fields.find((candidate) => candidate.name === field.fromField) : undefined;
-  const fromNote = sourceField ? t("From {field}").replace("{field}", t(sourceField.title)) : undefined;
-  const about = [field.help && t(field.help), fromNote, source && t(source.text)].filter(Boolean).join(" ");
   const content = fromNote ? <VStack gap={0}>{shown}<Text type="supporting" color="secondary">{fromNote}</Text></VStack> : shown;
-  return labelHidden ? shown : <Field label={label} inputID={id} labelIcon={source?.icon} labelTooltip={about || undefined}>{content}</Field>;
+  return labelHidden ? shown : <Field label={label} inputID={id} labelIcon={resolvedIcon} labelTooltip={about || undefined}>{content}</Field>;
 }

@@ -86,6 +86,22 @@ export async function edit(scope: Page | Locator, name: string) {
   await button.press("Enter");
 }
 
+export async function searchDropdown(page: Page, scope: Page | Locator, name: string | RegExp, query: string) {
+  const searchBox = page.getByRole("textbox", { name: /^(Search options|搜索选项)$/ })
+    .or(page.getByRole("combobox", { name: /^(Search options|搜索选项)$/ }))
+    .and(page.locator(":visible"));
+  if (!(await searchBox.count())) {
+    const trigger = typeof name === "string"
+      ? scope.getByRole("combobox", { name, exact: true })
+      : scope.getByRole("combobox", { name });
+    await trigger.first().click();
+  }
+  await expect(page.getByRole("listbox").and(page.locator(":visible")).first()).toBeVisible();
+  if (await searchBox.count()) {
+    await searchBox.first().fill(query);
+  }
+}
+
 export async function submit(page: Page, schema: string, targetType: string, targetId: string, payload: Record<string, unknown>, revision?: number) {
   return page.evaluate(async ({ schema, targetType, targetId, payload, revision }) => {
     const session = JSON.parse(sessionStorage.getItem("platform:session")!);

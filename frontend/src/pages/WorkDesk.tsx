@@ -7,10 +7,11 @@ import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { Link } from "@astryxdesign/core/Link";
 import { Section } from "@astryxdesign/core/Section";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
-import { Table, type TableColumn, pixel, proportional } from "@astryxdesign/core/Table";
+import { Table, type TableColumn, type TablePlugin, pixel, proportional } from "@astryxdesign/core/Table";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { CheckIcon, InboxIcon, SquaresPlusIcon } from "@heroicons/react/24/outline";
+import * as stylex from "@stylexjs/stylex";
 import { useMemo, useState } from "react";
 import { type App, pathOf, sectionItems } from "../apps";
 import { type Api, reread, useCustomViews, useRead } from "../host";
@@ -21,6 +22,7 @@ import { StatusValue } from "../semantic";
 import { type Described, describe } from "./describe";
 import { hasWorkbenchLens, workbenchHref } from "./expression/data";
 import { type InboxItem, inboxItemKey, kindOf, requiresDecision, useInbox, useInboxActions } from "./inbox";
+import { motionStyles } from "./motion";
 import { offers, pickBlocked, pickLead } from "./recordListActions";
 import { ApprovalRowActions, RecordTodoActions, trimSentenceEnd } from "./workDeskActions";
 
@@ -28,6 +30,10 @@ const noApps: App[] = [];
 const noCatalog: Api.Action[] = [];
 const todoHref = "/home/inbox/todo";
 const approvalPrefix = "work.approval/";
+
+const styles = stylex.create({
+  clickableRow: { cursor: "pointer" },
+});
 
 function approvalOf(item: InboxItem) {
   return item.intent === "approval" && item.task?.ref?.startsWith(approvalPrefix) ? item.task.ref.slice(approvalPrefix.length) : "";
@@ -193,6 +199,21 @@ export function WorkDesk({ apps = noApps, appId, object, hideWhenEmpty }: { apps
       { key: "action", header: t("Next step"), width: pixel(168), align: "end", renderCell: action },
     ];
   }, [compact, entities, catalog, runTaskAction]);
+  const activation: TablePlugin<InboxItem & { key: string }> = useMemo(() => ({
+    transformBodyRow: (props) => ({
+      ...props,
+      htmlProps: {
+        ...props.htmlProps,
+        onClick: (event) => {
+          if (!(event.target instanceof Element) || event.target.closest("a, button, input, select, textarea, [role=menuitem]")) return;
+          const link = event.currentTarget.querySelector<HTMLAnchorElement>("a[href]");
+          const href = link?.getAttribute("href");
+          if (href) void navigate(href);
+        },
+      },
+      xstyle: [...props.xstyle, styles.clickableRow, motionStyles.pressableRow],
+    }),
+  }), []);
   if (!inbox.items.length && !workbenches.length && (hideWhenEmpty || appId && inbox.status === "ready")) return null;
   const rows = inbox.items.map((item) => ({ ...item, key: inboxItemKey(item) }));
   const noWork = inbox.status === "ready" && !rows.length;
@@ -227,7 +248,7 @@ export function WorkDesk({ apps = noApps, appId, object, hideWhenEmpty }: { apps
           endContent={inbox.status === "error" && <Button variant="ghost" size="sm" label={t("Retry")} onClick={reread} />} />}
         {inbox.status === "loading" && rows.length === 0 && <VStack gap={2}><Skeleton height={40} /><Skeleton height={40} /></VStack>}
         {noWork && <Text color="secondary">{t("Nothing waiting on you.")}</Text>}
-        {rows.length > 0 && <Table data={rows} columns={columns} idKey="key" density="compact" dividers="rows" textOverflow="truncate" hasHover />}
+        {rows.length > 0 && <Table data={rows} columns={columns} idKey="key" density="compact" dividers="grid" textOverflow="truncate" hasHover plugins={{ activation }} />}
         {showMore && <HStack hAlign="start"><Button size="sm" variant="secondary" label={t("Load more")} isDisabled={inbox.page.loading} onClick={inbox.page.loadMore} /></HStack>}
       </VStack>
     </Section>

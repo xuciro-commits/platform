@@ -62,7 +62,7 @@ const STACK_ROWS_BELOW = 560;
 const PANE_DEFAULT_SHARE = 0.55;
 const PANE_MIN_WIDTH = 400;
 const LIST_MIN_WIDTH = 320;
-const OPEN_CELL_STYLE = { backgroundColor: "var(--color-accent-muted)" };
+const OPEN_CELL_STYLE = { backgroundColor: "var(--_accent-soft)" };
 
 const styles = stylex.create({
   claimCell: { flexBasis: "100%", flexShrink: 0 },
