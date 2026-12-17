@@ -22,7 +22,7 @@ import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useSta
 import { HostRefusal, type Read, reread } from "../host";
 import { t } from "../i18n";
 import { navigate, usePath, useSearch } from "../router";
-import { hasWorkbenchLens, workbenchHref } from "./expression/data";
+import { hasWorkbenchLens } from "./expression/data";
 import { PageTitle, useGutter } from "./frame";
 import { motionStyles } from "./motion";
 import { useListWindow } from "./ListWindow";
@@ -97,8 +97,9 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
   const scrollKey = `list-scroll:${currentPath}:${JSON.stringify(view)}:${new URLSearchParams(currentSearch).get("domain") ?? ""}`;
   const update = (next: Partial<ViewState>) => {
     const changed: ViewState = { ...view, ...next, version: 1 };
-    if (JSON.stringify(changed) === JSON.stringify(view)) return;
     const params = new URLSearchParams(currentSearch);
+    const hadLens = params.has("lens");
+    if (!hadLens && JSON.stringify(changed) === JSON.stringify(view)) return;
     params.delete("lens");
     params.set("view", JSON.stringify(changed));
     navigate(currentPath + "?" + params, history.state);
@@ -115,14 +116,20 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
   const activeGroup = group?.key ?? "none";
   const activeSubGroup = subGroup?.key ?? "none";
   const lanes = definition.board;
+  const legacyWorkbenchLens = new URLSearchParams(currentSearch).get("lens") === "workbench";
+  const hasSmartWorkbench = Boolean(definition.smart && hasWorkbenchLens(definition.smart.described));
+  const hasWorkbench = Boolean(definition.custom || hasSmartWorkbench);
+  const wantsWorkbench = view.layout === "workbench" || view.layout === "custom" || (view.layout === "smart" && legacyWorkbenchLens);
+  const workbenchCustom = wantsWorkbench && definition.custom ? definition.custom : undefined;
+  const workbenchSmart = wantsWorkbench && !workbenchCustom && hasSmartWorkbench ? definition.smart : undefined;
   const board = view.layout === "board" ? lanes : undefined;
   const calendar = view.layout === "calendar" && definition.calendar?.fields.length ? definition.calendar : undefined;
   const gantt = view.layout === "gantt" && definition.gantt ? definition.gantt : undefined;
   const summary = view.layout === "summary" && definition.summary ? definition.summary : undefined;
   const plan = view.layout === "plan" && definition.plan ? definition.plan : undefined;
-  const custom = view.layout === "custom" && definition.custom ? definition.custom : undefined;
-  const smart = view.layout === "smart" && definition.smart ? definition.smart : undefined;
-  const activeLayout: ViewState["layout"] = board ? "board" : calendar ? "calendar" : gantt ? "gantt" : summary ? "summary" : plan ? "plan" : custom ? "custom" : smart ? "smart" : "table";
+  const smart = view.layout === "smart" && !legacyWorkbenchLens && definition.smart ? definition.smart : undefined;
+  const activeSmart = workbenchSmart ?? smart;
+  const activeLayout: ViewState["layout"] = workbenchCustom || workbenchSmart ? "workbench" : board ? "board" : calendar ? "calendar" : gantt ? "gantt" : summary ? "summary" : plan ? "plan" : smart ? "smart" : "table";
   const dateField = calendar ? (calendar.fields.find((field) => field.key === view.dates) ?? calendar.fields[0]).key : "";
   const orderedColumns = useMemo(() => {
     const ordered = view.columns.flatMap((key) => definition.columns.find((column) => column.key === key) ?? []);
@@ -152,8 +159,8 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
   const filterLabel = (filter: PowerSearchFilter) => formatFilterLabel(definition.columns, filter);
 
   const all = useMemo(
-    () => (read.status === "ready" ? prepareRows({ data: read.data, definition, group, subGroup, board: smart ? lanes : board, calendar, gantt, dateField, currentSearch, view }) : []),
-    [read, definition, group, subGroup, board, smart, lanes, calendar, gantt, dateField, currentSearch, view],
+    () => (read.status === "ready" ? prepareRows({ data: read.data, definition, group, subGroup, board: activeSmart ? lanes : board, calendar, gantt, dateField, currentSearch, view }) : []),
+    [read, definition, group, subGroup, board, activeSmart, lanes, calendar, gantt, dateField, currentSearch, view],
   );
   const rowOf = useMemo(() => new Map(all.map((entry) => [entry.cells[idKey], entry.row])), [all]);
   const actionableTotal = useMemo(
@@ -173,11 +180,15 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
   }, [all, view.filters, view.search, view.sort, group, subGroup, applyFilters, definition.columns, definition.remote]);
 
   const shown = useMemo(() => {
-    if (!onlyActionable || !rowSignal || activeLayout === "smart") return baseShown;
-    return baseShown
-      .filter((cells) => rowSignal(rowOf.get(cells[idKey]) as RawRow)?.needsMe)
-      .sort((a, b) => (rowSignal(rowOf.get(b[idKey]) as RawRow)?.urgency ?? 0) - (rowSignal(rowOf.get(a[idKey]) as RawRow)?.urgency ?? 0));
-  }, [baseShown, onlyActionable, rowSignal, activeLayout, rowOf]);
+    if (!rowSignal) return baseShown;
+    const urg = (cells: Cells) => rowSignal(rowOf.get(cells[idKey]) as RawRow)?.urgency ?? 0;
+    const mine = (cells: Cells) => Boolean(rowSignal(rowOf.get(cells[idKey]) as RawRow)?.needsMe);
+    if (onlyActionable) return baseShown.filter(mine).sort((a, b) => urg(b) - urg(a));
+    if (actionableTotal > 0 && view.sort.length === 0 && activeGroup === "none") {
+      return [...baseShown.filter(mine).sort((a, b) => urg(b) - urg(a)), ...baseShown.filter((c) => !mine(c))];
+    }
+    return baseShown;
+  }, [baseShown, onlyActionable, rowSignal, rowOf, actionableTotal, view.sort.length, activeGroup]);
 
   if (exportRef) exportRef.current = () => ({ headers: orderedColumns.map((column) => t(column.header)), rows: shown.map((cells) => orderedColumns.map((column) => cells[column.key] ?? "")) });
   const primaryGroup = useMemo(() => group ? { label: group.label, of: (cells: Cells) => cells.__group, order: group.order } : undefined, [group]);
@@ -282,7 +293,6 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
 
   const saved = useSavedViews({ entity: definition.savedViews ?? "", view, fallback, columnCount: definition.columns.length, filterLabel, compact: compactSurface });
   const params = new URLSearchParams(currentSearch);
-  const currentLens = params.get("lens") ?? "";
   const dirty = hasFilters(view, params.get("domain")) || onlyActionable;
   const total = definition.page?.total ?? all.length;
   const unfiltered = definition.remote ? definition.unfiltered : definition.page?.hasMore ? undefined : all.length;
@@ -320,10 +330,9 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
   const bulk = definition.bulk?.(chosen, () => setSelected(new Set()));
   const ready = read.status === "ready";
   const empty = ready && shown.length === 0;
-  const hasAlternateViews = Boolean(lanes || definition.calendar?.fields.length || definition.gantt || definition.summary || definition.plan || definition.custom || definition.smart);
+  const hasAlternateViews = Boolean(hasWorkbench || lanes || definition.calendar?.fields.length || definition.gantt || definition.summary || definition.plan || definition.smart);
   const toolbar = definition.columns.length > 0 && read.status !== "error" && read.status !== "refused"
     && (!empty || dirty || definition.remote === "search" || hasAlternateViews);
-  const canJumpWorkbench = Boolean(definition.smart && hasWorkbenchLens(definition.smart.described) && !(activeLayout === "smart" && currentLens === "workbench"));
 
   const activeCells = active ? shown.find((cells) => cells[idKey] === active) : undefined;
   const activeUnscheduled = Boolean(active && gantt?.unscheduled.some((item) => item.id === active));
@@ -331,17 +340,18 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
     if (active && ready && !activeCells && !activeUnscheduled) setActive(null);
   }, [active, ready, activeCells, activeUnscheduled]);
 
-  const smartCells = useMemo(() => new Map(smart ? shown.map(cells => [cells[idKey], cells]) : []), [smart, shown]);
+  const smartCells = useMemo(() => new Map(activeSmart ? shown.map((cells) => [cells[idKey], cells]) : []), [activeSmart, shown]);
   const editSmartCell: ListProjection["editCell"] = canEditSmartCell && read.status === "ready" ? (id, key, onSaved) => {
     const row = rowOf.get(id);
-    const edit = definition.columns.find(column => column.key === key)?.edit;
+    const edit = definition.columns.find((column) => column.key === key)?.edit;
     return row && edit && canEditSmartCell(row as Record<string, unknown>, key)
       ? <CellProperty edit={edit} row={row} open={false} onSaved={onSaved} /> : null;
   } : undefined;
   const rawShownRecords = useMemo(
-    () => (custom || plan || smart ? shown.flatMap((cells) => { const r = rowOf.get(cells[idKey]); return r ? [r as Record<string, unknown>] : []; }) : []),
-    [custom, plan, smart, shown, rowOf],
+    () => (workbenchCustom || plan || activeSmart ? shown.flatMap((cells) => { const r = rowOf.get(cells[idKey]); return r ? [r as Record<string, unknown>] : []; }) : []),
+    [workbenchCustom, plan, activeSmart, shown, rowOf],
   );
+  const workbenchLabel = definition.custom?.descriptor.title ? t(definition.custom.descriptor.title) : t("Workbench");
 
   return (
     <>
@@ -355,7 +365,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
               {definition.page?.loading && <ProgressBar label={t("Loading…")} isLabelHidden isIndeterminate xstyle={styles.progress} />}
               <Section variant="transparent" padding={gutter} paddingBlockStart={3} paddingBlockEnd={3} xstyle={styles.toolbarContainer}>
                 <VStack gap={4}>
-                  <PageTitle title={t(definition.title)} back={back && { href: back.href, label: t(back.label) }} actions={(!empty || dirty || Boolean(board) || Boolean(calendar) || Boolean(gantt) || Boolean(plan) || Boolean(custom) || Boolean(smart)) && primary} />
+                  <PageTitle title={t(definition.title)} back={back && { href: back.href, label: t(back.label) }} actions={(!empty || dirty || Boolean(board) || Boolean(calendar) || Boolean(gantt) || Boolean(plan) || Boolean(workbenchCustom) || Boolean(activeSmart)) && primary} />
                   {toolbar && (
                     <HStack gap={3} vAlign="center" wrap="wrap" minHeight={32}>
                       <StackItem size="fill" xstyle={styles.toolbarPrimary}>
@@ -368,14 +378,10 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
                         ) : filterBar}
                       </StackItem>
                       <HStack gap={2} vAlign="center" wrap="wrap" xstyle={styles.toolbarEnd}>
-                        {activeLayout !== "smart" && actionableTotal > 0 && (
+                        {actionableTotal > 0 && (
                           <ToggleButton size="sm" label={t("Focus actionable")} isPressed={onlyActionable} onPressedChange={setOnlyActionable}>
                             {`${t("Needs your action")} · ${actionableTotal}`}
                           </ToggleButton>
-                        )}
-                        {canJumpWorkbench && definition.smart && (
-                          <Button size="sm" variant="secondary" icon={<Icon icon={SquaresPlusIcon} size="sm" />} label={t("Open workbench")}
-                            onClick={() => void navigate(workbenchHref(currentPath, definition.smart!.described, currentSearch), history.state)} />
                         )}
                         <IconButton label={t("Refresh")} tooltip={t("Refresh")} variant="ghost" size="sm" icon={<Icon icon={ArrowPathIcon} size="sm" />} onClick={reread} />
                         {powerToggle}
@@ -383,7 +389,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
                         <HStack gap={1} vAlign="center" wrap="wrap" role="group" aria-label={t("View options")}>
                           {hasAlternateViews && (
                             <SegmentedControl size="sm" label={t("Layout")} value={activeLayout} onChange={(layout) => update({ layout: layout as ViewState["layout"], lanes: lanes?.key ?? view.lanes })}>
-                              {definition.custom && <SegmentedControlItem value="custom" label={definition.custom.descriptor.title || t("Custom view")} icon={<Icon icon={SquaresPlusIcon} size="sm" />} />}
+                              {hasWorkbench && <SegmentedControlItem value="workbench" label={workbenchLabel} icon={<Icon icon={SquaresPlusIcon} size="sm" />} />}
                               {definition.smart && <SegmentedControlItem value="smart" label={t("Smart")} icon={<Icon icon={SparklesIcon} size="sm" />} />}
                               <SegmentedControlItem value="table" label={t("Table")} icon={<Icon icon={TableCellsIcon} size="sm" />} />
                               {lanes && <SegmentedControlItem value="board" label={t("Board")} icon={<Icon icon={ViewColumnsIcon} size="sm" />} />}
@@ -450,7 +456,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
             ) : undefined}
             content={
               <LayoutContent role="main" padding={0} label={t(definition.title)}>
-            {read.status === "loading" && !smart && (
+            {read.status === "loading" && !activeSmart && (
               <VStack gap={2} paddingInline={gutter}>
                 {[0, 1, 2, 3, 4, 5].map((index) => (
                   <Skeleton key={index} height={36} index={index} />
@@ -463,8 +469,8 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
               </VStack>
             )}
             {read.status === "refused" && <EmptyState headingLevel={2} title={t("You cannot see this list")} description={read.reason || t("Ask an administrator of this workspace for access.")} />}
-            {ready && shown.length === 0 && !dirty && !calendar && !board && !gantt && !summary && !plan && !custom && !smart && <EmptyState headingLevel={2} title={t("Nothing here yet")} description={t(definition.about)} actions={definition.emptyActions ?? primary} />}
-            {ready && shown.length === 0 && dirty && !calendar && !board && !gantt && !summary && !plan && !custom && !smart && (
+            {ready && shown.length === 0 && !dirty && !calendar && !board && !gantt && !summary && !plan && !workbenchCustom && !activeSmart && <EmptyState headingLevel={2} title={t("Nothing here yet")} description={t(definition.about)} actions={definition.emptyActions ?? primary} />}
+            {ready && shown.length === 0 && dirty && !calendar && !board && !gantt && !summary && !plan && !workbenchCustom && !activeSmart && (
               <EmptyState headingLevel={2} icon={<Icon icon={MagnifyingGlassIcon} size="lg" />} title={t("No matches")}
                 description={t("Try clearing a filter, or switch to advanced search to build a broader query.")}
                 actions={<><Button label={t("Clear all")} onClick={clearAll} /><Button label={t("Advanced search")} variant="secondary" onClick={() => setPower(true)} /></>} />
@@ -490,8 +496,8 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
                   columns={board.lanes}
                   page={definition.page}
                   total={board.total?.label}
-                  cards={shown.map(cells => {
-                    const card = boardCard(cells, cells[orderedColumns[0].key], orderedColumns.slice(1, 5).filter(c => c.key !== board.key), definition.columns, cells.__lane);
+                  cards={shown.map((cells) => {
+                    const card = boardCard(cells, cells[orderedColumns[0].key], orderedColumns.slice(1, 5).filter((c) => c.key !== board.key), definition.columns, cells.__lane);
                     const raw = rowOf.get(cells[idKey]);
                     const actNode = primaryRowAction && raw ? primaryRowAction(raw as RawRow) : undefined;
                     return actNode ? { ...card, actions: actNode } : card;
@@ -540,24 +546,24 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
                   refs={plan.refs} rowActions={plan.rowActions} observations={plan.observations} options={plan.options} activeId={active} onSelect={setActive} />
               </Suspense>
             )}
-            {ready && custom && (
+            {ready && workbenchCustom && (
               <Suspense fallback={<VStack gap={2} paddingInline={gutter}><Skeleton height={240} /></VStack>}>
-                <VStack height="100%" paddingInline={gutter} paddingBlockEnd={gutter}><CustomViewSurface descriptor={custom.descriptor} surface="list" described={custom.described} actions={custom.actions} observations={custom.observations} activeId={active} onSelect={setActive} records={rawShownRecords} /></VStack>
+                <VStack height="100%" paddingInline={gutter} paddingBlockEnd={gutter}><CustomViewSurface descriptor={workbenchCustom.descriptor} surface="list" described={workbenchCustom.described} actions={workbenchCustom.actions} observations={workbenchCustom.observations} activeId={active} onSelect={setActive} records={rawShownRecords} /></VStack>
               </Suspense>
             )}
-            {(ready || read.status === "loading") && smart && (
+            {(ready || read.status === "loading") && activeSmart && (
               <Suspense fallback={<VStack gap={2} paddingInline={gutter}><Skeleton height={240} /></VStack>}>
-                <SmartView described={smart.described} rows={rawShownRecords} refs={smart.refs} options={smart.options} activeId={active} onSelect={setActive} page={definition.page}
+                <SmartView mode={workbenchSmart ? "workbench" : "smart"} described={activeSmart.described} rows={rawShownRecords} refs={activeSmart.refs} options={activeSmart.options} activeId={active} onSelect={setActive} page={definition.page}
                   projection={{ columns: definition.columns, cells: smartCells, loading: !ready, compact: compactSurface, density: view.density,
                     plugins: { sortable, sortIndicator, activation }, sort: view.sort, actions: smartActions, primaryAction: primaryRowAction, rowSignal, editCell: editSmartCell,
                     total: lanes?.total, partial: definition.page?.hasMore }}
-                  ledger={(smart.described.entity.ledger?.balances?.length || smart.described.entity.balanceOf) && definition.summary ? (
+                  ledger={(activeSmart.described.entity.ledger?.balances?.length || activeSmart.described.entity.balanceOf) && definition.summary ? (
                     <SummaryView described={definition.summary.described} listPath={definition.summary.listPath} view={view}
                       baseDomain={definition.summary.baseDomain} options={definition.summary.options} update={update} />
                   ) : undefined} />
               </Suspense>
             )}
-            {ready && shown.length > 0 && !board && !calendar && !gantt && !summary && !plan && !custom && !smart && (
+            {ready && shown.length > 0 && !board && !calendar && !gantt && !summary && !plan && !workbenchCustom && !activeSmart && (
               <VStack key="table" height="100%" paddingInline={gutter} xstyle={motionStyles.fadeEnter}>
                 <Table
                   data={rows.slice(first, last)}

@@ -6,7 +6,7 @@ export type StickyEdge = "none" | "one" | "two";
 export type GanttScale = "day" | "week" | "month";
 export type ViewState = {
   version: 1;
-  layout: "smart" | "table" | "board" | "calendar" | "gantt" | "summary" | "plan" | "custom";
+  layout: "workbench" | "smart" | "table" | "board" | "calendar" | "gantt" | "summary" | "plan" | "custom";
   columns: string[];
   sort: ViewSort[];
   filters: PowerSearchFilter[];
@@ -46,7 +46,7 @@ export function readView(raw: string | null, fallback: ViewState): ViewState {
     const subGroup = group === "none" || rawSub === group ? "none" : rawSub;
     return {
       version: 1,
-      layout: value.layout === "smart" || value.layout === "board" || value.layout === "calendar" || value.layout === "gantt" || value.layout === "summary" || value.layout === "plan" || value.layout === "custom" ? value.layout : "table",
+      layout: value.layout === "workbench" || value.layout === "smart" || value.layout === "board" || value.layout === "calendar" || value.layout === "gantt" || value.layout === "summary" || value.layout === "plan" || value.layout === "custom" ? value.layout : "table",
       columns: Array.isArray(value.columns) ? value.columns.filter((column): column is string => typeof column === "string") : fallback.columns,
       sort: Array.isArray(value.sort) ? value.sort.filter((sort): sort is ViewSort => Boolean(sort && typeof sort.sortKey === "string" && (sort.direction === "ascending" || sort.direction === "descending"))) : [],
       filters: Array.isArray(value.filters) ? value.filters.filter((filter): filter is PowerSearchFilter => Boolean(filter && typeof filter.field === "string" && typeof filter.operator === "string" && filter.value)) : [],

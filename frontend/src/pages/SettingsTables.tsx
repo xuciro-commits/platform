@@ -47,7 +47,7 @@ const styles = stylex.create({
   },
 });
 
-function Group({ described, isOpen, onOpenChange }: { described: Described; isOpen: boolean; onOpenChange: (open: boolean) => void }) {
+export function SettingsTableCard({ described, isOpen, onOpenChange }: { described: Described; isOpen: boolean; onOpenChange: (open: boolean) => void }) {
   const entity = described.entity;
   const view = readView(entity.view == null ? null : JSON.stringify(entity.view), newView(described.columns.map((field) => field.name)));
   const sort = view.sort.map((item) => (item.direction === "descending" ? "-" : "") + item.sortKey).join(",");
@@ -223,7 +223,7 @@ export function SettingsTables({ title, types }: { title: string; types: string[
           <VStack gap={4}>
             {groups.length === 0 && <Skeleton height={160} />}
             {groups.map((described) => (
-              <Group
+              <SettingsTableCard
                 key={described.type}
                 described={described}
                 isOpen={!closed.has(described.type)}

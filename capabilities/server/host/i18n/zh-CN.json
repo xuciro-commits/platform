@@ -3238,5 +3238,12 @@
   "Record deterministic progress, checkpoint or completion of an accepted package business migration.": "记录已接受产品包业务迁移的确定性进度、检查点或完成状态。",
   "Apply governed package upgrade policies to pending approvals.": "对待办审批应用受治理的产品包升级处置策略。",
   "Migrate approvals": "迁移待办审批",
-  "Resume an approval suspended during a package upgrade.": "恢复在产品包升级期间挂起的审批请求。"
+  "Resume an approval suspended during a package upgrade.": "恢复在产品包升级期间挂起的审批请求。",
+  "Inbox routing policy": "待办推送策略",
+  "Inbox routing policies": "待办推送策略",
+  "Configure whose to-do queue receives open records of an object in this workspace.": "配置本工作区中某类对象的在途记录推送到谁的待办队列。",
+  "Save inbox routing": "保存待办推送策略",
+  "Configure who receives open records of an object in their to-do queue.": "配置某类对象的在途记录推送到谁的待办队列。",
+  "Reset inbox routing": "恢复默认待办策略",
+  "Remove custom inbox routing for an object and return to its default rule.": "移除某类对象的自定义待办推送策略，恢复为默认规则。"
 }

@@ -43,11 +43,12 @@ type DeskRow = {
 };
 
 const policyPattern = /(?:^|[._-\s])(?:settings?|configs?|polic(?:y|ies)|rules?)(?:$|[._-\s])/i;
+const sep = " \u00b7 ";
 
 function customListHref(listPath: string, entity: Api.EntityInfo): string {
   const cols = entity.fields.map((f) => f.name).slice(0, 8);
   const base = entity.view == null ? newView(cols) : readView(JSON.stringify(entity.view), newView(cols));
-  return `${listPath}?${new URLSearchParams({ view: JSON.stringify({ ...base, layout: "custom", version: 1 }) })}`;
+  return `${listPath}?${new URLSearchParams({ view: JSON.stringify({ ...base, layout: "workbench", version: 1 }) })}`;
 }
 
 export function WorkDesk({ apps, appId }: { apps: App[]; appId?: string }) {
@@ -64,6 +65,19 @@ export function WorkDesk({ apps, appId }: { apps: App[]; appId?: string }) {
   const entities = entitiesRead.status === "ready" ? entitiesRead.data : [];
   const catalog = catalogRead.status === "ready" ? catalogRead.data : [];
   const customViews = customViewsRead.status === "ready" ? customViewsRead.data : [];
+
+  const appObjectTypes = useMemo(() => {
+    const set = new Set<string>();
+    if (!appId) return set;
+    for (const app of scopedApps) {
+      for (const section of app.sections) {
+        for (const item of sectionItems(section)) {
+          if (item.object) set.add(item.object);
+        }
+      }
+    }
+    return set;
+  }, [scopedApps, appId]);
 
   const canWriteAppRules = useMemo(() => {
     const allowedApps = new Set<string>();
@@ -105,7 +119,7 @@ export function WorkDesk({ apps, appId }: { apps: App[]; appId?: string }) {
                 key: itemHref,
                 appLabel: t(app.label),
                 shortTitle,
-                title: appId ? shortTitle : `${t(app.label)} · ${shortTitle}`,
+                title: appId ? shortTitle : `${t(app.label)}${sep}${shortTitle}`,
                 href: itemHref,
               });
             }
@@ -117,7 +131,7 @@ export function WorkDesk({ apps, appId }: { apps: App[]; appId?: string }) {
               key: itemHref,
               appLabel: t(app.label),
               shortTitle,
-              title: appId ? shortTitle : `${t(app.label)} · ${shortTitle}`,
+              title: appId ? shortTitle : `${t(app.label)}${sep}${shortTitle}`,
               href: itemHref,
             });
           }
@@ -135,7 +149,7 @@ export function WorkDesk({ apps, appId }: { apps: App[]; appId?: string }) {
                 key: benchHref,
                 appLabel: t(app.label),
                 shortTitle,
-                title: appId ? shortTitle : `${t(app.label)} · ${shortTitle}`,
+                title: appId ? shortTitle : `${t(app.label)}${sep}${shortTitle}`,
                 href: benchHref,
               });
             }
@@ -143,7 +157,7 @@ export function WorkDesk({ apps, appId }: { apps: App[]; appId?: string }) {
             const benchHref = workbenchHref(itemHref, described);
             if (!seenBench.has(benchHref)) {
               seenBench.add(benchHref);
-              const shortTitle = `${t(item.label)} · ${t("Workbench")}`;
+              const shortTitle = `${t(item.label)}${sep}${t("Workbench")}`;
               benches.push({
                 key: benchHref,
                 appLabel: t(app.label),
@@ -159,24 +173,23 @@ export function WorkDesk({ apps, appId }: { apps: App[]; appId?: string }) {
     return { workbenches: benches, ruleLinks: rules };
   }, [scopedApps, entities, catalog, customViews, canWriteAppRules, appId]);
 
-  const scopedInboxItems = useMemo(() => {
-    return inbox.items.filter((item) => {
-      if (!item.open) return false;
-      if (!appId) return true;
-      return item.sourceApp === appId || Boolean(item.record?.type.startsWith(appId + ".")) || Boolean(item.ref?.startsWith(appId + "."));
-    });
-  }, [inbox.items, appId]);
+  const matchesAppType = (typeName: string, sourceApp?: string) => {
+    if (!appId) return true;
+    if (sourceApp === appId) return true;
+    if (!typeName) return false;
+    return typeName.startsWith(appId + ".") || appObjectTypes.has(typeName);
+  };
 
-  const approvalItems = useMemo(
-    () => scopedInboxItems.filter((item) => Boolean(item.task?.ref?.startsWith("work.approval/"))).slice(0, 10),
-    [scopedInboxItems],
+  const candidateApprovalItems = useMemo(
+    () => inbox.items.filter((item) => item.open && Boolean(item.task?.ref?.startsWith("work.approval/"))).slice(0, 15),
+    [inbox.items],
   );
-  const approvalIds = useMemo(
-    () => approvalItems.map((item) => item.task!.ref!.slice("work.approval/".length)),
-    [approvalItems],
+  const candidateApprovalIds = useMemo(
+    () => candidateApprovalItems.map((item) => item.task!.ref!.slice("work.approval/".length)),
+    [candidateApprovalItems],
   );
   const approvalReads = useReads<Api.RecordView>(
-    approvalIds.map((id) => `/v1/records/work.approval/${encodeURIComponent(id)}`),
+    candidateApprovalIds.map((id) => `/v1/records/work.approval/${encodeURIComponent(id)}`),
   );
   const approvalTargets = useMemo(() => {
     if (approvalReads.status !== "ready") return [] as string[];
@@ -194,33 +207,47 @@ export function WorkDesk({ apps, appId }: { apps: App[]; appId?: string }) {
       .filter(Boolean),
   );
 
+  const nonApprovalItems = useMemo(() => {
+    return inbox.items.filter((item) => {
+      if (!item.open || item.task?.ref?.startsWith("work.approval/")) return false;
+      if (!appId) return true;
+      const recType = item.record?.type ?? "";
+      const ref = item.ref ?? "";
+      const refType = ref.includes("/") ? ref.slice(0, ref.indexOf("/")) : ref;
+      return matchesAppType(recType, item.sourceApp) || matchesAppType(refType, item.sourceApp);
+    });
+  }, [inbox.items, appId, appObjectTypes]);
+
   const recordTodoItems = useMemo(
-    () => scopedInboxItems.filter((item) => item.kind === "record" && Boolean(item.record?.type && item.record?.id)).slice(0, 10),
-    [scopedInboxItems],
+    () => nonApprovalItems.filter((item) => item.kind === "record" && Boolean(item.record?.type && item.record?.id)).slice(0, 10),
+    [nonApprovalItems],
   );
   const recordTodoReads = useReads<Api.RecordView>(
     recordTodoItems.map((item) => `/v1/records/${encodeURIComponent(item.record!.type)}/${encodeURIComponent(item.record!.id)}`),
   );
 
   const directTaskItems = useMemo(
-    () => scopedInboxItems.filter((item) => item.kind === "task" && !item.task?.ref?.startsWith("work.approval/")).slice(0, 10),
-    [scopedInboxItems],
+    () => nonApprovalItems.filter((item) => item.kind === "task").slice(0, 10),
+    [nonApprovalItems],
   );
 
-  const deskRows = useMemo<DeskRow[]>(() => {
+  const { deskRows, matchedApprovalCount } = useMemo(() => {
     const rows: DeskRow[] = [];
+    let approvalCount = 0;
     if (approvalReads.status === "ready") {
       let nonEmptyTargetIdx = 0;
-      approvalItems.forEach((item, idx) => {
-        const approvalId = approvalIds[idx];
+      candidateApprovalItems.forEach((item, idx) => {
+        const approvalId = candidateApprovalIds[idx];
         const view = approvalReads.data[idx];
-        if (!approvalId || !view) return;
         const target = approvalTargets[idx] ?? "";
         const targetView = target && approvalTargetReads.status === "ready" ? approvalTargetReads.data[nonEmptyTargetIdx++] : undefined;
         if (target && approvalTargetReads.status !== "ready") nonEmptyTargetIdx++;
+        if (!approvalId || !view) return;
         const slash = target.indexOf("/");
         const targetType = slash > 0 ? target.slice(0, slash) : "";
         const targetId = slash > 0 ? target.slice(slash + 1) : "";
+        if (!matchesAppType(targetType, item.sourceApp)) return;
+        approvalCount++;
         const targetEntity = entities.find((e) => e.type === targetType);
         const targetDescribed = targetEntity ? describe(targetEntity, catalog) : undefined;
         const targetValues = targetView?.values ?? {};
@@ -233,10 +260,12 @@ export function WorkDesk({ apps, appId }: { apps: App[]; appId?: string }) {
           kindLabel: targetDescribed ? t(targetDescribed.entity.title) : t("Approval"),
           statusLabel: t("Waiting for approval"),
           tone: "warning",
-          summary: summaryParts.join(" · "),
+          summary: summaryParts.join(sep),
           action: <ApprovalRowActions approvalId={approvalId} itemTitle={item.title} view={view} catalog={catalog} onFailure={setFailure} />,
         });
       });
+    } else if (!appId) {
+      approvalCount = candidateApprovalItems.length;
     }
     if (recordTodoReads.status === "ready") {
       recordTodoItems.forEach((item, idx) => {
@@ -259,7 +288,7 @@ export function WorkDesk({ apps, appId }: { apps: App[]; appId?: string }) {
           described ? summarizeRecord(described, values) : "",
           duePart,
           blockedReason,
-        ].filter(Boolean).join(" · ");
+        ].filter(Boolean).join(sep);
         rows.push({
           key: `record:${rec.type}/${rec.id}`,
           title: described ? described.name(values, rec.id) : item.title,
@@ -306,11 +335,11 @@ export function WorkDesk({ apps, appId }: { apps: App[]; appId?: string }) {
           ) : null,
       });
     }
-    return rows;
+    return { deskRows: rows, matchedApprovalCount: approvalCount };
   }, [
     approvalReads,
-    approvalItems,
-    approvalIds,
+    candidateApprovalItems,
+    candidateApprovalIds,
     approvalTargets,
     approvalTargetReads,
     recordTodoReads,
@@ -320,9 +349,11 @@ export function WorkDesk({ apps, appId }: { apps: App[]; appId?: string }) {
     recordHref,
     directTaskItems,
     inboxActions,
+    appId,
+    appObjectTypes,
   ]);
 
-  const columns = useMemo<TableColumn<DeskRow>[]>(
+  const columns: TableColumn<DeskRow>[] = useMemo(
     () => [
       {
         key: "item",
@@ -368,7 +399,7 @@ export function WorkDesk({ apps, appId }: { apps: App[]; appId?: string }) {
     [],
   );
 
-  const totalCount = scopedInboxItems.length;
+  const totalCount = nonApprovalItems.length + matchedApprovalCount;
   if (totalCount === 0 && workbenches.length === 0 && ruleLinks.length === 0) return null;
 
   return (
@@ -417,7 +448,7 @@ export function WorkDesk({ apps, appId }: { apps: App[]; appId?: string }) {
                 size="sm"
                 variant="ghost"
                 icon={<Icon icon={AdjustmentsHorizontalIcon} size="sm" />}
-                label={appId ? t("Edit rules") : `${ruleLinks[0].shortTitle} · ${t("Edit rules")}`}
+                label={appId ? t("Edit rules") : `${ruleLinks[0].shortTitle}${sep}${t("Edit rules")}`}
                 href={ruleLinks[0].href}
               />
             )}

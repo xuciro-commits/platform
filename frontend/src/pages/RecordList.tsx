@@ -16,6 +16,7 @@ import { ActionDialog } from "./ActionDialog";
 import { type Intent, stepIntent, useAct } from "./act";
 import { hasSmartSemantics } from "./expression/data";
 import { type ListShape, ListView, type Move } from "./ListPage";
+import { ObjectGovernanceButton } from "./ObjectGovernanceDialog";
 import { dependentReferences, enterable } from "./fieldRules";
 
 const ImportWizard = lazy(() => import("./ImportWizard").then((module) => ({ default: module.ImportWizard })));
@@ -488,20 +489,9 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
     if (!described) return pending;
     const effective = editRowsAllowed ? described : { ...described, edit: undefined, editable: new Set<string>() };
     const summary = { described, listPath, baseDomain: [...domainOf(view.filters, choiceOf), ...parseDomain(externalDomain)], options };
-    const plan: RecordShape["plan"] = hasPlan ? {
-      described,
-      observations: entityObservations,
-      options,
-      refs: records.answer.refs,
-      rowActions: records.answer.actions,
-    } : undefined;
-    const custom: RecordShape["custom"] = listCustomDescriptor && actions.status === "ready" ? {
-      descriptor: listCustomDescriptor,
-      described,
-      observations: entityObservations,
-      actions: actions.data,
-    } : undefined;
-    const smart: RecordShape["smart"] = hasSmartSemantics(described) || view.layout === "smart" ? { described, options, refs: records.answer.refs } : undefined;
+    const plan: RecordShape["plan"] = hasPlan ? { described, observations: entityObservations, options, refs: records.answer.refs, rowActions: records.answer.actions } : undefined;
+    const custom: RecordShape["custom"] = listCustomDescriptor && actions.status === "ready" ? { descriptor: listCustomDescriptor, described, observations: entityObservations, actions: actions.data } : undefined;
+    const smart: RecordShape["smart"] = hasSmartSemantics(described) || view.layout === "smart" || view.layout === "workbench" ? { described, options, refs: records.answer.refs } : undefined;
     const baseShape = shape(effective, declared, listPath, { board, calendar, gantt, bulk, detail, summary, plan, custom, smart }, options, balanceDrill);
     const extColumns = extensions.length > 0
       ? extensionListColumns(extensions, extPages, new Set(baseShape.columns.map((column) => column.header)))
@@ -520,7 +510,7 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
       unfiltered: records.unfiltered,
       page: { total: records.total, loaded: records.loaded, hasMore: records.hasMore || Boolean(extDate && extCalendar.hasMore), loading: records.loading || Boolean(extDate && extCalendar.loading), loadMore: records.hasMore || !extDate ? records.loadMore : extCalendar.loadMore },
     };
-  }, [described, declared, listPath, pending, board, calendar, gantt, bulk, options, detail, extensions, extPages, records.total, records.unfiltered, records.loaded, records.hasMore, records.loading, records.loadMore, records.answer.refs, records.answer.actions, hasPlan, listCustomDescriptor, entityObservations, externalDomain, view.filters, actions, balanceDrill, extDate, extCalendar.hasMore, extCalendar.loading, extCalendar.loadMore]);
+  }, [described, declared, listPath, pending, board, calendar, gantt, bulk, options, detail, extensions, extPages, records.total, records.unfiltered, records.loaded, records.hasMore, records.loading, records.loadMore, records.answer.refs, records.answer.actions, hasPlan, listCustomDescriptor, entityObservations, externalDomain, view.filters, view.layout, actions, balanceDrill, extDate, extCalendar.hasMore, extCalendar.loading, extCalendar.loadMore]);
   const exportList = async () => {
     setExportFailure("");
     try {
@@ -561,6 +551,9 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
         primary={described ? (
           <HStack gap={2} vAlign="center">
             {primaryExtra}
+            {types.status === "ready" && actions.status === "ready" && (
+              <ObjectGovernanceButton described={described} entities={types.data} catalog={actions.data} />
+            )}
             {createAllowed && types.status === "ready" && actions.status === "ready" &&
               <DraftButton entity={described.entity} entities={types.data} actions={actions.data} listPath={listPath} />}
             {createAllowed && <Button label={t("New")} variant="primary" onClick={() => setCreating({})} />}

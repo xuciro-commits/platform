@@ -4,7 +4,6 @@ import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { ScrollableArea } from "@astryxdesign/core/ScrollableArea";
 import { Tab, TabList } from "@astryxdesign/core/TabList";
 import { Text } from "@astryxdesign/core/Text";
-import { ToggleButton } from "@astryxdesign/core/ToggleButton";
 import { BookmarkIcon, PlusIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
 import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
@@ -14,14 +13,14 @@ import { t } from "../../i18n";
 import { useSearch } from "../../router";
 import { useGutter } from "../frame";
 import { Composer } from "./Composer";
-import { actionableCountOf, builtinViews, type Field, overviewSummary, rankWorkbenchRows, type Surface } from "./data";
+import { builtinViews, type Field, overviewSummary, rankWorkbenchRows, type Surface, workbenchPlanOf } from "./data";
 import { Hierarchy } from "./Hierarchy";
 import { PlanPanel } from "./PlanPanel";
 import { MetricStrip } from "./primitives";
 import type { SavedLayout } from "./useComposer";
 
 type Page = { total: number; loaded: number; hasMore: boolean; loading: boolean; loadMore: () => void };
-type Props = Surface & { page?: Page; ledger?: ReactNode };
+type Props = Surface & { page?: Page; ledger?: ReactNode; mode?: "smart" | "workbench" };
 type Draft = { id: string; seed?: Plan; from: string; source?: string };
 
 const styles = stylex.create({
@@ -30,6 +29,51 @@ const styles = stylex.create({
 });
 
 export function SmartView(props: Props) {
+  if (props.mode === "workbench") {
+    return <WorkbenchSurface {...props} />;
+  }
+  return <SmartWorkspace {...props} />;
+}
+
+function WorkbenchSurface(props: Props) {
+  const { page, rows, described } = props;
+  const gutter = useGutter();
+  const local = described.table;
+  const plan = useMemo(() => workbenchPlanOf(local, described), [local, described]);
+  const summary = useMemo(() => overviewSummary(props, local), [rows, described, local, props.projection.rowSignal]);
+  const effectiveRows = useMemo(
+    () => (props.projection.sort.length === 0 ? rankWorkbenchRows(rows, props.projection.rowSignal) : rows),
+    [rows, props.projection.sort, props.projection.rowSignal],
+  );
+  const interaction = {
+    onSelect: (id: string) => props.onSelect(id),
+    projection: {
+      ...props.projection,
+      actions: (row: Record<string, unknown>) => props.projection.actions?.(row, undefined, () => props.onSelect(String(row.id))),
+      editCell: (id: string, field: string) => props.projection.editCell?.(id, field),
+    },
+  };
+  const showMetrics = summary.items.length > 0 || Boolean(summary.conservation);
+
+  return (
+    <ScrollableArea axis="block" role="region" label={t("Workbench")} height="100%">
+      <VStack gap={3} paddingInline={gutter} paddingBlockEnd={gutter} minHeight="100%">
+        {page?.hasMore && (
+          <HStack gap={2} hAlign="end" vAlign="center">
+            <Text type="supporting" color="secondary" hasTabularNumbers>
+              {t("Visible records only") + " · " + rows.length + (page.total ? " / " + page.total : "")}
+            </Text>
+            <Button size="sm" variant="secondary" label={t("Load more")} isDisabled={page.loading} onClick={page.loadMore} />
+          </HStack>
+        )}
+        {showMetrics && <MetricStrip items={summary.items} conservation={summary.conservation} />}
+        <PlanPanel {...props} rows={effectiveRows} {...interaction} fields={local} plan={plan} />
+      </VStack>
+    </ScrollableArea>
+  );
+}
+
+function SmartWorkspace(props: Props) {
   const session = useSession();
   const me = useRead<Api.MeView>("/v1/me");
   const views = useRead<Api.SavedView[]>("/v1/views");
@@ -70,7 +114,6 @@ function Workspace(props: Props & { local: Field[]; fields: Field[]; prefix: str
     },
   };
   const [active, setActive] = useState(() => (urlSaved.startsWith("smart:") ? urlSaved : urlLens || "overview"));
-  const [focusActionable, setFocusActionable] = useState(false);
   useEffect(() => {
     if (urlSaved.startsWith("smart:")) setActive(urlSaved);
     else if (urlLens) setActive(urlLens);
@@ -81,10 +124,6 @@ function Workspace(props: Props & { local: Field[]; fields: Field[]; prefix: str
   const [accepted, accept] = useState<Record<string, SavedLayout>>({});
   const builtins = useMemo(() => builtinViews(props, local, Boolean(ledger)), [local, described, rows, Boolean(ledger)]);
   const summary = useMemo(() => overviewSummary(props, local), [rows, described, local, props.projection.rowSignal]);
-  const actionableCount = useMemo(() => actionableCountOf(rows, props.projection.rowSignal), [rows, props.projection.rowSignal]);
-  useEffect(() => {
-    if (focusActionable && actionableCount === 0) setFocusActionable(false);
-  }, [focusActionable, actionableCount]);
 
   const byId = new Map(props.saved.map((v) => [v.id, v]));
   for (const v of Object.values(accepted)) {
@@ -95,15 +134,10 @@ function Workspace(props: Props & { local: Field[]; fields: Field[]; prefix: str
   const builtin = builtins.find((b) => b.id === active);
   const chosen = working || builtin ? active : builtins[0]?.id ?? "overview";
   const shown = builtin ?? builtins[0];
-  const effectiveRows = useMemo(() => {
-    const filtered = focusActionable && !working && props.projection.rowSignal
-      ? rows.filter((row) => props.projection.rowSignal?.(row)?.needsMe)
-      : rows;
-    if (!working && (shown.id === "workbench" || focusActionable) && props.projection.sort.length === 0) {
-      return rankWorkbenchRows(filtered, props.projection.rowSignal);
-    }
-    return filtered;
-  }, [rows, focusActionable, working, shown.id, props.projection.sort, props.projection.rowSignal]);
+  const effectiveRows = useMemo(
+    () => (!working && props.projection.sort.length === 0 ? rankWorkbenchRows(rows, props.projection.rowSignal) : rows),
+    [rows, working, props.projection.sort, props.projection.rowSignal],
+  );
 
   const tabs = [
     ...builtins.map((b) => ({ id: b.id, title: b.title })),
@@ -138,7 +172,7 @@ function Workspace(props: Props & { local: Field[]; fields: Field[]; prefix: str
     </HStack>
   ) : null;
 
-  const showMetrics = !working && (shown.id === "overview" || shown.id === "workbench") && (summary.items.length > 0 || Boolean(summary.conservation));
+  const showMetrics = !working && shown.id === "overview" && (summary.items.length > 0 || Boolean(summary.conservation));
 
   return (
     <ScrollableArea axis="block" role="region" label={t("Smart view")} height="100%">
@@ -158,17 +192,6 @@ function Workspace(props: Props & { local: Field[]; fields: Field[]; prefix: str
               ))}
             </TabList>
           </StackItem>
-          {!working && actionableCount > 0 && (
-            <ToggleButton
-              size="sm"
-              label={t("Focus actionable")}
-              isPressed={focusActionable}
-              xstyle={styles.button}
-              onPressedChange={setFocusActionable}
-            >
-              {`${t("Needs your action")} · ${actionableCount}`}
-            </ToggleButton>
-          )}
           {partialScope}
           {!!fields.length &&
             (draft && active === draft.id ? (

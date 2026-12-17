@@ -86,7 +86,7 @@ test("Receiving exception 4-act closed loop: workdesk push, 1-click workbench, p
       });
     });
 
-    await test.step("Act 1 (发现与归因 + 一键直达处理台): Warehouse Supervisor sees blocked batch, blocking reason, owner, 1-click workbench, and hand-side release action on home overview", async () => {
+    await test.step("Act 1 (发现与归因 + 顶部第一视图处理台直达): Warehouse Supervisor sees blocked batch on home overview and sees floated row action + first-position 处理台 on list", async () => {
       await signIn(page, "manager-1 · blank");
       await page.goto("/home/overview");
       await expect(page.getByRole("heading", { name: "待我处理" })).toBeVisible();
@@ -98,17 +98,18 @@ test("Receiving exception 4-act closed loop: workdesk push, 1-click workbench, p
       await snap("01-supervisor-home-workdesk-zh.png");
 
       await page.goto("/receiving/receiving.receipt");
-      const openWorkbenchBtn = page.getByRole("link", { name: "打开处理台" }).or(page.getByRole("button", { name: "打开处理台" }));
-      await expect(openWorkbenchBtn.first()).toBeVisible();
-      await openWorkbenchBtn.first().click();
-      await expect(page).toHaveURL(/lens=workbench/);
-      await expect(page.getByRole("tab", { name: "处理台", selected: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "规则与待办" })).toBeVisible();
       await expect(page.getByRole("button", { name: "只看待我处理" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "核验放行入库" }).first()).toBeVisible();
+      const workbenchRadio = page.getByRole("radio", { name: "处理台", exact: true });
+      await expect(workbenchRadio).toBeVisible();
+      await workbenchRadio.click();
+      await expect(workbenchRadio).toBeChecked();
       await expect(page.getByRole("button", { name: "核验放行入库" }).first()).toBeVisible();
       await snap("02-receiving-workbench-zh.png");
     });
 
-    await test.step("Act 2 (手边直办、职责隔离与越权双层拦截): Clerk has zero todo items for supervisor-owned batch and is blocked in both UI and API; Supervisor releases Batch 1 right from home overview and records immutable snapshot", async () => {
+    await test.step("Act 2 (手边直办、职责隔离与越权双层拦截): Clerk has zero todo items, sees no 规则与待办 or release button, and is blocked in API; Supervisor releases Batch 1 right from home overview", async () => {
       await signIn(page, "user-1 · blank");
       const clerkInbox = await hostJSON<{ items?: Array<{ id?: string; recordId?: string }> }>(page, "/v1/inbox/items?tab=todo");
       expect((clerkInbox.items ?? []).filter((item) => item.recordId === "RCV-202612-01")).toHaveLength(0);
@@ -117,6 +118,7 @@ test("Receiving exception 4-act closed loop: workdesk push, 1-click workbench, p
       await expect(page.getByRole("button", { name: "核验放行入库" })).toHaveCount(0);
       await page.goto("/receiving/receiving.receipt");
       await expect(page.getByRole("button", { name: "核验放行入库" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "规则与待办" })).toHaveCount(0);
 
       let denied = false;
       try {
@@ -146,25 +148,26 @@ test("Receiving exception 4-act closed loop: workdesk push, 1-click workbench, p
       expect(Number(batch1.values?.appliedmaxvar)).toBe(8);
     });
 
-    await test.step("Act 3 (主管自助改规 + Studio 零代码规则弹窗核验): Warehouse Supervisor tightens direct release threshold in plain-Chinese UI without code or builder role", async () => {
-      await page.goto("/home/overview");
-      const editRulesLink = page.getByRole("link", { name: /调整规则/ }).or(page.getByRole("button", { name: /调整规则/ }));
-      await expect(editRulesLink.first()).toBeVisible();
-      await editRulesLink.first().click();
-      await expect(page).toHaveURL(/\/receiving\/settings-rules-and-thresholds/);
-      await expect(page.getByText(/立即对新单据生效/)).toBeVisible();
+    await test.step("Act 3 (原位规则与待办弹窗自助改规 + Studio 零代码规则弹窗核验): Warehouse Supervisor tightens threshold right from 规则与待办 on receipt list without leaving the object", async () => {
+      await page.goto("/receiving/receiving.receipt");
+      await page.getByRole("button", { name: "规则与待办" }).click();
+      const govDlg = page.getByRole("dialog", { name: /来料异常收货单 · 规则与待办/ });
+      await expect(govDlg).toBeVisible();
+      await expect(govDlg.getByRole("tab", { name: "规则与放行门槛", selected: true })).toBeVisible();
+      await expect(govDlg.getByRole("tab", { name: "待办推送" })).toBeVisible();
+      await expect(govDlg.getByRole("tab", { name: "流转与会签" })).toBeVisible();
 
-      const editLimitBtn = page.getByRole("button", { name: /主管直批金额上限/ }).first();
+      const editLimitBtn = govDlg.getByRole("button", { name: /主管直批金额上限/ }).first();
       await expect(editLimitBtn).toBeVisible();
       await editLimitBtn.press("Enter");
-      const limitInput = page.getByRole("textbox", { name: /主管直批金额上限/ }).or(page.getByRole("spinbutton", { name: /主管直批金额上限/ })).first();
+      const limitInput = govDlg.getByRole("textbox", { name: /主管直批金额上限/ }).or(govDlg.getByRole("spinbutton", { name: /主管直批金额上限/ })).first();
       await limitInput.fill("50000.00");
       await limitInput.press("Enter");
 
-      const editVarBtn = page.getByRole("button", { name: /免会签偏差上限/ }).first();
+      const editVarBtn = govDlg.getByRole("button", { name: /免会签偏差上限/ }).first();
       await expect(editVarBtn).toBeVisible();
       await editVarBtn.press("Enter");
-      const varInput = page.getByRole("textbox", { name: /免会签偏差上限/ }).or(page.getByRole("spinbutton", { name: /免会签偏差上限/ })).first();
+      const varInput = govDlg.getByRole("textbox", { name: /免会签偏差上限/ }).or(govDlg.getByRole("spinbutton", { name: /免会签偏差上限/ })).first();
       await varInput.fill("3.00");
       await varInput.press("Enter");
 
@@ -173,6 +176,8 @@ test("Receiving exception 4-act closed loop: workdesk push, 1-click workbench, p
         return `${Number(pol.values?.maxdirectamount)}|${Number(pol.values?.maxvariancepct)}`;
       }).toBe("50000|3");
       await snap("03-supervisor-self-service-rules-zh.png");
+      await govDlg.getByRole("button", { name: "关闭", exact: true }).click();
+      await expect(govDlg).toBeHidden();
 
       await signIn(page, "admin-1 · blank");
       await page.goto("/home/projects");
@@ -217,7 +222,7 @@ test("Receiving exception 4-act closed loop: workdesk push, 1-click workbench, p
       await expect(actDlg).toBeHidden();
     });
 
-    await test.step("Act 4 (新单新规、旧账原貌): Batch 2 with identical 85,000 amount is routed to Finance co-sign, while Batch 1 preserves its original 100,000 release snapshot across replay", async () => {
+    await test.step("Act 4 (新单新规、单据顶部直批与旧账原貌): Batch 2 surfaces executable escalation & inline approval banner right on the document, while Batch 1 preserves its original 100,000 snapshot across replay", async () => {
       await signIn(page, "user-1 · blank");
       await submit(page, "receiving.receipt.create", "receiving.receipt", "RCV-202612-02", {
         title: "RCV-202612-02 · 第二批主轴合金锻件",
@@ -233,9 +238,8 @@ test("Receiving exception 4-act closed loop: workdesk push, 1-click workbench, p
       });
 
       await signIn(page, "manager-1 · blank");
-      await page.goto("/home/overview");
-      await expect(page.getByText("RCV-202612-02 · 第二批主轴合金锻件")).toBeVisible();
-      await expect(page.getByRole("button", { name: "核验放行入库" })).toHaveCount(0);
+      await page.goto("/receiving/receiving.receipt/RCV-202612-02");
+      await expect(page.getByText(/为什么不可用 · 核验放行入库/)).toBeVisible();
       const escalateBtn = page.getByRole("button", { name: "提交超限财务会签" }).first();
       await expect(escalateBtn).toBeVisible();
       await escalateBtn.click();
@@ -254,6 +258,8 @@ test("Receiving exception 4-act closed loop: workdesk push, 1-click workbench, p
       await expect(page.getByText("等待批准").first()).toBeVisible();
       await snap("05-finance-cosign-workdesk-zh.png");
 
+      await page.goto("/receiving/receiving.receipt/RCV-202612-02");
+      await expect(page.getByText(/等待批准/)).toBeVisible();
       await page.getByRole("button", { name: "批准" }).first().click();
       const approveDlg = page.getByRole("dialog", { name: /批准/ });
       if (await approveDlg.isVisible().catch(() => false)) {

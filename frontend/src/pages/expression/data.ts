@@ -196,12 +196,13 @@ function layoutFields(described: Described, fields: Field[]) {
   };
   const board = lane && details("board", lane, owner, measure, reference, state, clock, breakdown, ...ranked);
   const workbench: Plan = [];
-  if (lane && member?.type === "member" && due && temporal(due) && lane !== member) {
-    if (category) workbench.push(["bars", category.name]);
-    if (category || breakdown) workbench.push(["coverage", member.name]);
-    if (breakdown) workbench.push(["bars", breakdown.name]);
-    workbench.push(details("board", lane, member, due, measure ?? breakdown, reference, ...ranked));
+  if (lane) {
+    workbench.push(["bars", lane.name]);
+    const secondaryBar = category && category !== lane ? category : breakdown && breakdown !== lane ? breakdown : undefined;
+    if (secondaryBar) workbench.push(["bars", secondaryBar.name]);
+    if (owner && owner !== lane) workbench.push(["coverage", owner.name]);
     if (records) workbench.push(records);
+    else if (board) workbench.push(board);
   }
   const distribution = lane ?? ranked.find((f) => f.type === "choice") ?? reference;
   const overview: Plan = [];
@@ -217,6 +218,10 @@ export function initialPlan(fields: Field[], described: Described): Plan {
   return layoutFields(described, fields).overview;
 }
 
+export function workbenchPlanOf(fields: Field[], described: Described): Plan {
+  return layoutFields(described, fields).workbench;
+}
+
 export function hasWorkbenchLens(described: Described): boolean {
   const fields = described.table;
   return fields.length > 0 && layoutFields(described, fields).workbench.length > 0;
@@ -226,8 +231,8 @@ export function workbenchHref(listPath: string, described: Described, currentSea
   const columns = described.columns.map((field) => field.name);
   const base = described.entity.view == null ? newView(columns) : readView(JSON.stringify(described.entity.view), newView(columns));
   const params = new URLSearchParams(currentSearch);
-  params.set("view", JSON.stringify({ ...base, layout: "smart", version: 1 }));
-  params.set("lens", "workbench");
+  params.delete("lens");
+  params.set("view", JSON.stringify({ ...base, layout: "workbench", version: 1 }));
   return `${listPath}?${params}`;
 }
 
@@ -246,10 +251,9 @@ export type Builtin = { id: string; title: string; plan?: Plan; parent?: Field }
 
 export function builtinViews(surface: Surface, fields: Field[], ledger: boolean): Builtin[] {
   const { described, rows } = surface;
-  const { overview, records, board, lane, workbench, ranked, measure, owner, clock } = layoutFields(described, fields);
+  const { overview, records, board, lane, ranked, measure, owner, clock } = layoutFields(described, fields);
   const out: Builtin[] = [{ id: "overview", title: t("Overview"), plan: overview }];
-  if (workbench.length) out.push({ id: "workbench", title: t("Workbench"), plan: workbench });
-  else if (board) out.push({ id: "triage", title: t("Workflow triage"), plan: [board] });
+  if (board) out.push({ id: "board", title: labelOf("board"), plan: [board] });
   for (const parent of fields.filter((f) => f.type === "reference" && f.ref === described.type)) {
     out.push({ id: "tree:" + parent.name, title: t("Hierarchy") + " · " + t(parent.title), parent });
   }

@@ -208,6 +208,7 @@ type InboxSources struct {
 	Read          func(string) (any, *platform.Error)
 	Records       func(string, platform.Query) (InboxRecords, *platform.Error)
 	Entities      func() []platform.RecordTypeInfo
+	HoldsRole     func(objectType string, roles []string) bool
 	Say           func(string) string
 }
 
@@ -350,16 +351,21 @@ func (s InboxSources) items(fullClosed bool) ([]InboxListItem, *platform.Error) 
 	for _, entity := range s.Entities() {
 		var view struct {
 			Inbox struct {
-				Member string
-				Due    string
-				Open   map[string][]string
-			}
+				Member   string              `json:"member"`
+				Roles    []string            `json:"roles"`
+				Due      string              `json:"due"`
+				Open     map[string][]string `json:"open"`
+				Disabled bool                `json:"disabled"`
+			} `json:"inbox"`
 		}
-		if json.Unmarshal(entity.View, &view) != nil || view.Inbox.Member == "" {
+		if json.Unmarshal(entity.View, &view) != nil || view.Inbox.Disabled || (view.Inbox.Member == "" && len(view.Inbox.Roles) == 0) {
 			continue
 		}
 		follow := view.Inbox
 		if follow.Due == "" && len(follow.Open) == 0 {
+			continue
+		}
+		if follow.Member == "" && (s.HoldsRole == nil || !s.HoldsRole(entity.Type, follow.Roles)) {
 			continue
 		}
 		warningStates := map[string]bool{}
@@ -383,7 +389,10 @@ func (s InboxSources) items(fullClosed bool) ([]InboxListItem, *platform.Error) 
 				}
 			}
 		}
-		conditions := []any{[]any{follow.Member, "=", s.Member}}
+		conditions := []any{}
+		if follow.Member != "" {
+			conditions = append(conditions, []any{follow.Member, "=", s.Member})
+		}
 		if follow.Due != "" && !hasOpenWarning {
 			conditions = append(conditions, []any{follow.Due, "<=", s.Today})
 		}

@@ -30,7 +30,9 @@ import { compareObjectChanges, RecordComparison } from "./RecordComparison";
 import { type ContributedAction, ExtensionHost, extensionsOf } from "./RecordExtensions";
 import { RecordLines } from "./RecordLines";
 import { RecordPrint } from "./RecordPrint";
+import { ObjectGovernanceButton } from "./ObjectGovernanceDialog";
 import { ObjectPreview } from "./ObjectPreview";
+import { RecordApprovalBanner } from "./RecordApprovalBanner";
 import { useOptions } from "./options";
 import { enterable } from "./fieldRules";
 import { CodeValue, PersonLabel, StatusValue, TemporalValue } from "../semantic";
@@ -267,6 +269,7 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
 
   const actions = kept && (
     <HStack gap={2} vAlign="center" wrap="wrap">
+      <ObjectGovernanceButton described={described} entities={entities} catalog={catalog} variant="ghost" />
       {canCompose && (blockSet || article) && <DraftButton entity={detail.entity} entities={entities} actions={catalog} listPath={listPath} id={id} />}
       <Transitions
         described={described}
@@ -403,6 +406,14 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
                   {unconnected.map((cap) => (
                     <Banner key={cap} status="info" title={t("{capability} not connected").replace("{capability}", t(cap))} />
                   ))}
+                  <RecordApprovalBanner
+                    described={described}
+                    id={id}
+                    values={values}
+                    allowed={read.status === "ready" ? read.data.actions : undefined}
+                    catalog={catalog}
+                    onFailure={setRefusal}
+                  />
                   <FieldGroup described={detail} editor={editor} sections={body.sections} direction="horizontal-labels" focusEmpty={fresh} fold={!fresh} refs={refs} restricted={restricted} />
                   {isProjectRecord && (
                     <ProjectObjectsSection

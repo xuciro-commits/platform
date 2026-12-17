@@ -281,3 +281,212 @@ func TestInboxUnifiedEntityDutyAndWarningStates(t *testing.T) {
 		t.Fatalf("unassigned clerk should have 0 todos, got %v", clerk)
 	}
 }
+
+func TestInboxAutoDerivationAndPolicyOverride(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	today := "2026-12-16"
+
+	onboarding := platform.RecordTypeInfo{
+		Type:    "ops.onboarding",
+		Title:   "Onboarding",
+		App:     "build",
+		Display: "title",
+		Fields: []platform.FieldInfo{
+			{Name: "title", Type: "string"},
+			{Name: "applicant", Type: "member"},
+		},
+		Lifecycle: &platform.LifecycleInfo{
+			Field:   "state",
+			Initial: "draft",
+			States: []platform.State{
+				{Name: "draft", Title: "Draft", Tone: "neutral"},
+				{Name: "inprogress", Title: "In progress", Tone: "info"},
+				{Name: "completed", Title: "Completed", Tone: "success"},
+				{Name: "cancelled", Title: "Cancelled", Tone: "neutral"},
+			},
+			Transitions: []platform.TransitionInfo{
+				{Name: "begin", Schema: "build.ops.onboarding.begin", From: []string{"draft"}, To: []string{"inprogress"}},
+				{Name: "complete", Schema: "build.ops.onboarding.complete", From: []string{"inprogress"}, To: []string{"completed"}},
+				{Name: "cancel", Schema: "build.ops.onboarding.cancel", From: []string{"draft", "inprogress"}, To: []string{"cancelled"}},
+			},
+		},
+	}
+
+	nonconformance := platform.RecordTypeInfo{
+		Type:    "ops.issue",
+		Title:   "Issue",
+		App:     "build",
+		Display: "title",
+		Fields: []platform.FieldInfo{
+			{Name: "title", Type: "string"},
+			{Name: "reportedby", Type: "member", ReadOnly: true},
+			{Name: "owner", Type: "member"},
+		},
+		Lifecycle: &platform.LifecycleInfo{
+			Field:   "state",
+			Initial: "open",
+			States: []platform.State{
+				{Name: "open", Title: "Open", Tone: "warning"},
+				{Name: "investigating", Title: "Investigating", Tone: "info"},
+				{Name: "resolved", Title: "Resolved", Tone: "success"},
+			},
+			Transitions: []platform.TransitionInfo{
+				{Name: "investigate", Schema: "build.ops.issue.investigate", From: []string{"open"}, To: []string{"investigating"}},
+				{Name: "resolve", Schema: "build.ops.issue.resolve", From: []string{"open", "investigating"}, To: []string{"resolved"}},
+			},
+		},
+	}
+
+	actionRoles := map[string][]string{
+		"build.ops.onboarding.begin":    {"coordinator"},
+		"build.ops.onboarding.complete": {"coordinator"},
+		"build.ops.onboarding.cancel":   {"coordinator"},
+		"build.ops.issue.investigate":   {"supervisor"},
+		"build.ops.issue.resolve":       {"supervisor"},
+	}
+
+	autoOnboarding := ApplyEffectiveInboxView(onboarding, "ops-pkg", actionRoles, nil)
+	var obView struct {
+		Lanes string `json:"lanes"`
+		Inbox struct {
+			Member string              `json:"member"`
+			Roles  []string            `json:"roles"`
+			Open   map[string][]string `json:"open"`
+			Source string              `json:"source"`
+		} `json:"inbox"`
+	}
+	if err := json.Unmarshal(autoOnboarding.View, &obView); err != nil {
+		t.Fatalf("unmarshal auto onboarding view: %v", err)
+	}
+	if obView.Inbox.Member != "" || !slices.Equal(obView.Inbox.Roles, []string{"coordinator"}) || !slices.Equal(obView.Inbox.Open["state"], []string{"inprogress"}) || obView.Lanes != "state" || obView.Inbox.Source != "auto" {
+		t.Fatalf("unexpected auto onboarding inbox derivation: %+v", obView)
+	}
+
+	autoIssue := ApplyEffectiveInboxView(nonconformance, "ops-pkg", actionRoles, nil)
+	var issueView struct {
+		Inbox struct {
+			Member string              `json:"member"`
+			Roles  []string            `json:"roles"`
+			Open   map[string][]string `json:"open"`
+		} `json:"inbox"`
+	}
+	if err := json.Unmarshal(autoIssue.View, &issueView); err != nil {
+		t.Fatalf("unmarshal auto issue view: %v", err)
+	}
+	if issueView.Inbox.Member != "owner" || len(issueView.Inbox.Roles) != 0 || !slices.Equal(issueView.Inbox.Open["state"], []string{"open", "investigating"}) {
+		t.Fatalf("unexpected auto issue inbox derivation: %+v", issueView)
+	}
+
+	disabled := ApplyEffectiveInboxView(onboarding, "ops-pkg", actionRoles, &InboxPolicy{App: "ops", Object: "ops.onboarding", Enabled: false})
+	var disView struct {
+		Inbox struct {
+			Disabled bool `json:"disabled"`
+		} `json:"inbox"`
+	}
+	_ = json.Unmarshal(disabled.View, &disView)
+	if !disView.Inbox.Disabled {
+		t.Fatalf("expected disabled policy override to mark disabled=true, got %s", string(disabled.View))
+	}
+
+	customOverride := ApplyEffectiveInboxView(onboarding, "ops-pkg", actionRoles, &InboxPolicy{
+		App:        "ops",
+		Object:     "ops.onboarding",
+		Enabled:    true,
+		Roles:      []string{"director"},
+		OpenStates: []string{"draft", "inprogress"},
+	})
+
+	rowsByType := map[string][]map[string]any{
+		"ops.onboarding": {
+			{"id": "OB-DRAFT", "title": "Draft onboarding", "state": "draft", "changed": map[string]any{"at": now}},
+			{"id": "OB-ACTIVE", "title": "Active onboarding", "state": "inprogress", "changed": map[string]any{"at": now}},
+			{"id": "OB-DONE", "title": "Completed onboarding", "state": "completed", "changed": map[string]any{"at": now}},
+		},
+		"ops.issue": {
+			{"id": "IS-1", "title": "Assigned issue", "owner": "coord-1", "state": "open", "changed": map[string]any{"at": now}},
+		},
+	}
+
+	matchDomain := func(row map[string]any, rawDomain json.RawMessage) bool {
+		var clauses [][]any
+		if err := json.Unmarshal(rawDomain, &clauses); err != nil {
+			return false
+		}
+		for _, c := range clauses {
+			field, op, val := fmt.Sprint(c[0]), fmt.Sprint(c[1]), fmt.Sprint(row[fmt.Sprint(c[0])])
+			_ = field
+			switch op {
+			case "=":
+				if val != fmt.Sprint(c[2]) {
+					return false
+				}
+			case "in":
+				allowed, _ := c[2].([]any)
+				hit := false
+				for _, a := range allowed {
+					if val == fmt.Sprint(a) {
+						hit = true
+						break
+					}
+				}
+				if !hit {
+					return false
+				}
+			}
+		}
+		return true
+	}
+
+	queryMember := func(member string, roleSet []string, ents []platform.RecordTypeInfo) []string {
+		src := InboxSources{
+			Member:   member,
+			Today:    today,
+			Now:      now,
+			Entities: func() []platform.RecordTypeInfo { return ents },
+			HoldsRole: func(_ string, roles []string) bool {
+				for _, r := range roles {
+					if slices.Contains(roleSet, r) {
+						return true
+					}
+				}
+				return false
+			},
+			Read: func(string) (any, *platform.Error) { return []any{}, nil },
+			Records: func(typ string, q platform.Query) (InboxRecords, *platform.Error) {
+				var matched []any
+				for _, r := range rowsByType[typ] {
+					if matchDomain(r, q.Domain) {
+						matched = append(matched, r)
+					}
+				}
+				return InboxRecords{Records: matched, Total: len(matched)}, nil
+			},
+			Say: func(s string) string { return s },
+		}
+		page, err := src.Page(url.Values{"tab": []string{"todo"}})
+		if err != nil {
+			t.Fatalf("Page error: %v", err)
+		}
+		var ids []string
+		for _, it := range page.Items {
+			ids = append(ids, it.ID)
+		}
+		slices.Sort(ids)
+		return ids
+	}
+
+	coordTodos := queryMember("coord-1", []string{"coordinator"}, []platform.RecordTypeInfo{autoOnboarding, autoIssue})
+	if !slices.Equal(coordTodos, []string{"ops.issue/IS-1", "ops.onboarding/OB-ACTIVE"}) {
+		t.Fatalf("coordinator todos mismatch: got %v", coordTodos)
+	}
+
+	staffTodos := queryMember("staff-1", []string{"staff"}, []platform.RecordTypeInfo{autoOnboarding, autoIssue})
+	if len(staffTodos) != 0 {
+		t.Fatalf("ordinary staff reader should not receive role-pool todos, got %v", staffTodos)
+	}
+
+	directorTodos := queryMember("dir-1", []string{"director"}, []platform.RecordTypeInfo{customOverride})
+	if !slices.Equal(directorTodos, []string{"ops.onboarding/OB-ACTIVE", "ops.onboarding/OB-DRAFT"}) {
+		t.Fatalf("director custom policy override todos mismatch: got %v", directorTodos)
+	}
+}

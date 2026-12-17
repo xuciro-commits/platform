@@ -76,7 +76,7 @@ export function Transitions({ described, id, values, revision, title, instances,
   });
   const tones = ["success", "info", "neutral", "warning", "danger"];
   const toneOf = (step: Step) => lifecycle?.states.find((state) => state.name === step.transition.to[0])?.tone ?? "neutral";
-  const rank = ({ step }: (typeof offered)[number]) => tones.indexOf(toneOf(step));
+  const rank = ({ step, verdict }: (typeof offered)[number]) => (verdict.allowed ? 0 : 100) + tones.indexOf(toneOf(step));
   const first = offered.reduce<(typeof offered)[number] | undefined>((best, entry) => (!best || rank(entry) < rank(best) ? entry : best), undefined);
   const rest = offered.filter((entry) => entry !== first);
   const items = [
