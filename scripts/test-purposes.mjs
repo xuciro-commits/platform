@@ -319,8 +319,10 @@ K90GovernedAnalyticalProjectionCheckpointRebuildAndExactAggregation|受治理分
 DiffMillis|时间毫秒差表达式按截断毫秒有符号求值并与时点参考一致
 FieldLink|现场设备一次性配对码租户隔离、过期失效、专属通道鉴权与主令牌吊销联动
 FieldGrantHasNoIncidentReviewAuthority|现场仪器令牌仅持采集与异常上报范围且拒绝越权签发复核与通配权限
+ActuatorGrantHasNoHumanOrMeterPrivileges|现场执行器令牌仅持单次任务接单与执行回传范围且拒绝越权获取人工复核或计量采集权限
 WorkRouteStaticClosureAndRoleGuards|分派工作路由静态校验闭合动作无条件结案、禁止循环与拷贝业务字段并校验后续角色可执行性
 WorkDispatchQueueDestinationAndMerge|工作分派目标解析直达个人、应用角色池、组织单元池与异常受阻队列并无损合并沙箱待办视图
+UserWorkspaceSurfaceAndNavigationPreferencesStayIsolatedAndPartial|用户外壳主题侧栏偏好、应用导航折叠排序与页面稀疏补丁检视器偏好按成员严格隔离且局部补丁互不覆盖
 `.trim().split("\n").map(line => line.split("|")));
 
 const subcases = { postgres: "PostgreSQL 持久化", file: "文件持久化", memory: "内存模式", accepted: "接受结果", refused: "拒绝结果" };

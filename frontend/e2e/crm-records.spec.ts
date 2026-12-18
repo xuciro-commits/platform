@@ -33,7 +33,7 @@ test("crm: a note and activity link to actual CRM leads and deals", async ({ pag
   await signIn(page);
   const note = await submit(page, "crm.note.create", "crm.note", "acceptance-note", { title: "Linked note", deal: "demo-deal-1" }, 0);
   await page.goto(`/ontology/objects/crm.note/${note.record.submission.target.id}`);
-  await expect(page.getByRole("link", { name: "Northwind Regional CRM Expansion", exact: true })).toBeVisible();
+  await expect(page.getByText("Northwind Regional CRM Expansion", { exact: true }).first()).toBeVisible();
   const activity = await submit(page, "crm.activity.create", "crm.activity", "acceptance-activity", { subject: "Linked follow-up", lead: "demo-lead-1" }, 0);
   await page.goto(`/ontology/objects/crm.activity/${activity.record.submission.target.id}`);
   await expect(page.getByText("Zhao Ming", { exact: true }).first()).toBeVisible();

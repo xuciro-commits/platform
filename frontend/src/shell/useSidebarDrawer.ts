@@ -330,6 +330,7 @@ export function useSidebarDrawer(options?: { onPersist?: (width: number, collaps
 
   const stateRef = useRef({ baseWidth: initial.size, collapsed: initial.isCollapsed });
   stateRef.current = { baseWidth, collapsed };
+  const committedRef = useRef({ baseWidth: initial.size, collapsed: initial.isCollapsed });
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
@@ -349,9 +350,12 @@ export function useSidebarDrawer(options?: { onPersist?: (width: number, collaps
 
   const commitState = useCallback((nextWidth: number, nextCollapsed: boolean, mode: SidebarMotionMode) => {
     const safeWidth = clampExpanded(nextWidth);
+    const changed = safeWidth !== committedRef.current.baseWidth || nextCollapsed !== committedRef.current.collapsed;
+    committedRef.current = { baseWidth: safeWidth, collapsed: nextCollapsed };
     setBaseWidth(safeWidth);
     setCollapsed(nextCollapsed);
     setMotionMode(mode);
+    if (!changed) return;
     writePersistedSidebar({ size: safeWidth, isCollapsed: nextCollapsed });
     optionsRef.current?.onPersist?.(safeWidth, nextCollapsed);
   }, []);
@@ -364,6 +368,7 @@ export function useSidebarDrawer(options?: { onPersist?: (width: number, collaps
     const nextWidth = hasWidth ? clampExpanded(width) : stateRef.current.baseWidth;
     const nextCollapsed = hasCollapsed ? isCollapsed : stateRef.current.collapsed;
     if (nextWidth === stateRef.current.baseWidth && nextCollapsed === stateRef.current.collapsed) return;
+    committedRef.current = { baseWidth: nextWidth, collapsed: nextCollapsed };
     setBaseWidth(nextWidth);
     setCollapsed(nextCollapsed);
     writePersistedSidebar({ size: nextWidth, isCollapsed: nextCollapsed });

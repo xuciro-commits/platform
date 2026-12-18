@@ -3,6 +3,7 @@ import { HoverCard } from "@astryxdesign/core/HoverCard";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
+import { Link } from "@astryxdesign/core/Link";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import { Token } from "@astryxdesign/core/Token";
@@ -249,6 +250,7 @@ export function ReferenceValue({
   type,
   id,
   name,
+  href,
   size = "md",
   showIcon = true,
   color,
@@ -256,6 +258,7 @@ export function ReferenceValue({
   type: string;
   id: string;
   name?: string;
+  href?: string;
   size?: SemanticSize;
   showIcon?: boolean;
   color?: "primary" | "secondary" | "accent";
@@ -283,7 +286,11 @@ export function ReferenceValue({
     .filter((field) => field.name !== target.display && field.name !== lifecycle?.field && values?.[field.name] != null && values?.[field.name] !== "")
     .slice(0, 4);
 
-  const labelNode = (
+  const labelNode = href ? (
+    <Link href={href} type={textTypeOf(size)} color={color} maxLines={1}>
+      {resolvedDisplay}
+    </Link>
+  ) : (
     <Text type={textTypeOf(size)} color={color} maxLines={1} xstyle={styles.hoverLabel}>
       {resolvedDisplay}
     </Text>

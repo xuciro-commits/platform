@@ -309,17 +309,18 @@ test("reference: click to edit with full-catalog dropdown search, hover card exp
   ]);
   await expect(property(page, "Customer").getByText("哈特曼制造", { exact: true })).toBeVisible();
   await page.reload();
-  const customer = property(page, "Customer").getByText("哈特曼制造", { exact: true });
+  const customerField = property(page, "Customer");
+  const customer = customerField.getByText("哈特曼制造", { exact: true });
   await expect(customer).toBeVisible();
   await customer.hover();
-  await expect(page.getByRole("heading", { name: "哈特曼制造", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Expand details", exact: true }).click();
+  await expect(customerField.getByRole("heading", { name: "哈特曼制造", exact: true })).toBeVisible();
+  await customerField.getByRole("button", { name: "Expand details", exact: true }).click();
   const expanded = page.getByRole("dialog", { name: "哈特曼制造" });
   await expect(expanded.getByRole("heading", { level: 2, name: "哈特曼制造", exact: true })).toBeVisible();
   await expanded.getByRole("button", { name: "Collapse details", exact: true }).click();
   await expect(expanded).toBeHidden();
-  await expect(page.getByRole("button", { name: "Expand details", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Expand details", exact: true }).click();
+  await expect(customerField.getByRole("button", { name: "Expand details", exact: true })).toBeVisible();
+  await customerField.getByRole("button", { name: "Expand details", exact: true }).click();
   await expect(expanded).toBeVisible();
   await expanded.getByRole("link", { name: "Open full page", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "哈特曼制造", exact: true })).toBeVisible();
@@ -814,10 +815,10 @@ test("list: one bar searches and filters, identities are quiet and references op
   await expect(page).toHaveURL(new RegExp(encodeURIComponent('"search":"冲压"')));
   const found = table.locator("tbody tr").filter({ has: page.getByRole("link") });
   await expect(found).toHaveCount(1);
-  const customerCell = found.locator("td").nth(1);
+  const customerCell = found.locator("td").nth(3);
   const name = ((await customerCell.textContent()) ?? "").trim();
   await customerCell.getByText(name, { exact: true }).hover();
-  await page.getByRole("button", { name: "Expand details", exact: true }).click();
+  await page.getByRole("group").filter({ has: page.getByRole("heading", { level: 4, name, exact: true }) }).getByRole("button", { name: "Expand details", exact: true }).click();
   const expanded = page.getByRole("dialog", { name });
   await expect(expanded.getByRole("heading", { level: 2, name, exact: true })).toBeVisible();
   await expanded.getByRole("link", { name: "Open full page", exact: true }).click();
@@ -1602,4 +1603,112 @@ test("ontology catalog: nested grouping scroll keeps timestamps lightweight and 
   await expect(region.getByText("Window test 319", { exact: true })).toBeVisible();
   expect(await region.locator("tbody tr").count()).toBeLessThan(100);
   expect(errors).toEqual([]);
+});
+
+test("preferences: theme profile, table column drag resize, inspector field pinning and hide-empty persist in PostgreSQL across reload", async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await signIn(page);
+  await page.goto("/ontology/objects/sales.opportunity");
+  await expect(page.getByRole("heading", { level: 1, name: "Opportunities" })).toBeVisible();
+
+  const waitSubmission = (schemaName: string) =>
+    page.waitForResponse((response) => {
+      if (!response.url().endsWith("/v1/submissions") || !response.ok()) return false;
+      try {
+        const post = response.request().postDataJSON() as { schema?: { name?: string } };
+        return post?.schema?.name === schemaName;
+      } catch {
+        return false;
+      }
+    }, { timeout: 12000 });
+
+  await page.getByRole("button", { name: "Account", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Preferences", exact: true }).click();
+  const themeGroup = page.getByRole("radiogroup", { name: "Interface theme", exact: true });
+  await expect(themeGroup).toBeVisible();
+  const profileSaved = waitSubmission("platform.profile.update");
+  await themeGroup.getByText("Matcha", { exact: true }).click();
+  await profileSaved;
+  await page.keyboard.press("Escape");
+
+  const approvedHeader = page.locator('th[data-column-key="budgetapproved"]');
+  await expect(approvedHeader).toBeVisible();
+  const beforeBox = await approvedHeader.boundingBox();
+  expect(beforeBox).not.toBeNull();
+  const handleBox = await approvedHeader.locator("[data-resize-handle]").boundingBox();
+  expect(handleBox).not.toBeNull();
+
+  const surfaceSaved = waitSubmission("work.viewpreference.set");
+  const startX = handleBox!.x + handleBox!.width / 2;
+  const startY = handleBox!.y + Math.min(14, handleBox!.height / 2);
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(startX + 84, startY, { steps: 6 });
+  await page.mouse.up();
+  await surfaceSaved;
+
+  const resizedBox = await approvedHeader.boundingBox();
+  expect(resizedBox).not.toBeNull();
+  expect(resizedBox!.width).toBeGreaterThanOrEqual(beforeBox!.width + 70);
+
+  const row = page.getByRole("table").locator("tbody tr").filter({ hasText: "仓库扫码枪" });
+  await row.hover();
+  await row.getByRole("button", { name: "Open side peek", exact: true }).click();
+  const details = page.getByRole("dialog", { name: "Details" });
+  await expect(details.getByRole("heading", { level: 2, name: "仓库扫码枪" })).toBeVisible();
+  await expect(details.getByRole("button", { name: /^Show empty fields/ })).toBeVisible();
+
+  const inspectorSaved = waitSubmission("work.viewpreference.set");
+  await property(details, "Stage").hover();
+  await details.getByRole("button", { name: "Pin field Stage", exact: true }).click();
+  await expect(details.getByRole("button", { name: /^More properties · \d+$/ })).toBeVisible();
+  await details.getByRole("button", { name: /^More properties · \d+$/ }).click();
+  await expect(details.getByRole("button", { name: "Collapse more properties", exact: true })).toBeVisible();
+  await property(details, "Amount").hover();
+  await details.getByRole("button", { name: "Pin field Amount", exact: true }).click();
+  await expect(details.getByRole("button", { name: "Unpin field Amount", exact: true })).toBeVisible();
+  await details.getByRole("button", { name: "Collapse more properties", exact: true }).click();
+  await details.getByRole("button", { name: "Hide empty", exact: true }).click();
+  await inspectorSaved;
+
+  await expect(details.getByRole("button", { name: "Unpin field Stage", exact: true })).toBeVisible();
+  await expect(details.getByRole("button", { name: "Unpin field Amount", exact: true })).toBeVisible();
+  await expect(details.getByRole("button", { name: /^More properties · \d+$/ })).toBeVisible();
+
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "Opportunities" })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("platform:style-theme"))).toBe("matcha");
+  await expect.poll(async () => (await approvedHeader.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(beforeBox!.width + 70);
+
+  const reloadedRow = page.getByRole("table").locator("tbody tr").filter({ hasText: "仓库扫码枪" });
+  await reloadedRow.hover();
+  await reloadedRow.getByRole("button", { name: "Open side peek", exact: true }).click();
+  await expect(details.getByRole("heading", { level: 2, name: "仓库扫码枪" })).toBeVisible();
+  await expect(details.getByRole("button", { name: "Unpin field Stage", exact: true })).toBeVisible();
+  await expect(details.getByRole("button", { name: "Unpin field Amount", exact: true })).toBeVisible();
+  await expect(details.getByRole("button", { name: "Hide empty", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const moreBtn = details.getByRole("button", { name: /^More properties · \d+$/ });
+  await expect(moreBtn).toBeVisible();
+  await moreBtn.click();
+  await expect(property(details, "Customer")).toBeVisible();
+  await expect(details.locator("label").filter({ hasText: /^Brief$/ })).toHaveCount(0);
+
+  const resetInspector = waitSubmission("work.viewpreference.set");
+  await details.getByRole("button", { name: "Reset to default", exact: true }).click();
+  await resetInspector;
+  await expect(details.getByRole("button", { name: /^More properties · \d+$/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  const resetSurface = waitSubmission("work.viewpreference.set");
+  await page.getByRole("button", { name: "Reset to default", exact: true }).click();
+  await resetSurface;
+  await expect.poll(async () => Math.abs(((await approvedHeader.boundingBox())?.width ?? 0) - beforeBox!.width)).toBeLessThanOrEqual(4);
+
+  await page.getByRole("button", { name: "Account", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Preferences", exact: true }).click();
+  const restoreTheme = waitSubmission("platform.profile.update");
+  await page.getByRole("radiogroup", { name: "Interface theme", exact: true }).getByText("Neutral", { exact: true }).click();
+  await restoreTheme;
+  await page.keyboard.press("Escape");
 });

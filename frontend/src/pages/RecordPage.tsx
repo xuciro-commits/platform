@@ -94,7 +94,7 @@ function Rail({ described, editor, kept, refs, people, restricted, collaboration
       <FieldGroup described={described} editor={editor} sections={[{ title: "Properties", fields: described.aside }]} direction="horizontal-labels" inspector refs={refs} restricted={restricted} />
       {collaboration}
       <VStack gap={3}>
-        <Heading level={4} accessibilityLevel={3}>{t("Record")}</Heading>
+        <Heading level={3} accessibilityLevel={2}>{t("Record")}</Heading>
         <MetadataList columns="single" label={{ position: "start", width: 128 }}>
           <MetadataListItem label={t("Created")}>
             <VStack gap={0.5}>

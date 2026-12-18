@@ -97,6 +97,7 @@ function DropdownPanel({
   loadOptions,
   onPick,
   onClear,
+  onClose,
   onCreate,
 }: {
   label: string;
@@ -109,6 +110,7 @@ function DropdownPanel({
   loadOptions: ReferenceLoader;
   onPick: (option: ReferenceOption) => void;
   onClear: () => void;
+  onClose: () => void;
   onCreate?: (query: string) => void;
 }) {
   const listboxId = useId();
@@ -168,6 +170,10 @@ function DropdownPanel({
       return;
     }
     if (event.key === "Enter") {
+      if (event.metaKey || event.ctrlKey) {
+        onClose();
+        return;
+      }
       if (clampedHighlight < 0) return;
       event.preventDefault();
       event.stopPropagation();
@@ -357,6 +363,10 @@ export function ReferenceDropdown({
               suppressDismissRef.current = true;
               commit("");
               onChange(null);
+              close();
+            }}
+            onClose={() => {
+              suppressDismissRef.current = true;
               close();
             }}
             onCreate={onCreate ? (query) => {

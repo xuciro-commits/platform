@@ -103,6 +103,7 @@ export function useAppRailDrawer(options?: { onPersist?: (expanded: boolean) => 
 
   const expandedRef = useRef(initialExpanded);
   expandedRef.current = expanded;
+  const committedRef = useRef(initialExpanded);
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
@@ -119,9 +120,12 @@ export function useAppRailDrawer(options?: { onPersist?: (expanded: boolean) => 
   });
 
   const commitExpanded = useCallback((next: boolean) => {
+    const changed = next !== committedRef.current;
+    committedRef.current = next;
     setDragging(false);
     setDragEval(null);
     setExpanded(next);
+    if (!changed) return;
     writePersistedRailExpanded(next);
     optionsRef.current?.onPersist?.(next);
   }, []);
@@ -129,6 +133,7 @@ export function useAppRailDrawer(options?: { onPersist?: (expanded: boolean) => 
   const hydrate = useCallback((nextExpanded?: boolean) => {
     if (gestureRef.current.active || Boolean(optionsRef.current?.isWritePending?.()) || typeof nextExpanded !== "boolean") return;
     if (nextExpanded === expandedRef.current) return;
+    committedRef.current = nextExpanded;
     setExpanded(nextExpanded);
     writePersistedRailExpanded(nextExpanded);
   }, []);
