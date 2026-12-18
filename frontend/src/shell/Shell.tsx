@@ -52,7 +52,13 @@ const emptyEntities: Api.EntityInfo[] = [];
 export function Shell() {
   const session = useSession();
   const rawPath = usePath();
-  const path = rawPath === "/admin/master-data" ? MASTER_DATA_PATH : rawPath;
+  const buildRedirects: Record<string, string> = {
+    "/build": "/ontology/object-types",
+    "/build/objects": "/ontology/object-types",
+    "/build/applications": "/home/projects",
+    "/build/pages": "/apps/object-views",
+  };
+  const path = rawPath === "/admin/master-data" ? MASTER_DATA_PATH : (buildRedirects[rawPath] ?? rawPath);
   const search = useSearch();
   const hasInvite = Boolean(new URLSearchParams(search).get("invite"));
   const hash = useHash();

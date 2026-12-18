@@ -384,10 +384,8 @@ type ProtocolEvent struct {
 func (p Protocol) ID() string { return fmt.Sprintf("%s/%d", p.Name, p.Version) }
 
 type Provision struct {
-	Protocol Protocol
-	Actions  map[string]string
-	Reads    map[string]string
-	Events   map[string]string
+	Protocol               Protocol
+	Actions, Reads, Events map[string]string
 }
 
 type Consumption struct {

@@ -11,7 +11,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useToast } from "@astryxdesign/core/Toast";
 import { Token } from "@astryxdesign/core/Token";
-import { KeyIcon, PrinterIcon, ScaleIcon, SignalIcon } from "@heroicons/react/24/outline";
+import { KeyIcon, ScaleIcon, SignalIcon } from "@heroicons/react/24/outline";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type Api, reasonOf, reread, request, send, useRead } from "../host";
 import {
@@ -499,19 +499,7 @@ export function DevicePrintDialog({
         }
         footer={
           <LayoutFooter>
-            <HStack gap={2} vAlign="center">
-              <StackItem size="fill">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon={<PrinterIcon width={14} height={14} />}
-                  label={t("Device dispatches")}
-                  onClick={() => {
-                    onClose();
-                    void navigate("/operations/dispatches");
-                  }}
-                />
-              </StackItem>
+            <HStack gap={2} vAlign="center" hAlign="end">
               <Button label={t("Cancel")} variant="secondary" isDisabled={busy} onClick={onClose} />
               <Button
                 label={t("Enqueue")}

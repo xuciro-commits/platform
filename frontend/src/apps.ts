@@ -475,9 +475,21 @@ export function installedApps(views: Api.ApplicationView[], entities: Api.Entity
     };
     const totalPageEntries = allRoutes.filter((entry) => Boolean(entry.object) && (!entry.kind || entry.kind === "page"));
     const foldableExist = !isDedicatedConfigApp && totalPageEntries.some((entry) => !canFoldToSettings(entry) && !settingTypes.has(entry.object!));
+    const canonicalHrefs = new Set(
+      rawSections
+        .flatMap(sectionItems)
+        .filter((entry) => Boolean(entry.object) && !entry.href && (!entry.kind || entry.kind === "page"))
+        .map((entry) => `/${id}/${entry.id}`),
+    );
+    const seenHrefs = new Set<string>();
     const seenVisibleObjects = new Set<string>();
     const filterItems = (items: NavItem[]) => items.filter((entry) => {
-      if (!entry.object || entry.href || (entry.kind && entry.kind !== "page")) return true;
+      if (entry.href) {
+        if (canonicalHrefs.has(entry.href) || seenHrefs.has(entry.href)) return false;
+        seenHrefs.add(entry.href);
+        return true;
+      }
+      if (!entry.object || (entry.kind && entry.kind !== "page")) return true;
       if (foldableExist && canFoldToSettings(entry)) {
         if (!settingTypes.has(entry.object)) {
           settingTypes.add(entry.object);
@@ -561,7 +573,7 @@ export function masterDataCenter(installed: App[]): App {
 
 export function navigationApps(installed: App[], canManage = false): App[] {
   const center = masterDataCenter(installed);
-  return [...(canManage || center.sections.length > 1 ? [center] : []), ...installed.filter((app) => app.surface !== "master-data")];
+  return [...(canManage || center.sections.length > 1 ? [center] : []), ...installed.filter((app) => app.surface !== "master-data" && app.id !== "build")];
 }
 
 export function visibleObjectEntries(app: App): NavItem[] {
