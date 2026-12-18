@@ -41,6 +41,7 @@ export type SidebarDrawerController = {
   moveDrag: (clientX: number, timeStamp: number) => void;
   endDrag: (timeStamp: number) => void;
   cancelDrag: () => void;
+  hydrate: (width?: number, isCollapsed?: boolean) => void;
 };
 
 export type DragFrameResult = {
@@ -320,7 +321,7 @@ function writePersistedSidebar(state: PersistedSidebar) {
   }
 }
 
-export function useSidebarDrawer(): SidebarDrawerController {
+export function useSidebarDrawer(options?: { onPersist?: (width: number, collapsed: boolean) => void; isWritePending?: () => boolean }): SidebarDrawerController {
   const [initial] = useState(readInitialSidebar);
   const [baseWidth, setBaseWidth] = useState(initial.size);
   const [collapsed, setCollapsed] = useState(initial.isCollapsed);
@@ -329,6 +330,8 @@ export function useSidebarDrawer(): SidebarDrawerController {
 
   const stateRef = useRef({ baseWidth: initial.size, collapsed: initial.isCollapsed });
   stateRef.current = { baseWidth, collapsed };
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
 
   const gestureRef = useRef({
     active: false,
@@ -350,6 +353,20 @@ export function useSidebarDrawer(): SidebarDrawerController {
     setCollapsed(nextCollapsed);
     setMotionMode(mode);
     writePersistedSidebar({ size: safeWidth, isCollapsed: nextCollapsed });
+    optionsRef.current?.onPersist?.(safeWidth, nextCollapsed);
+  }, []);
+
+  const hydrate = useCallback((width?: number, isCollapsed?: boolean) => {
+    if (gestureRef.current.active || Boolean(optionsRef.current?.isWritePending?.())) return;
+    const hasWidth = typeof width === "number" && width >= SIDEBAR_MIN_WIDTH && width <= SIDEBAR_MAX_WIDTH;
+    const hasCollapsed = typeof isCollapsed === "boolean";
+    if (!hasWidth && !hasCollapsed) return;
+    const nextWidth = hasWidth ? clampExpanded(width) : stateRef.current.baseWidth;
+    const nextCollapsed = hasCollapsed ? isCollapsed : stateRef.current.collapsed;
+    if (nextWidth === stateRef.current.baseWidth && nextCollapsed === stateRef.current.collapsed) return;
+    setBaseWidth(nextWidth);
+    setCollapsed(nextCollapsed);
+    writePersistedSidebar({ size: nextWidth, isCollapsed: nextCollapsed });
   }, []);
 
   const collapse = useCallback(() => {
@@ -513,7 +530,8 @@ export function useSidebarDrawer(): SidebarDrawerController {
       moveDrag,
       endDrag,
       cancelDrag,
+      hydrate,
     }),
-    [baseWidth, beginDrag, cancelDrag, collapse, collapsed, dragVisual, endDrag, expand, jumpToMax, jumpToMin, motionMode, moveDrag, stepBy, toggle],
+    [baseWidth, beginDrag, cancelDrag, collapse, collapsed, dragVisual, endDrag, expand, hydrate, jumpToMax, jumpToMin, motionMode, moveDrag, stepBy, toggle],
   );
 }

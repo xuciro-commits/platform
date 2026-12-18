@@ -287,5 +287,12 @@
   "View result": "查看结果",
   "View progress": "查看进度",
   "Sent for approval": "已送审",
-  "Decision recorded": "已记录决定"
+  "Decision recorded": "已记录决定",
+  "Hide empty": "隐藏空值",
+  "Pin field": "置顶字段",
+  "Unpin field": "取消置顶",
+  "More properties · {count}": "更多属性 · {count}",
+  "Collapse more properties": "收起更多属性",
+  "Reset column widths": "恢复默认列宽",
+  "Reset inspector": "恢复默认属性"
 }

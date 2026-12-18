@@ -17,8 +17,9 @@ import { Records } from "../pages/RecordList";
 import { useRecordHome } from "../recordRoutes";
 import { navigate, useHash, usePath, useSearch } from "../router";
 import { AppRail } from "./AppRail";
-import { setAppearance } from "./appearance";
+import { hydrateAccentTone, hydrateStyleTheme, setAppearance } from "./appearance";
 import { AppSidebar } from "./AppSidebar";
+import { isProfilePreferenceRecent, scheduleProfilePreference, setActiveShellPrincipal } from "./shellPreferences";
 import { CommandSearch } from "./CommandSearch";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { legacyTarget } from "./legacy";
@@ -64,12 +65,17 @@ export function Shell() {
   const entities = useRead<Api.EntityInfo[]>(hasTenant ? "/v1/entities" : null);
   useEffect(() => {
     if (me.status !== "ready") return;
+    setActiveShellPrincipal(me.data.principalId);
     setLanguage(me.data.language);
     setTimeZone(me.data.account.effective.timezone);
     setDateFormat(me.data.account.effective.dateFormat);
     setNumberFormat(me.data.account.effective.numberFormat || me.data.tenant?.settings?.numberFormat || "1,234.56");
     setCurrency(me.data.currency || me.data.tenant?.settings?.currency || "EUR");
-    setAppearance(me.data.account.theme);
+    if (!isProfilePreferenceRecent()) {
+      setAppearance(me.data.account.theme);
+      hydrateStyleTheme(me.data.account.styleTheme);
+      hydrateAccentTone(me.data.account.accentTone);
+    }
   }, [me]);
   const signedIn = hasTenant && me.status !== "loading";
   const resourcePath = signedIn && legacy && legacy !== "unmatched" && "rid" in legacy
@@ -202,6 +208,7 @@ export function Shell() {
         available={available}
         object={object || undefined}
         listPath={listPath}
+        account={me.status === "ready" ? me.data.account : undefined}
       >
         {content}
       </WorkspaceShellFrame>
@@ -217,6 +224,7 @@ function WorkspaceShellFrame({
   available,
   object,
   listPath,
+  account,
   children,
 }: {
   path: string;
@@ -226,10 +234,16 @@ function WorkspaceShellFrame({
   available: App[];
   object?: string;
   listPath?: string;
+  account?: Api.Account;
   children: ReactNode;
 }) {
-  const rail = useAppRailDrawer();
-  const drawer = useSidebarDrawer();
+  const rail = useAppRailDrawer({ onPersist: (railExpanded) => scheduleProfilePreference({ railExpanded }), isWritePending: isProfilePreferenceRecent });
+  const drawer = useSidebarDrawer({ onPersist: (sidebarWidth, sidebarCollapsed) => scheduleProfilePreference({ sidebarWidth, sidebarCollapsed }), isWritePending: isProfilePreferenceRecent });
+  useEffect(() => {
+    if (!account) return;
+    rail.hydrate(account.railExpanded);
+    drawer.hydrate(account.sidebarWidth, account.sidebarCollapsed);
+  }, [account?.railExpanded, account?.sidebarCollapsed, account?.sidebarWidth, drawer.hydrate, rail.hydrate]);
   return (
     <SidebarControlProvider
       collapsed={drawer.collapsed}

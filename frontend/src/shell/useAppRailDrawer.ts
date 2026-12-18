@@ -35,6 +35,7 @@ export type AppRailDrawerController = {
   moveDrag: (clientX: number, timeStamp: number) => void;
   endDrag: (timeStamp: number) => void;
   cancelDrag: () => void;
+  hydrate: (nextExpanded?: boolean) => void;
 };
 
 export function evaluateRailDrag(
@@ -94,7 +95,7 @@ function writePersistedRailExpanded(expanded: boolean) {
   }
 }
 
-export function useAppRailDrawer(): AppRailDrawerController {
+export function useAppRailDrawer(options?: { onPersist?: (expanded: boolean) => void; isWritePending?: () => boolean }): AppRailDrawerController {
   const [initialExpanded] = useState(readInitialRailExpanded);
   const [expanded, setExpanded] = useState(initialExpanded);
   const [dragging, setDragging] = useState(false);
@@ -102,6 +103,8 @@ export function useAppRailDrawer(): AppRailDrawerController {
 
   const expandedRef = useRef(initialExpanded);
   expandedRef.current = expanded;
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
 
   const gestureRef = useRef({
     active: false,
@@ -120,6 +123,14 @@ export function useAppRailDrawer(): AppRailDrawerController {
     setDragEval(null);
     setExpanded(next);
     writePersistedRailExpanded(next);
+    optionsRef.current?.onPersist?.(next);
+  }, []);
+
+  const hydrate = useCallback((nextExpanded?: boolean) => {
+    if (gestureRef.current.active || Boolean(optionsRef.current?.isWritePending?.()) || typeof nextExpanded !== "boolean") return;
+    if (nextExpanded === expandedRef.current) return;
+    setExpanded(nextExpanded);
+    writePersistedRailExpanded(nextExpanded);
   }, []);
 
   const expand = useCallback(() => commitExpanded(true), [commitExpanded]);
@@ -214,7 +225,8 @@ export function useAppRailDrawer(): AppRailDrawerController {
       moveDrag,
       endDrag,
       cancelDrag,
+      hydrate,
     }),
-    [beginDrag, cancelDrag, collapse, dragging, endDrag, expand, expanded, moveDrag, showExpanded, shownWidth, toggle],
+    [beginDrag, cancelDrag, collapse, dragging, endDrag, expand, expanded, hydrate, moveDrag, showExpanded, shownWidth, toggle],
   );
 }

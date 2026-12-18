@@ -121,10 +121,12 @@ type ListOptionsProps = {
   groups: { key: string; label: string }[];
   onGroups: (primary: string, secondary: string) => void;
   collapseActions?: GroupCollapseActions;
+  hasCustomWidths?: boolean;
+  onResetWidths?: () => void;
   compact: boolean;
 };
 
-export function ListOptions({ view, update, columns, locked, defaults, groups, onGroups, collapseActions, compact }: ListOptionsProps) {
+export function ListOptions({ view, update, columns, locked, defaults, groups, onGroups, collapseActions, hasCustomWidths, onResetWidths, compact }: ListOptionsProps) {
   const [section, setSection] = useState<Pane>("columns");
   const [open, setOpen] = useState(false);
   const [reorder, setReorderState] = useState<Reorder | null>(null);
@@ -243,7 +245,12 @@ export function ListOptions({ view, update, columns, locked, defaults, groups, o
             <Text id={`${hintId}-shown`} type="label" color="secondary">
               {t("Displayed columns")}
             </Text>
-            <Button label={t("Restore")} variant="ghost" size="sm" xstyle={styles.headerAction} onClick={() => commit(defaults)} />
+            <HStack gap={2} vAlign="center">
+              {hasCustomWidths && onResetWidths && (
+                <Button label={t("Reset column widths")} variant="ghost" size="sm" xstyle={styles.headerAction} onClick={onResetWidths} />
+              )}
+              <Button label={t("Restore")} variant="ghost" size="sm" xstyle={styles.headerAction} onClick={() => commit(defaults)} />
+            </HStack>
           </HStack>
           <VStack gap={0} xstyle={styles.body}>
             <List density="compact" header={<VisuallyHidden>{t("Displayed columns")}</VisuallyHidden>}>

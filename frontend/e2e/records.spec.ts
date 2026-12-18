@@ -626,6 +626,7 @@ test("list: metadata controls default columns, layout and empty states", async (
   await page.getByRole("radio", { name: "Board" }).click();
   await expect(page.getByRole("region", { name: "Proposal", exact: true })).toBeVisible();
   await expect(page.getByText(/Amount · Total ·/).first()).toBeVisible();
+  await page.getByRole("radio", { name: "Table" }).click();
 
   await open(page, "Operations", "Logs");
   await expect(page.getByRole("table")).toBeVisible();
@@ -683,6 +684,7 @@ test("views: ten thousand rows stay windowed and load at the scroll edge", { tag
   await expect(more).toBeVisible();
   await more.click();
   await expect.poll(() => offsets.at(-1)).not.toBe(previousOffset);
+  await page.getByRole("radio", { name: "Table" }).click();
 });
 
 

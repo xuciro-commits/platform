@@ -229,7 +229,12 @@ export type Account = {
   statusUntil?: string;
   homePage?: string;
   theme?: string;
+  styleTheme?: string;
+  accentTone?: string;
   density?: string;
+  railExpanded?: boolean;
+  sidebarCollapsed?: boolean;
+  sidebarWidth?: number;
   lastSeen?: string;
   effective: {
     language: string;
@@ -5721,7 +5726,12 @@ export type Profile = {
   statusUntil?: string;
   homePage?: string;
   theme?: string;
+  styleTheme?: string;
+  accentTone?: string;
   density?: string;
+  railExpanded?: boolean;
+  sidebarCollapsed?: boolean;
+  sidebarWidth?: number;
   lastSeen?: string;
 };
 

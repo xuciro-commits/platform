@@ -20,7 +20,7 @@ import { MetricStrip } from "./primitives";
 import type { SavedLayout } from "./useComposer";
 
 type Page = { total: number; loaded: number; hasMore: boolean; loading: boolean; loadMore: () => void };
-type Props = Surface & { page?: Page; ledger?: ReactNode; mode?: "smart" | "workbench" };
+type Props = Surface & { page?: Page; ledger?: ReactNode; mode?: "smart" | "workbench"; initialTab?: string; onTabChange?: (tab: string) => void };
 type Draft = { id: string; seed?: Plan; from: string; source?: string };
 
 const styles = stylex.create({
@@ -113,11 +113,18 @@ function Workspace(props: Props & { local: Field[]; fields: Field[]; prefix: str
       editCell: (id: string, field: string) => props.projection.editCell?.(id, field),
     },
   };
-  const [active, setActive] = useState(() => (urlSaved.startsWith("smart:") ? urlSaved : urlLens || "overview"));
+  const [active, setActive] = useState(() => (urlSaved.startsWith("smart:") ? urlSaved : urlLens || props.initialTab || "overview"));
+  const [manualTab, setManualTab] = useState(false);
   useEffect(() => {
     if (urlSaved.startsWith("smart:")) setActive(urlSaved);
     else if (urlLens) setActive(urlLens);
-  }, [urlSaved, urlLens]);
+    else if (!manualTab && props.initialTab) setActive(props.initialTab);
+  }, [manualTab, props.initialTab, urlLens, urlSaved]);
+  const chooseTab = (next: string) => {
+    setManualTab(true);
+    setActive(next);
+    if (!draft || next !== draft.id) props.onTabChange?.(next);
+  };
 
   const [pending, setDraft] = useState<Draft>();
   const draft = prefix && pending?.id.startsWith(prefix + ":") ? pending : undefined;
@@ -179,7 +186,7 @@ function Workspace(props: Props & { local: Field[]; fields: Field[]; prefix: str
       <VStack gap={3} paddingInline={gutter} paddingBlockEnd={gutter} minHeight="100%">
         <HStack vAlign="center" gap={2}>
           <StackItem size="fill" xstyle={styles.tabs}>
-            <TabList size="sm" role="tablist" aria-label={t("Smart view tabs")} hasDivider value={chosen} onChange={setActive}>
+            <TabList size="sm" role="tablist" aria-label={t("Smart view tabs")} hasDivider value={chosen} onChange={chooseTab}>
               {tabs.map((tab, i) => (
                 <Tab
                   key={tab.id}

@@ -40,32 +40,37 @@ type ProjectAccessView struct {
 }
 
 type Profile struct {
-	Member       string    `json:"member"`
-	DisplayName  string    `json:"displayName,omitempty"`
-	GivenName    string    `json:"givenName,omitempty"`
-	FamilyName   string    `json:"familyName,omitempty"`
-	Title        string    `json:"title,omitempty"`
-	Pronouns     string    `json:"pronouns,omitempty"`
-	Email        string    `json:"email,omitempty"`
-	Phone        string    `json:"phone,omitempty"`
-	Avatar       string    `json:"avatar,omitempty"`
-	Language     string    `json:"language,omitempty"`
-	Timezone     string    `json:"timezone,omitempty"`
-	DateFormat   string    `json:"dateFormat,omitempty"`
-	NumberFormat string    `json:"numberFormat,omitempty"`
-	WeekStart    string    `json:"weekStart,omitempty"`
-	InApp        *bool     `json:"inApp,omitempty"`
-	Mail         *bool     `json:"mail,omitempty"`
-	Digest       string    `json:"digest,omitempty"`
-	QuietFrom    string    `json:"quietFrom,omitempty"`
-	QuietTo      string    `json:"quietTo,omitempty"`
-	StatusText   string    `json:"statusText,omitempty"`
-	StatusTone   string    `json:"statusTone,omitempty"`
-	StatusUntil  time.Time `json:"statusUntil,omitzero"`
-	HomePage     string    `json:"homePage,omitempty"`
-	Theme        string    `json:"theme,omitempty"`
-	Density      string    `json:"density,omitempty"`
-	LastSeen     time.Time `json:"lastSeen,omitzero"`
+	Member           string    `json:"member"`
+	DisplayName      string    `json:"displayName,omitempty"`
+	GivenName        string    `json:"givenName,omitempty"`
+	FamilyName       string    `json:"familyName,omitempty"`
+	Title            string    `json:"title,omitempty"`
+	Pronouns         string    `json:"pronouns,omitempty"`
+	Email            string    `json:"email,omitempty"`
+	Phone            string    `json:"phone,omitempty"`
+	Avatar           string    `json:"avatar,omitempty"`
+	Language         string    `json:"language,omitempty"`
+	Timezone         string    `json:"timezone,omitempty"`
+	DateFormat       string    `json:"dateFormat,omitempty"`
+	NumberFormat     string    `json:"numberFormat,omitempty"`
+	WeekStart        string    `json:"weekStart,omitempty"`
+	InApp            *bool     `json:"inApp,omitempty"`
+	Mail             *bool     `json:"mail,omitempty"`
+	Digest           string    `json:"digest,omitempty"`
+	QuietFrom        string    `json:"quietFrom,omitempty"`
+	QuietTo          string    `json:"quietTo,omitempty"`
+	StatusText       string    `json:"statusText,omitempty"`
+	StatusTone       string    `json:"statusTone,omitempty"`
+	StatusUntil      time.Time `json:"statusUntil,omitzero"`
+	HomePage         string    `json:"homePage,omitempty"`
+	Theme            string    `json:"theme,omitempty"`
+	StyleTheme       string    `json:"styleTheme,omitempty"`
+	AccentTone       string    `json:"accentTone,omitempty"`
+	Density          string    `json:"density,omitempty"`
+	RailExpanded     *bool     `json:"railExpanded,omitempty"`
+	SidebarCollapsed *bool     `json:"sidebarCollapsed,omitempty"`
+	SidebarWidth     int       `json:"sidebarWidth,omitempty"`
+	LastSeen         time.Time `json:"lastSeen,omitzero"`
 }
 
 func (p Profile) ActiveStatus(now time.Time) (text, tone, until string) {

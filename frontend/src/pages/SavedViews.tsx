@@ -46,12 +46,13 @@ type SavedViewsProps = {
   columnCount: number;
   filterLabel: (filter: PowerSearchFilter) => string;
   compact: boolean;
+  activeSavedId?: string;
 };
 
-export function useSavedViews({ entity, view, fallback, columnCount, filterLabel, compact }: SavedViewsProps) {
+export function useSavedViews({ entity, view, fallback, columnCount, filterLabel, compact, activeSavedId }: SavedViewsProps) {
   const path = usePath();
   const search = useSearch();
-  const selected = new URLSearchParams(search).get("saved") ?? "";
+  const selected = new URLSearchParams(search).get("saved") || activeSavedId || "";
   const [creating, setCreating] = useState<string | null>(null);
   const [editing, setEditing] = useState<Draft | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -82,17 +83,18 @@ export function useSavedViews({ entity, view, fallback, columnCount, filterLabel
   const preferenceAction = action("work.viewpreference.set");
   const changed = current ? !sameView(readView(current.state, fallback), view) : false;
 
-  const go = (next: URLSearchParams) => navigate(path + (next.size ? "?" + next : ""));
+  const go = (next: URLSearchParams, state?: unknown) => navigate(path + (next.size ? "?" + next : ""), state);
   const apply = (candidate: Api.SavedView | null) => {
     const next = new URLSearchParams(search);
     if (candidate) {
       next.set("view", JSON.stringify(readView(candidate.state, fallback)));
       next.set("saved", candidate.id);
+      go(next, null);
     } else {
       next.delete("view");
       next.delete("saved");
+      go(next, { explicitAll: true });
     }
-    go(next);
   };
   const attempt = async (work: Work) => {
     setBusy(true);
@@ -139,10 +141,19 @@ export function useSavedViews({ entity, view, fallback, columnCount, filterLabel
       if (preferenceAction && preferenceId) {
         const pinned = isPinned(current.id);
         const preferred = isPreferred(current.id);
-        if (draft.pinned !== pinned || (draft.preferred && !preferred)) {
+        if (draft.pinned !== pinned || draft.preferred !== preferred) {
           const baseRevision = pref?.revision ?? 0;
-          await send(preferenceAction, preferenceId, { view: current.id, ...(draft.pinned !== pinned ? { pinned: draft.pinned } : {}), ...(draft.preferred && !preferred ? { default: true } : {}) }, baseRevision);
-          setPrefOverride({ baseRevision, view: current.id, pinned: draft.pinned, preferred: draft.preferred || preferred });
+          await send(
+            preferenceAction,
+            preferenceId,
+            {
+              view: current.id,
+              ...(draft.pinned !== pinned ? { pinned: draft.pinned } : {}),
+              ...(draft.preferred !== preferred ? { default: draft.preferred } : {}),
+            },
+            baseRevision,
+          );
+          setPrefOverride({ baseRevision, view: current.id, pinned: draft.pinned, preferred: draft.preferred });
         }
       }
       setEditing(null);

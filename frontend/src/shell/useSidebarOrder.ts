@@ -110,17 +110,38 @@ function edgeScrollDelta(pointerY: number, top: number, bottom: number): number 
   return 0;
 }
 
-export function useSidebarOrder(storageKey: string) {
+export function useSidebarOrder(
+  storageKey: string,
+  remoteOrderJson?: string,
+  onPersist?: (next: OrderMap) => void,
+) {
   const [orderMap, setOrderMap] = useState<OrderMap>(() => readOrderMap(storageKey));
   const [activeDrag, setActiveDrag] = useState<ActiveNavDrag>(null);
   const orderMapRef = useRef(orderMap);
   orderMapRef.current = orderMap;
+  const onPersistRef = useRef(onPersist);
+  onPersistRef.current = onPersist;
 
   useEffect(() => {
     const next = readOrderMap(storageKey);
     orderMapRef.current = next;
     setOrderMap(next);
   }, [storageKey]);
+
+  useEffect(() => {
+    if (!remoteOrderJson || sessionRef.current) return;
+    try {
+      const parsed = JSON.parse(remoteOrderJson) as unknown;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
+      const next = parsed as OrderMap;
+      if (JSON.stringify(next) === JSON.stringify(orderMapRef.current)) return;
+      orderMapRef.current = next;
+      setOrderMap(next);
+      writeOrderMap(storageKey, next);
+    } catch {
+      return;
+    }
+  }, [remoteOrderJson, storageKey]);
 
   const containersRef = useRef(new Map<string, HTMLElement>());
   const slotsRef = useRef(new Map<string, Map<string, HTMLElement>>());
@@ -356,6 +377,7 @@ export function useSidebarOrder(storageKey: string) {
       const finalMap = { ...orderMapRef.current, [scope]: session.liveIds };
       orderMapRef.current = finalMap;
       writeOrderMap(storageKey, finalMap);
+      onPersistRef.current?.(finalMap);
 
       if (!node || prefersReducedMotion() || Math.abs(session.translateY) < 0.75) {
         if (node) node.style.transform = "";

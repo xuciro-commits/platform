@@ -24,6 +24,7 @@ import { RecordFiles } from "./RecordAttachments";
 import { FieldGroup, useEditor } from "./RecordFields";
 import { RecordLines } from "./RecordLines";
 import { Transitions } from "./Transitions";
+import { useInspectorPreferences } from "./useSurfacePreferences";
 import { plain } from "./values";
 
 export type PeekSurfaceMode = "drawer" | "panel";
@@ -128,6 +129,7 @@ function RecordPeekBody({ described, detail, id, values, kept, refs, restricted,
   onFailure: (reason: string) => void;
 }) {
   const editor = useEditor(detail, id, values, kept.revision);
+  const inspectorPref = useInspectorPreferences({ entity: described.type });
   const [bottomTab, setBottomTab] = useState("activity");
   const sectionRoot = `/v1/records/${encodeURIComponent(described.type)}/${encodeURIComponent(id)}/sections`;
   const comments = useRead<Api.RecordSectionView>(`${sectionRoot}/comments`);
@@ -170,6 +172,16 @@ function RecordPeekBody({ described, detail, id, values, kept, refs, restricted,
         sections={sections}
         direction="horizontal-labels"
         inspector
+        inspectorPrefs={{
+          hideEmpty: inspectorPref.hideEmpty,
+          pinnedFields: inspectorPref.pinnedFields,
+          foldedOpen: inspectorPref.foldedOpen,
+          hasCustom: inspectorPref.hasCustomInspector,
+          onHideEmptyChange: inspectorPref.setHideEmpty,
+          onTogglePin: inspectorPref.togglePinField,
+          onFoldedOpenChange: inspectorPref.setFoldedOpen,
+          onReset: inspectorPref.resetInspector,
+        }}
         hideSingleHeading
         fold
         refs={refs}

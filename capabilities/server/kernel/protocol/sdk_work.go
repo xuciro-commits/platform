@@ -195,16 +195,41 @@ type SavedView struct {
 
 type SavedViewPreference struct {
 	platform.Record
-	Member  string   `json:"member" field:"readonly"`
-	Entity  string   `json:"entity" field:"readonly"`
-	Default string   `json:"default,omitempty" field:"readonly"`
-	Pinned  []string `json:"pinned,omitempty" field:"readonly"`
+	Member    string   `json:"member" field:"readonly"`
+	Entity    string   `json:"entity,omitempty" field:"readonly"`
+	Surface   string   `json:"surface,omitempty" field:"readonly"`
+	Default   string   `json:"default,omitempty" field:"readonly"`
+	Pinned    []string `json:"pinned,omitempty" field:"readonly"`
+	Patch     string   `json:"patch,omitempty" field:"readonly" type:"longtext"`
+	Inspector string   `json:"inspector,omitempty" field:"readonly" type:"longtext"`
+}
+
+type NavPreference struct {
+	platform.Record
+	Member    string `json:"member" field:"readonly"`
+	App       string `json:"app" field:"readonly"`
+	Collapsed string `json:"collapsed,omitempty" field:"readonly" type:"longtext"`
+	Order     string `json:"order,omitempty" field:"readonly" type:"longtext"`
 }
 
 func CheckWorkViewState(raw string) error {
 	var state map[string]json.RawMessage
 	if json.Unmarshal([]byte(raw), &state) != nil || len(state["version"]) == 0 {
 		return fmt.Errorf("saved view state must be a JSON object with a version")
+	}
+	return nil
+}
+
+func CheckWorkPreferenceJSON(raw string, maxBytes int) error {
+	if raw == "" {
+		return nil
+	}
+	if len(raw) > maxBytes {
+		return fmt.Errorf("preference payload exceeds size limit")
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal([]byte(raw), &obj) != nil || obj == nil {
+		return fmt.Errorf("preference payload must be a JSON object")
 	}
 	return nil
 }

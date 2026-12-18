@@ -1,13 +1,17 @@
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
+import { Divider } from "@astryxdesign/core/Divider";
 import { Field } from "@astryxdesign/core/Field";
 import { FormLayout } from "@astryxdesign/core/FormLayout";
 import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
 import { HStack, Layout, LayoutContent, LayoutFooter, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Heading, Text } from "@astryxdesign/core/Text";
-import { spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
-import { ChevronDownIcon } from "@heroicons/react/24/outline";
+import { ToggleButton } from "@astryxdesign/core/ToggleButton";
+import { durationVars, easeVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
+import { BookmarkIcon, ChevronDownIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
+import { BookmarkIcon as BookmarkSolidIcon } from "@heroicons/react/24/solid";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 import { type Api, HostRefusal, reasonOf, request, reread, send } from "../host";
@@ -17,6 +21,7 @@ import { ReferenceValue, SemanticValue } from "../semantic";
 import type { Described, Section, Values } from "./describe";
 import { changeInput, dependentReferences, enterable, type InputStatus, settles } from "./fieldRules";
 import { fieldTypeIcon } from "./fieldTypeIcon";
+import { inspectorRowMarker } from "./inspectorMarker.stylex";
 import { motionStyles } from "./motion";
 import { picks, PropertyField } from "./PropertyField";
 import { OneOfInput } from "./ReferenceField";
@@ -35,6 +40,17 @@ export type Editor = {
   settle: () => void;
   commit(name: string): Promise<void>;
   leave?: (discard: boolean) => void;
+};
+
+export type InspectorFieldPrefs = {
+  hideEmpty: boolean;
+  pinnedFields: string[];
+  foldedOpen: boolean;
+  hasCustom: boolean;
+  onHideEmptyChange: (next: boolean) => void;
+  onTogglePin: (fieldName: string) => void;
+  onFoldedOpenChange: (next: boolean) => void;
+  onReset: () => void;
 };
 
 const blank = (value: unknown) => value == null || value === "";
@@ -245,15 +261,9 @@ export function EditorConflict({ editor, described }: { editor: Editor; describe
               <Text type="body">{t("Choose the value to keep. Nothing is overwritten until you choose.")}</Text>
               <Heading level={4}>{t(clashing.title)}</Heading>
               <MetadataList>
-                <MetadataListItem label={t("Before")}>
-                  <SemanticValue field={clashing} value={clash.before} size="sm" surface="detail" interactive={false} />
-                </MetadataListItem>
-                <MetadataListItem label={t("Saved")}>
-                  <SemanticValue field={clashing} value={clash.saved} size="sm" surface="detail" interactive={false} />
-                </MetadataListItem>
-                <MetadataListItem label={t("Yours")}>
-                  <SemanticValue field={clashing} value={clash.mine} size="sm" surface="detail" interactive={false} />
-                </MetadataListItem>
+                <MetadataListItem label={t("Before")}><SemanticValue field={clashing} value={clash.before} size="sm" surface="detail" interactive={false} /></MetadataListItem>
+                <MetadataListItem label={t("Saved")}><SemanticValue field={clashing} value={clash.saved} size="sm" surface="detail" interactive={false} /></MetadataListItem>
+                <MetadataListItem label={t("Yours")}><SemanticValue field={clashing} value={clash.mine} size="sm" surface="detail" interactive={false} /></MetadataListItem>
               </MetadataList>
             </VStack>
           </LayoutContent>
@@ -278,6 +288,7 @@ type FieldGroupProps = {
   sections: Section[];
   direction: "horizontal-labels" | "vertical";
   inspector?: boolean;
+  inspectorPrefs?: InspectorFieldPrefs;
   hideSingleHeading?: boolean;
   focusEmpty?: boolean;
   fold?: boolean;
@@ -287,28 +298,34 @@ type FieldGroupProps = {
 };
 
 const styles = stylex.create({
-  aligned: {
-    gridTemplateColumns: { default: "152px minmax(0, 1fr)", "@media (max-width: 480px)": "100%" },
-    rowGap: spacingVars["--spacing-1-5"],
-    columnGap: spacingVars["--spacing-3"],
+  aligned: { gridTemplateColumns: { default: "152px minmax(0, 1fr)", "@media (max-width: 480px)": "100%" }, rowGap: spacingVars["--spacing-1-5"], columnGap: spacingVars["--spacing-3"] },
+  inspectorGrid: { gridTemplateColumns: { default: "128px minmax(0, 1fr)", "@media (max-width: 420px)": "100%" }, rowGap: spacingVars["--spacing-0-5"], columnGap: spacingVars["--spacing-2"] },
+  longTextStack: { rowGap: spacingVars["--spacing-2"] },
+  rowWrap: { minWidth: 0, width: "100%" },
+  rowSlot: { minWidth: 0 },
+  pinSlot: {
+    flexShrink: 0,
+    opacity: { default: 0, ":focus-within": 1, [stylex.when.ancestor(":hover", inspectorRowMarker)]: 1 },
+    transitionProperty: "opacity",
+    transitionDuration: durationVars["--duration-fast"],
+    transitionTimingFunction: easeVars["--ease-standard"],
   },
-  inspectorGrid: {
-    gridTemplateColumns: { default: "128px minmax(0, 1fr)", "@media (max-width: 420px)": "100%" },
-    rowGap: spacingVars["--spacing-0-5"],
-    columnGap: spacingVars["--spacing-2"],
-  },
-  longTextStack: {
-    rowGap: spacingVars["--spacing-2"],
-  },
+  pinActive: { opacity: 0.9 },
 });
 
-export function FieldGroup({ described, editor, sections, direction, inspector = false, hideSingleHeading = false, focusEmpty, fold, refs, options, restricted }: FieldGroupProps) {
+export function FieldGroup({ described, editor, sections, direction, inspector = false, inspectorPrefs, hideSingleHeading = false, focusEmpty, fold, refs, options, restricted }: FieldGroupProps) {
   const parameters = new Map((described.edit?.payload ?? []).filter(enterable).map((parameter) => [parameter.name, parameter]));
-  const [folded] = useState(() => new Set(fold ? sections.flatMap((section) => section.fields)
+  const isFieldEmpty = (field: Api.FieldInfo) => {
+    if (restricted?.has(field.name)) return false;
+    if (field.oneOf) return described.members(field).every((member) => blank(editor.values[member.name]));
+    return present(field, editor.values[field.name]) === "";
+  };
+  const [localFolded] = useState(() => new Set(fold ? sections.flatMap((section) => section.fields)
     .filter((field) => parameters.has(field.name) && !field.required && !field.when && !field.oneOf && !restricted?.has(field.name) && present(field, editor.values[field.name]) === "")
     .map((field) => field.name) : []));
-  const [more, setMore] = useState(false);
-  const visible = (fields: Api.FieldInfo[]) =>
+  const [localMore, setLocalMore] = useState(false);
+
+  const visibleBase = (fields: Api.FieldInfo[]) =>
     fields.filter((field) => {
       if (restricted?.has(field.name)) return true;
       if (!described.shows(field, editor.values)) return false;
@@ -318,25 +335,40 @@ export function FieldGroup({ described, editor, sections, direction, inspector =
       const structured = field.type === "money" || (field.type as string) === "quantity" || field.type === "attachment" || field.type === "tags" || field.type === "references";
       return (structured || typeof value !== "object") && present(field, value) !== "";
     });
-  const hidden = more ? 0 : sections.flatMap((section) => visible(section.fields)).filter((field) => folded.has(field.name)).length;
-  const prepared = sections.map((section) => {
-    const shownFields = visible(section.fields);
-    const primary = shownFields.filter((field) => !folded.has(field.name));
-    const extra = shownFields.filter((field) => folded.has(field.name));
-    return { title: section.title, primary, extra };
-  }).filter((section) => section.primary.length > 0 || section.extra.length > 0);
-  if (prepared.length === 0 && hidden === 0) return null;
-  const typed = (field: Api.FieldInfo, parameter?: Api.Field) => parameter && !picks(parameter, field) && parameter.type !== "boolean" && parameter.type !== "attachment";
-  const first = focusEmpty
-    ? prepared.flatMap((section) => (more ? [...section.primary, ...section.extra] : section.primary)).find((field) => !restricted?.has(field.name) && typed(field, parameters.get(field.name)) && shown(editor.values[field.name]) === "")?.name
-    : undefined;
 
-  const renderField = (field: Api.FieldInfo, blockVertical = false) => {
+  const visible = (fields: Api.FieldInfo[]) => {
+    const base = visibleBase(fields);
+    if (!inspector || !inspectorPrefs?.hideEmpty) return base;
+    return base.filter((field) => !isFieldEmpty(field) || editor.saving.has(field.name) || editor.status[field.name]?.type === "error");
+  };
+
+  const pinnedSet = new Set(inspector && inspectorPrefs ? inspectorPrefs.pinnedFields : []);
+  const hasPinnedMode = inspector && Boolean(inspectorPrefs) && pinnedSet.size > 0;
+  const more = inspector && inspectorPrefs ? inspectorPrefs.foldedOpen : localMore;
+  const setMore = inspector && inspectorPrefs ? inspectorPrefs.onFoldedOpenChange : setLocalMore;
+  const folded = inspector && inspectorPrefs?.hideEmpty ? new Set<string>() : localFolded;
+
+  const pinActionFor = (field: Api.FieldInfo) => {
+    if (!inspector || !inspectorPrefs) return undefined;
+    const isPinned = pinnedSet.has(field.name);
+    const label = t(field.oneOf ?? field.title);
+    return (
+      <HStack xstyle={[styles.pinSlot, isPinned && styles.pinActive]}>
+        <IconButton variant="ghost" size="sm" label={isPinned ? `${t("Unpin field")} ${label}` : `${t("Pin field")} ${label}`}
+          tooltip={isPinned ? t("Unpin field") : t("Pin field")}
+          icon={<Icon icon={isPinned ? BookmarkSolidIcon : BookmarkIcon} size="sm" color={isPinned ? "accent" : "secondary"} />}
+          onClick={(event) => { event.stopPropagation(); inspectorPrefs.onTogglePin(field.name); }} />
+      </HStack>
+    );
+  };
+
+  const renderField = (field: Api.FieldInfo, blockVertical = false, firstFocusName?: string) => {
     const parameter = parameters.get(field.name);
     const value = editor.values[field.name];
     const id = String(value ?? "");
     const referenceName = refs?.[field.name]?.[id];
     const dot = options?.[field.name]?.find((option) => option.value === id)?.dot;
+    const pinButton = pinActionFor(field);
     if (field.oneOf) {
       const members = described.members(field);
       const editable = members.flatMap((member) => parameters.get(member.name) ?? []);
@@ -347,27 +379,39 @@ export function FieldGroup({ described, editor, sections, direction, inspector =
           onChange={(name, next) => editor.change(editable.find((candidate) => candidate.name === name)!, next)} />;
       }
       const linked = members.find((member) => !blank(editor.values[member.name]));
-      return <Field key={field.name} label={t(field.oneOf)} inputID={`shown-${field.name}`} labelIcon={inspector && !blockVertical ? fieldTypeIcon(field) : undefined}>
-        {linked && names[linked.name] ? <ReferenceValue type={String(linked.ref)} id={String(editor.values[linked.name])} name={String(names[linked.name])} /> : <Text type="body">{present(field, editor.values[linked?.name ?? field.name])}</Text>}
-      </Field>;
+      const inner = linked && names[linked.name]
+        ? <ReferenceValue type={String(linked.ref)} id={String(editor.values[linked.name])} name={String(names[linked.name])} />
+        : <Text type="body">{present(field, editor.values[linked?.name ?? field.name])}</Text>;
+      return (
+        <Field key={field.name} label={t(field.oneOf)} inputID={`shown-${field.name}`} labelIcon={inspector && !blockVertical ? fieldTypeIcon(field) : undefined} xstyle={pinButton ? inspectorRowMarker : undefined}>
+          {pinButton ? <HStack gap={1} vAlign="center" xstyle={[inspectorRowMarker, styles.rowWrap]}><StackItem size="fill" xstyle={styles.rowSlot}>{inner}</StackItem>{pinButton}</HStack> : inner}
+        </Field>
+      );
     }
     if (restricted?.has(field.name)) {
-      return <Field key={field.name} label={t(field.title)} inputID={`restricted-${field.name}`} labelIcon={inspector && !blockVertical ? fieldTypeIcon(field) : undefined}>
-        <Text type="supporting" color="secondary">{t("Cannot view")}</Text>
-      </Field>;
+      return (
+        <Field key={field.name} label={t(field.title)} inputID={`restricted-${field.name}`} labelIcon={inspector && !blockVertical ? fieldTypeIcon(field) : undefined} xstyle={pinButton ? inspectorRowMarker : undefined}>
+          <HStack gap={1} vAlign="center" xstyle={pinButton ? [inspectorRowMarker, styles.rowWrap] : undefined}>
+            <StackItem size="fill" xstyle={styles.rowSlot}><Text type="supporting" color="secondary">{t("Cannot view")}</Text></StackItem>
+            {pinButton}
+          </HStack>
+        </Field>
+      );
     }
-    return <PropertyField key={field.name} field={field} parameter={parameter} described={described.entity} value={value} form={editor.values}
-      name={referenceName} dot={dot} inspector={inspector && !blockVertical} status={editor.status[field.name]} saving={editor.saving.has(field.name)} open={field.name === first}
-      onChange={parameter && ((next: unknown) => editor.change(parameter, next))} onCommit={() => editor.commit(field.name)} />;
+    return (
+      <PropertyField key={field.name} field={field} parameter={parameter} described={described.entity} value={value} form={editor.values}
+        name={referenceName} dot={dot} inspector={inspector && !blockVertical} inspectorAction={!blockVertical ? pinButton : undefined}
+        status={editor.status[field.name]} saving={editor.saving.has(field.name)} open={field.name === firstFocusName}
+        onChange={parameter && ((next: unknown) => editor.change(parameter, next))} onCommit={() => editor.commit(field.name)} />
+    );
   };
 
-  const renderBatch = (list: Api.FieldInfo[]) => {
+  const renderBatch = (list: Api.FieldInfo[], firstFocusName?: string) => {
     if (list.length === 0) return null;
     if (!inspector) {
-      const layoutStyle = direction === "horizontal-labels" ? styles.aligned : undefined;
       return (
-        <FormLayout direction={direction} defaultOptionality="optional" xstyle={layoutStyle}>
-          {list.map((field) => renderField(field, false))}
+        <FormLayout direction={direction} defaultOptionality="optional" xstyle={direction === "horizontal-labels" ? styles.aligned : undefined}>
+          {list.map((field) => renderField(field, false, firstFocusName))}
         </FormLayout>
       );
     }
@@ -375,66 +419,107 @@ export function FieldGroup({ described, editor, sections, direction, inspector =
     const longTexts = list.filter((field) => field.type === "longtext");
     return (
       <VStack gap={3}>
-        {scalars.length > 0 && (
-          <FormLayout direction="horizontal-labels" defaultOptionality="optional" xstyle={styles.inspectorGrid}>
-            {scalars.map((field) => renderField(field, false))}
-          </FormLayout>
-        )}
-        {longTexts.length > 0 && (
-          <FormLayout direction="vertical" defaultOptionality="optional" xstyle={styles.longTextStack}>
-            {longTexts.map((field) => renderField(field, true))}
-          </FormLayout>
-        )}
+        {scalars.length > 0 && <FormLayout direction="horizontal-labels" defaultOptionality="optional" xstyle={styles.inspectorGrid}>{scalars.map((field) => renderField(field, false, firstFocusName))}</FormLayout>}
+        {longTexts.length > 0 && <FormLayout direction="vertical" defaultOptionality="optional" xstyle={styles.longTextStack}>{longTexts.map((field) => renderField(field, true, firstFocusName))}</FormLayout>}
       </VStack>
     );
   };
 
+  const inspectorToolbar = inspector && inspectorPrefs && (
+    <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap">
+      <Text type="label" color="secondary">{t("Properties")}</Text>
+      <HStack gap={1} vAlign="center">
+        <ToggleButton size="sm" label={t("Hide empty")} icon={<Icon icon={EyeSlashIcon} size="sm" />}
+          isPressed={inspectorPrefs.hideEmpty} onPressedChange={inspectorPrefs.onHideEmptyChange}>{t("Hide empty")}</ToggleButton>
+        {inspectorPrefs.hasCustom && <Button size="sm" variant="ghost" label={t("Reset to default")} onClick={inspectorPrefs.onReset} />}
+      </HStack>
+    </HStack>
+  );
+
+  if (hasPinnedMode && inspectorPrefs) {
+    const byName = new Map<string, Api.FieldInfo>();
+    for (const field of sections.flatMap((section) => visible(section.fields))) if (!byName.has(field.name)) byName.set(field.name, field);
+    const pinnedFields = inspectorPrefs.pinnedFields.flatMap((name) => (byName.has(name) ? [byName.get(name)!] : []));
+    const activePinnedNames = new Set(pinnedFields.map((field) => field.name));
+    const secondarySections = sections.map((section) => ({ title: section.title, fields: visible(section.fields).filter((field) => !activePinnedNames.has(field.name)) })).filter((section) => section.fields.length > 0);
+    const secondaryCount = secondarySections.reduce((sum, section) => sum + section.fields.length, 0);
+    const omitSecondaryHeading = secondarySections.length <= 1;
+
+    return (
+      <VStack gap={3} onBlur={editor.settle}>
+        {editor.conflict && sections.some((section) => section.fields.some((field) => field.name === editor.conflict?.name)) && <EditorConflict editor={editor} described={described} />}
+        {inspectorToolbar}
+        {pinnedFields.length > 0 && renderBatch(pinnedFields)}
+        {secondaryCount > 0 && (
+          <VStack gap={2}>
+            {pinnedFields.length > 0 && <Divider />}
+            <HStack hAlign="start">
+              <Button variant="ghost" size="sm"
+                icon={<HStack xstyle={[motionStyles.chevron, more && motionStyles.chevronOpen]}><Icon icon={ChevronDownIcon} size="sm" /></HStack>}
+                label={more ? t("Collapse more properties") : t("More properties · {count}").replace("{count}", String(secondaryCount))}
+                onClick={() => setMore(!more)} />
+            </HStack>
+            <VStack ref={(node) => { if (node) node.inert = !more; }} aria-hidden={!more || undefined} xstyle={[motionStyles.collapseGrid, more && motionStyles.collapseOpen]}>
+              <VStack gap={3} xstyle={motionStyles.collapseInner}>
+                {secondarySections.map((section) => (
+                  <VStack key={section.title} gap={2}>
+                    {!omitSecondaryHeading && <Heading level={4} accessibilityLevel={3}>{t(section.title)}</Heading>}
+                    {renderBatch(section.fields)}
+                  </VStack>
+                ))}
+              </VStack>
+            </VStack>
+          </VStack>
+        )}
+      </VStack>
+    );
+  }
+
+  const hidden = more ? 0 : sections.flatMap((section) => visible(section.fields)).filter((field) => folded.has(field.name)).length;
+  const prepared = sections.map((section) => {
+    const shownFields = visible(section.fields);
+    return { title: section.title, primary: shownFields.filter((field) => !folded.has(field.name)), extra: shownFields.filter((field) => folded.has(field.name)) };
+  }).filter((section) => section.primary.length > 0 || section.extra.length > 0);
+
+  if (prepared.length === 0 && hidden === 0) return inspectorToolbar ? <VStack gap={3}>{inspectorToolbar}</VStack> : null;
+
+  const typed = (field: Api.FieldInfo, parameter?: Api.Field) => parameter && !picks(parameter, field) && parameter.type !== "boolean" && parameter.type !== "attachment";
+  const first = focusEmpty
+    ? prepared.flatMap((section) => (more ? [...section.primary, ...section.extra] : section.primary)).find((field) => !restricted?.has(field.name) && typed(field, parameters.get(field.name)) && shown(editor.values[field.name]) === "")?.name
+    : undefined;
   const omitHeading = (hideSingleHeading || (!inspector && prepared[0]?.title === "Details")) && prepared.length === 1;
 
   return (
-    <VStack gap={inspector ? 4 : 5} onBlur={editor.settle}>
+    <VStack gap={inspector ? 3 : 5} onBlur={editor.settle}>
       {editor.conflict && sections.some((section) => section.fields.some((field) => field.name === editor.conflict?.name)) && <EditorConflict editor={editor} described={described} />}
+      {inspectorToolbar}
       {prepared.map((section) => {
         const onlyExtra = section.primary.length === 0;
         const block = (
           <VStack gap={inspector ? 2 : 3}>
             {!omitHeading && <Heading level={inspector ? 4 : 3} accessibilityLevel={3}>{t(section.title)}</Heading>}
-            {renderBatch(section.primary)}
+            {renderBatch(section.primary, first)}
             {section.extra.length > 0 && !onlyExtra && (
-              <VStack
-                ref={(node) => { if (node) node.inert = !more; }}
-                aria-hidden={!more || undefined}
-                xstyle={[motionStyles.collapseGrid, more && motionStyles.collapseOpen]}
-              >
-                <VStack xstyle={motionStyles.collapseInner}>
-                  {renderBatch(section.extra)}
-                </VStack>
+              <VStack ref={(node) => { if (node) node.inert = !more; }} aria-hidden={!more || undefined} xstyle={[motionStyles.collapseGrid, more && motionStyles.collapseOpen]}>
+                <VStack xstyle={motionStyles.collapseInner}>{renderBatch(section.extra, first)}</VStack>
               </VStack>
             )}
-            {onlyExtra && renderBatch(section.extra)}
+            {onlyExtra && renderBatch(section.extra, first)}
           </VStack>
         );
         if (!onlyExtra) return <VStack key={section.title}>{block}</VStack>;
         return (
-          <VStack
-            key={section.title}
-            ref={(node) => { if (node) node.inert = !more; }}
-            aria-hidden={!more || undefined}
-            xstyle={[motionStyles.collapseGrid, more && motionStyles.collapseOpen]}
-          >
+          <VStack key={section.title} ref={(node) => { if (node) node.inert = !more; }} aria-hidden={!more || undefined} xstyle={[motionStyles.collapseGrid, more && motionStyles.collapseOpen]}>
             <VStack xstyle={motionStyles.collapseInner}>{block}</VStack>
           </VStack>
         );
       })}
       {folded.size > 0 && (
         <HStack hAlign="start">
-          <Button
-            variant="ghost"
-            size="sm"
+          <Button variant="ghost" size="sm"
             icon={<HStack xstyle={[motionStyles.chevron, more && motionStyles.chevronOpen]}><Icon icon={ChevronDownIcon} size="sm" /></HStack>}
             label={more ? t("Hide empty fields") : `${t("Show empty fields")} · ${hidden}`}
-            onClick={() => setMore(!more)}
-          />
+            onClick={() => setMore(!more)} />
         </HStack>
       )}
     </VStack>

@@ -32,6 +32,8 @@ const (
 	SchemaViewShare      = "work.view.share"
 	ViewPreferenceType   = "work.viewpreference"
 	SchemaViewPreference = "work.viewpreference.set"
+	NavPreferenceType    = "work.navpreference"
+	SchemaNavPreference  = "work.navpreference.set"
 )
 
 type ApprovalRequest = runtimeprotocol.ApprovalRequest
@@ -135,6 +137,7 @@ func New(tenant string, authorities platform.Authorities) *Work {
 		TaskType,
 		ViewType,
 		ViewPreferenceType,
+		NavPreferenceType,
 		InboxStateType,
 		ChannelType,
 		ChannelMemberType,
@@ -232,6 +235,8 @@ var (
 			inboxStateEntity(),
 			{Type: ViewPreferenceType, Title: "Saved view preference", Model: runtimeprotocol.SavedViewPreference{},
 				Scope: platform.Scope{Default: platform.ScopeOwn, Owner: "member", Participants: func(record any) []string { return []string{record.(runtimeprotocol.SavedViewPreference).Member} }}},
+			{Type: NavPreferenceType, Title: "Navigation preference", Model: runtimeprotocol.NavPreference{},
+				Scope: platform.Scope{Default: platform.ScopeOwn, Owner: "member", Participants: func(record any) []string { return []string{record.(runtimeprotocol.NavPreference).Member} }}},
 			{Type: DelegationType, Title: "Delegation", Model: Delegation{}, Description: "A member's approvals and tasks handed to another for some days; the delegate decides for them, and the request says so.",
 				Scope: platform.Scope{Participants: func(record any) []string { d := record.(Delegation); return []string{d.From, d.To} }}},
 		}
@@ -291,6 +296,8 @@ func (w *Work) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*pb.C
 			return w.view(c, s, now)
 		case schema == SchemaViewPreference:
 			return w.viewPreference(c, s, now)
+		case schema == SchemaNavPreference:
+			return w.navPreference(c, s)
 		case schema == SchemaInboxTake:
 			return w.take(c, s, now)
 		case schema == SchemaInboxTriage:

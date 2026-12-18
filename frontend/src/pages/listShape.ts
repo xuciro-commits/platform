@@ -138,6 +138,7 @@ export type ListShape<Answer, Row> = {
   page?: { total: number; loaded: number; hasMore: boolean; loading: boolean; loadMore: () => void };
   unfiltered?: number;
   savedViews?: string;
+  surfaceKey?: string;
   emptyActions?: ReactNode;
   banner?: ReactNode;
   remote?: "all" | "search";

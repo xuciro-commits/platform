@@ -10,14 +10,14 @@ import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Section } from "@astryxdesign/core/Section";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
-import { pixel, Table, type TablePlugin, useTableSelection, useTableSelectionState, useTableSortable, useTableStickyColumns } from "@astryxdesign/core/Table";
+import { pixel, Table, type TableColumn, type TablePlugin, useTableColumnResize, useTableSelection, useTableSelectionState, useTableSortable, useTableStickyColumns } from "@astryxdesign/core/Table";
 import { ToggleButton } from "@astryxdesign/core/ToggleButton";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { AdjustmentsHorizontalIcon, ArrowPathIcon, ArrowsPointingInIcon, ArrowsPointingOutIcon, Bars3BottomLeftIcon, CalendarDaysIcon, ChartBarIcon, MagnifyingGlassIcon, MapIcon, SparklesIcon, SquaresPlusIcon, TableCellsIcon, ViewColumnsIcon } from "@heroicons/react/24/outline";
 import { AdjustmentsHorizontalIcon as AdjustmentsHorizontalSolidIcon } from "@heroicons/react/24/solid";
 import * as stylex from "@stylexjs/stylex";
-import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HostRefusal, type Read, reread } from "../host";
 import { t } from "../i18n";
 import { navigate, usePath, useSearch } from "../router";
@@ -34,8 +34,10 @@ import { useListWindow } from "./ListWindow";
 import { motionStyles } from "./motion";
 import { CellProperty } from "./PropertyField";
 import { useSavedViews } from "./SavedViews";
+import { MAX_RESIZE_COLUMN_WIDTH, MIN_RESIZE_COLUMN_WIDTH, normalizeSurfaceKey } from "./surfacePatch";
 import type { Dot } from "./Transitions";
 import { useNestedGroupedRows } from "./useNestedGroupedRows";
+import { useSurfacePreferences } from "./useSurfacePreferences";
 import { type GanttScale, hasFilters, newView, readView, shownMonth, type ViewSort, type ViewState } from "./view";
 import { WorkDesk } from "./WorkDesk";
 export type { ListColumn, ListGroup, ListShape, Move } from "./listShape";
@@ -48,6 +50,7 @@ const PlanView = lazy(() => import("./PlanView").then((module) => ({ default: mo
 const CustomViewSurface = lazy(() => import("./CustomViewSurface").then((module) => ({ default: module.CustomViewSurface })));
 const SmartView = lazy(() => import("./expression/SmartView").then((module) => ({ default: module.SmartView })));
 
+type KeySet = Set<string>;
 const textKey = "__text";
 const compactQuery = "(max-width: 768px), (max-width: 1024px) and (pointer: coarse) and (hover: none)";
 
@@ -89,20 +92,39 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
     if (definition.defaultView == null) return base;
     return readView(typeof definition.defaultView === "string" ? definition.defaultView : JSON.stringify(definition.defaultView), base);
   }, [definition.columns, definition.defaultView]);
-  const view = useMemo(() => readView(new URLSearchParams(currentSearch).get("view"), fallback), [currentSearch, fallback]);
+  const resolvedSurfaceKey = useMemo(() => definition.surfaceKey || normalizeSurfaceKey(currentPath, new URLSearchParams(currentSearch).get("report") ?? undefined), [currentPath, currentSearch, definition.surfaceKey]);
+  const validColumns = useMemo(() => new Set(definition.columns.map((column) => column.key)), [definition.columns]);
+  const surfacePrefs = useSurfacePreferences({ surfaceKey: resolvedSurfaceKey, entity: definition.savedViews, fallback, currentSearch, validColumns, lockedColumn: definition.columns[0]?.key });
+  const view = surfacePrefs.view;
   const scrollKey = `list-scroll:${currentPath}:${JSON.stringify(view)}:${new URLSearchParams(currentSearch).get("domain") ?? ""}`;
   const update = (next: Partial<ViewState>) => {
     const changed: ViewState = { ...view, ...next, version: 1 };
     const params = new URLSearchParams(currentSearch);
     const hadLens = params.has("lens");
     if (!onlyActionable && !hadLens && JSON.stringify(changed) === JSON.stringify(view)) return;
+    surfacePrefs.recordViewEdit(changed);
     params.delete("focus");
     params.delete("lens");
     params.set("view", JSON.stringify(changed));
     navigate(currentPath + "?" + params, history.state);
   };
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(surfacePrefs.collapsedGroups));
+  const collapsedSyncRef = useRef("");
+  useEffect(() => {
+    const signature = `${resolvedSurfaceKey}:${[...surfacePrefs.collapsedGroups].join("\0")}`;
+    if (collapsedSyncRef.current === signature) return;
+    collapsedSyncRef.current = signature;
+    setCollapsed(new Set(surfacePrefs.collapsedGroups));
+  }, [resolvedSurfaceKey, surfacePrefs.collapsedGroups]);
+  const changeCollapsed = useCallback((updater: (previous: KeySet) => KeySet) => {
+    setCollapsed((previous) => {
+      const next = updater(previous);
+      collapsedSyncRef.current = `${resolvedSurfaceKey}:${[...next].join("\0")}`;
+      surfacePrefs.updateCollapsedGroups(next);
+      return next;
+    });
+  }, [resolvedSurfaceKey, surfacePrefs.updateCollapsedGroups]);
   const [failure, setFailure] = useState("");
   const moveFailed = (refused: Error) => {
     if (refused instanceof HostRefusal && refused.reasonCode === "stale_revision") reread();
@@ -162,10 +184,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
     [read, definition, group, subGroup, board, activeSmart, lanes, calendar, gantt, dateField, currentSearch, view],
   );
   const rowOf = useMemo(() => new Map(all.map((entry) => [entry.cells[idKey], entry.row])), [all]);
-  const actionableTotal = useMemo(
-    () => (rowSignal ? all.filter((entry) => rowSignal(entry.row as RawRow)?.needsMe).length : 0),
-    [all, rowSignal],
-  );
+  const actionableTotal = useMemo(() => (rowSignal ? all.filter((entry) => rowSignal(entry.row as RawRow)?.needsMe).length : 0), [all, rowSignal]);
   const baseShown = useMemo(() => {
     if (definition.remote === "all") return sortPreparedRows(all, view.sort, group?.order, subGroup?.order);
     const query = definition.remote === "search" ? "" : view.search.trim().toLowerCase();
@@ -199,7 +218,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
   const getRowKey = useCallback((cells: Cells) => cells[idKey], []);
   const grouped = useNestedGroupedRows<Cells>({
     data: shown, primary: primaryGroup, secondary: secondaryGroup, collapsedGroups: collapsed, getRowKey, firstColumnKey: orderedColumns[0]?.key, hasSelection: Boolean(definition.bulk),
-    onToggleGroup: (key) => setCollapsed((previous) => {
+    onToggleGroup: (key) => changeCollapsed((previous) => {
       const next = new Set(previous);
       if (!next.delete(key)) { next.add(key); for (const childKey of grouped.childrenOf(key)) next.add(childKey); }
       return next;
@@ -215,17 +234,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
   const chosen = shown.filter((cells) => selected.has(cells[idKey])).map((cells) => cells[idKey]);
 
   const { canEditCellAt, activation, frame, advanceCell } = buildListTablePlugins({
-    orderedColumns,
-    shown,
-    rowOf,
-    hasPeek,
-    active,
-    setActive,
-    editing,
-    setEditing,
-    canEditSmartCell,
-    grouped: Boolean(group),
-    isHeader,
+    orderedColumns, shown, rowOf, hasPeek, active, setActive, editing, setEditing, canEditSmartCell, grouped: Boolean(group), isHeader,
   });
 
   const groupDepth = subGroup ? 2 : group ? 1 : 0;
@@ -237,16 +246,15 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
       : <ListCell column={column} cells={cells} first={position === 0} onPeek={position === 0 && hasPeek ? setActive : undefined} />;
   });
   if (primaryRowAction && shown.some((c) => Boolean(rowOf.get(c[idKey]) && primaryRowAction(rowOf.get(c[idKey]) as RawRow)))) {
-    columns.push({ key: "__primary", header: "", width: pixel(176), align: "end", renderCell: (c) => (group && isHeader(c) ? null : rowOf.get(c[idKey]) ? <HStack hAlign="end">{primaryRowAction(rowOf.get(c[idKey]) as RawRow)}</HStack> : null) });
+    columns.push({ key: "__primary", header: "", width: pixel(176), resizable: false, align: "end", renderCell: (c) => (group && isHeader(c) ? null : rowOf.get(c[idKey]) ? <HStack hAlign="end">{primaryRowAction(rowOf.get(c[idKey]) as RawRow)}</HStack> : null) });
   }
-  const sortIndicator: TablePlugin<Cells> = {
-    transformHeaderCell: (props) => ({ ...props, xstyle: [...props.xstyle, stylex.defaultMarker()] }),
-  };
+  const columnResize = useTableColumnResize<Cells>({ columns: columns as unknown as TableColumn<Record<string, unknown>>[], columnWidths: surfacePrefs.columnWidths, onColumnResizeEnd: surfacePrefs.updateColumnWidths, minWidth: MIN_RESIZE_COLUMN_WIDTH, maxWidth: MAX_RESIZE_COLUMN_WIDTH });
+  const sortIndicator: TablePlugin<Cells> = { transformHeaderCell: (props) => ({ ...props, xstyle: [...props.xstyle, stylex.defaultMarker()] }) };
   const rows = group ? grouped.data : shown;
   const groupRows = useMemo(() => group ? rows.map(isHeader) : undefined, [group, rows, isHeader]);
   const { first, last, plugin: windowing } = useListWindow<Cells>({ count: rows.length, groupRows, density: view.density, scrollKey, ready: read.status, page: definition.page });
 
-  const saved = useSavedViews({ entity: definition.savedViews ?? "", view, fallback, columnCount: definition.columns.length, filterLabel, compact: compactSurface });
+  const saved = useSavedViews({ entity: definition.savedViews ?? "", view, fallback, columnCount: definition.columns.length, filterLabel, compact: compactSurface, activeSavedId: surfacePrefs.activeSavedId });
   const params = new URLSearchParams(currentSearch);
   const dirty = hasFilters(view, params.get("domain"));
   const total = definition.page?.total ?? all.length;
@@ -258,6 +266,16 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
     params.delete("domain");
     params.set("view", JSON.stringify({ ...view, filters: [], search: "" }));
     void navigate(currentPath + "?" + params, history.state);
+  };
+  const resetToDefault = () => {
+    surfacePrefs.resetSurfacePatch();
+    setCollapsed(new Set());
+    const nextParams = new URLSearchParams(currentSearch);
+    if (nextParams.has("view")) {
+      if (view.filters.length > 0 || view.search) nextParams.set("view", JSON.stringify({ ...fallback, filters: view.filters, search: view.search, month: view.month }));
+      else nextParams.delete("view");
+      void navigate(currentPath + (nextParams.size ? "?" + nextParams : ""), history.state);
+    }
   };
   const selectFocus = (mine: boolean) => {
     if (mine) params.set("focus", "mine");
@@ -275,16 +293,16 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
   const onGroups = (primary: string, secondary: string) => {
     const nextSub = primary === "none" || secondary === primary ? "none" : secondary;
     update({ group: primary, subGroup: nextSub });
-    setCollapsed(new Set());
+    changeCollapsed(() => new Set());
   };
   const allGroupsCollapsed = grouped.allKeys.length > 0 && grouped.allKeys.every((key) => collapsed.has(key));
   const collapseActions = useMemo(() => ({
     allCollapsed: allGroupsCollapsed,
     hasSubGroups: Boolean(subGroup && grouped.l2Keys.length > 0),
-    onExpandAll: () => setCollapsed(new Set()),
-    onExpandLevelOne: () => setCollapsed(new Set(grouped.l2Keys)),
-    onCollapseAll: () => setCollapsed(new Set(grouped.allKeys)),
-  }), [allGroupsCollapsed, subGroup, grouped.l2Keys, grouped.allKeys]);
+    onExpandAll: () => changeCollapsed(() => new Set()),
+    onExpandLevelOne: () => changeCollapsed(() => new Set(grouped.l2Keys)),
+    onCollapseAll: () => changeCollapsed(() => new Set(grouped.allKeys)),
+  }), [allGroupsCollapsed, changeCollapsed, subGroup, grouped.l2Keys, grouped.allKeys]);
   const bulk = !onlyActionable && definition.bulk?.(chosen, () => setSelected(new Set()));
   const ready = read.status === "ready";
   const empty = ready && shown.length === 0;
@@ -337,9 +355,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
                       </StackItem>
                       <HStack gap={2} vAlign="center" wrap="wrap" xstyle={styles.toolbarEnd}>
                         {!onlyActionable && definition.peekType && (activeLayout === "table" || activeLayout === "workbench") && (hasWorkbench || hasDeclaredDuty || actionableTotal > 0) && (
-                          <ToggleButton size="sm" label={t("Focus actionable")} isPressed={false} onPressedChange={selectFocus}>
-                            {t("Focus actionable")}
-                          </ToggleButton>
+                          <ToggleButton size="sm" label={t("Focus actionable")} isPressed={false} onPressedChange={selectFocus}>{t("Focus actionable")}</ToggleButton>
                         )}
                         <IconButton label={t("Refresh")} tooltip={t("Refresh")} variant="ghost" size="sm" icon={<Icon icon={ArrowPathIcon} size="sm" />} onClick={reread} />
                         {!onlyActionable && powerToggle}
@@ -358,16 +374,16 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
                             </SegmentedControl>
                           )}
                           {!onlyActionable && group && grouped.l1Keys.length > 0 && activeLayout === "table" && (
-                            <Button
-                              label={allGroupsCollapsed ? t("Expand all") : t("Collapse all")}
-                              variant="ghost"
-                              size="sm"
+                            <Button label={allGroupsCollapsed ? t("Expand all") : t("Collapse all")} variant="ghost" size="sm"
                               icon={<Icon icon={allGroupsCollapsed ? ArrowsPointingOutIcon : ArrowsPointingInIcon} size="sm" />}
-                              onClick={allGroupsCollapsed ? collapseActions.onExpandAll : collapseActions.onCollapseAll}
-                            />
+                              onClick={allGroupsCollapsed ? collapseActions.onExpandAll : collapseActions.onCollapseAll} />
                           )}
                           {!onlyActionable && <ListOptions view={view} update={update} columns={definition.columns} locked={orderedColumns[0]?.key ?? ""} defaults={fallback.columns}
-                            groups={definition.groups ?? []} onGroups={onGroups} collapseActions={collapseActions} compact={compactSurface} />}
+                            groups={definition.groups ?? []} onGroups={onGroups} collapseActions={collapseActions}
+                            hasCustomWidths={surfacePrefs.hasCustomWidths} onResetWidths={surfacePrefs.resetColumnWidths} compact={compactSurface} />}
+                          {!onlyActionable && surfacePrefs.hasCustomViewPatch && (
+                            <Button label={t("Reset to default")} variant="ghost" size="sm" onClick={resetToDefault} />
+                          )}
                           {!onlyActionable && definition.savedViews && (
                             <>
                               {saved.createButton}
@@ -381,11 +397,8 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
                     </HStack>
                   )}
                   {!onlyActionable && definition.savedViews && (
-                    <VStack
-                      ref={(node) => { if (node) node.inert = !viewsOpen; }}
-                      aria-hidden={!viewsOpen || undefined}
-                      xstyle={[motionStyles.collapseGrid, viewsOpen && motionStyles.collapseOpen]}
-                    >
+                    <VStack ref={(node) => { if (node) node.inert = !viewsOpen; }} aria-hidden={!viewsOpen || undefined}
+                      xstyle={[motionStyles.collapseGrid, viewsOpen && motionStyles.collapseOpen]}>
                       <VStack xstyle={motionStyles.collapseInner}>{saved.bar}</VStack>
                     </VStack>
                   )}
@@ -401,16 +414,9 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
             height="fill"
             padding={0}
             end={!compactSurface && !onlyActionable && hasPeek ? (
-              <ListDetail
-                recordType={definition.peekType}
-                activeId={active}
-                columns={definition.columns}
-                title={orderedColumns[0]}
-                cells={activeCells}
-                actions={activeCells ? definition.detail?.(activeCells[idKey]) : undefined}
-                surface="panel"
-                onClose={() => setActive(null)}
-              />
+              <ListDetail recordType={definition.peekType} surfaceKey={resolvedSurfaceKey} activeId={active} columns={definition.columns}
+                title={orderedColumns[0]} cells={activeCells} actions={activeCells ? definition.detail?.(activeCells[idKey]) : undefined}
+                surface="panel" onClose={() => setActive(null)} />
             ) : undefined}
             content={
               <LayoutContent role="main" padding={0} label={t(definition.title)}>
@@ -419,9 +425,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
             ) : <>
             {read.status === "loading" && !activeSmart && (
               <VStack gap={2} paddingInline={gutter}>
-                {[0, 1, 2, 3, 4, 5].map((index) => (
-                  <Skeleton key={index} height={32} index={index} />
-                ))}
+                {[0, 1, 2, 3, 4, 5].map((index) => <Skeleton key={index} height={32} index={index} />)}
               </VStack>
             )}
             {read.status === "error" && (
@@ -436,11 +440,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
                 description={t("Try clearing a filter, or switch to advanced search to build a broader query.")}
                 actions={<><Button label={t("Clear all")} onClick={clearAll} /><Button label={t("Advanced search")} variant="secondary" onClick={() => setPower(true)} /></>} />
             )}
-            {ready && definition.banner && (
-              <VStack paddingInline={gutter} paddingBlockEnd={3}>
-                {definition.banner}
-              </VStack>
-            )}
+            {ready && definition.banner && <VStack paddingInline={gutter} paddingBlockEnd={3}>{definition.banner}</VStack>}
             {Boolean(definition.notices?.length) && (
               <VStack gap={2} paddingInline={gutter} paddingBlockEnd={3}>
                 {definition.notices?.map((cap) => <Banner key={cap} status="info" title={t("{capability} not connected").replace("{capability}", t(cap))} />)}
@@ -518,8 +518,10 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
             {(ready || read.status === "loading") && activeSmart && (
               <Suspense fallback={<VStack gap={2} paddingInline={gutter}><Skeleton height={240} /></VStack>}>
                 <SmartView mode={workbenchSmart ? "workbench" : "smart"} described={activeSmart.described} rows={rawShownRecords} refs={activeSmart.refs} options={activeSmart.options} activeId={active} onSelect={setActive} page={definition.page}
+                  initialTab={surfacePrefs.smartTab} onTabChange={surfacePrefs.updateSmartTab}
                   projection={{ columns: definition.columns, cells: smartCells, loading: !ready, compact: compactSurface, density: view.density,
-                    plugins: { sortable, sortIndicator, activation }, sort: view.sort, actions: smartActions, primaryAction: primaryRowAction, rowSignal, editCell: editSmartCell,
+                    plugins: { sortable, sortIndicator, activation }, sort: view.sort, columnWidths: surfacePrefs.columnWidths, onColumnResizeEnd: surfacePrefs.updateColumnWidths,
+                    actions: smartActions, primaryAction: primaryRowAction, rowSignal, editCell: editSmartCell,
                     total: lanes?.total, partial: definition.page?.hasMore }}
                   ledger={(activeSmart.described.entity.ledger?.balances?.length || activeSmart.described.entity.balanceOf) && definition.summary ? (
                     <SummaryView described={definition.summary.described} listPath={definition.summary.listPath} view={view}
@@ -539,7 +541,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
                   dividers="grid"
                   textOverflow="truncate"
                   hasHover
-                  plugins={{ ...(definition.bulk ? { selection } : {}), sortable, sortIndicator, sticky, activation, ...(group ? { grouped: grouped.plugin } : {}), frame, windowing }}
+                  plugins={{ ...(definition.bulk ? { selection } : {}), sortable, sortIndicator, sticky, columnResize, activation, ...(group ? { grouped: grouped.plugin } : {}), frame, windowing }}
                 />
               </VStack>
             )}
@@ -550,7 +552,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
         }
       />
       {compactSurface && !onlyActionable && hasPeek && (
-        <ListDetail recordType={definition.peekType} activeId={active} columns={definition.columns} title={orderedColumns[0]}
+        <ListDetail recordType={definition.peekType} surfaceKey={resolvedSurfaceKey} activeId={active} columns={definition.columns} title={orderedColumns[0]}
           cells={activeCells} actions={activeCells ? definition.detail?.(activeCells[idKey]) : undefined} surface="drawer" onClose={() => setActive(null)} />
       )}
       {saved.dialogs}

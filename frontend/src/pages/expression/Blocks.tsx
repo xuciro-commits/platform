@@ -1,5 +1,5 @@
 import { HStack, VStack } from "@astryxdesign/core/Layout";
-import { pixel, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow } from "@astryxdesign/core/Table";
+import { pixel, Table, TableBody, TableCell, TableHeader, TableHeaderCell, type TableColumn, TableRow, useTableColumnResize } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
 import { ToggleButton } from "@astryxdesign/core/ToggleButton";
 import { borderVars, colorVars, durationVars, easeVars, fontWeightVars, radiusVars, shadowVars } from "@astryxdesign/core/theme/tokens.stylex";
@@ -7,8 +7,9 @@ import * as stylex from "@stylexjs/stylex";
 import { lazy, Suspense, useMemo } from "react";
 import type { Kind } from "../../host/viewPlan";
 import { t } from "../../i18n";
-import { idKey, ListCell } from "../ListDetail";
+import { type Cells, idKey, ListCell } from "../ListDetail";
 import { tableColumns } from "../listModel";
+import { MAX_RESIZE_COLUMN_WIDTH, MIN_RESIZE_COLUMN_WIDTH } from "../surfacePatch";
 import { buckets, type BlockProps, keyOf, labelOf, primaryMeasureOf, type Row } from "./data";
 import { rollupRows, type ExactTotal } from "./exactMath";
 import { Bars, Coverage } from "./Facets";
@@ -252,6 +253,7 @@ export function Records(props: BlockProps & { order?: "groups" }) {
       key: "__actions",
       header: "",
       width: pixel(hasPrimary ? 196 : 44),
+      resizable: false,
       align: "end",
       renderCell: (cells) => {
         const menu = actions.get(cells[idKey]);
@@ -263,6 +265,13 @@ export function Records(props: BlockProps & { order?: "groups" }) {
       },
     });
   }
+  const columnResize = useTableColumnResize<Cells>({
+    columns: columns as unknown as TableColumn<Record<string, unknown>>[],
+    columnWidths: projection.columnWidths,
+    onColumnResizeEnd: projection.onColumnResizeEnd,
+    minWidth: MIN_RESIZE_COLUMN_WIDTH,
+    maxWidth: MAX_RESIZE_COLUMN_WIDTH,
+  });
   return (
     <VStack gap={1} xstyle={styles.table}>
       <Table
@@ -274,7 +283,7 @@ export function Records(props: BlockProps & { order?: "groups" }) {
         dividers="grid"
         textOverflow="truncate"
         hasHover
-        plugins={projection.plugins}
+        plugins={projection.onColumnResizeEnd ? { ...projection.plugins, columnResize } : projection.plugins}
       />
       {pager}
     </VStack>

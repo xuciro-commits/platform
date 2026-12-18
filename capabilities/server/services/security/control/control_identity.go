@@ -254,7 +254,13 @@ func profileActions() []platform.Action {
 				{Name: "statusTone", Type: "string", Choices: []string{"neutral", "info", "warning"}, Description: "Status indicator tone"},
 				{Name: "statusUntil", Type: "datetime", Description: "RFC 3339 status expiration timestamp"},
 				{Name: "homePage", Type: "string", Description: "The app the workspace opens on"},
-				{Name: "theme", Type: "string", Description: "system, light or dark"}, {Name: "density", Type: "string", Description: "comfortable or compact"},
+				{Name: "theme", Type: "string", Description: "system, light or dark"},
+				{Name: "styleTheme", Type: "string", Choices: []string{"neutral", "stone", "matcha", "butter", "chocolate", "gothic", "y2k"}, Description: "Interface palette and typography preset"},
+				{Name: "accentTone", Type: "string", Choices: []string{"theme", "indigo", "blue", "violet", "teal", "rose", "slate"}, Description: "Accent highlight override"},
+				{Name: "density", Type: "string", Description: "comfortable or compact"},
+				{Name: "railExpanded", Type: "boolean", Description: "Whether the primary app rail is expanded"},
+				{Name: "sidebarCollapsed", Type: "boolean", Description: "Whether the secondary navigation sidebar is collapsed"},
+				{Name: "sidebarWidth", Type: "integer", Description: "Secondary navigation sidebar width in pixels (200..440)"},
 			}, Roles: []string{platform.AnyMember}},
 	}
 }
@@ -441,7 +447,9 @@ func (d *Console) decideProfile(c platform.Caller, s *pb.Submission) (func(*pb.C
 			return nil, invalid
 		case !oneOf(p.DateFormat, "ymd", "dmy", "mdy"), !oneOf(p.NumberFormat, "1,234.56", "1.234,56", "1 234,56"),
 			!oneOf(p.WeekStart, "monday", "sunday", "saturday"), !oneOf(p.Digest, "instant", "hourly", "daily"),
-			!oneOf(p.Theme, "system", "light", "dark"), !oneOf(p.Density, "comfortable", "compact"),
+			!oneOf(p.Theme, "system", "light", "dark"), !oneOf(p.StyleTheme, "neutral", "stone", "matcha", "butter", "chocolate", "gothic", "y2k"),
+			!oneOf(p.AccentTone, "theme", "indigo", "blue", "violet", "teal", "rose", "slate"),
+			!oneOf(p.Density, "comfortable", "compact"), p.SidebarWidth != 0 && (p.SidebarWidth < 200 || p.SidebarWidth > 440),
 			!oneOf(p.StatusTone, "neutral", "info", "warning"), len([]rune(p.StatusText)) > 80:
 			return nil, invalid
 		case !validClock(p.QuietFrom) || !validClock(p.QuietTo):
@@ -491,7 +499,18 @@ func (d *Console) decideProfile(c platform.Caller, s *pb.Submission) (func(*pb.C
 		}
 		set("homePage", &cur.HomePage, p.HomePage)
 		set("theme", &cur.Theme, p.Theme)
+		set("styleTheme", &cur.StyleTheme, p.StyleTheme)
+		set("accentTone", &cur.AccentTone, p.AccentTone)
 		set("density", &cur.Density, p.Density)
+		if _, ok := fields["railExpanded"]; ok {
+			cur.RailExpanded = p.RailExpanded
+		}
+		if _, ok := fields["sidebarCollapsed"]; ok {
+			cur.SidebarCollapsed = p.SidebarCollapsed
+		}
+		if _, ok := fields["sidebarWidth"]; ok {
+			cur.SidebarWidth = p.SidebarWidth
+		}
 		if _, ok := fields["inApp"]; ok {
 			cur.InApp = p.InApp
 		}

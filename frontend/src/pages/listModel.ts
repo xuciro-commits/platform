@@ -81,6 +81,8 @@ export type ListProjection = {
   compact: boolean;
   sort: ViewSort[];
   plugins: Record<"sortable" | "sortIndicator" | "activation", TablePlugin<Cells>>;
+  columnWidths?: Record<string, number>;
+  onColumnResizeEnd?: (updates: Record<string, number>) => void;
   total?: { key: string; label: string };
   partial?: boolean;
   loading: boolean;
@@ -106,7 +108,7 @@ export function tableColumns<C extends Column>(columns: C[], rows: Cells[], comp
       renderCell: cells => render(column, cells, position),
     };
   });
-  if (!hasFlex) result.push({ key: "__fill", header: "", width: proportional(1, { minWidth: 0 }), renderCell: () => null });
+  if (!hasFlex) result.push({ key: "__fill", header: "", width: proportional(1, { minWidth: 0 }), resizable: false, renderCell: () => null });
   return result;
 }
 

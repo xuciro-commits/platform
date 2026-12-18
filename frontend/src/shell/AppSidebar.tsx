@@ -47,12 +47,14 @@ import { t } from "../i18n";
 import type { MessagesSidebarView, MessagesSummaryView } from "../pages/messagesModel";
 import { navigate, useSearch } from "../router";
 import { MessagesSidebarSection } from "./MessagesSidebarSection";
+import { isNavPreferenceRecent, scheduleNavPreference } from "./shellPreferences";
 import { SidebarToggleButton } from "./sidebarControl";
 import { TenantSwitcher } from "./TenantSwitcher";
 import { useAppSidebarDemo } from "./useAppSidebarDemo";
 import { orderSidebarItems, sidebarOrderStyles, useSidebarOrder } from "./useSidebarOrder";
 
-type Preference = { entity: string; pinned?: string[] };
+type Preference = { entity?: string; surface?: string; pinned?: string[] };
+type NavPreferenceRecord = { id: string; app: string; collapsed?: string; order?: string };
 type ToggleEntry = { collapsed: boolean; route: string };
 type ToggleMap = Record<string, ToggleEntry>;
 
@@ -176,6 +178,12 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
   const views = useRead<Api.RecordPage>(object ? `/v1/records/work.view?domain=${domain}&limit=200` : null);
   const preferences = useRead<Api.RecordPage>(object ? "/v1/records/work.viewpreference?limit=200" : null);
   const me = useRead<Api.MeView>("/v1/me");
+  const principalId = me.status === "ready" ? me.data.principalId : "";
+  const navPrefId = principalId ? `${principalId}@${app.id}` : "";
+  const navPrefDomain = navPrefId ? encodeURIComponent(JSON.stringify([["id", "=", navPrefId]])) : "";
+  const navPrefRead = useRead<Api.RecordPage>(navPrefId ? `/v1/records/work.navpreference?domain=${navPrefDomain}&limit=1` : null);
+  const navPrefRecord = navPrefRead.status === "ready" ? (navPrefRead.data.records[0] as NavPreferenceRecord | undefined) : undefined;
+  const navRecent = isNavPreferenceRecent(principalId, app.id);
   const toggleStorageKey = me.status === "ready" ? `platform:nav-collapsed:${me.data.tenantId}:${me.data.principalId}:${app.id}` : "";
   const orderKey = me.status === "ready" ? `platform:nav-order:v2:${me.data.tenantId}:${me.data.principalId}:${app.id}` : "";
   const activeRouteKey = `${app.id}:${item?.id ?? ""}:${activeChannel}:${selected ?? ""}`;
@@ -183,6 +191,21 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
   const [revision, setRevision] = useState(0);
   const [memoryToggle, setMemoryToggle] = useState<ToggleMap>({});
   const storedToggle = useMemo(() => readToggle(toggleStorageKey), [toggleStorageKey, revision]);
+
+  useEffect(() => {
+    if (!toggleStorageKey || !navPrefRecord?.collapsed || isNavPreferenceRecent(principalId, app.id)) return;
+    try {
+      const parsed = JSON.parse(navPrefRecord.collapsed) as unknown;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
+      const remoteMap = parsed as ToggleMap;
+      if (JSON.stringify(remoteMap) === JSON.stringify(readToggle(toggleStorageKey))) return;
+      localStorage.setItem(toggleStorageKey, JSON.stringify(remoteMap));
+      setMemoryToggle(remoteMap);
+      setRevision((value) => value + 1);
+    } catch {
+      return;
+    }
+  }, [app.id, navPrefRecord?.collapsed, principalId, toggleStorageKey]);
 
   const resolveToggleCollapsed = (key: string, containsActive: boolean, defaultCollapsed: boolean): boolean => {
     const entry = memoryToggle[key] ?? storedToggle[key];
@@ -195,7 +218,11 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
 
   const setToggleCollapsed = (key: string, nextCollapsed: boolean) => {
     const nextEntry: ToggleEntry = { collapsed: nextCollapsed, route: activeRouteKey };
-    setMemoryToggle((previous) => ({ ...previous, [key]: nextEntry }));
+    setMemoryToggle((previous) => {
+      const merged = { ...storedToggle, ...previous, [key]: nextEntry };
+      if (principalId) scheduleNavPreference(principalId, app.id, { collapsed: JSON.stringify(merged) });
+      return { ...previous, [key]: nextEntry };
+    });
     if (toggleStorageKey) {
       try {
         const updated = { ...readToggle(toggleStorageKey), [key]: nextEntry };
@@ -208,12 +235,18 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
     setRevision((value) => value + 1);
   };
 
-  const order = useSidebarOrder(orderKey);
+  const order = useSidebarOrder(
+    orderKey,
+    !navRecent ? navPrefRecord?.order : undefined,
+    (nextMap) => {
+      if (principalId) scheduleNavPreference(principalId, app.id, { order: JSON.stringify(nextMap) });
+    },
+  );
   const { orderMap, activeDrag, containerRef, slotRef, startDrag, preventNativeDrag } = order;
 
   const { footer, dialogs } = useAppSidebarDemo(app);
   const pinned = preferences.status === "ready"
-    ? new Set((preferences.data.records as Preference[]).find((entry) => entry.entity === object)?.pinned ?? [])
+    ? new Set((preferences.data.records as Preference[]).find((entry) => entry.entity === object && !entry.surface)?.pinned ?? [])
     : new Set<string>();
   const saved = views.status === "ready"
     ? [...(views.data.records as Api.SavedView[])].sort((left, right) => Number(pinned.has(right.id)) - Number(pinned.has(left.id)))

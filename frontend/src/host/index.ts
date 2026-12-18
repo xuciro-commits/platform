@@ -60,6 +60,13 @@ export {
 } from "./session";
 export { type BatchRow, type WriteReceipt, applyEditProposal, renderRecordPdf, send, sendBatch } from "./write";
 export {
+  flushPreferenceWrites,
+  isPreferenceWriteRecent,
+  readLocalPreference,
+  schedulePreferenceWrite,
+  writeLocalPreference,
+} from "./preferences";
+export {
   createWorkspace,
   importWorkspace,
   enterVerifiedSession,

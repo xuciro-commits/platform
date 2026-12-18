@@ -10,7 +10,7 @@ import { colorVars, radiusVars, sizeVars, spacingVars } from "@astryxdesign/core
 import { focusOutlineStyles, interactionOverlayStyles } from "@astryxdesign/core/utils";
 import { ArrowPathIcon, ArrowTurnDownRightIcon, CalculatorIcon, CheckIcon, LockClosedIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
-import { type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, useEffect, useId, useRef, useState } from "react";
+import { type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { type Api, reasonOf } from "../host";
 import { t } from "../i18n";
 import { SemanticValue } from "../semantic";
@@ -18,6 +18,7 @@ import type { Values } from "./describe";
 import type { InputStatus } from "./fieldRules";
 import { fieldTypeIcon } from "./fieldTypeIcon";
 import { iconField } from "./icons";
+import { inspectorRowMarker } from "./inspectorMarker.stylex";
 import { motionStyles } from "./motion";
 import { ParameterInput } from "./ParameterInput";
 import type { Dot } from "./Transitions";
@@ -79,6 +80,8 @@ const styles = stylex.create({
   },
   value: { alignSelf: "stretch", display: "flex", alignItems: "center", minWidth: 0 },
   valueEnd: { justifyContent: "flex-end", textAlign: "end" },
+  rowWrap: { minWidth: 0, width: "100%" },
+  rowSlot: { minWidth: 0 },
 });
 
 export function picks(parameter: Api.Field, field?: Api.FieldInfo) {
@@ -172,6 +175,7 @@ type PropertyFieldProps = {
   align?: "start" | "end";
   surface?: "form" | "cell";
   inspector?: boolean;
+  inspectorAction?: ReactNode;
   hint?: string;
   status?: InputStatus;
   saving?: boolean;
@@ -347,8 +351,11 @@ export function PropertyField(props: PropertyFieldProps) {
       );
     }
     return useFieldWrap ? (
-      <Field label={label} inputID={id} labelIcon={resolvedIcon} labelTooltip={about || undefined}>
-        <HStack paddingInlineStart={1.5} vAlign="center">{directInput}</HStack>
+      <Field label={label} inputID={id} labelIcon={resolvedIcon} labelTooltip={about || undefined} xstyle={props.inspectorAction ? inspectorRowMarker : undefined}>
+        <HStack gap={1} paddingInlineStart={1.5} vAlign="center" xstyle={props.inspectorAction ? [inspectorRowMarker, styles.rowWrap] : undefined}>
+          {props.inspectorAction ? <StackItem size="fill" xstyle={styles.rowSlot}>{directInput}</StackItem> : directInput}
+          {props.inspectorAction}
+        </HStack>
       </Field>
     ) : directInput;
   }
@@ -428,5 +435,16 @@ export function PropertyField(props: PropertyFieldProps) {
     </HStack>
   );
   const content = fromNote ? <VStack gap={0}>{shown}<Text type="supporting" color="secondary">{fromNote}</Text></VStack> : shown;
-  return labelHidden ? shown : <Field label={label} inputID={id} labelIcon={resolvedIcon} labelTooltip={about || undefined}>{content}</Field>;
+  const activeAction = !open ? props.inspectorAction : undefined;
+  const fieldBody = activeAction ? (
+    <HStack gap={1} vAlign="center" xstyle={[inspectorRowMarker, styles.rowWrap]}>
+      <StackItem size="fill" xstyle={styles.rowSlot}>{content}</StackItem>
+      {activeAction}
+    </HStack>
+  ) : content;
+  return labelHidden ? shown : (
+    <Field label={label} inputID={id} labelIcon={resolvedIcon} labelTooltip={about || undefined} xstyle={activeAction ? inspectorRowMarker : undefined}>
+      {fieldBody}
+    </Field>
+  );
 }

@@ -1,12 +1,15 @@
 import { Button } from "@astryxdesign/core/Button";
+import { Divider } from "@astryxdesign/core/Divider";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Link } from "@astryxdesign/core/Link";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Text } from "@astryxdesign/core/Text";
+import { ToggleButton } from "@astryxdesign/core/ToggleButton";
 import { durationVars, easeVars } from "@astryxdesign/core/theme/tokens.stylex";
-import { EyeIcon } from "@heroicons/react/24/outline";
+import { BookmarkIcon, ChevronDownIcon, EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
+import { BookmarkIcon as BookmarkSolidIcon } from "@heroicons/react/24/solid";
 import * as stylex from "@stylexjs/stylex";
 import { type ReactNode, useState } from "react";
 import { t } from "../i18n";
@@ -29,8 +32,11 @@ import {
   UrlValue,
 } from "../semantic";
 import type { DisplayColumn as Column } from "./listShape";
+import { inspectorRowMarker } from "./inspectorMarker.stylex";
+import { motionStyles } from "./motion";
 import { PeekDrawer, type PeekSurfaceMode, RecordPeek } from "./RecordPeek";
 import type { Dot } from "./Transitions";
+import { useInspectorPreferences } from "./useSurfacePreferences";
 
 export type Cells = Record<string, string>;
 export const idKey = "__id";
@@ -55,6 +61,20 @@ const styles = stylex.create({
     transitionProperty: "opacity",
     transitionDuration: durationVars["--duration-fast"],
     transitionTimingFunction: easeVars["--ease-standard"],
+  },
+  pinSlot: {
+    flexShrink: 0,
+    opacity: {
+      default: 0,
+      ":focus-within": 1,
+      [stylex.when.ancestor(":hover", inspectorRowMarker)]: 1,
+    },
+    transitionProperty: "opacity",
+    transitionDuration: durationVars["--duration-fast"],
+    transitionTimingFunction: easeVars["--ease-standard"],
+  },
+  pinActive: {
+    opacity: 0.9,
   },
 });
 
@@ -212,6 +232,7 @@ export function ListCell({ column, cells, first, onSelect, onPeek, surface = "ce
 
 type ListDetailProps = {
   recordType?: string;
+  surfaceKey?: string;
   activeId: string | null;
   columns: Column[];
   title?: Column;
@@ -221,8 +242,9 @@ type ListDetailProps = {
   onClose: () => void;
 };
 
-export function ListDetail({ recordType, activeId, columns, title, cells, actions, surface, onClose }: ListDetailProps) {
+export function ListDetail({ recordType, surfaceKey, activeId, columns, title, cells, actions, surface, onClose }: ListDetailProps) {
   const [kept, setKept] = useState<Cells>();
+  const inspectorPref = useInspectorPreferences({ entity: recordType, surfaceKey: recordType ? undefined : surfaceKey });
   if (cells && cells !== kept) setKept(cells);
   if (recordType) {
     return (
@@ -242,6 +264,42 @@ export function ListDetail({ recordType, activeId, columns, title, cells, action
   if (!shown || !title) return null;
   const state = columns.find((column) => shown[dotOf(column.key)]);
   const heading = shown[title.key] || shown[idKey];
+  const eligible = columns.filter(
+    (column) => column.key !== title.key && column.key !== state?.key && (!inspectorPref.hideEmpty || Boolean(shown[column.key])),
+  );
+  const pinnedSet = new Set(inspectorPref.pinnedFields);
+  const byKey = new Map(eligible.map((col) => [col.key, col]));
+  const pinnedCols = inspectorPref.pinnedFields.flatMap((key) => (byKey.has(key) ? [byKey.get(key)!] : []));
+  const unpinnedCols = pinnedCols.length > 0 ? eligible.filter((col) => !pinnedSet.has(col.key)) : eligible;
+
+  const renderMetadataItems = (items: Column[]) => (
+    <MetadataList columns="single" label={{ position: "start", width: 128 }}>
+      {items.map((column) => {
+        const isPinned = pinnedSet.has(column.key);
+        const label = t(column.header);
+        return (
+          <MetadataListItem key={column.key} label={label}>
+            <HStack gap={1} vAlign="center" xstyle={[inspectorRowMarker, styles.firstCell]}>
+              <StackItem size="fill" xstyle={styles.firstTitle}>
+                {shown[column.key] ? <ListCell column={column} cells={shown} first={false} /> : <Text type="supporting" color="secondary">—</Text>}
+              </StackItem>
+              <HStack xstyle={[styles.pinSlot, isPinned && styles.pinActive]}>
+                <IconButton
+                  variant="ghost"
+                  size="sm"
+                  label={isPinned ? `${t("Unpin field")} ${label}` : `${t("Pin field")} ${label}`}
+                  tooltip={isPinned ? t("Unpin field") : t("Pin field")}
+                  icon={<Icon icon={isPinned ? BookmarkSolidIcon : BookmarkIcon} size="sm" color={isPinned ? "accent" : "secondary"} />}
+                  onClick={() => inspectorPref.togglePinField(column.key)}
+                />
+              </HStack>
+            </HStack>
+          </MetadataListItem>
+        );
+      })}
+    </MetadataList>
+  );
+
   return (
     <PeekDrawer
       isOpen={Boolean(cells)}
@@ -268,15 +326,53 @@ export function ListDetail({ recordType, activeId, columns, title, cells, action
     >
       <VStack gap={3}>
         {actions && <HStack gap={2} vAlign="center" wrap="wrap">{actions}</HStack>}
-        <MetadataList columns="single" label={{ position: "start", width: 128 }}>
-          {columns
-            .filter((column) => column.key !== title.key && column.key !== state?.key && Boolean(shown[column.key]))
-            .map((column) => (
-              <MetadataListItem key={column.key} label={t(column.header)}>
-                <ListCell column={column} cells={shown} first={false} />
-              </MetadataListItem>
-            ))}
-        </MetadataList>
+        <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap">
+          <Text type="label" color="secondary">{t("Properties")}</Text>
+          <HStack gap={1} vAlign="center">
+            <ToggleButton
+              size="sm"
+              label={t("Hide empty")}
+              icon={<Icon icon={EyeSlashIcon} size="sm" />}
+              isPressed={inspectorPref.hideEmpty}
+              onPressedChange={inspectorPref.setHideEmpty}
+            >
+              {t("Hide empty")}
+            </ToggleButton>
+            {inspectorPref.hasCustomInspector && (
+              <Button size="sm" variant="ghost" label={t("Reset to default")} onClick={inspectorPref.resetInspector} />
+            )}
+          </HStack>
+        </HStack>
+        {pinnedCols.length > 0 ? (
+          <>
+            {renderMetadataItems(pinnedCols)}
+            {unpinnedCols.length > 0 && (
+              <VStack gap={2}>
+                <Divider />
+                <HStack hAlign="start">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={<HStack xstyle={[motionStyles.chevron, inspectorPref.foldedOpen && motionStyles.chevronOpen]}><Icon icon={ChevronDownIcon} size="sm" /></HStack>}
+                    label={inspectorPref.foldedOpen ? t("Collapse more properties") : t("More properties · {count}").replace("{count}", String(unpinnedCols.length))}
+                    onClick={() => inspectorPref.setFoldedOpen(!inspectorPref.foldedOpen)}
+                  />
+                </HStack>
+                <VStack
+                  ref={(node) => { if (node) node.inert = !inspectorPref.foldedOpen; }}
+                  aria-hidden={!inspectorPref.foldedOpen || undefined}
+                  xstyle={[motionStyles.collapseGrid, inspectorPref.foldedOpen && motionStyles.collapseOpen]}
+                >
+                  <VStack xstyle={motionStyles.collapseInner}>
+                    {renderMetadataItems(unpinnedCols)}
+                  </VStack>
+                </VStack>
+              </VStack>
+            )}
+          </>
+        ) : (
+          renderMetadataItems(unpinnedCols)
+        )}
       </VStack>
     </PeekDrawer>
   );

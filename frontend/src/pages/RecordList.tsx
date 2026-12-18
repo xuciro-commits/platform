@@ -29,6 +29,8 @@ import { type RecordPanel, RecordPage } from "./RecordPage";
 import { type Dot, dots, Transitions } from "./Transitions";
 import { isCodeField, isDeadlineFieldName, isEmailField, isPercentField, isPhoneField, isTerminalRecordState, isUrlField, parseQuantity, resolveChoiceDot, resolveDeadlineUrgency } from "../semantic";
 import { readPlanDeclaration } from "./planModel";
+import { normalizeSurfaceKey } from "./surfacePatch";
+import { useSurfacePreferences } from "./useSurfacePreferences";
 import { money, plain, present } from "./values";
 import { domainOf, ganttSpan, monthSpan, newView, parseDomain, readView, reportView, shownMonth } from "./view";
 
@@ -212,7 +214,9 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
     const baseView = described?.entity.view == null ? newView(columns) : readView(JSON.stringify(described.entity.view), newView(columns));
     return reportView(baseView, described?.entity.view, report);
   }, [declared, described, listPath, report]);
-  const view = useMemo(() => readView(new URLSearchParams(currentSearch).get("view"), fallback), [currentSearch, fallback]);
+  const surfaceKey = useMemo(() => normalizeSurfaceKey(listPath, report), [listPath, report]);
+  const surface = useSurfacePreferences({ surfaceKey: id ? "" : surfaceKey, entity: id ? "" : declared.type, fallback, currentSearch });
+  const view = surface.view;
   const params = new URLSearchParams(currentSearch);
   const externalDomain = params.get("domain") ?? "";
   const focus = params.get("focus") === "mine";
@@ -509,6 +513,7 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
       : undefined;
     return {
       ...baseShape,
+      surfaceKey,
       notices,
       columns,
       remote: "all" as const,

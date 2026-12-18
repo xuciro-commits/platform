@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { defaultThemeSlug, type ThemeSlug } from "../astryx-themes";
+import { scheduleProfilePreference } from "./shellPreferences";
 
 export type Appearance = "system" | "light" | "dark";
 export type StyleThemeSlug = ThemeSlug;
@@ -68,7 +69,7 @@ export function setAppearance(theme: string | undefined) {
   listeners.forEach((notify) => notify());
 }
 
-export function setStyleTheme(slug: string | undefined) {
+function applyStyleThemeValue(slug: string | undefined, persistRemote: boolean) {
   const next: StyleThemeSlug = slug && VALID_THEMES.has(slug as StyleThemeSlug) ? (slug as StyleThemeSlug) : defaultThemeSlug;
   if (typeof window !== "undefined") {
     try {
@@ -77,12 +78,22 @@ export function setStyleTheme(slug: string | undefined) {
       currentStyleTheme = next;
     }
   }
+  if (persistRemote) scheduleProfilePreference({ styleTheme: next });
   if (next === currentStyleTheme) return;
   currentStyleTheme = next;
   listeners.forEach((notify) => notify());
 }
 
-export function setAccentTone(accent: string | undefined) {
+export function setStyleTheme(slug: string | undefined) {
+  applyStyleThemeValue(slug, true);
+}
+
+export function hydrateStyleTheme(slug: string | undefined) {
+  if (!slug || !VALID_THEMES.has(slug as StyleThemeSlug)) return;
+  applyStyleThemeValue(slug, false);
+}
+
+function applyAccentValue(accent: string | undefined, persistRemote: boolean) {
   const next: AccentTone = accent && VALID_ACCENTS.has(accent as AccentTone) ? (accent as AccentTone) : "theme";
   applyRootAccent(next);
   if (typeof window !== "undefined") {
@@ -92,9 +103,19 @@ export function setAccentTone(accent: string | undefined) {
       currentAccent = next;
     }
   }
+  if (persistRemote) scheduleProfilePreference({ accentTone: next });
   if (next === currentAccent) return;
   currentAccent = next;
   listeners.forEach((notify) => notify());
+}
+
+export function setAccentTone(accent: string | undefined) {
+  applyAccentValue(accent, true);
+}
+
+export function hydrateAccentTone(accent: string | undefined) {
+  if (!accent || !VALID_ACCENTS.has(accent as AccentTone)) return;
+  applyAccentValue(accent, false);
 }
 
 export function useAppearance() {
