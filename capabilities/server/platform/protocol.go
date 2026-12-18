@@ -235,13 +235,18 @@ func (d Dispatch) Check(command DispatchCommand) error {
 type DispatchRun struct {
 	Record
 	Subject             string            `json:"subject" field:"readonly,search" source:"record"`
+	Title               string            `json:"title,omitempty" field:"readonly,search" title:"Job title" source:"record"`
+	Kind                string            `json:"kind,omitempty" field:"readonly" choices:"command,document,card,label" title:"Dispatch kind" source:"record"`
 	Action              string            `json:"action" field:"readonly" source:"record"`
 	Member              string            `json:"member" field:"readonly" source:"record"`
 	Command             DispatchCommand   `json:"command" field:"readonly" type:"json"`
 	Definition          Dispatch          `json:"definition" field:"readonly,aside" type:"json"`
 	Target              string            `json:"target" field:"readonly" source:"record"`
 	Key                 string            `json:"key" field:"readonly" source:"record"`
+	Sequence            int64             `json:"sequence,omitempty" field:"readonly" title:"Queue order"`
+	Copies              int               `json:"copies,omitempty" field:"readonly" title:"Copies"`
 	State               string            `json:"state" field:"readonly" choices:"pending,accepted,running,completed,stuck,failed,unknown,cancelled,compensating,compensated" source:"record"`
+	Receipt             string            `json:"receipt,omitempty" field:"readonly" title:"Execution receipt" source:"record"`
 	Reason              string            `json:"reason,omitempty" field:"readonly" source:"record"`
 	StartedAt           time.Time         `json:"startedAt" field:"readonly"`
 	StateAt             time.Time         `json:"stateAt" field:"readonly"`
@@ -255,7 +260,7 @@ type DispatchRun struct {
 	Source              json.RawMessage   `json:"source,omitempty" field:"readonly,aside" type:"json"`
 	Connection          json.RawMessage   `json:"connection,omitempty" field:"readonly,aside" type:"json"`
 	Observation         json.RawMessage   `json:"observation,omitempty" field:"readonly,aside" type:"json"`
-	Device              string            `json:"device,omitempty" field:"readonly" source:"record"`
+	Device              string            `json:"device,omitempty" field:"readonly,search" ref:"build.device" title:"Target device" source:"record"`
 	CompensationCommand *DispatchCommand  `json:"compensationCommand,omitempty" field:"readonly,aside" type:"json"`
 	CompensationRequest json.RawMessage   `json:"compensationRequest,omitempty" field:"readonly,aside" type:"json"`
 	Compensating        bool              `json:"compensating,omitempty" field:"readonly"`
@@ -267,7 +272,6 @@ type DispatchRun struct {
 	PolicyApplied       bool              `json:"policyApplied,omitempty" field:"readonly"`
 	Withheld            bool              `json:"withheld,omitempty" field:"readonly"`
 }
-
 type DispatchAttempt struct {
 	Number       int             `json:"number"`
 	Intent       string          `json:"intent"`
@@ -278,7 +282,6 @@ type DispatchAttempt struct {
 	Answer       json.RawMessage `json:"answer,omitempty"`
 	Compensation bool            `json:"compensation,omitempty"`
 }
-
 type DispatchReading struct {
 	At       time.Time       `json:"at"`
 	State    string          `json:"state"`
@@ -286,7 +289,6 @@ type DispatchReading struct {
 	Reason   string          `json:"reason,omitempty"`
 	Observed json.RawMessage `json:"observed,omitempty"`
 }
-
 type DispatchTransport interface {
 	FreezeDispatch(Caller, string, string, Dispatch, time.Time) (string, []ReleaseAsset, error)
 	QueueDispatch(Caller, *pb.ChangeRecord, DispatchRun, time.Time) *Error

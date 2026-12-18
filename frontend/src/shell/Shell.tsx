@@ -109,7 +109,7 @@ export function Shell() {
     const host = Boolean(me.data.hostAdmin);
     const builder = admin || host || me.data.apps.some((entry) => entry.id === "build" && entry.role !== "user");
     const ai = builder || me.data.apps.some((entry) => entry.id === "ai" || entry.id === "agent");
-    const operations = admin || host || me.data.apps.some((entry) => entry.id === "flow" || entry.id === "data");
+    const operations = builder || me.data.apps.some((entry) => entry.id === "flow" || entry.id === "data");
     const granted: Record<string, boolean> = {
       home: true,
       messages: true,
@@ -119,7 +119,6 @@ export function Shell() {
       apps: builder,
       ai,
       delivery: builder,
-      devices: true,
       operations,
       admin,
       host,
@@ -139,7 +138,7 @@ export function Shell() {
     const params = new URLSearchParams(search);
     const panel = params.get("settings");
     if (panel === "field") {
-      void navigate("/devices/overview", null, true);
+      void navigate("/data/devices", null, true);
       return;
     }
     if (panel && ["profile", "voice", "access", "security", "appearance", "notifications", "language"].includes(panel)) {

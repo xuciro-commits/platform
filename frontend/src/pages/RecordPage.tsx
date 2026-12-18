@@ -169,8 +169,7 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
   }, [catalog, described, restrictedFields, editAllowed]);
   const editor = useEditor(detail, id, values, kept?.revision ?? 0);
   const laneField = statusField(detail);
-  const ownerField = detail.entity.fields.find((field) => field.type === "member");
-  const heading = kept ? [laneField, ownerField].flatMap((field) => field && !restricted.has(field.name) ? [field] : []) : [];
+  const heading = kept ? [laneField].flatMap((field) => field && !restricted.has(field.name) ? [field] : []) : [];
   const headed = heading.map((field) => field.name).join(",");
   const body = useMemo(() => {
     const rest = (fields: Api.FieldInfo[]) => fields.filter((field) => !headed.split(",").includes(field.name));

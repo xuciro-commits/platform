@@ -38,13 +38,12 @@ type Owner struct {
 	releaseDraftIDs map[platform.AssetRef]string
 	inventory       IntegrationInventory
 	telemetry       *TelemetryStore
-	devicesHub      *DeviceLiveHub
 }
 
 type IntegrationInventory func(platform.AssetKind) ([]any, error)
 
 func New(host Host, resolver publication.Resolver) *Owner {
-	return &Owner{host: host, resolver: resolver, telemetry: newTelemetryStore(), devicesHub: newDeviceLiveHub()}
+	return &Owner{host: host, resolver: resolver, telemetry: newTelemetryStore()}
 }
 
 func (o *Owner) Telemetry() *TelemetryStore {
@@ -54,19 +53,12 @@ func (o *Owner) Telemetry() *TelemetryStore {
 	return o.telemetry
 }
 
-func (o *Owner) DevicesHub() *DeviceLiveHub {
-	if o == nil {
-		return nil
-	}
-	return o.devicesHub
-}
-
 func (o *Owner) AttachFiles(files runtimeprotocol.MediaFileHost) {
 	o.files = files
 }
 
 func (o *Owner) Fork(host Host) *Owner {
-	return &Owner{host: host, resolver: o.resolver, files: o.files, integration: o.integration, releaseDraftIDs: cloneDraftIDs(o.releaseDraftIDs), telemetry: o.telemetry, devicesHub: o.devicesHub}
+	return &Owner{host: host, resolver: o.resolver, files: o.files, integration: o.integration, releaseDraftIDs: cloneDraftIDs(o.releaseDraftIDs), telemetry: o.telemetry}
 }
 
 func (o *Owner) WithInventory(inventory IntegrationInventory) *Owner {
@@ -134,8 +126,6 @@ func (o *Owner) VisitEntities(include func(string) bool, visit func(platform.Rec
 	add(MatchType, o.matchEntity)
 	add(ObservationType, o.observationEntity)
 	add(DeviceType, o.deviceEntity)
-	add(DeviceJobType, o.deviceJobEntity)
-	add(DeviceWireType, o.deviceWireEntity)
 	add(platform.ScheduleType, o.scheduleEntity)
 	if include(platform.MediaSetType) || include(platform.MediaSetVersionType) {
 		for _, entity := range MediaSetEntities() {
@@ -181,6 +171,9 @@ func (o *Owner) Handles(submission *pb.Submission) bool {
 	if slices.Contains(o.Types(), typ) {
 		return true
 	}
+	if slices.Contains([]string{SchemaDispatchComplete, SchemaDispatchHold, SchemaDispatchRelease, SchemaDispatchCancel}, schema) {
+		return true
+	}
 	return strings.HasPrefix(schema, ConnectionType+".") ||
 		strings.HasPrefix(schema, DatasetType+".") ||
 		strings.HasPrefix(schema, SourceType+".") ||
@@ -189,9 +182,7 @@ func (o *Owner) Handles(submission *pb.Submission) bool {
 		strings.HasPrefix(schema, WritebackType+".") ||
 		strings.HasPrefix(schema, MatchType+".") ||
 		strings.HasPrefix(schema, ObservationType+".") ||
-		strings.HasPrefix(schema, DeviceType+".") ||
-		strings.HasPrefix(schema, DeviceJobType+".") ||
-		strings.HasPrefix(schema, DeviceWireType+".")
+		strings.HasPrefix(schema, DeviceType+".")
 }
 
 func (o *Owner) Decide(authority platform.Authority, c platform.Caller, submission *pb.Submission, now time.Time) (*pb.ChangeRecord, *platform.Error, bool) {
@@ -229,8 +220,8 @@ func (o *Owner) Decide(authority platform.Authority, c platform.Caller, submissi
 	case SchemaWritebackAnswered:
 		record, err := o.SubmitWritebackAnswered(authority, c, submission, now)
 		return record, err, true
-	case SchemaDevicePrint:
-		record, err := o.SubmitDevicePrint(authority, c, submission, now)
+	case SchemaDeviceEnqueue:
+		record, err := o.SubmitDeviceEnqueue(authority, c, submission, now)
 		return record, err, true
 	case SchemaDeviceRotate:
 		record, err := o.SubmitDeviceRotate(authority, c, submission, now)
@@ -238,14 +229,11 @@ func (o *Owner) Decide(authority platform.Authority, c platform.Caller, submissi
 	case SchemaDeviceMarkPaired:
 		record, err := o.SubmitDeviceMarkPaired(authority, c, submission, now)
 		return record, err, true
-	case SchemaDeviceHeartbeat:
-		record, err := o.SubmitDeviceHeartbeat(authority, c, submission, now)
+	case SchemaDeviceReport:
+		record, err := o.SubmitDeviceReport(authority, c, submission, now)
 		return record, err, true
-	case SchemaDeviceJobComplete, SchemaDeviceJobBlock, SchemaDeviceJobResume, SchemaDeviceJobCancel:
-		record, err := o.SubmitDeviceJobTransition(authority, c, submission, now)
-		return record, err, true
-	case SchemaDeviceWireFired:
-		record, err := o.SubmitDeviceWireFired(authority, c, submission, now)
+	case SchemaDispatchComplete, SchemaDispatchHold, SchemaDispatchRelease, SchemaDispatchCancel:
+		record, err := o.SubmitDeviceDispatchTransition(authority, c, submission, now)
 		return record, err, true
 	case platform.SchemaMediaSetAdd, platform.SchemaMediaSetRemove:
 		record, err := SubmitMediaSet(authority, o.files, c, submission, now)

@@ -202,7 +202,7 @@ func (b *Build) recordTypes(schema string, manifest bool) []platform.RecordType 
 	selectType(SampleSetType, b.sampleSets.Entity)
 	selectType(BranchType, b.branchEntity)
 	selectType(protocol.ConfirmationType, b.data.ConfirmationEntity)
-	selectType(protocol.DispatchType, b.data.DispatchEntity)
+	selectType(protocol.DispatchType, b.data.DispatchEntityWithQueueShare)
 	selectType(ProductType, b.productEntity)
 	selectType(ProductVersionType, b.productVersionEntity)
 	b.data.VisitEntities(matches, add)

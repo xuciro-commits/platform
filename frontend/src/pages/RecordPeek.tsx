@@ -264,8 +264,7 @@ export function RecordPeek({ type, id, name, isOpen, onOpenChange, hasScrim = tr
     return editAllowed ? baseDetail : { ...baseDetail, edit: undefined, editable: new Set<string>() };
   }, [actions, described, restrictedFields, editAllowed]);
   const laneField = described ? statusField(described) : undefined;
-  const ownerField = described?.entity.fields.find((field) => field.type === "member");
-  const topFields = kept ? [laneField, ownerField].flatMap((field) => field && !restricted.has(field.name) ? [field] : []) : [];
+  const topFields = kept ? [laneField].flatMap((field) => field && !restricted.has(field.name) ? [field] : []) : [];
   const topSet = new Set(topFields.map((field) => field.name));
   const sections = useMemo(() => {
     if (!detail) return [];

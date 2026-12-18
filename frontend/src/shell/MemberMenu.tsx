@@ -17,7 +17,6 @@ import {
   Cog6ToothIcon,
   ComputerDesktopIcon,
   MoonIcon,
-  PaintBrushIcon,
   PlusIcon,
   SunIcon,
   SwatchIcon,
@@ -174,7 +173,6 @@ export function MemberMenu({ compact, expanded }: { compact?: boolean; expanded?
           <DropdownMenuItem icon={PlusIcon} label={t("Add account")} onClick={() => setAdding(true)} />
         </DropdownMenuSubMenu>
         <DropdownMenuDivider />
-        <DropdownMenuItem icon={UserCircleIcon} label={t("Profile")} onClick={() => setSettingsPanel("profile")} />
         <DropdownMenuSubMenu icon={SwatchIcon} label={t("Theme")}>
           {STYLE_THEMES.map((item) => {
             const active = item.slug === styleTheme;
@@ -214,8 +212,7 @@ export function MemberMenu({ compact, expanded }: { compact?: boolean; expanded?
             onClick={() => chooseMode("system")}
           />
         </DropdownMenuSubMenu>
-        <DropdownMenuItem icon={PaintBrushIcon} label={t("Preferences")} onClick={() => setSettingsPanel("appearance")} />
-        <DropdownMenuItem icon={Cog6ToothIcon} label={t("Settings")} onClick={() => setSettingsPanel("language")} />
+        <DropdownMenuItem icon={Cog6ToothIcon} label={t("Settings")} onClick={() => setSettingsPanel("profile")} />
         <DropdownMenuDivider />
         <DropdownMenuItem icon={ArrowRightStartOnRectangleIcon} label={t("Sign out")} onClick={endSession} />
       </DropdownMenu>

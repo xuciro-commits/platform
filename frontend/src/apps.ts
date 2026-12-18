@@ -131,6 +131,7 @@ export const apps: App[] = [
         title: "Ingest",
         items: [
           { id: "connections", label: "Connections", icon: LinkIcon },
+          { id: "devices", label: "Devices", icon: CpuChipIcon },
           { id: "sources", label: "Sources", icon: ServerStackIcon },
           { id: "listeners", label: "Listeners", icon: SignalIcon },
           { id: "writebacks", label: "Writebacks", icon: ArrowUpTrayIcon },
@@ -256,22 +257,6 @@ export const apps: App[] = [
     ],
   },
   {
-    id: "devices",
-    group: "run",
-    label: "Devices",
-    icon: CpuChipIcon,
-    sections: [
-      {
-        title: "Physical world",
-        items: [
-          { id: "overview", label: "All devices", icon: CpuChipIcon },
-          { id: "queues", label: "Print & output queues", icon: QueueListIcon },
-          { id: "switchboard", label: "Wiring switchboard", icon: ArrowsRightLeftIcon },
-        ],
-      },
-    ],
-  },
-  {
     id: "operations",
     group: "run",
     label: "Operations",
@@ -286,6 +271,7 @@ export const apps: App[] = [
           { id: "metrics", label: "Metrics", icon: PresentationChartLineIcon },
           { id: "alerts", label: "Alerts", icon: BellAlertIcon },
           { id: "schedules", label: "Schedules", icon: ClockIcon },
+          { id: "dispatches", label: "Device dispatches", icon: QueueListIcon },
           { id: "effects", label: "Effects", icon: BoltIcon },
           { id: "health", label: "Health", icon: HeartIcon },
           { id: "audit", label: "Audit", icon: ShieldCheckIcon },

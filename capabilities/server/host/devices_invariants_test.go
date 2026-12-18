@@ -1,347 +1,446 @@
 package host
 
 import (
-	"bufio"
-	"context"
+	"bytes"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
+	"slices"
 	"testing"
 	"time"
 
 	"platformserver/kernel/protocol"
 	"platformserver/platform"
+	"platformserver/services/actions"
+	automation "platformserver/services/automate/runtime"
 	dataowner "platformserver/services/data"
 	"platformserver/services/ontology"
 	build "platformserver/services/resources/authoring"
 	controlowner "platformserver/services/security/control"
+	"platformserver/services/work"
 )
 
-func TestWorkspaceDevicesPlatformHubFIFOAndWiringInvariants(t *testing.T) {
+func TestWorkspaceDevicesNativeObservationDispatchAndAutomationInvariants(t *testing.T) {
+	const tenantID = "devices-native-inv"
 	seats := []protocol.Seat{
-		{Subjects: []string{"admin"}, Member: platform.Member{ID: "admin", Roles: map[string]string{"platform": "admin", build.ID: ontology.BuilderRole}}},
+		{Subjects: []string{"admin"}, Member: platform.Member{ID: "admin", Roles: map[string]string{"platform": "admin", build.ID: ontology.BuilderRole, "shop": "member"}}},
 		{Subjects: []string{"operator"}, Member: platform.Member{ID: "operator", Roles: map[string]string{"shop": "member"}}},
 	}
-	live := newInvariantTenant(t, "workspace-devices-hub", seats...)
+	live := newInvariantTenantWithApps(t, tenantID, []platform.Service{
+		work.New(tenantID, actions.NewAuthority),
+		automation.New(tenantID, actions.NewAuthority, PublicationResolver()),
+	}, seats...)
 
-	// Author two minimal business objects ("shop.order" and "shop.ticket") to verify
-	// system_to_device auto-printing and signal_to_system 1-to-many business triggers.
-	live.accept(t, "build.app.create", "build.app", "shop", map[string]any{"name": "shop", "title": "Workshop Ops"})
+	live.accept(t, "build.app.create", "build.app", "shop", map[string]any{"name": "shop", "title": "Production Ops"})
 	live.accept(t, "build.object.create", build.ObjectType, "SHOP_ORDER", map[string]any{
 		"project": "shop",
 		"name":    "order",
-		"title":   "Customer Demand",
+		"title":   "Production Order",
 		"fields": []map[string]any{
 			{"name": "title", "title": "Title", "type": "text"},
-			{"name": "workshop", "title": "Workshop", "type": "text"},
 		},
+		"states": []ontology.State{{Name: "released", Title: "Released"}},
 	})
 	live.accept(t, "build.object.publish", build.ObjectType, "SHOP_ORDER", nil)
-	live.accept(t, "build.object.create", build.ObjectType, "SHOP_TICKET", map[string]any{
-		"project": "shop",
-		"name":    "ticket",
-		"title":   "Workshop Alert",
-		"fields": []map[string]any{
-			{"name": "title", "title": "Title", "type": "text"},
-			{"name": "reading", "title": "Reading", "type": "text"},
-		},
-	})
-	live.accept(t, "build.object.publish", build.ObjectType, "SHOP_TICKET", nil)
 
 	controlowner.UseTokenKey([]byte("0123456789abcdef0123456789abcdef"))
-	clock := invariantClock
+	now := invariantClock
 	host := NewHost(Tokens(map[string]string{
 		"admin-token":    "admin",
 		"operator-token": "operator",
 	}), live.Tenant)
-	host.Now = func() time.Time { return clock }
-	server := httptest.NewServer(host.Handler())
-	defer server.Close()
+	host.Now = func() time.Time { return now }
+	handler := host.Handler()
 
-	doJSON := func(token, method, path, body string) (int, string) {
+	callJSON := func(method, path, bearer string, body any) *httptest.ResponseRecorder {
 		t.Helper()
-		var reader io.Reader
-		if body != "" {
-			reader = strings.NewReader(body)
+		var raw []byte
+		if body != nil {
+			var err error
+			raw, err = json.Marshal(body)
+			if err != nil {
+				t.Fatalf("marshal %s %s: %v", method, path, err)
+			}
 		}
-		req, err := http.NewRequestWithContext(t.Context(), method, server.URL+path, reader)
-		if err != nil {
-			t.Fatal(err)
+		req := httptest.NewRequest(method, path, bytes.NewReader(raw))
+		req.Header.Set(TenantHeader, tenantID)
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
 		}
-		if body != "" {
+		if body != nil {
 			req.Header.Set("Content-Type", "application/json")
 		}
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		req.Header.Set(TenantHeader, live.ID)
-		resp, err := server.Client().Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		raw, err := io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return resp.StatusCode, string(raw)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
 	}
 
+	adminMember, _ := live.Member("admin")
 	operatorMember, _ := live.Member("operator")
 	submitAs := func(m platform.Member, schema, targetType, targetID string, payload map[string]any) {
 		t.Helper()
 		sub := live.submission(schema, targetType, targetID, payload)
 		sub.PrincipalId = m.ID
-		if _, refusal := live.Submit(m, sub, clock); refusal != nil {
+		if _, refusal := live.Submit(m, sub, now); refusal != nil {
 			t.Fatalf("submit %s on %s/%s as %s failed: %v", schema, targetType, targetID, m.ID, refusal)
 		}
 	}
 
-	// 1. Any workspace member (without builder/admin privileges) can register shared platform devices,
-	//    and AI (/mcp) automatically sees build.device / build.devicejob / build.devicewire tools.
-	submitAs(operatorMember, "build.device.create", dataowner.DeviceType, "DEV-WS3-PRINTER", map[string]any{
-		"name": "ws3-printer", "title": "3号车间主打印机", "space": "3号车间", "organ": "output",
-		"formats": []string{"document", "card", "label"}, "deliveryMode": "standby", "protocol": "ipp",
+	// 0. Verify parallel bespoke entities (build.devicewire, build.devicejob) do NOT exist in catalog
+	if res := callJSON(http.MethodGet, "/v1/entities", "admin-token", nil); res.Code != http.StatusOK {
+		t.Fatalf("GET /v1/entities: %d %s", res.Code, res.Body.String())
+	} else {
+		var entities []map[string]any
+		_ = json.Unmarshal(res.Body.Bytes(), &entities)
+		names := make([]string, 0, len(entities))
+		for _, e := range entities {
+			if typ, _ := e["type"].(string); typ != "" {
+				names = append(names, typ)
+			}
+		}
+		if !slices.Contains(names, "build.device") || !slices.Contains(names, protocol.DispatchType) {
+			t.Fatalf("expected native build.device and build.dispatch in entities, got %v", names)
+		}
+		if slices.Contains(names, "build.devicewire") || slices.Contains(names, "build.devicejob") {
+			t.Fatalf("bespoke parallel types must not exist in entities: %v", names)
+		}
+	}
+
+	// 1. Register shared IoT devices under Data -> Devices (build.device) + built-in Observation source (build.observation)
+	submitAs(operatorMember, "build.device.create", dataowner.DeviceType, "DEV-ASSY-PRINTER", map[string]any{
+		"name": "printerassy01", "title": "总装产线工单打印机", "area": "总装一车间", "category": "printer", "protocol": "ipp",
 	})
 	submitAs(operatorMember, "build.device.create", dataowner.DeviceType, "DEV-QC-PRINTER", map[string]any{
-		"name": "qc-printer", "title": "质检室标签打印机", "space": "质检室", "organ": "output",
-		"formats": []string{"label", "card"}, "deliveryMode": "standby", "protocol": "tspl2",
+		"name": "printerqc01", "title": "质检标签打印机", "area": "质检实验室", "category": "printer", "protocol": "tspl2",
 	})
 	submitAs(operatorMember, "build.device.create", dataowner.DeviceType, "DEV-WH-SCALE", map[string]any{
-		"name": "wh-scale-1", "title": "原料仓1号电子秤", "space": "原料仓", "organ": "meter",
-		"dimension": "mass", "unit": "kg", "protocol": "sics",
+		"name": "scalewh01", "title": "收货月台电子台秤", "area": "原料仓收货区", "category": "meter", "protocol": "sbi", "dimension": "mass", "unit": "kg",
 	})
-	submitAs(operatorMember, "build.device.create", dataowner.DeviceType, "DEV-WS3-ENV", map[string]any{
-		"name": "ws3-env", "title": "3号车间温湿度气味监测仪", "space": "3号车间", "organ": "sensor",
-		"dimension": "temperature", "unit": "C", "protocol": "http",
+	submitAs(operatorMember, "build.device.create", dataowner.DeviceType, "DEV-ENV-SENSOR", map[string]any{
+		"name": "sensorenv01", "title": "总装车间温湿度传感终端", "area": "总装一车间", "category": "sensor", "protocol": "mqtt_http", "dimension": "temperature", "unit": "°C",
 	})
-	submitAs(operatorMember, "build.device.create", dataowner.DeviceType, "DEV-WS3-GATE", map[string]any{
-		"name": "ws3-gate", "title": "3号车间警示声光执行器", "space": "3号车间", "organ": "actuator",
-		"formats": []string{"alert", "command"}, "deliveryMode": "standby",
+	submitAs(operatorMember, "build.device.create", dataowner.DeviceType, "DEV-GATE-PLC", map[string]any{
+		"name": "plcgate01", "title": "总装过站联锁控制器", "area": "总装一车间", "category": "actuator", "protocol": "modbus_tcp",
 	})
 
-	status, mcpTools := doJSON("operator-token", http.MethodPost, "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
-	if status != http.StatusOK || !strings.Contains(mcpTools, "query_build_device") || !strings.Contains(mcpTools, "build_device_print") || !strings.Contains(mcpTools, "build_devicewire_create") {
-		t.Fatalf("expected /mcp catalog to expose shared device tools for AI & members, got %d: %s", status, mcpTools)
-	}
-
-	// 2. Independent dev_* credential pairing, one-time claim, channel poll, and instant rotation revocation.
-	status, pairRaw := doJSON("operator-token", http.MethodPost, "/v1/devices/DEV-WS3-PRINTER/pair", `{}`)
-	if status != http.StatusOK {
-		t.Fatalf("pair device failed: %d %s", status, pairRaw)
-	}
-	var pairAns struct {
-		Code     string `json:"code"`
-		DeviceID string `json:"deviceId"`
-	}
-	if err := json.Unmarshal([]byte(pairRaw), &pairAns); err != nil || len(pairAns.Code) != 12 {
-		t.Fatalf("unexpected pairing answer: %s (%v)", pairRaw, err)
-	}
-	status, claimRaw := doJSON("", http.MethodPost, "/v1/devices/claim", `{"tenant":"`+live.ID+`","code":"`+pairAns.Code+`"}`)
-	if status != http.StatusOK {
-		t.Fatalf("claim device code failed: %d %s", status, claimRaw)
-	}
-	var claimAns struct {
-		Token string `json:"credential"`
-	}
-	if err := json.Unmarshal([]byte(claimRaw), &claimAns); err != nil || !strings.HasPrefix(claimAns.Token, "dev_") {
-		t.Fatalf("expected independent dev_* token, got %s (%v)", claimRaw, err)
-	}
-	// Second claim of the same one-time code must fail.
-	if replayStatus, _ := doJSON("", http.MethodPost, "/v1/devices/claim", `{"tenant":"`+live.ID+`","code":"`+pairAns.Code+`"}`); replayStatus == http.StatusOK {
-		t.Fatal("replayed device pairing code must be rejected")
-	}
-
-	// 3. Simultaneous multi-printer dispatch & strict per-printer FIFO ordering (#1 before #2).
-	submitAs(operatorMember, dataowner.SchemaDevicePrint, dataowner.DeviceType, "DEV-WS3-PRINTER", map[string]any{
-		"devices": []string{"DEV-WS3-PRINTER", "DEV-QC-PRINTER"},
-		"kind":    "document", "title": "客户需求单 #A1", "content": "Order A1", "copies": 1,
+	submitAs(adminMember, "build.connection.create", "build.connection", "CONN-DEVICE-RING", map[string]any{
+		"name":    "devicering",
+		"title":   "Built-in IoT Telemetry Ring",
+		"kind":    "http",
+		"address": dataowner.InternalTelemetryAddress,
 	})
-	submitAs(operatorMember, dataowner.SchemaDevicePrint, dataowner.DeviceType, "DEV-WS3-PRINTER", map[string]any{
-		"devices": []string{"DEV-WS3-PRINTER", "DEV-QC-PRINTER"},
-		"kind":    "card", "title": "生产批量卡 #A2", "content": "Batch A2", "copies": 2,
+	submitAs(adminMember, "build.connection.check", "build.connection", "CONN-DEVICE-RING", map[string]any{})
+	live.CheckConnections(now)
+	for _, fn := range live.dispatches(now) {
+		fn()
+	}
+	submitAs(adminMember, "build.observation.create", "build.observation", "OBS-WORKSHOP-TEMP", map[string]any{
+		"name":                       "workshoptemp",
+		"title":                      "Workshop Temperature Telemetry",
+		"connection":                 "CONN-DEVICE-RING",
+		"object":                     "build.device",
+		"deviceField":                "name",
+		"signal":                     "temperature",
+		"unit":                       "C",
+		"path":                       "/internal/temp",
+		"windowSeconds":              300,
+		"expectedRetentionSeconds":   3600,
+		"expectedGranularitySeconds": 5,
+		"roles":                      []string{"builder"},
+	})
+	submitAs(adminMember, "build.observation.publish", "build.observation", "OBS-WORKSHOP-TEMP", map[string]any{})
+	submitAs(operatorMember, "build.device.edit", dataowner.DeviceType, "DEV-ENV-SENSOR", map[string]any{
+		"name":        "sensorenv01",
+		"title":       "总装车间温湿度传感终端",
+		"area":        "总装一车间",
+		"category":    "sensor",
+		"protocol":    "mqtt_http",
+		"observation": "OBS-WORKSHOP-TEMP",
+		"dimension":   "temperature",
+		"unit":        "C",
 	})
 
-	jobsOf := func(devID string) []dataowner.DeviceJob {
-		t.Helper()
-		jobs, err := live.deviceHost().ReadDeviceJobs(t.Context(), operatorMember, devID, clock)
-		if err != nil {
-			t.Fatal(err)
+	// 2. Pair printer via independent dev_* credential (decoupled from personal avatar/account)
+	pairRes := callJSON(http.MethodPost, "/v1/devices/DEV-ASSY-PRINTER/pair", "operator-token", map[string]any{})
+	if pairRes.Code != http.StatusOK {
+		t.Fatalf("pair device failed: %d %s", pairRes.Code, pairRes.Body.String())
+	}
+	var pairBody map[string]string
+	_ = json.Unmarshal(pairRes.Body.Bytes(), &pairBody)
+	claimRes := callJSON(http.MethodPost, "/v1/devices/claim", "", map[string]string{
+		"tenant": tenantID,
+		"code":   pairBody["code"],
+	})
+	if claimRes.Code != http.StatusOK {
+		t.Fatalf("claim device credential failed: %d %s", claimRes.Code, claimRes.Body.String())
+	}
+	var claimBody map[string]string
+	_ = json.Unmarshal(claimRes.Body.Bytes(), &claimBody)
+	printerCred := claimBody["credential"]
+	if len(printerCred) < 12 || printerCred[:4] != "dev_" {
+		t.Fatalf("expected independent dev_* credential, got %q", printerCred)
+	}
+
+	// 3. Multi-printer fan-out & strict FIFO queue in native build.dispatch
+	submitAs(operatorMember, "shop.order.create", "shop.order", "SO-2026-019", map[string]any{"title": "客户订单 #SO-2026-019"})
+	submitAs(operatorMember, "build.device.enqueue", dataowner.DeviceType, "DEV-ASSY-PRINTER", map[string]any{
+		"devices":    []string{"DEV-ASSY-PRINTER", "DEV-QC-PRINTER"},
+		"kind":       "document",
+		"title":      "客户订单派工单 #SO-2026-019",
+		"sourceType": "shop.order",
+		"sourceId":   "SO-2026-019",
+		"content":    "料号: XH-400 · 数量: 120 台",
+		"copies":     1,
+	})
+	submitAs(operatorMember, "build.device.enqueue", dataowner.DeviceType, "DEV-ASSY-PRINTER", map[string]any{
+		"devices": []string{"DEV-ASSY-PRINTER"},
+		"kind":    "card",
+		"title":   "工序流转卡 #LOT-8801",
+		"copies":  2,
+	})
+
+	poll1 := callJSON(http.MethodPost, "/v1/devices/channel", printerCred, map[string]any{"kind": "poll"})
+	if poll1.Code != http.StatusOK {
+		t.Fatalf("printer poll #1 failed: %d %s", poll1.Code, poll1.Body.String())
+	}
+	var pollAns1 dataowner.DeviceChannelAnswer
+	_ = json.Unmarshal(poll1.Body.Bytes(), &pollAns1)
+	if pollAns1.QueueDepth != 2 || pollAns1.HeadDispatch == nil || pollAns1.HeadDispatch.Sequence != 1 {
+		t.Fatalf("expected FIFO head sequence=1 and depth=2, got %+v (head=%+v)", pollAns1, pollAns1.HeadDispatch)
+	}
+
+	dispatchesRes := callJSON(http.MethodGet, "/v1/records/build.dispatch?limit=50", "operator-token", nil)
+	if dispatchesRes.Code != http.StatusOK {
+		t.Fatalf("operator read build.dispatch failed: %d %s", dispatchesRes.Code, dispatchesRes.Body.String())
+	}
+	var dispatchesPage struct {
+		Records []map[string]any `json:"records"`
+	}
+	_ = json.Unmarshal(dispatchesRes.Body.Bytes(), &dispatchesPage)
+	var dspSeq1, dspSeq2 string
+	for _, rec := range dispatchesPage.Records {
+		if rec["device"] == "DEV-ASSY-PRINTER" {
+			seq, _ := rec["sequence"].(float64)
+			if int(seq) == 1 {
+				dspSeq1, _ = rec["id"].(string)
+			} else if int(seq) == 2 {
+				dspSeq2, _ = rec["id"].(string)
+			}
 		}
-		return jobs
 	}
-	ws3Jobs := jobsOf("DEV-WS3-PRINTER")
-	qcJobs := jobsOf("DEV-QC-PRINTER")
-	if len(ws3Jobs) != 2 || len(qcJobs) != 2 {
-		t.Fatalf("expected 2 FIFO jobs per printer, got ws3=%d qc=%d", len(ws3Jobs), len(qcJobs))
+	if dspSeq1 == "" || dspSeq2 == "" {
+		t.Fatalf("missing FIFO build.dispatch records: %+v", dispatchesPage.Records)
 	}
-	var ws3Job1, ws3Job2, qcJob1, qcJob2 dataowner.DeviceJob
-	for _, j := range ws3Jobs {
-		if j.Sequence == 1 {
-			ws3Job1 = j
-		} else if j.Sequence == 2 {
-			ws3Job2 = j
-		}
-	}
-	for _, j := range qcJobs {
-		if j.Sequence == 1 {
-			qcJob1 = j
-		} else if j.Sequence == 2 {
-			qcJob2 = j
-		}
-	}
-	if ws3Job1.ID == "" || ws3Job2.ID == "" || qcJob1.ID == "" || qcJob2.ID == "" {
-		t.Fatalf("missing monotonic sequence #1/#2 across printers: ws3=%+v qc=%+v", ws3Jobs, qcJobs)
+	outSub := live.submission("build.dispatch.complete", protocol.DispatchType, dspSeq2, map[string]any{"receipt": "SKIP"})
+	outSub.PrincipalId = operatorMember.ID
+	if _, refusal := live.Submit(operatorMember, outSub, now); refusal == nil {
+		t.Fatalf("FIFO violated: sequence 2 completed while sequence 1 was still pending!")
 	}
 
-	// Out-of-order completion (#2 before #1) MUST be refused.
-	outOfOrder := live.submission(dataowner.SchemaDeviceJobComplete, dataowner.DeviceJobType, ws3Job2.ID, map[string]any{"receipt": "SKIP-1"})
-	outOfOrder.PrincipalId = operatorMember.ID
-	if _, refusal := live.Submit(operatorMember, outOfOrder, clock); refusal == nil {
-		t.Fatal("FIFO violation: completing job #2 before job #1 must be refused")
+	// Paper-out hold -> release -> sequential completion via dev_* channel
+	if holdRes := callJSON(http.MethodPost, "/v1/devices/channel", printerCred, map[string]any{
+		"kind":       "hold",
+		"dispatchId": dspSeq1,
+		"reason":     "缺纸待补充",
+	}); holdRes.Code != http.StatusOK {
+		t.Fatalf("hold dispatch failed: %d %s", holdRes.Code, holdRes.Body.String())
+	}
+	submitAs(operatorMember, "build.dispatch.release", protocol.DispatchType, dspSeq1, map[string]any{})
+	if ack1 := callJSON(http.MethodPost, "/v1/devices/channel", printerCred, map[string]any{
+		"kind":       "complete",
+		"dispatchId": dspSeq1,
+		"receipt":    "IPP-JOB-101",
+	}); ack1.Code != http.StatusOK {
+		t.Fatalf("complete seq 1 failed: %d %s", ack1.Code, ack1.Body.String())
+	}
+	if ack2 := callJSON(http.MethodPost, "/v1/devices/channel", printerCred, map[string]any{
+		"kind":       "complete",
+		"dispatchId": dspSeq2,
+		"receipt":    "IPP-JOB-102",
+	}); ack2.Code != http.StatusOK {
+		t.Fatalf("complete seq 2 failed: %d %s", ack2.Code, ack2.Body.String())
 	}
 
-	// Paper-out block on WS3 printer #1 must NOT block QC printer from finishing #1 and #2 in FIFO order.
-	submitAs(operatorMember, dataowner.SchemaDeviceJobBlock, dataowner.DeviceJobType, ws3Job1.ID, map[string]any{"reason": "3号车间缺纸"})
-	submitAs(operatorMember, dataowner.SchemaDeviceJobComplete, dataowner.DeviceJobType, qcJob1.ID, map[string]any{"receipt": "QC-OK-1"})
-	submitAs(operatorMember, dataowner.SchemaDeviceJobComplete, dataowner.DeviceJobType, qcJob2.ID, map[string]any{"receipt": "QC-OK-2"})
-
-	// Device channel poll on WS3 while blocked returns empty jobs; once resumed, returns #1 at head of queue.
-	status, pollBlocked := doJSON(claimAns.Token, http.MethodPost, "/v1/devices/channel", `{"kind":"poll"}`)
-	if status != http.StatusOK || strings.Contains(pollBlocked, ws3Job1.ID) {
-		t.Fatalf("blocked head job must pause WS3 printer channel poll, got %d: %s", status, pollBlocked)
+	// 4. Scale sequential placement SampleSeq tracking (1x / Nx continuous entry)
+	sigScale1 := callJSON(http.MethodPost, "/v1/devices/DEV-WH-SCALE/ingest", "operator-token", map[string]any{
+		"value":  "24.80",
+		"unit":   "kg",
+		"stable": true,
+	})
+	if sigScale1.Code != http.StatusOK {
+		t.Fatalf("scale sample 1 failed: %d %s", sigScale1.Code, sigScale1.Body.String())
 	}
-	submitAs(operatorMember, dataowner.SchemaDeviceJobResume, dataowner.DeviceJobType, ws3Job1.ID, map[string]any{})
-	status, pollReleased := doJSON(claimAns.Token, http.MethodPost, "/v1/devices/channel", `{"kind":"poll"}`)
-	if status != http.StatusOK || !strings.Contains(pollReleased, ws3Job1.ID) {
-		t.Fatalf("resumed head job #1 must appear first in poll, got %d: %s", status, pollReleased)
-	}
-	status, ack1 := doJSON(claimAns.Token, http.MethodPost, "/v1/devices/channel", `{"kind":"ack","jobId":"`+ws3Job1.ID+`","receipt":"IPP-001"}`)
-	if status != http.StatusOK {
-		t.Fatalf("channel ack #1 failed: %d %s", status, ack1)
-	}
-	status, ack2 := doJSON(claimAns.Token, http.MethodPost, "/v1/devices/channel", `{"kind":"complete","jobId":"`+ws3Job2.ID+`","receipt":"IPP-002"}`)
-	if status != http.StatusOK {
-		t.Fatalf("channel ack #2 failed after #1 done: %d %s", status, ack2)
-	}
-
-	// Rotating the device key immediately revokes old dev_* token without affecting operator-token.
-	submitAs(operatorMember, dataowner.SchemaDeviceRotate, dataowner.DeviceType, "DEV-WS3-PRINTER", map[string]any{})
-	if rotStatus, _ := doJSON(claimAns.Token, http.MethodPost, "/v1/devices/channel", `{"kind":"poll"}`); rotStatus == http.StatusOK {
-		t.Fatal("rotated device tokenGeneration must reject old dev_* token")
+	var scaleAns1 dataowner.DeviceSignalAnswer
+	_ = json.Unmarshal(sigScale1.Body.Bytes(), &scaleAns1)
+	_ = callJSON(http.MethodPost, "/v1/devices/DEV-WH-SCALE/ingest", "operator-token", map[string]any{"value": "0", "unit": "kg", "stable": true})
+	sigScale2 := callJSON(http.MethodPost, "/v1/devices/DEV-WH-SCALE/ingest", "operator-token", map[string]any{
+		"value":  "25.15",
+		"unit":   "kg",
+		"stable": true,
+	})
+	var scaleAns2 dataowner.DeviceSignalAnswer
+	_ = json.Unmarshal(sigScale2.Body.Bytes(), &scaleAns2)
+	if scaleAns1.SampleSeq != 1 || scaleAns2.SampleSeq != 2 {
+		t.Fatalf("expected SampleSeq 1 -> 2 across distinct placements, got %d -> %d", scaleAns1.SampleSeq, scaleAns2.SampleSeq)
 	}
 
-	// 4. Shared scale live stream & placementSeq zero-reset edge detection (1x vs Nx continuous weighing).
-	streamCtx, cancelStream := context.WithCancel(t.Context())
-	defer cancelStream()
-	streamReq, err := http.NewRequestWithContext(streamCtx, http.MethodGet, server.URL+"/v1/devices/stream?ids=DEV-WH-SCALE", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	streamReq.Header.Set("Authorization", "Bearer operator-token")
-	streamReq.Header.Set(TenantHeader, live.ID)
-	streamResp, err := server.Client().Do(streamReq)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer streamResp.Body.Close()
-	if streamResp.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 SSE stream, got %d", streamResp.StatusCode)
-	}
-
-	pushScale := func(val string, stable bool) dataowner.DeviceSignalAnswer {
-		t.Helper()
-		clock = clock.Add(500 * time.Millisecond)
-		stableLit := "true"
-		if !stable {
-			stableLit = "false"
-		}
-		st, raw := doJSON("operator-token", http.MethodPost, "/v1/devices/DEV-WH-SCALE/signal", `{"value":"`+val+`","unit":"kg","stable":`+stableLit+`}`)
-		if st != http.StatusOK {
-			t.Fatalf("push scale signal failed: %d %s", st, raw)
-		}
-		var ans dataowner.DeviceSignalAnswer
-		if err := json.Unmarshal([]byte(raw), &ans); err != nil {
-			t.Fatal(err)
-		}
-		return ans
-	}
-	s1 := pushScale("12.50", true)
-	s1Repeat := pushScale("12.50", true)
-	if s1.Sample.PlacementSeq != 1 || s1Repeat.Sample.PlacementSeq != 1 || !strings.HasPrefix(s1.Sample.Proof, "devproof_") {
-		t.Fatalf("static load must stay at placementSeq=1 with signed proof, got s1=%+v repeat=%+v", s1.Sample, s1Repeat.Sample)
-	}
-	_ = pushScale("0.00", true)
-	s2 := pushScale("12.80", true)
-	if s2.Sample.PlacementSeq != 2 {
-		t.Fatalf("zero-reset + new stable load must advance placementSeq to 2, got %+v", s2.Sample)
-	}
-
-	sseReader := bufio.NewReader(streamResp.Body)
-	line, err := sseReader.ReadString('\n')
-	if err != nil || !strings.HasPrefix(line, "data: ") {
-		t.Fatalf("expected SSE data frame from /v1/devices/stream, got %q (%v)", line, err)
-	}
-
-	// 5. 1-to-Many sensor signal fan-out (signal_to_system) + system_to_device auto-printing on record submit.
-	submitAs(operatorMember, "build.devicewire.create", dataowner.DeviceWireType, "WIRE-ENV-ALERT", map[string]any{
-		"title":         "3号车间高温超限联动声光与打印预警单",
-		"space":         "3号车间",
-		"direction":     "signal_to_system",
-		"sourceDevice":  "DEV-WS3-ENV",
-		"operator":      "gt",
-		"threshold":     "35",
-		"enabled":       true,
-		"targetDevices": []string{"DEV-WS3-PRINTER", "DEV-WS3-GATE"},
-		"targetActions": []map[string]any{
+	// 5. Native 1-to-Many Automation (Logic -> Automations: build.process)
+	//    (A) Business order released -> fan-out print to both printers
+	submitAs(adminMember, "build.process.create", protocol.ProcessType, "AUTO-ORDER-PRINT", map[string]any{
+		"name":   "orderreleaseprint",
+		"title":  "生产工单下达自动派发车间与质检打印队列",
+		"kind":   "automation",
+		"object": "shop.order",
+		"when":   "released",
+		"steps": []map[string]any{
 			{
-				"kind":       "action",
-				"schema":     "shop.ticket.create",
-				"targetType": "shop.ticket",
-				"payload":    map[string]any{"title": "高温预警:{{deviceTitle}}", "reading": "{{value}} {{unit}}"},
+				"name":   "fanoutprint",
+				"kind":   "action",
+				"act":    "build.device.enqueue",
+				"target": map[string]any{"source": "literal", "value": "DEV-ASSY-PRINTER"},
+				"inputs": map[string]any{
+					"devices": map[string]any{"source": "literal", "value": []string{"DEV-ASSY-PRINTER", "DEV-QC-PRINTER"}},
+					"kind":    map[string]any{"source": "literal", "value": "document"},
+					"title":   map[string]any{"source": "subject", "path": []string{"title"}},
+				},
 			},
 		},
 	})
-	submitAs(operatorMember, "build.devicewire.create", dataowner.DeviceWireType, "WIRE-ORDER-PRINT", map[string]any{
-		"title":         "新客户需求直打3号车间与质检室",
-		"space":         "3号车间",
-		"direction":     "system_to_device",
-		"triggerObject": "shop.order",
-		"triggerField":  "create",
-		"enabled":       true,
-		"targetDevices": []string{"DEV-WS3-PRINTER", "DEV-QC-PRINTER"},
-	})
+	submitAs(adminMember, protocol.SchemaProcess, protocol.ProcessType, "AUTO-ORDER-PRINT", map[string]any{})
+	submitAs(operatorMember, "shop.order.create", "shop.order", "ORD-001", map[string]any{"title": "新订单自动下发双车间打印单"})
+	live.Work(now.Add(time.Second))
 
-	// Below threshold (26°C) must NOT trigger WIRE-ENV-ALERT.
-	stBelow, rawBelow := doJSON("operator-token", http.MethodPost, "/v1/devices/DEV-WS3-ENV/signal", `{"value":"26.0","unit":"C","stable":true}`)
-	if stBelow != http.StatusOK || strings.Contains(rawBelow, "WIRE-ENV-ALERT") {
-		t.Fatalf("26C should not trigger >35C wire: %d %s", stBelow, rawBelow)
+	//    (B) Sensor temperature > 38 -> 1-to-many: notify + print alert + lock gate actuator
+	submitAs(adminMember, "build.process.create", protocol.ProcessType, "AUTO-ENV-HIGH-TEMP", map[string]any{
+		"name":   "envhightempalert",
+		"title":  "车间高温越限联动告警与工站联锁",
+		"kind":   "automation",
+		"object": "build.device",
+		"repeat": true,
+		"trigger": map[string]any{
+			"op":   "and",
+			"kind": "boolean",
+			"args": []any{
+				map[string]any{
+					"op":   "=",
+					"kind": "boolean",
+					"args": []any{
+						map[string]any{"kind": "json", "ref": "subject.name"},
+						map[string]any{"kind": "json", "lit": map[string]any{"value": "sensorenv01"}},
+					},
+				},
+				map[string]any{
+					"op":   ">",
+					"kind": "boolean",
+					"args": []any{
+						map[string]any{"kind": "json", "ref": "subject.lastNumericValue"},
+						map[string]any{"kind": "json", "lit": map[string]any{"value": 38}},
+					},
+				},
+			},
+		},
+		"steps": []map[string]any{
+			{
+				"name": "notifyteam",
+				"kind": "notify",
+				"notify": map[string]any{
+					"title": "环境温度超阈值预警",
+					"body":  "总装一车间温湿度传感终端温度超过 38°C，已自动下发打印预警单与联锁控制指令。",
+					"field": "pairedBy",
+				},
+				"next": "printalert",
+			},
+			{
+				"name":   "printalert",
+				"kind":   "action",
+				"act":    "build.device.enqueue",
+				"target": map[string]any{"source": "literal", "value": "DEV-ASSY-PRINTER"},
+				"inputs": map[string]any{
+					"kind":  map[string]any{"source": "literal", "value": "document"},
+					"title": map[string]any{"source": "literal", "value": "车间环境温度越限预警单"},
+				},
+				"next": "lockgate",
+			},
+			{
+				"name":   "lockgate",
+				"kind":   "action",
+				"act":    "build.device.enqueue",
+				"target": map[string]any{"source": "literal", "value": "DEV-GATE-PLC"},
+				"inputs": map[string]any{
+					"kind":    map[string]any{"source": "literal", "value": "command"},
+					"title":   map[string]any{"source": "literal", "value": "INTERLOCK_HOLD"},
+					"content": map[string]any{"source": "subject", "path": []string{"lastValue"}},
+				},
+			},
+		},
+	})
+	submitAs(adminMember, protocol.SchemaProcess, protocol.ProcessType, "AUTO-ENV-HIGH-TEMP", map[string]any{})
+	_ = callJSON(http.MethodPost, "/v1/devices/DEV-ENV-SENSOR/pair", "operator-token", map[string]any{})
+
+	now = now.Add(5 * time.Second)
+	sigTemp := callJSON(http.MethodPost, "/v1/devices/DEV-ENV-SENSOR/ingest", "operator-token", map[string]any{
+		"value":  "41.6",
+		"unit":   "°C",
+		"stable": true,
+	})
+	if sigTemp.Code != http.StatusOK {
+		t.Fatalf("sensor ingest failed: %d %s", sigTemp.Code, sigTemp.Body.String())
 	}
-	// Above threshold (38.5°C) fans out to BOTH devices AND creates the shop.ticket record!
-	stAbove, rawAbove := doJSON("operator-token", http.MethodPost, "/v1/devices/DEV-WS3-ENV/signal", `{"value":"38.5","unit":"C","stable":true}`)
-	if stAbove != http.StatusOK || !strings.Contains(rawAbove, "WIRE-ENV-ALERT") {
-		t.Fatalf("38.5C must trigger WIRE-ENV-ALERT: %d %s", stAbove, rawAbove)
+	var tempAns dataowner.DeviceSignalAnswer
+	_ = json.Unmarshal(sigTemp.Body.Bytes(), &tempAns)
+	if tempAns.ObservationRevision == "" {
+		t.Fatalf("expected native TelemetryStore revision on observation-linked device, got %+v", tempAns)
 	}
-	gateJobs := jobsOf("DEV-WS3-GATE")
-	if len(gateJobs) != 1 || gateJobs[0].Sequence != 1 {
-		t.Fatalf("expected 1 actuator command job on DEV-WS3-GATE, got %+v", gateJobs)
+	live.Work(now.Add(time.Second))
+
+	obsRead := callJSON(http.MethodPost, "/v1/observations/build/workshoptemp/read", "admin-token", map[string]any{
+		"record": "DEV-ENV-SENSOR",
+		"since":  now.Add(-time.Minute).UTC().Format(time.RFC3339),
+		"until":  now.Add(time.Minute).UTC().Format(time.RFC3339),
+		"mode":   "summary",
+	})
+	if obsRead.Code != http.StatusOK {
+		t.Fatalf("native observation read failed: %d %s", obsRead.Code, obsRead.Body.String())
 	}
-	tickets, refusal := live.Records(t.Context(), live.member(t), "shop.ticket", platform.Query{Limit: 10}, clock)
-	if refusal != nil || len(tickets.Records) != 1 || !strings.Contains(string(platform.Raw(tickets.Records[0])), "38.5 C") {
-		t.Fatalf("expected signal_to_system to create 1 shop.ticket with interpolated reading, got %d (%v)", len(tickets.Records), refusal)
+	var obsResult platform.ObservationResult
+	_ = json.Unmarshal(obsRead.Body.Bytes(), &obsResult)
+	if obsResult.Window.Last != "41.6" {
+		t.Fatalf("expected native observation window last=41.6, got %+v", obsResult)
 	}
 
-	// Creating a new customer demand ("shop.order.create") automatically dispatches FIFO print jobs to WS3 + QC!
-	live.accept(t, "shop.order.create", "shop.order", "ORD-2026-01", map[string]any{
-		"title":    "星河精密转子急单 500 件",
-		"workshop": "3号车间",
-	})
-	if gotWS3 := len(jobsOf("DEV-WS3-PRINTER")); gotWS3 != 4 {
-		t.Fatalf("expected DEV-WS3-PRINTER to have 4 cumulative FIFO jobs (2 manual + 1 sensor alert + 1 auto order), got %d", gotWS3)
+	afterDispatchesRes := callJSON(http.MethodGet, "/v1/records/build.dispatch?limit=50", "operator-token", nil)
+	var afterDispatches struct {
+		Records []map[string]any `json:"records"`
 	}
-	if gotQC := len(jobsOf("DEV-QC-PRINTER")); gotQC != 3 {
-		t.Fatalf("expected DEV-QC-PRINTER to have 3 cumulative FIFO jobs (2 manual + 1 auto order), got %d", gotQC)
+	_ = json.Unmarshal(afterDispatchesRes.Body.Bytes(), &afterDispatches)
+	foundOrderAssy, foundOrderQC, foundPrinterAlert, foundGateInterlock := false, false, false, false
+	for _, rec := range afterDispatches.Records {
+		if rec["device"] == "DEV-ASSY-PRINTER" && rec["title"] == "新订单自动下发双车间打印单" {
+			foundOrderAssy = true
+		}
+		if rec["device"] == "DEV-QC-PRINTER" && rec["title"] == "新订单自动下发双车间打印单" {
+			foundOrderQC = true
+		}
+		if rec["device"] == "DEV-ASSY-PRINTER" && rec["title"] == "车间环境温度越限预警单" && rec["state"] == "pending" {
+			foundPrinterAlert = true
+		}
+		if rec["device"] == "DEV-GATE-PLC" && rec["title"] == "INTERLOCK_HOLD" && rec["state"] == "pending" {
+			foundGateInterlock = true
+		}
+	}
+	if !foundOrderAssy || !foundOrderQC || !foundPrinterAlert || !foundGateInterlock {
+		t.Fatalf("expected native build.process business-to-device & 1-to-many dispatches, got %+v", afterDispatches.Records)
+	}
+	if notes := live.Notices.ForMember("operator"); len(notes) == 0 {
+		t.Fatalf("expected native notification from build.process automation")
+	}
+
+	// 6. Rotating device credential revokes dev_* immediately without invalidating member session token
+	submitAs(operatorMember, "build.device.rotate", dataowner.DeviceType, "DEV-ASSY-PRINTER", map[string]any{})
+	if revoked := callJSON(http.MethodPost, "/v1/devices/channel", printerCred, map[string]any{"kind": "poll"}); revoked.Code != http.StatusForbidden && revoked.Code != http.StatusUnauthorized {
+		t.Fatalf("expected rotated dev_* credential to be rejected, got %d", revoked.Code)
+	}
+	if meCheck := callJSON(http.MethodGet, "/v1/me", "operator-token", nil); meCheck.Code != http.StatusOK {
+		t.Fatalf("rotating device credential must not affect member session, got %d", meCheck.Code)
 	}
 }

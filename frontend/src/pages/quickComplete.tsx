@@ -1,10 +1,6 @@
-import { Icon } from "@astryxdesign/core/Icon";
-import { IconButton } from "@astryxdesign/core/IconButton";
+import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { HStack } from "@astryxdesign/core/Layout";
 import { useToast } from "@astryxdesign/core/Toast";
-import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
-import { CheckCircleIcon } from "@heroicons/react/24/outline";
-import { CheckCircleIcon as CheckCircleSolidIcon } from "@heroicons/react/24/solid";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import { type Api, reasonOf, request, reread, send } from "../host";
@@ -20,10 +16,6 @@ const REOPEN_VERB_RE = /(?:^|[._-])(?:reopen|uncomplete)(?:$|[._-])/i;
 const styles = stylex.create({
   slot: {
     flexShrink: 0,
-  },
-  idleIcon: {
-    color: colorVars["--color-text-secondary"],
-    opacity: 0.72,
   },
 });
 
@@ -114,23 +106,13 @@ export function QuickCompleteToggle({
       onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
     >
-      <IconButton
-        variant="ghost"
-        size="sm"
+      <CheckboxInput
         label={spec.label}
-        tooltip={spec.label}
-        isDisabled={busy}
-        icon={
-          spec.done ? (
-            <Icon icon={CheckCircleSolidIcon} size="sm" color="success" />
-          ) : (
-            <HStack xstyle={styles.idleIcon}>
-              <Icon icon={CheckCircleIcon} size="sm" />
-            </HStack>
-          )
-        }
-        onClick={(event) => {
-          event.stopPropagation();
+        isLabelHidden
+        size="sm"
+        value={spec.done}
+        isLoading={busy}
+        onChange={() => {
           void handleToggle();
         }}
       />

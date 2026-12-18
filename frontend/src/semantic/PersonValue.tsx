@@ -262,7 +262,6 @@ export function PersonValue({
   name,
   avatar,
   agent,
-  variant = "avatar-name",
   size = "sm",
   color,
   weight,
@@ -272,7 +271,6 @@ export function PersonValue({
   name?: string;
   avatar?: string;
   agent?: boolean;
-  variant?: "avatar-name" | "avatar-only";
   size?: SemanticSize | "xsm";
   color?: "primary" | "secondary";
   weight?: "normal" | "medium" | "semibold";
@@ -309,17 +307,8 @@ export function PersonValue({
     return () => document.removeEventListener("pointerdown", onPointerDown, true);
   }, [restored]);
 
-  const trigger = variant === "avatar-only" ? (
-    <PersonAvatar
-      name={effectiveName}
-      id={effectiveId}
-      avatar={effectiveAvatar}
-      agent={isAgent}
-      size={normalizedSize}
-      tooltip={card ? false : effectiveName}
-    />
-  ) : (
-    <HStack gap={normalizedSize === "xs" ? 1 : 2} vAlign="center">
+  const trigger = (
+    <HStack gap={normalizedSize === "xs" ? 1 : 1.5} vAlign="center">
       <PersonAvatar
         name={effectiveName}
         id={effectiveId}
@@ -408,7 +397,7 @@ export function PersonLabel(props: {
   weight?: "normal" | "medium" | "semibold";
   card?: boolean;
 }) {
-  return <PersonValue {...props} variant="avatar-name" />;
+  return <PersonValue {...props} />;
 }
 
 export function MemberLabel(props: {
@@ -420,7 +409,7 @@ export function MemberLabel(props: {
   weight?: "normal" | "medium" | "semibold";
   card?: boolean;
 }) {
-  return <PersonValue {...props} variant="avatar-name" />;
+  return <PersonValue {...props} />;
 }
 
 export function PersonStack({
@@ -538,7 +527,14 @@ export function PersonMention({
   const displayName = resolveMentionDisplayName(id, people, (memberId) => directory.resolve(memberId));
   const highlight = Boolean(principalId && id === principalId);
   const isAgent = isAgentIdentity(id, resolved?.agent);
-  const chip = <Token size="sm" color={highlight ? "blue" : isAgent ? "purple" : "default"} label={`@${displayName}`} />;
+  const chip = (
+    <Token
+      size="sm"
+      color={highlight ? "blue" : isAgent ? "purple" : "default"}
+      icon={<PersonAvatar id={resolved?.id ?? id} name={displayName} avatar={resolved?.avatar} agent={isAgent} size="xs" />}
+      label={displayName}
+    />
+  );
   return (
     <HoverCard
       onOpenChange={setOpen}

@@ -18,21 +18,42 @@ import (
 
 func (o *Owner) DispatchEntity() platform.RecordType {
 	return platform.RecordType{Type: ruleprotocol.DispatchType, Title: "Device dispatch", Plural: "Device dispatches", Model: platform.DispatchRun{}, Display: "subject",
-		Description: "Declared commands, durable delivery attempts, status reads and authorized human intervention. Control loops and safety interlocks remain local to the equipment.",
+		Description: "Declared commands, ordered device print and output queues, durable delivery attempts, status reads and authorized human intervention. Control loops and safety interlocks remain local to the equipment.",
 		Scope: ScopeWithParticipants(func(value any) []string {
 			run := value.(platform.DispatchRun)
 			return append([]string{run.Member}, o.integration.Holding(App, run.Definition.ReviewerRole)...)
 		}), Withheld: "withheld", Derived: []platform.Derivation{{From: "subject", Fields: []string{"reason", "input", "request", "source", "connection", "observation", "device", "attempts", "readback", "definition", "assets", "compensationCommand", "compensationRequest"}}}}
 }
 
+func (o *Owner) DispatchEntityWithQueueShare() platform.RecordType {
+	rt := o.DispatchEntity()
+	rt.Scope.Share = func(value any, memberID string) (bool, string) {
+		run := value.(platform.DispatchRun)
+		return memberID != "" && run.Sequence > 0 && run.Definition.ReviewerRole == "", ""
+	}
+	return rt
+}
+
 func DispatchActions() []platform.Action {
+	anyMember := []string{platform.AnyMember}
 	return []platform.Action{
 		{Schema: ruleprotocol.DispatchAnswerSchema, Target: ruleprotocol.DispatchType, Title: "Record dispatch status", Description: "Retain transport evidence and the declared status read.", Capability: "dispatches", Automation: true, Payload: []platform.Field{}},
 		{Schema: ruleprotocol.DispatchTickSchema, Target: ruleprotocol.DispatchType, Title: "Advance dispatch work", Description: "Apply the business deadline and explicit intervention policy.", Capability: "dispatches", Automation: true, Payload: []platform.Field{}},
-		{Schema: ruleprotocol.DispatchReviewSchema, Target: ruleprotocol.DispatchType, Title: "Review device dispatch", Description: "Resend, change target, mark complete or cancel with recorded evidence.", Capability: "dispatches", Roles: []string{platform.AnyMember}, Payload: []platform.Field{
+		{Schema: ruleprotocol.DispatchReviewSchema, Target: ruleprotocol.DispatchType, Title: "Review device dispatch", Description: "Resend, change target, mark complete or cancel with recorded evidence.", Capability: "dispatches", Roles: anyMember, Payload: []platform.Field{
 			{Name: "outcome", Type: "string", Required: true, Choices: []string{"retry", "retarget", "complete", "cancel"}},
 			{Name: "target", Type: "string", Description: "The replacement external connection"},
 			{Name: "reason", Type: "string", Required: true, Description: "Evidence supporting the intervention"},
+		}},
+		{Schema: SchemaDispatchComplete, Target: ruleprotocol.DispatchType, Title: "Complete queued dispatch", Description: "Complete the head item in the target device's FIFO queue with an execution receipt.", Capability: "dispatches", Roles: anyMember, Payload: []platform.Field{
+			{Name: "receipt", Type: "string", Description: "Device execution or print receipt"},
+			{Name: "reason", Type: "string", Description: "Completion note"},
+		}},
+		{Schema: SchemaDispatchHold, Target: ruleprotocol.DispatchType, Title: "Hold queued dispatch", Description: "Pause the device queue on paper-out, ribbon-out or local equipment interlock.", Capability: "dispatches", Roles: anyMember, Payload: []platform.Field{
+			{Name: "reason", Type: "string", Required: true, Description: "Reason for holding the device queue"},
+		}},
+		{Schema: SchemaDispatchRelease, Target: ruleprotocol.DispatchType, Title: "Resume queued dispatch", Description: "Clear an equipment hold and return the dispatch to its FIFO queue position.", Capability: "dispatches", Roles: anyMember, Payload: []platform.Field{}},
+		{Schema: SchemaDispatchCancel, Target: ruleprotocol.DispatchType, Title: "Cancel queued dispatch", Description: "Cancel a pending or held device dispatch so subsequent queued items can proceed.", Capability: "dispatches", Roles: anyMember, Payload: []platform.Field{
+			{Name: "reason", Type: "string", Description: "Cancellation reason"},
 		}},
 	}
 }

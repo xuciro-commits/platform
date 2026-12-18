@@ -1623,7 +1623,8 @@ test("preferences: theme profile, table column drag resize, inspector field pinn
     }, { timeout: 12000 });
 
   await page.getByRole("button", { name: "Account", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Preferences", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+  await page.getByRole("dialog", { name: "Settings" }).getByRole("navigation", { name: "Settings sections" }).getByText("Appearance", { exact: true }).click();
   const themeGroup = page.getByRole("radiogroup", { name: "Interface theme", exact: true });
   await expect(themeGroup).toBeVisible();
   const profileSaved = waitSubmission("platform.profile.update");
@@ -1706,7 +1707,8 @@ test("preferences: theme profile, table column drag resize, inspector field pinn
   await expect.poll(async () => Math.abs(((await approvedHeader.boundingBox())?.width ?? 0) - beforeBox!.width)).toBeLessThanOrEqual(4);
 
   await page.getByRole("button", { name: "Account", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Preferences", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+  await page.getByRole("dialog", { name: "Settings" }).getByRole("navigation", { name: "Settings sections" }).getByText("Appearance", { exact: true }).click();
   const restoreTheme = waitSubmission("platform.profile.update");
   await page.getByRole("radiogroup", { name: "Interface theme", exact: true }).getByText("Neutral", { exact: true }).click();
   await restoreTheme;

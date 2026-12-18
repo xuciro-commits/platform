@@ -391,14 +391,14 @@ export function RecordActivity({ described, id, comments, catalog, entities }: {
           return (
             <HStack key={item.key} id={item.key} gap={3} vAlign="stretch">
               <VStack gap={1} xstyle={styles.rail}>
-                {item.kind === "comment" ? <PersonAvatar id={item.by} name={actor} size="sm" /> : <Icon icon={glyph} size="sm" color="secondary" />}
+                <Icon icon={glyph} size="sm" color="secondary" />
                 {!last && <VStack xstyle={styles.line} />}
               </VStack>
               <StackItem size="fill" xstyle={styles.body}>
                 <VStack gap={2}>
                   <HStack gap={2} vAlign="center" wrap="wrap">
                     <HStack gap={1} vAlign="center" wrap="wrap">
-                      {item.kind === "comment" ? <Text type="body" weight="medium">{actor}</Text> : <PersonLabel id={item.by} name={actor} size="xsm" weight="medium" />}
+                      <PersonLabel id={item.by} name={actor} size="xsm" weight="medium" />
                       <Text type="body" color="secondary">{item.kind === "comment" ? t("Commented") : item.kind === "mention" ? t("Mentioned in conversation") : item.kind === "group" ? item.items[0].title : item.kind === "followup" ? item.item.kind : item.title}</Text>
                       {item.kind === "mention" && (
                         <Link

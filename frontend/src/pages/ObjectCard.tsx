@@ -3,6 +3,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Divider } from "@astryxdesign/core/Divider";
 import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
 import { InfoTip } from "@astryxdesign/core/InfoTip";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Link } from "@astryxdesign/core/Link";
@@ -156,19 +157,33 @@ export function ObjectCard({
           <HStack gap={2} vAlign="center">
             <EntityIconBadge type={type} icon={entity?.icon} />
             <StackItem size="fill">
-              {onPeek ? (
-                <Button variant="ghost" size="sm" label={title} onClick={() => onPeek(type, id, title)} />
-              ) : (
-                <Heading level={4}>
-                  <Link href={fullHref} color="primary" maxLines={1}>{title}</Link>
-                </Heading>
-              )}
+              <Heading level={4}>
+                <Link
+                  href={fullHref}
+                  color="primary"
+                  maxLines={1}
+                  onClick={onPeek ? (event) => {
+                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    onPeek(type, id, title);
+                  } : undefined}
+                >
+                  {title}
+                </Link>
+              </Heading>
             </StackItem>
             <HStack gap={1.5} vAlign="center">
               {status && <StatusValue label={t(status.title)} tone={status.tone} size="xs" appearance="pill" />}
-              <Link href={fullHref} aria-label={t("Open full page")}>
-                <Icon icon={ArrowTopRightOnSquareIcon} size="sm" color="secondary" />
-              </Link>
+              {onPeek && (
+                <IconButton
+                  variant="ghost"
+                  size="sm"
+                  label={t("Open full page")}
+                  tooltip={t("Open full page")}
+                  href={fullHref}
+                  icon={<Icon icon={ArrowTopRightOnSquareIcon} size="sm" />}
+                />
+              )}
             </HStack>
           </HStack>
           {(entity || id !== title) && (

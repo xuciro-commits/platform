@@ -20,7 +20,7 @@ import (
 
 func (t *Tenant) deviceHost() dataowner.DeviceTenantHost {
 	act, _ := recordRead(t, context.Background(), func(t *Tenant) (platform.Caller, *platform.Error) { return t.automation(build.ID, false), nil })
-	return dataowner.DeviceTenantHost{ID: t.ID, Hub: t.DataOwner().DevicesHub(), SystemActor: act.Member,
+	return dataowner.DeviceTenantHost{ID: t.ID, Owner: t.DataOwner(), SystemActor: act.Member,
 		Sign: func(id, v, u string, s int64, at time.Time) string {
 			return controlowner.SignDeviceProof(t.ID, id, v, u, s, at)
 		},
@@ -44,7 +44,7 @@ func (h *Host) routesIntegration(rt *routes) {
 	pairs := controlowner.NewFieldPairs()
 	rt.public(transport.Route{Pattern: "POST /v1/field/claim", Summary: "Exchange a one-use field pairing code for a channel credential", Body: map[string]string{}, Answer: map[string]string{}}, pairs.Claim(h.Now))
 	rt.public(transport.Route{Pattern: "POST /v1/devices/claim", Summary: "Exchange a one-use workspace device pairing code for an independent device credential", Body: map[string]string{}, Answer: map[string]string{}}, pairs.Claim(h.Now))
-	rt.public(transport.Route{Pattern: "POST /v1/devices/channel", Summary: "Workspace device channel for standby FIFO print queues, live meter samples and sensor signals", Body: dataowner.DeviceChannelRequest{}, Answer: dataowner.DeviceChannelAnswer{}}, dataowner.DeviceChannelHandler(TenantHeader, bearer, func(id string) (dataowner.DeviceTenantHost, bool) {
+	rt.public(transport.Route{Pattern: "POST /v1/devices/channel", Summary: "Workspace device channel for standby FIFO dispatch queues, telemetry samples and discrete signals", Body: dataowner.DeviceChannelRequest{}, Answer: dataowner.DeviceChannelAnswer{}}, dataowner.DeviceChannelHandler(TenantHeader, bearer, func(id string) (dataowner.DeviceTenantHost, bool) {
 		if t := h.tenantByID(id); t != nil {
 			return t.deviceHost(), true
 		}
@@ -53,15 +53,9 @@ func (h *Host) routesIntegration(rt *routes) {
 	rt.handle(transport.Route{Pattern: "POST /v1/devices/{id}/pair", Summary: "Issue a 3-minute pairing code for a shared workspace device without binding to any personal session", Answer: map[string]string{}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) (map[string]string, *platform.Error) {
 		return dataowner.PairWorkspaceDevice(r, m, t.deviceHost(), pairs.StartDevice, h.Now())
 	}))
-	rt.handle(transport.Route{Pattern: "POST /v1/devices/{id}/signal", Summary: "Push or simulate a live reading or discrete sensor signal on a workspace device and fan out matching wiring rules", Body: dataowner.DeviceSignalInput{}, Answer: dataowner.DeviceSignalAnswer{}}, translating(func(r *http.Request, m platform.Member, t *Tenant) (dataowner.DeviceSignalAnswer, *platform.Error) {
-		return dataowner.SignalWorkspaceDevice(r, m, t.deviceHost(), h.Now())
+	rt.handle(transport.Route{Pattern: "POST /v1/devices/{id}/ingest", Summary: "Ingest a device reading or discrete event into native observation telemetry and trigger published automations", Body: dataowner.DeviceSignalInput{}, Answer: dataowner.DeviceSignalAnswer{}}, translating(func(r *http.Request, m platform.Member, t *Tenant) (dataowner.DeviceSignalAnswer, *platform.Error) {
+		return dataowner.IngestWorkspaceDevice(r, m, t.deviceHost(), h.Now())
 	}))
-	rt.handle(transport.Route{Pattern: "GET /v1/devices/live", Summary: "Snapshot of latest in-memory readings across workspace devices", Answer: []dataowner.DeviceLiveSample{}}, transport.Answering(func(r *http.Request, _ platform.Member, t *Tenant) ([]dataowner.DeviceLiveSample, *platform.Error) {
-		return t.DataOwner().DevicesHub().Snapshot(t.ID, dataowner.ParseDeviceFilterIDs(r)), nil
-	}))
-	rt.handle(transport.Route{Pattern: "GET /v1/devices/stream", Summary: "Server-sent events: live readings and stability transitions across shared workspace devices", Answer: dataowner.DeviceLiveSample{}}, func(w http.ResponseWriter, r *http.Request, _ platform.Member, t *Tenant) {
-		dataowner.ServeDeviceLiveStream(w, r, t.DataOwner().DevicesHub(), t.ID, dataowner.ParseDeviceFilterIDs(r))
-	})
 	rt.handle(transport.Route{Pattern: "POST /v1/field/pair/{id}/{binding}", Summary: "Pair the current operator's dedicated instrument grant", Answer: map[string]string{}}, transport.Answering(func(r *http.Request, m platform.Member, t *Tenant) (map[string]string, *platform.Error) {
 		return dataowner.PairFieldBindingCode(r.Context(), t, m, r.PathValue("id"), r.PathValue("binding"), h.Now(), func() (string, *platform.Error) {
 			return pairs.Start(consoleOf(t), t.ID, m, r.PathValue("id"), r.PathValue("binding"), h.Now())

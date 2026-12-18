@@ -2093,25 +2093,23 @@ export type DependencyView = {
 
 export type DeviceChannelAnswer = {
   deviceId: string;
+  code?: string;
   title?: string;
-  space?: string;
-  organ?: string;
+  category?: string;
+  area?: string;
   dimension?: string;
   unit?: string;
-  deliveryMode?: string;
   state?: string;
-  headJob?: DeviceChannelJob;
+  headDispatch?: DeviceChannelDispatch;
   queueDepth: number;
-  sample?: DeviceLiveSample;
-  triggeredWires?: string[];
+  signal?: DeviceSignalAnswer;
 };
 
-export type DeviceChannelJob = {
+export type DeviceChannelDispatch = {
   id: string;
   kind: string;
   title: string;
-  sourceType?: string;
-  sourceId?: string;
+  subject?: string;
   content?: string;
   copies: number;
   sequence: number;
@@ -2123,29 +2121,22 @@ export type DeviceChannelRequest = {
   unit?: string;
   stable?: boolean;
   event?: string;
-  jobId?: string;
+  subject?: string;
+  dispatchId?: string;
   receipt?: string;
   reason?: string;
 };
 
-export type DeviceLiveSample = {
+export type DeviceSignalAnswer = {
   deviceId: string;
   value: string;
   unit?: string;
-  dimension?: string;
-  stable: boolean;
   event?: string;
-  seq: number;
-  placementSeq: number;
+  stable: boolean;
+  sampleSeq: number;
+  observationRevision?: string;
   proof?: string;
-  at: string;
-};
-
-export type DeviceSignalAnswer = {
-  sample: DeviceLiveSample;
-  triggeredWires?: string[];
-  queuedJobs: number;
-  executedSteps: number;
+  changeId?: string;
 };
 
 export type DeviceSignalInput = {
@@ -2153,7 +2144,7 @@ export type DeviceSignalInput = {
   unit?: string;
   stable?: boolean;
   event?: string;
-  force?: boolean;
+  subject?: string;
 };
 
 export type DirectNavItem = {
@@ -2258,13 +2249,18 @@ export type DispatchRun = {
   archived?: boolean;
   versionPins?: RecordVersionPin[];
   subject: string;
+  title?: string;
+  kind?: "command" | "document" | "card" | "label";
   action: string;
   member: string;
   command: DispatchCommand;
   definition: Dispatch;
   target: string;
   key: string;
+  sequence?: number;
+  copies?: number;
   state: "pending" | "accepted" | "running" | "completed" | "stuck" | "failed" | "unknown" | "cancelled" | "compensating" | "compensated";
+  receipt?: string;
   reason?: string;
   startedAt: string;
   stateAt: string;

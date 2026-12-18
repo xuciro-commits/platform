@@ -2,7 +2,6 @@ import { Button } from "@astryxdesign/core/Button";
 import { InfoTip } from "@astryxdesign/core/InfoTip";
 import { HStack } from "@astryxdesign/core/Layout";
 import { MoreMenu } from "@astryxdesign/core/MoreMenu";
-import { PrinterIcon } from "@heroicons/react/24/outline";
 import { useState } from "react";
 import type { Api } from "../host";
 import { t } from "../i18n";
@@ -54,8 +53,15 @@ export function Transitions({ described, id, values, revision, title, instances,
 
   const click = (step: Step, verdict: Api.RecordAction) => act.run({ ...stepIntent(described, step, current, { id, revision, name: title }, { onRefused: onFailure }), publishProblem, prefill: verdict.inputs as Values | undefined });
 
+  const tones = ["success", "info", "neutral", "warning", "danger"];
+  const toneOf = (step: Step) => lifecycle?.states.find((state) => state.name === step.transition.to[0])?.tone ?? "neutral";
   const declared = new Set(lifecycle?.transitions.filter((transition) => transition.from.includes(current)).map((transition) => transition.schema));
-  const lead = offered.length ? undefined : offeredMore.find(({ action }) => declared.has(action.schema));
+  const hasForwardStep = offered.some(({ step, verdict }) => verdict.allowed && (toneOf(step) === "success" || toneOf(step) === "info"));
+  const lead = hasForwardStep
+    ? undefined
+    : offeredMore.find(({ action, verdict }) => verdict.allowed && declared.has(action.schema)) ??
+      (offered.length ? undefined : offeredMore.find(({ action }) => declared.has(action.schema)));
+
   const run = (action: Api.Action, verdict: Api.RecordAction) => act.run({
     action,
     id,
@@ -80,10 +86,10 @@ export function Transitions({ described, id, values, revision, title, instances,
     perform: entry.perform,
     onRefused: onFailure,
   });
-  const tones = ["success", "info", "neutral", "warning", "danger"];
-  const toneOf = (step: Step) => lifecycle?.states.find((state) => state.name === step.transition.to[0])?.tone ?? "neutral";
+
   const rank = ({ step, verdict }: (typeof offered)[number]) => (verdict.allowed ? 0 : 100) + tones.indexOf(toneOf(step));
-  const first = offered.reduce<(typeof offered)[number] | undefined>((best, entry) => (!best || rank(entry) < rank(best) ? entry : best), undefined);
+  const candidateFirst = offered.reduce<(typeof offered)[number] | undefined>((best, entry) => (!best || rank(entry) < rank(best) ? entry : best), undefined);
+  const first = lead && candidateFirst && ["warning", "danger", "neutral"].includes(toneOf(candidateFirst.step)) ? undefined : candidateFirst;
   const rest = offered.filter((entry) => entry !== first);
   const items = [
     ...rest.map(({ step, verdict }) => ({
@@ -107,7 +113,7 @@ export function Transitions({ described, id, values, revision, title, instances,
       isDisabled: !entry.verdict.allowed || busy,
       onClick: () => runContributed(entry),
     })),
-    ...(canWorkshopPrint ? [{ id: "record.workshopPrint", label: t("Send to workshop printer"), description: undefined, isDisabled: busy, onClick: () => setPrintOpen(true) }] : []),
+    ...(canWorkshopPrint ? [{ id: "record.devicePrint", label: t("Send to printer"), description: undefined, isDisabled: busy, onClick: () => setPrintOpen(true) }] : []),
     ...(onRenderPdf ? [{ id: "record.renderPdf", label: t("Generate official PDF"), description: undefined, isDisabled: busy, onClick: onRenderPdf }] : []),
     ...(printHref ? [{ id: "record.print", label: t("Print"), description: undefined, isDisabled: false, onClick: () => void navigate(printHref) }] : []),
   ];
@@ -122,15 +128,6 @@ export function Transitions({ described, id, values, revision, title, instances,
     <>
       <HStack gap={2} vAlign="center">
         {link && <Button label={t("Open records")} variant="secondary" href={link} />}
-        {canWorkshopPrint && (
-          <Button
-            label={t("Print to workshop")}
-            variant="secondary"
-            icon={<PrinterIcon width={15} height={15} />}
-            isDisabled={busy}
-            onClick={() => setPrintOpen(true)}
-          />
-        )}
         {first && <Gated label={t(first.step.transition.title)} verdict={first.verdict} busy={busy} danger={isDangerAction(first.step.action, toneOf(first.step))} onClick={() => click(first.step, first.verdict)} />}
         {lead && <Gated label={t(lead.action.title)} verdict={lead.verdict} busy={busy} danger={isDangerAction(lead.action)} onClick={() => run(lead.action, lead.verdict)} />}
         {items.length > 0 && <MoreMenu label={t("More actions")} items={items} alignment="end" />}

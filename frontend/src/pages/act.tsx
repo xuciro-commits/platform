@@ -49,13 +49,24 @@ export type Intent = {
 export function recordSteps(described: Described, values: Values, allowed?: Api.RecordAction[]) {
   const current = described.lifecycle ? String(plain(values[described.lifecycle.field]) ?? "") : "";
   const verdicts = new Map(allowed?.map(entry => [entry.schema, entry]));
+  const restoreSchema = `${described.type}.restore`;
+  const archiveSchema = `${described.type}.archive`;
+  const restoreAllowed = Boolean(verdicts.get(restoreSchema)?.allowed);
+  const fromBySchema = new Map(
+    (described.lifecycle?.transitions ?? []).map(transition => [transition.schema, transition.from]),
+  );
   const offered = described.steps.flatMap(step => {
     const verdict = verdicts.get(step.action.schema);
     return verdict && step.transition.from.includes(current) ? [{ step, verdict }] : [];
   });
   const more = described.other.flatMap(action => {
     const verdict = verdicts.get(action.schema);
-    return verdict ? [{ action, verdict }] : [];
+    if (!verdict) return [];
+    if (action.schema === restoreSchema && !verdict.allowed) return [];
+    if (action.schema === archiveSchema && restoreAllowed && !verdict.allowed) return [];
+    const declaredFrom = fromBySchema.get(action.schema);
+    if (declaredFrom && current && !declaredFrom.includes(current)) return [];
+    return [{ action, verdict }];
   });
   return { current, offered, more };
 }

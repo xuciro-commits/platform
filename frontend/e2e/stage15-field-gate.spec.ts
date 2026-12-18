@@ -1125,52 +1125,69 @@ if (packages) test("Meridian 15.5: partner second-brand station, shadow reconcil
   }
 });
 
-if (packages) test("Meridian 15.6: platform-level Physical Devices Hub, multi-printer FIFO queue, 1-to-many signal switchboard, MES station interlock and AGV putaway", async ({ page }) => {
+if (packages) test("Meridian 15.6: native Data/Logic/Operations IoT devices, multi-printer FIFO dispatches, 1-to-many process automation, MES station interlock and AGV putaway", async ({ page }) => {
   test.setTimeout(240_000);
   const sql = async (query: string) => (await run("docker", [...JSON.parse(process.env.TRUNK_FIELD_PSQL!), query], { timeout: 10000 })).stdout.trim();
 
-  // 1. Personal avatar menu no longer hides platform-level devices; legacy ?settings=field redirects cleanly to /devices/overview.
+  // 1. Personal avatar menu no longer hides platform-level devices; legacy ?settings=field redirects cleanly to /data/devices.
   await signIn(page, "admin-1 · blank");
+  await submit(page, "platform.member.grant", "platform.member", "admin-1", { app: "build", role: "builder" });
   await page.goto("/inventory/inventory.dockvisit?settings=field");
-  await expect(page).toHaveURL(/\/devices\/overview$/);
+  await expect(page).toHaveURL(/\/data\/devices$/);
   await page.getByRole("button", { name: "Account", exact: true }).click();
   await expect(page.getByRole("menuitem", { name: "Field devices", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
 
-  // Register shared workshop printers, warehouse scale, and environmental sensor; verify multi-printer FIFO & 1-to-many wiring.
-  await submit(page, "build.device.create", "build.device", "DEV-WS3-PRT", {
-    name: "ws3-main-printer", title: "Workshop 3 Main Printer", space: "Workshop 3", organ: "output",
-    formats: ["document", "card", "label"], deliveryMode: "standby",
+  // Register shared printers, warehouse scale and environmental sensor under Data -> Devices; verify multi-printer FIFO dispatches & native 1-to-many process automation.
+  await submit(page, "build.device.create", "build.device", "DEV-ASSY-PRT", {
+    name: "printerassy01", title: "Assembly Line Printer 01", area: "Assembly Line 1", category: "printer", protocol: "ipp",
   }, 0);
   await submit(page, "build.device.create", "build.device", "DEV-QC-PRT", {
-    name: "qc-label-printer", title: "QC Label Printer", space: "QC Lab", organ: "output",
-    formats: ["label", "card"], deliveryMode: "standby",
+    name: "printerqc01", title: "QC Label Printer 01", area: "QC Lab", category: "printer", protocol: "tspl2",
   }, 0);
   await submit(page, "build.device.create", "build.device", "DEV-WH-SCALE", {
-    name: "wh-scale-01", title: "Warehouse Scale 01", space: "Raw Warehouse", organ: "meter",
+    name: "scalewh01", title: "Warehouse Scale 01", area: "Receiving Dock", category: "meter", protocol: "sbi",
     dimension: "mass", unit: "kg",
   }, 0);
-  await submit(page, "build.device.create", "build.device", "DEV-WS3-ENV", {
-    name: "ws3-env-sensor", title: "Workshop 3 Temp & Odor Sensor", space: "Workshop 3", organ: "sensor",
+  await submit(page, "build.device.create", "build.device", "DEV-ASSY-ENV", {
+    name: "sensorenv01", title: "Assembly Temp Sensor 01", area: "Assembly Line 1", category: "sensor", protocol: "mqtt_http",
     dimension: "temperature", unit: "C",
   }, 0);
-  await submit(page, "build.device.print", "build.device", "DEV-WS3-PRT", {
-    devices: ["DEV-WS3-PRT", "DEV-QC-PRT"], kind: "document", title: "Customer Demand #301", copies: 1,
+  await submit(page, "build.device.enqueue", "build.device", "DEV-ASSY-PRT", {
+    devices: ["DEV-ASSY-PRT", "DEV-QC-PRT"], kind: "document", title: "Customer Demand #301", copies: 1,
   });
-  await submit(page, "build.devicewire.create", "build.devicewire", "WIRE-WS3-ALERT", {
-    title: "Workshop 3 Overheat Multi-Alert", space: "Workshop 3", direction: "signal_to_system",
-    sourceDevice: "DEV-WS3-ENV", operator: "gt", threshold: "35", enabled: true,
-    targetDevices: ["DEV-WS3-PRT", "DEV-QC-PRT"],
+  await submit(page, "build.process.create", "build.process", "AUTO-ENV-ALERT", {
+    name: "envoverheatalert", title: "Assembly Overheat Multi-Dispatch", kind: "automation", object: "build.device", repeat: true,
+    trigger: {
+      op: "and", kind: "boolean", args: [
+        { op: "=", kind: "boolean", args: [{ kind: "json", ref: "subject.name" }, { kind: "json", lit: { value: "sensorenv01" } }] },
+        { op: ">", kind: "boolean", args: [{ kind: "json", ref: "subject.lastNumericValue" }, { kind: "json", lit: { value: 35 } }] },
+      ],
+    },
+    steps: [{
+      name: "fanoutalert", kind: "action", act: "build.device.enqueue",
+      target: { source: "literal", value: "DEV-ASSY-PRT" },
+      inputs: {
+        devices: { source: "literal", value: ["DEV-ASSY-PRT", "DEV-QC-PRT"] },
+        kind: { source: "literal", value: "document" },
+        title: { source: "literal", value: "Assembly High Temp Alert" },
+      },
+    }],
   }, 0);
-  const sigAns = await hostJSON<{ queuedJobs: number }>(page, "/v1/devices/DEV-WS3-ENV/signal", { value: "38.2", unit: "C", stable: true });
-  expect(sigAns.queuedJobs).toBe(2);
+  await submit(page, "build.process.publish", "build.process", "AUTO-ENV-ALERT", {});
+  const sigAns = await hostJSON<{ sampleSeq: number }>(page, "/v1/devices/DEV-ASSY-ENV/ingest", { value: "38.2", unit: "C", stable: true });
+  expect(sigAns.sampleSeq).toBe(1);
+  await expect.poll(async () => {
+    const pageData = await hostJSON<{ records: { device?: string; title?: string }[] }>(page, "/v1/records/build.dispatch?limit=50");
+    return pageData.records.filter(r => r.title === "Assembly High Temp Alert").length;
+  }, { timeout: 10_000 }).toBe(2);
 
   await page.reload();
-  await expect(page.getByText("Workshop 3 Main Printer", { exact: true }).first()).toBeVisible();
-  await page.goto("/devices/queues");
+  await expect(page.getByText("Assembly Line Printer 01", { exact: true }).first()).toBeVisible();
+  await page.goto("/operations/dispatches");
   await expect(page.getByText("Customer Demand #301", { exact: false }).first()).toBeVisible();
-  await page.goto("/devices/switchboard");
-  await expect(page.getByText("Workshop 3 Overheat Multi-Alert", { exact: true }).first()).toBeVisible();
+  await page.goto("/logic/automations");
+  await expect(page.getByText("Assembly Overheat Multi-Dispatch", { exact: true }).first()).toBeVisible();
 
   // 2. Install discrete-manufacturing & bind station.pass/1 + material.move/1.
   const dmBytes = readFileSync(join(packages, "discrete-manufacturing.json"));

@@ -8,18 +8,18 @@ import { MultiSelector } from "@astryxdesign/core/MultiSelector";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
 import { useToast } from "@astryxdesign/core/Toast";
 import { Token } from "@astryxdesign/core/Token";
-import { PrinterIcon, ScaleIcon } from "@heroicons/react/24/outline";
+import { KeyIcon, PrinterIcon, ScaleIcon, SignalIcon } from "@heroicons/react/24/outline";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type Api, reasonOf, reread, send, useRead } from "../host";
+import { type Api, reasonOf, reread, request, send, useRead } from "../host";
 import {
   convertDeviceUnit,
-  type DeviceQueueJob,
-  type DeviceWireRule,
-  useDeviceJobs,
-  useDeviceLiveMap,
-  useDeviceWires,
+  type DeviceDispatchRecord,
+  ingestWorkspaceDeviceSignal,
+  pairWorkspaceDevice,
+  useDeviceDispatches,
   useWorkspaceDevices,
   type WorkspaceDevice,
 } from "../host/devices";
@@ -29,11 +29,128 @@ import type { Described } from "./describe";
 
 type CaptureMode = "once" | "batch" | "continuous";
 
+export function DevicePairingPanel({ id, values }: { id: string; values: Record<string, unknown> }) {
+  const toast = useToast();
+  const [pairCode, setPairCode] = useState("");
+  const [pairing, setPairing] = useState(false);
+  const [testValue, setTestValue] = useState("");
+  const [testEvent, setTestEvent] = useState("");
+  const [pushing, setPushing] = useState(false);
+  const [failure, setFailure] = useState("");
+
+  const unit = typeof values.unit === "string" ? values.unit : "";
+  const category = typeof values.category === "string" ? values.category : "";
+
+  const issueCode = async () => {
+    setPairing(true);
+    setFailure("");
+    try {
+      const res = await pairWorkspaceDevice(id);
+      setPairCode(res.code);
+      reread();
+    } catch (problem) {
+      setFailure(reasonOf(problem));
+    } finally {
+      setPairing(false);
+    }
+  };
+
+  const pushSample = async () => {
+    if (!testValue.trim() && !testEvent.trim()) return;
+    setPushing(true);
+    setFailure("");
+    try {
+      await ingestWorkspaceDeviceSignal(id, {
+        value: testValue.trim(),
+        unit: unit || undefined,
+        event: testEvent.trim() || undefined,
+        stable: true,
+      });
+      reread();
+      toast({ body: t("Reading ingested into observation telemetry and evaluated against active automations.") });
+    } catch (problem) {
+      setFailure(reasonOf(problem));
+    } finally {
+      setPushing(false);
+    }
+  };
+
+  return (
+    <VStack gap={4}>
+      {failure && <Banner status="error" title={t("Device operation failed")} description={failure} />}
+      <Card padding={4}>
+        <VStack gap={3}>
+          <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap">
+            <VStack gap={0.5}>
+              <Text type="body" weight="semibold">{t("Independent device credential")}</Text>
+              <Text type="supporting" color="secondary">
+                {t("Issue a 3-minute one-time pairing code to provision a dedicated dev_* hardware token decoupled from personal user accounts.")}
+              </Text>
+            </VStack>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<KeyIcon width={14} height={14} />}
+              label={t("Issue pairing code")}
+              isLoading={pairing}
+              onClick={() => void issueCode()}
+            />
+          </HStack>
+          {pairCode && (
+            <Banner
+              status="info"
+              title={`${t("One-time pairing code")}: ${pairCode}`}
+              description={t("Exchange via POST /v1/devices/claim within 3 minutes. Rotate credential from More actions to revoke existing hardware daemons.")}
+            />
+          )}
+        </VStack>
+      </Card>
+
+      {(category === "meter" || category === "sensor") && (
+        <Card padding={4}>
+          <VStack gap={3}>
+            <VStack gap={0.5}>
+              <Text type="body" weight="semibold">{t("Telemetry & signal verification")}</Text>
+              <Text type="supporting" color="secondary">
+                {t("Send a test reading or event to verify observation ring ingestion and published automations under Logic → Automations.")}
+              </Text>
+            </VStack>
+            <HStack gap={2} vAlign="end" wrap="wrap">
+              <StackItem size="fill">
+                <TextInput
+                  label={unit ? `${t("Reading value")} (${unit})` : t("Reading value")}
+                  value={testValue}
+                  onChange={setTestValue}
+                  placeholder={t("e.g. 25.0")}
+                />
+              </StackItem>
+              <StackItem size="fill">
+                <TextInput
+                  label={t("Event code (optional)")}
+                  value={testEvent}
+                  onChange={setTestEvent}
+                  placeholder={t("e.g. threshold_alert")}
+                />
+              </StackItem>
+              <Button
+                variant="secondary"
+                icon={<SignalIcon width={14} height={14} />}
+                label={t("Send test signal")}
+                isLoading={pushing}
+                isDisabled={!testValue.trim() && !testEvent.trim()}
+                onClick={() => void pushSample()}
+              />
+            </HStack>
+          </VStack>
+        </Card>
+      )}
+    </VStack>
+  );
+}
+
 export function DeviceCaptureBar({
   dimension,
   targetUnit,
-  objectType,
-  fieldName,
   onCapture,
 }: {
   dimension: string;
@@ -43,29 +160,13 @@ export function DeviceCaptureBar({
   onCapture: (next: { amount: string; unit: string }, index: number, total: number) => void;
 }) {
   const devicesRead = useWorkspaceDevices();
-  const wiresRead = useDeviceWires();
-  const liveMap = useDeviceLiveMap();
 
   const meters = useMemo(() => {
     if (devicesRead.status !== "ready") return [];
-    const list = (devicesRead.data.records as WorkspaceDevice[]).filter(
-      (d) => !d.archived && d.organ === "meter" && d.state !== "maintenance" && (!dimension || !d.dimension || d.dimension === dimension),
+    return (devicesRead.data.records as WorkspaceDevice[]).filter(
+      (d) => !d.archived && d.category === "meter" && d.state !== "maintenance" && (!dimension || !d.dimension || d.dimension === dimension),
     );
-    return list;
   }, [devicesRead, dimension]);
-
-  const preferredRule = useMemo(() => {
-    if (wiresRead.status !== "ready") return undefined;
-    const rules = (wiresRead.data.records as DeviceWireRule[]).filter(
-      (w) =>
-        !w.archived &&
-        w.enabled &&
-        w.direction === "form_capture" &&
-        (!w.triggerObject || w.triggerObject === objectType) &&
-        (!w.triggerField || w.triggerField === fieldName),
-    );
-    return rules[0];
-  }, [wiresRead, objectType, fieldName]);
 
   const [open, setOpen] = useState(false);
   const [selectedId, setSelectedId] = useState("");
@@ -74,31 +175,42 @@ export function DeviceCaptureBar({
   const [armed, setArmed] = useState(false);
   const [capturedCount, setCapturedCount] = useState(0);
   const [lastStamp, setLastStamp] = useState("");
-  const seenPlacementRef = useRef<number>(-1);
+  const [polledDevice, setPolledDevice] = useState<WorkspaceDevice | null>(null);
+  const seenSampleSeqRef = useRef<number>(-1);
   const onCaptureRef = useRef(onCapture);
   onCaptureRef.current = onCapture;
 
-  useEffect(() => {
-    if (!preferredRule) return;
-    if (preferredRule.sourceDevice && !selectedId) setSelectedId(preferredRule.sourceDevice);
-    if (preferredRule.captureCount && preferredRule.captureCount > 1) {
-      setMode("batch");
-      setBatchTarget(preferredRule.captureCount);
-    } else if (preferredRule.captureCount === 0 && preferredRule.sourceDevice) {
-      setMode("continuous");
-    }
-  }, [preferredRule, selectedId]);
-
-  const activeDevice = meters.find((m) => m.id === selectedId) ?? meters.find((m) => m.id === preferredRule?.sourceDevice) ?? meters[0];
-  const live = activeDevice ? liveMap[activeDevice.id] : undefined;
+  const baseDevice = meters.find((m) => m.id === selectedId) ?? meters[0];
+  const activeDevice = polledDevice && baseDevice && polledDevice.id === baseDevice.id ? polledDevice : baseDevice;
 
   useEffect(() => {
-    if (!armed || !activeDevice || !live) return;
-    if (!live.stable || !live.value || Number(live.value) === 0) return;
-    if (live.placementSeq <= seenPlacementRef.current) return;
-    seenPlacementRef.current = live.placementSeq;
+    if ((!armed && !open) || !baseDevice) return;
+    let alive = true;
+    const poll = async () => {
+      try {
+        const view = await request<Api.RecordView>(`/v1/records/build.device/${encodeURIComponent(baseDevice.id)}`);
+        if (alive && view?.record) {
+          setPolledDevice(view.record as unknown as WorkspaceDevice);
+        }
+      } catch {
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 900);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [armed, open, baseDevice?.id]);
 
-    const converted = convertDeviceUnit(live.value, live.unit || activeDevice.unit, targetUnit);
+  useEffect(() => {
+    if (!armed || !activeDevice) return;
+    const seq = activeDevice.sampleSeq ?? 0;
+    const numVal = activeDevice.lastNumericValue;
+    if (!activeDevice.stable || numVal == null || numVal === 0 || seq <= seenSampleSeqRef.current) return;
+    seenSampleSeqRef.current = seq;
+
+    const converted = convertDeviceUnit(String(numVal), activeDevice.unit, targetUnit);
     const nextIdx = capturedCount + 1;
     const total = mode === "once" ? 1 : mode === "batch" ? batchTarget : 0;
     onCaptureRef.current({ amount: converted, unit: targetUnit }, nextIdx, total);
@@ -108,21 +220,23 @@ export function DeviceCaptureBar({
     if (mode === "once" || (mode === "batch" && nextIdx >= batchTarget)) {
       setArmed(false);
     }
-  }, [armed, activeDevice, live, mode, batchTarget, capturedCount, targetUnit]);
+  }, [armed, activeDevice, mode, batchTarget, capturedCount, targetUnit]);
 
   if (meters.length === 0 || !activeDevice) return null;
 
   const startSession = (nextMode: CaptureMode) => {
     setMode(nextMode);
     setCapturedCount(0);
-    seenPlacementRef.current = live?.placementSeq ?? 0;
+    seenSampleSeqRef.current = activeDevice.sampleSeq ?? 0;
     setArmed(true);
   };
 
   const takeCurrentNow = () => {
-    const rawVal = live?.value || activeDevice.lastValue?.split(" ")[0] || "";
+    const rawVal = activeDevice.lastNumericValue != null
+      ? String(activeDevice.lastNumericValue)
+      : activeDevice.lastValue?.split(" ")[0] || "";
     if (!rawVal) return;
-    const converted = convertDeviceUnit(rawVal, live?.unit || activeDevice.unit, targetUnit);
+    const converted = convertDeviceUnit(rawVal, activeDevice.unit, targetUnit);
     const nextIdx = capturedCount + 1;
     const total = mode === "once" ? 1 : mode === "batch" ? batchTarget : 0;
     onCapture({ amount: converted, unit: targetUnit }, nextIdx, total);
@@ -133,8 +247,8 @@ export function DeviceCaptureBar({
     }
   };
 
-  const liveText = live?.value
-    ? `${convertDeviceUnit(live.value, live.unit || activeDevice.unit, targetUnit)} ${targetUnit}`
+  const liveText = activeDevice.lastNumericValue != null
+    ? `${convertDeviceUnit(String(activeDevice.lastNumericValue), activeDevice.unit, targetUnit)} ${targetUnit}`
     : activeDevice.lastValue || `0 ${targetUnit}`;
 
   return (
@@ -150,8 +264,8 @@ export function DeviceCaptureBar({
                 ? `${t("Waiting next reading")} · ${activeDevice.title}`
                 : mode === "batch"
                   ? `${t("Sampling")} ${capturedCount}/${batchTarget} · ${activeDevice.title}`
-                  : `${t("Live linked")} (${capturedCount}) · ${activeDevice.title}`
-              : `${t("Read from device")} · ${activeDevice.title}`
+                  : `${t("Continuous capture")} (${capturedCount}) · ${activeDevice.title}`
+              : `${t("Read from meter")} · ${activeDevice.title}`
           }
           onClick={() => setOpen((v) => !v)}
         />
@@ -171,22 +285,23 @@ export function DeviceCaptureBar({
                     value={activeDevice.id}
                     options={meters.map((m) => ({
                       value: m.id,
-                      label: m.space ? `${m.space} · ${m.title}` : m.title,
+                      label: m.area ? `${m.area} · ${m.title}` : m.title,
                     }))}
                     onChange={(id) => {
                       setSelectedId(id ?? "");
+                      setPolledDevice(null);
                       setArmed(false);
                     }}
                   />
                 ) : (
                   <Text type="body" weight="semibold">
-                    {activeDevice.space ? `${activeDevice.space} · ${activeDevice.title}` : activeDevice.title}
+                    {activeDevice.area ? `${activeDevice.area} · ${activeDevice.title}` : activeDevice.title}
                   </Text>
                 )}
                 <Token
                   size="sm"
-                  color={live ? (live.stable ? "green" : "orange") : "blue"}
-                  label={live ? (live.stable ? t("Reading stable") : t("Reading changing")) : t("Standby")}
+                  color={activeDevice.stable ? "green" : "blue"}
+                  label={activeDevice.stable ? t("Reading stable") : t("Standby")}
                 />
               </HStack>
               <Text type="code" weight="semibold">{liveText}</Text>
@@ -196,7 +311,7 @@ export function DeviceCaptureBar({
               <Button
                 size="sm"
                 variant={armed && mode === "once" ? "primary" : "secondary"}
-                label={t("Take next (1x)")}
+                label={t("Next reading (1x)")}
                 onClick={() => startSession("once")}
               />
               <Button
@@ -210,27 +325,22 @@ export function DeviceCaptureBar({
                 isLabelHidden
                 size="sm"
                 value={String(batchTarget)}
-                options={["3", "5", "10", "20"].map((n) => ({ value: n, label: `${n} ${t("times")}` }))}
+                options={["3", "5", "10", "20"].map((n) => ({ value: n, label: `${n} ${t("samples")}` }))}
                 onChange={(n) => setBatchTarget(Number(n) || 5)}
               />
               <Button
                 size="sm"
                 variant={armed && mode === "continuous" ? "primary" : "secondary"}
-                label={t("Keep connected")}
+                label={t("Continuous capture")}
                 onClick={() => startSession("continuous")}
               />
-              { Boolean(live?.value || activeDevice.lastValue) && (
+              {Boolean(activeDevice.lastNumericValue != null || activeDevice.lastValue) && (
                 <Button size="sm" variant="ghost" label={t("Fill current value")} onClick={takeCurrentNow} />
               )}
               {armed && (
-                <Button size="sm" variant="ghost" label={t("Release")} onClick={() => setArmed(false)} />
+                <Button size="sm" variant="ghost" label={t("Stop")} onClick={() => setArmed(false)} />
               )}
             </HStack>
-            <Text type="supporting" color="secondary">
-              {armed
-                ? t("Place the item on the device. Once stable, the reading fills automatically; lift to zero before the next sample.")
-                : t("Choose whether to capture the next single reading, a fixed sampling batch, or stay linked for continuous entry.")}
-            </Text>
           </VStack>
         </Card>
       )}
@@ -242,7 +352,7 @@ export function useAvailablePrinters() {
   const devicesRead = useWorkspaceDevices();
   return useMemo(() => {
     if (devicesRead.status !== "ready") return [];
-    return (devicesRead.data.records as WorkspaceDevice[]).filter((d) => !d.archived && d.organ === "output");
+    return (devicesRead.data.records as WorkspaceDevice[]).filter((d) => !d.archived && d.category === "printer");
   }, [devicesRead]);
 }
 
@@ -260,7 +370,7 @@ export function DevicePrintDialog({
   onClose: () => void;
 }) {
   const printers = useAvailablePrinters();
-  const jobsRead = useDeviceJobs();
+  const dispatchesRead = useDeviceDispatches();
   const actionsRead = useRead<Api.Action[]>("/v1/actions");
   const toast = useToast();
 
@@ -280,28 +390,28 @@ export function DevicePrintDialog({
 
   const queueCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    if (jobsRead.status === "ready") {
-      for (const j of jobsRead.data.records as DeviceQueueJob[]) {
-        if (!j.archived && (j.state === "queued" || j.state === "running" || j.state === "blocked")) {
-          counts.set(j.device, (counts.get(j.device) ?? 0) + 1);
+    if (dispatchesRead.status === "ready") {
+      for (const d of dispatchesRead.data.records as DeviceDispatchRecord[]) {
+        if (!d.archived && d.device && ["pending", "accepted", "running", "stuck"].includes(d.state)) {
+          counts.set(d.device, (counts.get(d.device) ?? 0) + 1);
         }
       }
     }
     return counts;
-  }, [jobsRead]);
+  }, [dispatchesRead]);
 
-  const printAction = actionsRead.status === "ready"
-    ? actionsRead.data.find((a) => a.schema === "build.device.print")
+  const enqueueAction = actionsRead.status === "ready"
+    ? actionsRead.data.find((a) => a.schema === "build.device.enqueue")
     : undefined;
 
   const printerOptions = printers.map((p) => {
     const q = queueCounts.get(p.id) ?? 0;
-    const prefix = p.space ? `[${p.space}] ` : "";
+    const prefix = p.area ? `${p.area} · ` : "";
     const suffix = p.state === "maintenance"
-      ? ` (${t("Maintenance hold")})`
+      ? ` (${t("Maintenance")})`
       : q > 0
         ? ` (${t("Queued")}: ${q})`
-        : ` (${t("Standby ready")})`;
+        : "";
     return {
       value: p.id,
       label: `${prefix}${p.title}${suffix}`,
@@ -309,7 +419,7 @@ export function DevicePrintDialog({
   });
 
   const dispatchPrint = async () => {
-    if (!printAction || selectedDevices.length === 0 || busy) return;
+    if (!enqueueAction || selectedDevices.length === 0 || busy) return;
     setBusy(true);
     setFailure("");
     try {
@@ -324,8 +434,8 @@ export function DevicePrintDialog({
             return [`${t(f.title || f.name)}: ${rendered}`];
           }),
       ];
-      const kindLabel = kind === "card" ? t("Batch flow card") : kind === "label" ? t("Barcode label") : t("Workshop sheet");
-      await send(printAction, selectedDevices[0], {
+      const kindLabel = kind === "card" ? t("Flow card") : kind === "label" ? t("Barcode label") : t("Document sheet");
+      await send(enqueueAction, selectedDevices[0], {
         devices: selectedDevices,
         kind,
         title: `${kindLabel} · ${title}`,
@@ -336,8 +446,8 @@ export function DevicePrintDialog({
       });
       reread();
       toast({
-        body: t("Queued on {n} workshop printer(s) in order.").replace("{n}", String(selectedDevices.length)),
-        endContent: <Button label={t("View queue")} variant="ghost" onClick={() => void navigate("/devices/queues")} />,
+        body: t("Queued on {n} print terminal(s) in FIFO order.").replace("{n}", String(selectedDevices.length)),
+        endContent: <Button label={t("Device dispatches")} variant="ghost" onClick={() => void navigate("/operations/dispatches")} />,
       });
       onClose();
     } catch (problem) {
@@ -348,34 +458,34 @@ export function DevicePrintDialog({
   };
 
   return (
-    <Dialog isOpen onOpenChange={(open) => !open && !busy && onClose()} width={560} purpose="form">
+    <Dialog isOpen onOpenChange={(open) => !open && !busy && onClose()} width={540} purpose="form">
       <Layout
         height="fill"
         padding={4}
-        header={<DialogHeader title={t("Send to workshop printer")} onOpenChange={() => !busy && onClose()} />}
+        header={<DialogHeader title={t("Send to print terminal")} onOpenChange={() => !busy && onClose()} />}
         content={
           <LayoutContent>
             <FormLayout defaultOptionality="optional">
-              {failure && <Banner status="error" title={t("Could not queue print job")} description={failure} />}
+              {failure && <Banner status="error" title={t("Could not queue print dispatch")} description={failure} />}
               <MultiSelector
-                label={t("Target printers (ordered FIFO queue per printer)")}
+                label={t("Target print terminals")}
                 isRequired
                 hasSearch
                 triggerDisplay="labels"
                 options={printerOptions}
                 value={selectedDevices}
                 onChange={setSelectedDevices}
-                placeholder={t("Choose one or more workshop printers…")}
+                placeholder={t("Select one or more print terminals…")}
               />
               <Selector
-                label={t("Print template")}
+                label={t("Output format")}
                 isRequired
                 value={kind}
                 onChange={(next) => setKind((next as "document" | "card" | "label") || "document")}
                 options={[
-                  { value: "document", label: t("Workshop notice / customer demand sheet") },
-                  { value: "card", label: t("Production batch traveler card") },
-                  { value: "label", label: t("Material / pallet barcode label") },
+                  { value: "document", label: t("Document sheet") },
+                  { value: "card", label: t("Batch / traveler card") },
+                  { value: "label", label: t("Barcode / item label") },
                 ]}
               />
               <NumberInput
@@ -395,19 +505,19 @@ export function DevicePrintDialog({
                   size="sm"
                   variant="ghost"
                   icon={<PrinterIcon width={14} height={14} />}
-                  label={t("Manage printers & queues")}
+                  label={t("Device dispatches")}
                   onClick={() => {
                     onClose();
-                    void navigate("/devices/queues");
+                    void navigate("/operations/dispatches");
                   }}
                 />
               </StackItem>
               <Button label={t("Cancel")} variant="secondary" isDisabled={busy} onClick={onClose} />
               <Button
-                label={t("Queue print")}
+                label={t("Enqueue")}
                 variant="primary"
                 isLoading={busy}
-                isDisabled={!printAction || selectedDevices.length === 0}
+                isDisabled={!enqueueAction || selectedDevices.length === 0}
                 onClick={() => void dispatchPrint()}
               />
             </HStack>

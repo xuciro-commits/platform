@@ -248,13 +248,17 @@ export function ConnectedStreamCard({
               return (
                 <HStack key={row.id} gap={3} vAlign="center" paddingInline={4} paddingBlock={2} xstyle={styles.row}>
                   {quickSpec && <QuickCompleteToggle spec={quickSpec} id={row.id} revision={row.revision} />}
-                  {isMemberDisplay && memberId ? (
-                    <PersonValue id={memberId} name={resolvedMember} variant="avatar-only" size="sm" card={false} />
-                  ) : stateSpec ? (
+                  {!isMemberDisplay && stateSpec ? (
                     <DotMark dot={toneToDot(stateSpec.tone)} label={t(stateSpec.title)} decorative />
                   ) : null}
                   <VStack gap={0} xstyle={[styles.titleWrap, quickSpec?.done ? styles.completedTitle : undefined]}>
-                    <Link href={rowHref}>{displayLabel}</Link>
+                    <Link href={rowHref}>
+                      {isMemberDisplay && memberId ? (
+                        <PersonValue id={memberId} name={resolvedMember} size="sm" card={false} />
+                      ) : (
+                        displayLabel
+                      )}
+                    </Link>
                     {subtitle && (
                       <Text type="supporting" color="secondary" maxLines={1}>
                         {subtitle}
@@ -293,8 +297,8 @@ export function ConnectedStreamCard({
                       <PersonValue
                         id={ownerId}
                         name={people?.[ownerId]}
-                        variant="avatar-only"
                         size="xs"
+                        color="secondary"
                       />
                     )}
                     {peek && (
