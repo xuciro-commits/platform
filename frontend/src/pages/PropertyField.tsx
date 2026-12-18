@@ -49,7 +49,8 @@ const styles = stylex.create({
   cellSurface: {
     width: "100%",
     minHeight: sizeVars["--size-element-sm"],
-    paddingInline: spacingVars["--spacing-1"],
+    paddingInlineStart: spacingVars["--spacing-1"],
+    paddingInlineEnd: spacingVars["--spacing-1"],
     borderRadius: radiusVars["--radius-inner"],
     minWidth: 0,
   },

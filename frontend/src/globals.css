@@ -314,6 +314,7 @@
 
 .astryx-side-nav .astryx-side-nav-item {
   border-radius: var(--radius-inner) !important;
+  padding-inline-start: var(--x-paddingInlineStart, var(--spacing-2)) !important;
   padding-inline-end: var(--spacing-2) !important;
   color: var(--color-text-secondary) !important;
   transition:
@@ -322,8 +323,8 @@
     box-shadow var(--motion-instant) var(--ease-apple) !important;
 }
 
-.astryx-side-nav .astryx-side-nav-item:not([style*="--x-paddingInlineStart"]) {
-  padding-inline-start: var(--spacing-2) !important;
+.astryx-side-nav [style*="--x-paddingInlineStart"] {
+  padding-inline-start: var(--x-paddingInlineStart) !important;
 }
 
 .astryx-side-nav .astryx-side-nav-item:hover {
@@ -367,6 +368,10 @@
   width: 1px;
   background-color: var(--color-border);
   pointer-events: none;
+}
+
+.astryx-side-nav [data-nav-child="true"] [data-nav-child="true"]::before {
+  inset-inline-start: calc(var(--spacing-1) + var(--spacing-6) + 7.5px);
 }
 
 @media (prefers-reduced-motion: reduce) {
