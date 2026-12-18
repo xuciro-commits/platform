@@ -6,6 +6,7 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { Link } from "@astryxdesign/core/Link";
 import { Section } from "@astryxdesign/core/Section";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Table, type TableColumn, type TablePlugin, pixel, proportional } from "@astryxdesign/core/Table";
 import { Heading, Text } from "@astryxdesign/core/Text";
@@ -23,6 +24,7 @@ import { type Described, describe } from "./describe";
 import { hasWorkbenchLens, workbenchHref } from "./expression/data";
 import { type InboxItem, inboxItemKey, kindOf, requiresDecision, useInbox, useInboxActions } from "./inbox";
 import { motionStyles } from "./motion";
+import { QuickCompleteToggle, resolveQuickCompletion } from "./quickComplete";
 import { offers, pickBlocked, pickLead } from "./recordListActions";
 import { ApprovalRowActions, RecordTodoActions, trimSentenceEnd } from "./workDeskActions";
 
@@ -31,12 +33,28 @@ const noCatalog: Api.Action[] = [];
 const todoHref = "/home/inbox/todo";
 const approvalPrefix = "work.approval/";
 
+type FocusFilter = "all" | "approvals" | "due";
+
 const styles = stylex.create({
   clickableRow: { cursor: "pointer" },
+  completedTitle: {
+    opacity: 0.56,
+    textDecoration: "line-through",
+  },
 });
+
+function localToday() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
 
 function approvalOf(item: InboxItem) {
   return item.intent === "approval" && item.task?.ref?.startsWith(approvalPrefix) ? item.task.ref.slice(approvalPrefix.length) : "";
+}
+
+function itemDueDay(item: InboxItem) {
+  const due = item.record?.due ?? item.task?.due;
+  return due ? due.slice(0, 10) : "";
 }
 
 function itemHref(item: InboxItem) {
@@ -68,14 +86,23 @@ function Subject({ item, entities }: { item: InboxItem; entities: ReadonlyMap<st
   const title = values && described ? described.name(values, id) : item.title;
   const state = !approval && values ? described?.state(values) : undefined;
   const tone = approval ? "warning" : state?.tone === "danger" || state?.tone === "warning" ? state.tone : "neutral";
+  const quickSpec = !approval && values && described && read.status === "ready"
+    ? resolveQuickCompletion(described, values, read.data.actions)
+    : undefined;
+  const revision = read.status === "ready" ? (read.data.record as { revision?: number } | undefined)?.revision : undefined;
   return (
-    <VStack gap={1}>
-      <Link href={href}><Text weight="medium" maxLines={2}>{title}</Text></Link>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <Text type="supporting" color="secondary">{described ? t(described.entity.title) : kindOf(item)}</Text>
-        {(approval || state) && <StatusValue appearance="dot" size="sm" tone={tone} label={approval ? t("Waiting for approval") : t(state!.title)} />}
-      </HStack>
-    </VStack>
+    <HStack gap={2} vAlign="center">
+      {quickSpec && id && <QuickCompleteToggle spec={quickSpec} id={id} revision={revision} />}
+      <VStack gap={1}>
+        <VStack xstyle={quickSpec?.done ? styles.completedTitle : undefined}>
+          <Link href={href}><Text weight="medium" maxLines={2}>{title}</Text></Link>
+        </VStack>
+        <HStack gap={2} vAlign="center" wrap="wrap">
+          <Text type="supporting" color="secondary">{described ? t(described.entity.title) : kindOf(item)}</Text>
+          {(approval || state) && <StatusValue appearance="dot" size="sm" tone={tone} label={approval ? t("Waiting for approval") : t(state!.title)} />}
+        </HStack>
+      </VStack>
+    </HStack>
   );
 }
 
@@ -148,6 +175,7 @@ export function WorkDesk({ apps = noApps, appId, object, hideWhenEmpty }: { apps
   const customViewsRead = useCustomViews(!object);
   const compact = useMediaQuery("(max-width: 1100px)");
   const [failure, setFailure] = useState("");
+  const [focus, setFocus] = useState<FocusFilter>("all");
   const { failure: taskFailure, runTaskAction } = useInboxActions();
   const catalog = catalogRead.status === "ready" ? catalogRead.data : noCatalog;
   const entities = useMemo(() => new Map(entitiesRead.status === "ready" ? entitiesRead.data.map((e) => [e.type, describe(e, catalog)]) : []), [entitiesRead, catalog]);
@@ -156,10 +184,11 @@ export function WorkDesk({ apps = noApps, appId, object, hideWhenEmpty }: { apps
       ? app.sections.flatMap((section) => sectionItems(section).flatMap((item) => item.object && item.kind !== "report" ? [{ app, item, type: item.object }] : []))
       : []
   )), [apps, appId]);
+  const isHome = !appId && !object;
   const inbox = useInbox("todo", {
     app: appId,
     objects: object ? [object] : appId ? [...new Set(workEntries.map((entry) => entry.type))].sort() : [],
-    limit: object ? 16 : 8,
+    limit: object ? 16 : appId ? 10 : 20,
   });
   const workbenches = useMemo(() => {
     if (object) return [];
@@ -214,18 +243,34 @@ export function WorkDesk({ apps = noApps, appId, object, hideWhenEmpty }: { apps
       xstyle: [...props.xstyle, styles.clickableRow, motionStyles.pressableRow],
     }),
   }), []);
+  const today = localToday();
+  const filteredItems = useMemo(() => {
+    if (!isHome || focus === "all") return inbox.items;
+    if (focus === "approvals") return inbox.items.filter((item) => Boolean(approvalOf(item)) || item.intent === "approval");
+    return inbox.items.filter((item) => {
+      const due = itemDueDay(item);
+      return Boolean(due && due <= today);
+    });
+  }, [inbox.items, isHome, focus, today]);
   if (!inbox.items.length && !workbenches.length && (hideWhenEmpty || appId && inbox.status === "ready")) return null;
-  const rows = inbox.items.map((item) => ({ ...item, key: inboxItemKey(item) }));
+  const rows = filteredItems.map((item) => ({ ...item, key: inboxItemKey(item) }));
   const noWork = inbox.status === "ready" && !rows.length;
   const hasProblem = inbox.status === "error" || inbox.status === "refused";
-  const showMore = Boolean(object || appId) && inbox.page.hasMore;
+  const showMore = inbox.page.hasMore && focus === "all";
   return (
     <Section variant="transparent" padding={0}>
       <VStack gap={2} paddingBlock={2}>
         <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
-          <HStack gap={2} vAlign="center">
+          <HStack gap={2} vAlign="center" wrap="wrap">
             <Heading level={3} accessibilityLevel={2}>{t("Needs your action")}</Heading>
-            {rows.length > 0 && <Badge variant="neutral" label={`${rows.length}${inbox.page.hasMore ? "+" : ""}`} />}
+            {inbox.items.length > 0 && <Badge variant="neutral" label={`${rows.length}${inbox.page.hasMore && focus === "all" ? "+" : ""}`} />}
+            {isHome && inbox.items.length > 0 && (
+              <SegmentedControl label={t("Needs your action")} size="sm" value={focus} onChange={(next) => setFocus(next as FocusFilter)}>
+                <SegmentedControlItem value="all" label={t("All")} />
+                <SegmentedControlItem value="approvals" label={t("Approvals")} />
+                <SegmentedControlItem value="due" label={t("Due & overdue")} />
+              </SegmentedControl>
+            )}
           </HStack>
           <HStack gap={1} vAlign="center" wrap="wrap">
             {workbenches.length === 1 && (
@@ -235,7 +280,7 @@ export function WorkDesk({ apps = noApps, appId, object, hideWhenEmpty }: { apps
               <DropdownMenu placement="below" alignment="end" items={workbenches.map(({ label, href }) => ({ label, onClick: () => void navigate(href) }))}
                 renderTrigger={(props) => <Button {...props} size="sm" variant="ghost" icon={<Icon icon={SquaresPlusIcon} size="sm" />} label={t("Open workbench")} />} />
             )}
-            {!appId && !object && (
+            {isHome && (
               <>
                 <Button size="sm" variant="ghost" label={t("Available work")} href="/home/inbox/available" />
                 <Button size="sm" variant="ghost" icon={<Icon icon={InboxIcon} size="sm" />} label={t("Open inbox")} href={todoHref} />
@@ -246,7 +291,7 @@ export function WorkDesk({ apps = noApps, appId, object, hideWhenEmpty }: { apps
         {(failure || taskFailure) && <Banner status="error" title={t("Not done")} description={failure || taskFailure} />}
         {hasProblem && <Banner status={inbox.status === "refused" ? "warning" : "error"} title={t("Your work could not be loaded")} description={inbox.reason}
           endContent={inbox.status === "error" && <Button variant="ghost" size="sm" label={t("Retry")} onClick={reread} />} />}
-        {inbox.status === "loading" && rows.length === 0 && <VStack gap={2}><Skeleton height={40} /><Skeleton height={40} /></VStack>}
+        {inbox.status === "loading" && inbox.items.length === 0 && <VStack gap={2}><Skeleton height={40} /><Skeleton height={40} /></VStack>}
         {noWork && <Text color="secondary">{t("Nothing waiting on you.")}</Text>}
         {rows.length > 0 && <Table data={rows} columns={columns} idKey="key" density="compact" dividers="grid" textOverflow="truncate" hasHover plugins={{ activation }} />}
         {showMore && <HStack hAlign="start"><Button size="sm" variant="secondary" label={t("Load more")} isDisabled={inbox.page.loading} onClick={inbox.page.loadMore} /></HStack>}

@@ -17,7 +17,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type Api, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
-import { useHash } from "../router";
+import { useRecordHref } from "../recordRoutes";
+import { useHash, usePath } from "../router";
 import { ActionDialog } from "./ActionDialog";
 import { useAct } from "./act";
 import { type Described, describe, numeric } from "./describe";
@@ -50,6 +51,10 @@ const styles = stylex.create({
 
 function SettingsTableCard({ described, isOpen, onOpenChange }: { described: Described; isOpen: boolean; onOpenChange: (open: boolean) => void }) {
   const entity = described.entity;
+  const currentPath = usePath();
+  const recordHref = useRecordHref();
+  const candidateHref = recordHref(entity.type);
+  const fullHref = candidateHref && !candidateHref.startsWith("/ontology/") && candidateHref !== currentPath ? candidateHref : "";
   const view = readView(entity.view == null ? null : JSON.stringify(entity.view), newView(described.columns.map((field) => field.name)));
   const sort = view.sort.map((item) => (item.direction === "descending" ? "-" : "") + item.sortKey).join(",");
   const read = useRead<Api.RecordPage>(`/v1/records/${encodeURIComponent(entity.type)}?${new URLSearchParams(sort ? { limit: "200", actions: "1", sort } : { limit: "200", actions: "1" })}`);
@@ -178,9 +183,12 @@ function SettingsTableCard({ described, isOpen, onOpenChange }: { described: Des
               </VStack>
             )
           )}
-          {described.create && (
-            <HStack paddingInline={2} paddingBlockEnd={1}>
-              <Button label={`${t("Add")} ${t(entity.title)}`} variant="ghost" size="sm" icon={<Icon icon={PlusIcon} size="sm" />} onClick={() => setCreating(true)} />
+          {(described.create || fullHref) && (
+            <HStack paddingInline={2} paddingBlockEnd={1} gap={2} vAlign="center">
+              {described.create && (
+                <Button label={`${t("Add")} ${t(entity.title)}`} variant="ghost" size="sm" icon={<Icon icon={PlusIcon} size="sm" />} onClick={() => setCreating(true)} />
+              )}
+              {fullHref && <Button label={t("Open full page")} variant="ghost" size="sm" href={fullHref} />}
             </HStack>
           )}
         </VStack>

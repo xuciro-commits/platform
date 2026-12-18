@@ -20,9 +20,9 @@ import { elementHref, elementType } from "./enterprise";
 import { enterable } from "./fieldRules";
 import { motionStyles } from "./motion";
 import { useOptions } from "./options";
+import { ConnectedDownstreamSection } from "./ConnectedStream";
 import { PropertyField } from "./PropertyField";
 import { RecordApprovalBanner } from "./RecordApprovalBanner";
-import { DownstreamDocuments } from "./RecordAttachments";
 import { FieldGroup, useEditor } from "./RecordFields";
 import { RecordLines } from "./RecordLines";
 import { ElementExpandedBody, MemberExpandedBody } from "./ReferenceElementBody";
@@ -155,7 +155,7 @@ function RecordExpandedFields({
           />
         );
       })}
-      <DownstreamDocuments read={links} id={id} entities={entities} inlineTypes={inlineTypes} />
+      <ConnectedDownstreamSection read={links} parentEntity={described.entity} id={id} values={values} archived={kept.archived} entities={entities} catalog={catalog} inlineTypes={inlineTypes} people={people} />
       <Divider />
       <VStack gap={2}>
         <Heading level={3} accessibilityLevel={3}>{t("Record")}</Heading>

@@ -21,9 +21,9 @@ import { dependentReferences, enterable } from "./fieldRules";
 
 const ImportWizard = lazy(() => import("./ImportWizard").then((module) => ({ default: module.ImportWizard })));
 const CustomViewSurface = lazy(() => import("./CustomViewSurface").then((module) => ({ default: module.CustomViewSurface })));
-import { type Described, describe, numeric, type Step } from "./describe";
+import { type Described, describe, numeric, type Step, type Values } from "./describe";
 import { BatchActions, canBatch } from "./BatchActions";
-import { buildWorkspaceSetPanels } from "./ConnectedStream";
+import { buildWorkspaceSetPanels } from "./connectedModel";
 import { type Options, useOptions, useRelatedCounts } from "./options";
 import { ExtensionListLoaders, type ExtensionMap, extensionListColumns, extensionsOf } from "./RecordExtensions";
 import { type RecordPanel, RecordPage } from "./RecordPage";
@@ -197,9 +197,9 @@ export function recordList(declared: Declared) {
   }, { recordType: declared.type });
 }
 
-export function Records({ declared, listPath, id, back, primaryExtra, initialCreate, report, embedded, scopedDomain, scopedDefaults, defaultLayout }: {
+export function Records({ declared, listPath, id, back, primaryExtra, initialCreate, report, embedded, scopedDomain, scopedDefaults, scopedFixed, defaultLayout }: {
   declared: Declared; listPath: string; id?: string; back?: Back; primaryExtra?: ReactNode; initialCreate?: boolean; report?: string;
-  embedded?: boolean; scopedDomain?: unknown[][]; scopedDefaults?: Record<string, unknown>; defaultLayout?: "table" | "board" | "gantt" | "calendar";
+  embedded?: boolean; scopedDomain?: unknown[][]; scopedDefaults?: Values; scopedFixed?: Values; defaultLayout?: "table" | "board" | "gantt" | "calendar";
 }) {
   const pending = useMemo<ListShape<Api.RecordPage, Row>>(() => ({ title: declared.title ?? "", about: declared.about, rows: () => [], id: () => "", columns: [] }), [declared]);
   const types = useRead<Api.EntityInfo[]>("/v1/entities");
@@ -492,7 +492,7 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
     const existing = new Set([...base, ...contributed].map((p) => p.value));
     const setPanels = types.status === "ready"
       ? buildWorkspaceSetPanels(described.entity, types.data, existing, (ws) => (
-          <Records declared={{ type: ws.type, about: ws.about }} listPath={recordHref(ws.type)} embedded scopedDomain={ws.scopedDomain} scopedDefaults={ws.scopedDefaults} defaultLayout={ws.defaultLayout} />
+          <Records declared={{ type: ws.type, about: ws.about }} listPath={recordHref(ws.type)} embedded scopedDomain={ws.scopedDomain} scopedDefaults={ws.scopedDefaults} scopedFixed={ws.scopedFixed} defaultLayout={ws.defaultLayout} />
         ))
       : [];
     return [...base, ...contributed, ...setPanels];
@@ -580,7 +580,7 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
       )}
       {creating && create && described && !declared.creator && (
         <ActionDialog action={create} described={described.entity} heading={t(create.title)} confirm={t("Create")} revision={0}
-          initial={creating} owned={declared.project} onClose={() => setCreating(false)} quick
+          initial={creating} fixed={scopedFixed} owned={declared.project} onClose={() => setCreating(false)} quick
           onDone={(created) => { if (!embedded) navigate(`${listPath}/${encodeURIComponent(created)}`, { fresh: created }); }} />
       )}
     </>

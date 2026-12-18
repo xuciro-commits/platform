@@ -11,16 +11,14 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import {
   type App,
-  inferPrimaryHub,
   installedApps,
   pathOf,
-  readPrimaryHubMeta,
-  resolvePrimaryHub,
   sectionItems,
   visibleObjectEntries,
 } from "../apps";
 import { type Api, type Read, reasonOf, reread, send, useRead } from "../host";
 import { t } from "../i18n";
+import { inferPrimaryHub, readPrimaryHubMeta, resolvePrimaryHub } from "../primaryHub";
 import { useRecordHome } from "../recordRoutes";
 import { listPage } from "./ListEntry";
 import { type ListColumn, type ListShape, ListView } from "./ListPage";

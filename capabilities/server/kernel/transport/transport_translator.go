@@ -875,12 +875,28 @@ func translatedKey(x map[string]any, k string) bool {
 	return false
 }
 
+func walkViewReports(view any, app string, f func(string, string) string) {
+	m, _ := view.(map[string]any)
+	reports, _ := m["reports"].([]any)
+	for _, entry := range reports {
+		rep, _ := entry.(map[string]any)
+		for _, key := range []string{"title", "description"} {
+			if s, ok := rep[key].(string); ok && s != "" {
+				rep[key] = f(app, s)
+			}
+		}
+	}
+}
+
 func walkTextsWithApp(v any, currentApp string, f func(string, string) string) {
 	switch x := v.(type) {
 	case map[string]any:
 		app := ownerOf(x, currentApp)
 		for k, child := range x {
 			if opaquePresentationValue(x, k) {
+				if k == "view" {
+					walkViewReports(child, app, f)
+				}
 				continue
 			}
 			if s, ok := child.(string); ok && translatedKey(x, k) {

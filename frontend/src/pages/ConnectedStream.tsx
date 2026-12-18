@@ -7,11 +7,13 @@ import { IconButton } from "@astryxdesign/core/IconButton";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Link } from "@astryxdesign/core/Link";
 import { Heading, Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { useToast } from "@astryxdesign/core/Toast";
 import { borderVars, colorVars, radiusVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { ArrowsPointingOutIcon, LinkIcon, PlusIcon, ViewColumnsIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
-import { type ReactNode, useMemo, useState } from "react";
-import { type Api, type Read, reread } from "../host";
+import { useMemo, useState } from "react";
+import { type Api, type Read, reasonOf, reread, send, useRead } from "../host";
 import { currentCurrency, t } from "../i18n";
 import { usePeek } from "../peekScope";
 import { useRecordHref } from "../recordRoutes";
@@ -33,10 +35,16 @@ import {
   usePersonDirectory,
 } from "../semantic";
 import { ActionDialog } from "./ActionDialog";
-import type { RecordPanel } from "./RecordPage";
+import {
+  buildInlineRapidSpec,
+  findCreatableAction,
+  inheritParentContext,
+  type InlineRapidComposerSpec,
+  resolveConnectedWorkspaceSets,
+  resolveInverseFieldName,
+} from "./connectedModel";
 import { describe, type Described, type Values } from "./describe";
 import { DotMark } from "./DotMark";
-import { enterable } from "./fieldRules";
 import { iconOf } from "./icons";
 import { QuickCompleteToggle, resolveQuickCompletion } from "./quickComplete";
 import { shown } from "./values";
@@ -45,7 +53,6 @@ const PRIORITY_RE = /^(?:priority|urgency|severity)$/i;
 const PROGRESS_RE = /(?:^|_)(?:progress|completion|complete_pct|fulfill_pct|checklistprogress)(?:$|_)/i;
 const MONEY_PREF_RE = /(?:total|amount|receivable|payable|net|balance|value)/i;
 const MEMBER_PREF_RE = /(?:assignee|owner|lead|reviewer|handler|member)/i;
-const SKIP_INHERIT_RE = /^(?:id|state|status|stage|priority|urgency|severity|description|notes|body|summary|title|name)$/i;
 
 const styles = stylex.create({
   header: {
@@ -70,6 +77,12 @@ const styles = stylex.create({
       borderBlockEndWidth: 0,
     },
   },
+  composerBar: {
+    borderBlockStartColor: colorVars["--color-border"],
+    borderBlockStartStyle: "solid",
+    borderBlockStartWidth: borderVars["--border-width"],
+    backgroundColor: colorVars["--color-background-muted"],
+  },
   titleWrap: {
     minWidth: 0,
     flex: 1,
@@ -83,95 +96,6 @@ const styles = stylex.create({
   },
 });
 
-export type ConnectedWorkspaceSet = {
-  panelValue: string;
-  setName: string;
-  linkField: string;
-  childEntity: Api.EntityInfo;
-  defaultLayout?: "table" | "board" | "calendar" | "gantt";
-};
-
-function resolveInverseFieldName(
-  parentType: string,
-  set: Api.RecordSet,
-  childEntity: Api.EntityInfo | undefined,
-): string | undefined {
-  if (!childEntity) return undefined;
-  const match =
-    childEntity.fields.find(
-      (f) => f.type === "reference" && f.ref === parentType && (f.inverse === set.from || f.inverse === set.name),
-    ) ??
-    childEntity.fields.find((f) => f.type === "reference" && f.ref === parentType && f.name === set.from) ??
-    childEntity.fields.find((f) => f.type === "reference" && f.ref === parentType);
-  return match?.name;
-}
-
-export function resolveConnectedWorkspaceSets(
-  entity: Api.EntityInfo | undefined,
-  entities: Api.EntityInfo[],
-): ConnectedWorkspaceSet[] {
-  if (!entity || entity.type.startsWith("build.") || entity.type.startsWith("platform.")) return [];
-  const out: ConnectedWorkspaceSet[] = [];
-  const seen = new Set<string>();
-  for (const set of entity.sets ?? []) {
-    if (set.direction !== "inverse" || !set.from || set.object === entity.type) continue;
-    if (set.path && set.path.length > 1) continue;
-    const childEntity = entities.find((entry) => entry.type === set.object);
-    const linkField = resolveInverseFieldName(entity.type, set, childEntity);
-    if (!childEntity || !linkField) continue;
-    const statesCount = childEntity.lifecycle?.states?.length ?? 0;
-    if (statesCount <= 1 && !childEntity.ledger) continue;
-    const panelValue = `set-${set.name}`;
-    if (seen.has(panelValue)) continue;
-    seen.add(panelValue);
-    const viewSpec = childEntity.view as { layout?: string; board?: unknown; lanes?: string } | undefined;
-    const defaultLayout =
-      viewSpec?.layout === "board" || viewSpec?.layout === "calendar" || viewSpec?.layout === "gantt"
-        ? viewSpec.layout
-        : viewSpec?.board || (viewSpec?.lanes && statesCount >= 4)
-          ? "board"
-          : undefined;
-    out.push({ panelValue, setName: set.name, linkField, childEntity, defaultLayout });
-    if (out.length >= 4) break;
-  }
-  return out;
-}
-
-export function inheritParentContext(
-  parentEntity: Api.EntityInfo | undefined,
-  parentId: string,
-  parentValues: Values | undefined,
-  childEntity: Api.EntityInfo | undefined,
-  linkField: string,
-): Values {
-  const initial: Values = { [linkField]: parentId };
-  if (!parentEntity || !parentValues || !childEntity) return initial;
-  for (const field of childEntity.fields) {
-    if (field.name === linkField || field.readOnly || field.name === childEntity.display) continue;
-    if (field.name === childEntity.lifecycle?.field || SKIP_INHERIT_RE.test(field.name)) continue;
-    const match = parentEntity.fields.find((candidate) => candidate.name === field.name);
-    if (!match || match.type !== field.type) continue;
-    if (field.ref && match.ref !== field.ref) continue;
-    const raw = parentValues[field.name];
-    if (raw !== undefined && raw !== null && raw !== "") {
-      initial[field.name] = raw;
-    }
-  }
-  return initial;
-}
-
-function findCreatableAction(
-  catalog: Api.Action[],
-  childEntity: Api.EntityInfo | undefined,
-  linkField: string,
-): Api.Action | undefined {
-  if (!childEntity || !linkField || linkField === "link") return undefined;
-  const action = catalog.find((entry) => entry.target === childEntity.type && entry.schema === `${childEntity.type}.create`);
-  if (!action) return undefined;
-  const acceptsLink = action.payload.some((param) => param.name === linkField && enterable(param));
-  return acceptsLink ? action : undefined;
-}
-
 export function ConnectedStreamCard({
   group,
   type,
@@ -183,6 +107,7 @@ export function ConnectedStreamCard({
   panelHref,
   people,
   onQuickCreate,
+  inlineComposer,
 }: {
   group: NonNullable<Api.RecordSectionView["related"]>[number];
   type?: Api.EntityInfo;
@@ -194,9 +119,13 @@ export function ConnectedStreamCard({
   panelHref?: string;
   people?: Record<string, string>;
   onQuickCreate?: () => void;
+  inlineComposer?: InlineRapidComposerSpec;
 }) {
   const peek = usePeek();
+  const toast = useToast();
   const directory = usePersonDirectory();
+  const [draftTitle, setDraftTitle] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const rows = group.records as (Values & { id: string; revision?: number })[];
   const showViewAll = alwaysShowAll || group.total > limit;
   const fields = type?.fields ?? [];
@@ -204,9 +133,7 @@ export function ConnectedStreamCard({
   const displayField = fields.find((f) => f.name === type?.display);
   const isMemberDisplay = displayField?.type === "member";
   const siblingRefField = fields.find((f) => f.type === "reference" && f.ref && f.name !== group.field && f.name !== type?.display);
-  const progressField = fields.find(
-    (f) => isPercentField(f) || PROGRESS_RE.test(f.name),
-  );
+  const progressField = fields.find((f) => isPercentField(f) || PROGRESS_RE.test(f.name));
   const moneyFields = fields.filter((f) => f.type === "money");
   const moneyField = moneyFields.find((f) => MONEY_PREF_RE.test(f.name)) ?? moneyFields[0];
   const prioField = fields.find((f) => f.type === "choice" && PRIORITY_RE.test(f.name));
@@ -220,6 +147,28 @@ export function ConnectedStreamCard({
   const dateField = dateFields.find((f) => isDeadlineFieldName(f.name)) ?? dateFields[0];
   const memberFields = !isMemberDisplay ? fields.filter((f) => f.type === "member") : [];
   const memberField = memberFields.find((f) => MEMBER_PREF_RE.test(f.name)) ?? memberFields[0];
+
+  const submitInline = async () => {
+    const clean = draftTitle.trim();
+    if (!inlineComposer || !clean || submitting) return;
+    setSubmitting(true);
+    try {
+      const payload: Values = {};
+      for (const [key, val] of Object.entries(inlineComposer.basePayload)) {
+        if (val != null && val !== "") payload[key] = val;
+      }
+      payload[inlineComposer.displayField] = clean;
+      const autoNamed = Boolean(inlineComposer.childEntity.naming) && inlineComposer.action.schema === `${inlineComposer.childEntity.type}.create`;
+      const target = autoNamed ? "" : `${inlineComposer.action.idPrefix ?? ""}${crypto.randomUUID()}`;
+      await send(inlineComposer.action, target, payload, 0);
+      setDraftTitle("");
+      reread();
+    } catch (problem) {
+      toast({ body: reasonOf(problem), type: "error" });
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
     <Card padding={0}>
@@ -250,118 +199,145 @@ export function ConnectedStreamCard({
         )}
         {onQuickCreate && (
           <Button
-            label={t("New")}
-            variant="secondary"
+            label={inlineComposer ? t("Full form") : t("New")}
+            variant={inlineComposer ? "ghost" : "secondary"}
             size="sm"
-            icon={<Icon icon={PlusIcon} size="sm" />}
-            onClick={onQuickCreate}
+            icon={inlineComposer ? undefined : <Icon icon={PlusIcon} size="sm" />}
+            onClick={() => (inlineComposer ? inlineComposer.onOpenFullForm(draftTitle) : onQuickCreate())}
           />
         )}
       </HStack>
-      {rows.length === 0 ? (
+      {rows.length === 0 && !inlineComposer ? (
         <HStack paddingInline={4} paddingBlock={3} vAlign="center">
           <Text type="supporting" color="secondary">
             {t("No {items} yet").replace("{items}", t(type?.plural || group.title))}
           </Text>
         </HStack>
       ) : (
-        <VStack gap={0}>
-          {rows.slice(0, limit).map((row) => {
-            const quickSpec = resolveQuickCompletion(described, row);
-            const rawState = lifecycle ? String(row[lifecycle.field] ?? "") : "";
-            const stateSpec = lifecycle?.states.find((entry) => entry.name === rawState);
-            const terminalDone = Boolean(quickSpec?.done || isTerminalRecordState(rawState));
-            const rawDisplay = type ? shown(row[type.display]) : "";
-            const memberId = isMemberDisplay ? String(row[type!.display] ?? "") : "";
-            const resolvedMember = memberId
-              ? directory.resolve(memberId, people?.[memberId])?.name ??
-                resolveBuiltinIdentityName(memberId) ??
-                people?.[memberId] ??
-                memberId
-              : "";
-            const displayLabel = (isMemberDisplay ? resolvedMember : rawDisplay) || row.id;
-            const subtitle = subtitleTextField ? shown(row[subtitleTextField.name]) : "";
-            const rowHref = `${route}/${encodeURIComponent(row.id)}`;
-            const siblingId = siblingRefField ? String(row[siblingRefField.name] ?? "") : "";
-            const progressVal = progressField ? row[progressField.name] : undefined;
-            const moneyVal = moneyField ? row[moneyField.name] : undefined;
-            const currencyCode = String(row.currency || currentCurrency() || "");
-            const prioVal = prioField ? row[prioField.name] : undefined;
-            const roleVal = roleChoiceField ? row[roleChoiceField.name] : undefined;
-            const dateVal = dateField ? row[dateField.name] : undefined;
-            const dateUrgency =
-              dateField && dateVal && isDeadlineFieldName(dateField.name) && !terminalDone
-                ? resolveDeadlineUrgency(String(dateVal), false)
-                : "none";
-            const ownerId = memberField ? String(row[memberField.name] ?? "") : "";
+        rows.length > 0 && (
+          <VStack gap={0}>
+            {rows.slice(0, limit).map((row) => {
+              const quickSpec = resolveQuickCompletion(described, row);
+              const rawState = lifecycle ? String(row[lifecycle.field] ?? "") : "";
+              const stateSpec = lifecycle?.states.find((entry) => entry.name === rawState);
+              const terminalDone = Boolean(quickSpec?.done || isTerminalRecordState(rawState));
+              const rawDisplay = type ? shown(row[type.display]) : "";
+              const memberId = isMemberDisplay ? String(row[type!.display] ?? "") : "";
+              const resolvedMember = memberId
+                ? directory.resolve(memberId, people?.[memberId])?.name ??
+                  resolveBuiltinIdentityName(memberId) ??
+                  people?.[memberId] ??
+                  memberId
+                : "";
+              const displayLabel = (isMemberDisplay ? resolvedMember : rawDisplay) || row.id;
+              const subtitle = subtitleTextField ? shown(row[subtitleTextField.name]) : "";
+              const rowHref = `${route}/${encodeURIComponent(row.id)}`;
+              const siblingId = siblingRefField ? String(row[siblingRefField.name] ?? "") : "";
+              const progressVal = progressField ? row[progressField.name] : undefined;
+              const moneyVal = moneyField ? row[moneyField.name] : undefined;
+              const currencyCode = String(row.currency || currentCurrency() || "");
+              const prioVal = prioField ? row[prioField.name] : undefined;
+              const roleVal = roleChoiceField ? row[roleChoiceField.name] : undefined;
+              const dateVal = dateField ? row[dateField.name] : undefined;
+              const dateUrgency =
+                dateField && dateVal && isDeadlineFieldName(dateField.name) && !terminalDone
+                  ? resolveDeadlineUrgency(String(dateVal), false)
+                  : "none";
+              const ownerId = memberField ? String(row[memberField.name] ?? "") : "";
 
-            return (
-              <HStack key={row.id} gap={3} vAlign="center" paddingInline={4} paddingBlock={2} xstyle={styles.row}>
-                {quickSpec && <QuickCompleteToggle spec={quickSpec} id={row.id} revision={row.revision} />}
-                {isMemberDisplay && memberId ? (
-                  <PersonValue id={memberId} name={resolvedMember} variant="avatar-only" size="sm" card={false} />
-                ) : stateSpec ? (
-                  <DotMark dot={toneToDot(stateSpec.tone)} label={t(stateSpec.title)} decorative />
-                ) : null}
-                <VStack gap={0} xstyle={[styles.titleWrap, quickSpec?.done ? styles.completedTitle : undefined]}>
-                  <Link href={rowHref}>{displayLabel}</Link>
-                  {subtitle && (
-                    <Text type="supporting" color="secondary" maxLines={1}>
-                      {subtitle}
-                    </Text>
-                  )}
-                </VStack>
-                <HStack gap={2} vAlign="center" xstyle={styles.metaStrip}>
-                  {siblingRefField?.ref && siblingId && (
-                    <ReferenceValue type={siblingRefField.ref} id={siblingId} size="sm" />
-                  )}
-                  {!quickSpec && stateSpec && (
-                    <StatusValue label={t(stateSpec.title)} tone={stateSpec.tone} size="xs" appearance="pill" />
-                  )}
-                  {roleChoiceField && roleVal != null && roleVal !== "" && (
-                    <ChoiceValue field={roleChoiceField} value={roleVal} rawKey={String(roleVal)} size="xs" />
-                  )}
-                  {progressField && progressVal != null && progressVal !== "" && (
-                    <PercentValue value={progressVal} size="xs" color="secondary" bar />
-                  )}
-                  {moneyField && moneyVal != null && moneyVal !== "" && (
-                    <MoneyValue value={moneyVal} currency={currencyCode} size="sm" weight="medium" />
-                  )}
-                  {prioField && prioVal != null && prioVal !== "" && (
-                    <ChoiceValue field={prioField} value={prioVal} rawKey={String(prioVal)} size="sm" iconOnly />
-                  )}
-                  {dateField && dateVal != null && dateVal !== "" && (
-                    <TemporalValue
-                      value={dateVal}
-                      kind="date"
-                      size="xs"
-                      surface="card"
-                      urgency={dateUrgency === "none" ? undefined : dateUrgency}
-                    />
-                  )}
-                  {ownerId && (
-                    <PersonValue
-                      id={ownerId}
-                      name={people?.[ownerId]}
-                      variant="avatar-only"
-                      size="xs"
-                    />
-                  )}
-                  {peek && (
-                    <IconButton
-                      variant="ghost"
-                      size="sm"
-                      label={t("Expand details")}
-                      tooltip={t("Expand details")}
-                      icon={<Icon icon={ArrowsPointingOutIcon} size="sm" />}
-                      onClick={() => peek.expand({ type: group.type, id: row.id, name: displayLabel })}
-                    />
-                  )}
+              return (
+                <HStack key={row.id} gap={3} vAlign="center" paddingInline={4} paddingBlock={2} xstyle={styles.row}>
+                  {quickSpec && <QuickCompleteToggle spec={quickSpec} id={row.id} revision={row.revision} />}
+                  {isMemberDisplay && memberId ? (
+                    <PersonValue id={memberId} name={resolvedMember} variant="avatar-only" size="sm" card={false} />
+                  ) : stateSpec ? (
+                    <DotMark dot={toneToDot(stateSpec.tone)} label={t(stateSpec.title)} decorative />
+                  ) : null}
+                  <VStack gap={0} xstyle={[styles.titleWrap, quickSpec?.done ? styles.completedTitle : undefined]}>
+                    <Link href={rowHref}>{displayLabel}</Link>
+                    {subtitle && (
+                      <Text type="supporting" color="secondary" maxLines={1}>
+                        {subtitle}
+                      </Text>
+                    )}
+                  </VStack>
+                  <HStack gap={2} vAlign="center" xstyle={styles.metaStrip}>
+                    {siblingRefField?.ref && siblingId && (
+                      <ReferenceValue type={siblingRefField.ref} id={siblingId} size="sm" />
+                    )}
+                    {!quickSpec && stateSpec && (
+                      <StatusValue label={t(stateSpec.title)} tone={stateSpec.tone} size="xs" appearance="pill" />
+                    )}
+                    {roleChoiceField && roleVal != null && roleVal !== "" && (
+                      <ChoiceValue field={roleChoiceField} value={roleVal} rawKey={String(roleVal)} size="xs" />
+                    )}
+                    {progressField && progressVal != null && progressVal !== "" && (
+                      <PercentValue value={progressVal} size="xs" color="secondary" bar />
+                    )}
+                    {moneyField && moneyVal != null && moneyVal !== "" && (
+                      <MoneyValue value={moneyVal} currency={currencyCode} size="sm" weight="medium" />
+                    )}
+                    {prioField && prioVal != null && prioVal !== "" && (
+                      <ChoiceValue field={prioField} value={prioVal} rawKey={String(prioVal)} size="sm" iconOnly />
+                    )}
+                    {dateField && dateVal != null && dateVal !== "" && (
+                      <TemporalValue
+                        value={dateVal}
+                        kind="date"
+                        size="xs"
+                        surface="card"
+                        urgency={dateUrgency === "none" ? undefined : dateUrgency}
+                      />
+                    )}
+                    {ownerId && (
+                      <PersonValue
+                        id={ownerId}
+                        name={people?.[ownerId]}
+                        variant="avatar-only"
+                        size="xs"
+                      />
+                    )}
+                    {peek && (
+                      <IconButton
+                        variant="ghost"
+                        size="sm"
+                        label={t("Expand details")}
+                        tooltip={t("Expand details")}
+                        icon={<Icon icon={ArrowsPointingOutIcon} size="sm" />}
+                        onClick={() => peek.expand({ type: group.type, id: row.id, name: displayLabel })}
+                      />
+                    )}
+                  </HStack>
                 </HStack>
-              </HStack>
-            );
-          })}
-        </VStack>
+              );
+            })}
+          </VStack>
+        )
+      )}
+      {inlineComposer && (
+        <HStack gap={2} vAlign="center" paddingInline={4} paddingBlock={2} xstyle={rows.length > 0 ? styles.composerBar : undefined}>
+          <Icon icon={PlusIcon} size="sm" color="secondary" />
+          <StackItem size="fill">
+            <TextInput
+              label={t(type?.title || group.title)}
+              isLabelHidden
+              placeholder={t("Add {item} and press Enter…").replace("{item}", t(type?.title || group.title))}
+              value={draftTitle}
+              isDisabled={submitting}
+              onChange={setDraftTitle}
+              onEnter={() => void submitInline()}
+            />
+          </StackItem>
+          {draftTitle.trim() && (
+            <Button
+              label={t("Create")}
+              variant="primary"
+              size="sm"
+              isLoading={submitting}
+              onClick={() => void submitInline()}
+            />
+          )}
+        </HStack>
       )}
     </Card>
   );
@@ -371,6 +347,8 @@ type PendingCreate = {
   childEntity: Api.EntityInfo;
   action: Api.Action;
   initial: Values;
+  fixed: Values;
+  fullForm?: boolean;
 };
 
 export function ConnectedDownstreamSection({
@@ -397,6 +375,8 @@ export function ConnectedDownstreamSection({
   people?: Record<string, string>;
 }) {
   const href = useRecordHref();
+  const me = useRead<Api.MeView>("/v1/me");
+  const meView = me.status === "ready" ? me.data : undefined;
   const [creating, setCreating] = useState<PendingCreate | null>(null);
 
   const workspaceSets = useMemo(
@@ -415,17 +395,37 @@ export function ConnectedDownstreamSection({
   if (read.status !== "ready") return null;
 
   const declaredKeyOrder = new Map<string, number>();
+  workspaceSets.forEach((ws, idx) => {
+    if (!inlineTypes.has(ws.childEntity.type)) {
+      declaredKeyOrder.set(`${ws.childEntity.type}:${ws.linkField}`, idx);
+    }
+  });
   (parentEntity?.sets ?? []).forEach((set, idx) => {
     if (set.direction === "inverse" && !inlineTypes.has(set.object) && parentEntity) {
       const child = entities.find((entry) => entry.type === set.object);
       const linkField = resolveInverseFieldName(parentEntity.type, set, child);
-      if (linkField) declaredKeyOrder.set(`${set.object}:${linkField}`, idx);
+      const key = linkField ? `${set.object}:${linkField}` : "";
+      if (key && !declaredKeyOrder.has(key)) declaredKeyOrder.set(key, workspaceSets.length + idx);
     }
   });
 
-  const rawGroups = [...(read.data.related ?? []), ...(read.data.linked ?? [])].filter(
+  const existingGroups = [...(read.data.related ?? []), ...(read.data.linked ?? [])].filter(
     (group) => !inlineTypes.has(group.type),
   );
+  const existingKeySet = new Set(existingGroups.map((g) => `${g.type}:${g.field}`));
+  const synthesizedGroups: NonNullable<Api.RecordSectionView["related"]> = !archived
+    ? workspaceSets
+        .filter((ws) => !inlineTypes.has(ws.childEntity.type) && !existingKeySet.has(`${ws.childEntity.type}:${ws.linkField}`))
+        .filter((ws) => Boolean(findCreatableAction(catalog, ws.childEntity, ws.linkField)) || (parentEntity?.sets ?? []).some((s) => s.object === ws.childEntity.type))
+        .map((ws) => ({
+          type: ws.childEntity.type,
+          field: ws.linkField,
+          title: ws.childEntity.plural,
+          total: 0,
+          records: [],
+        }))
+    : [];
+  const rawGroups = [...existingGroups, ...synthesizedGroups];
 
   const primaryGroups = rawGroups
     .filter((group) => {
@@ -458,11 +458,15 @@ export function ConnectedDownstreamSection({
 
   if (primaryGroups.length === 0 && extraLaunchers.length === 0) return null;
 
-  const openQuickCreate = (childEntity: Api.EntityInfo, action: Api.Action, linkField: string) => {
+  const openQuickCreate = (childEntity: Api.EntityInfo, action: Api.Action, linkField: string, draftText = "", fullForm = false) => {
+    const initial = inheritParentContext(parentEntity, id, values, childEntity, linkField);
+    if (draftText.trim()) initial[childEntity.display] = draftText.trim();
     setCreating({
       childEntity,
       action,
-      initial: inheritParentContext(parentEntity, id, values, childEntity, linkField),
+      initial,
+      fixed: { [linkField]: id },
+      fullForm,
     });
   };
 
@@ -520,6 +524,14 @@ export function ConnectedDownstreamSection({
         );
         const panelHref = wsSet && baseHref ? `${baseHref}/${wsSet.panelValue}` : undefined;
         const createAction = !archived && !linked ? findCreatableAction(catalog, type, group.field) : undefined;
+        const inherited = type && createAction ? inheritParentContext(parentEntity, id, values, type, group.field) : {};
+        const fixed = { [group.field]: id };
+        const inlineSpec =
+          type && createAction
+            ? buildInlineRapidSpec(createAction, type, inherited, fixed, meView, (draft) =>
+                openQuickCreate(type, createAction, group.field, draft, true),
+              )
+            : undefined;
         return (
           <ConnectedStreamCard
             key={`${group.type}/${group.field}/${linked}`}
@@ -532,6 +544,7 @@ export function ConnectedDownstreamSection({
             panelHref={panelHref}
             people={read.data.people ?? people}
             onQuickCreate={type && createAction ? () => openQuickCreate(type, createAction, group.field) : undefined}
+            inlineComposer={inlineSpec}
           />
         );
       })}
@@ -543,7 +556,8 @@ export function ConnectedDownstreamSection({
           confirm={t("Create")}
           revision={0}
           initial={creating.initial}
-          quick
+          fixed={creating.fixed}
+          quick={!creating.fullForm}
           onClose={() => setCreating(null)}
           onDone={() => {
             setCreating(null);
@@ -553,34 +567,4 @@ export function ConnectedDownstreamSection({
       )}
     </VStack>
   );
-}
-
-export type EmbeddedSetRenderArgs = {
-  type: string;
-  about: string;
-  scopedDomain: unknown[][];
-  scopedDefaults: Values;
-  defaultLayout?: "table" | "board" | "calendar" | "gantt";
-};
-
-export function buildWorkspaceSetPanels(
-  entity: Api.EntityInfo | undefined,
-  entities: Api.EntityInfo[],
-  existingValues: ReadonlySet<string>,
-  renderSet: (args: EmbeddedSetRenderArgs) => ReactNode,
-): RecordPanel[] {
-  return resolveConnectedWorkspaceSets(entity, entities)
-    .filter((ws) => !existingValues.has(ws.panelValue))
-    .map((ws): RecordPanel => ({
-      value: ws.panelValue,
-      label: ws.childEntity.plural,
-      render: ({ id: recId, values: recValues }) =>
-        renderSet({
-          type: ws.childEntity.type,
-          about: ws.childEntity.description || ws.childEntity.plural,
-          scopedDomain: [[ws.linkField, "=", recId]],
-          scopedDefaults: inheritParentContext(entity, recId, recValues, ws.childEntity, ws.linkField),
-          defaultLayout: ws.defaultLayout,
-        }),
-    }));
 }

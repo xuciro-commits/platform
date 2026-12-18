@@ -1137,5 +1137,9 @@
   "No root container object detected in this module.": "当前模块未检测到符合根容器条件的对象。",
   "Sidebar limit": "侧边栏展开上限",
   "Module navigation saved and applied.": "模块导航与领域根入口已保存并立即生效。",
-  "Returned to default module navigation.": "已恢复默认模块导航配置。"
+  "Returned to default module navigation.": "已恢复默认模块导航配置。",
+  "Approvals": "待审批",
+  "Due & overdue": "今日与逾期",
+  "Full form": "完整表单",
+  "Add {item} and press Enter…": "输入{item}回车即建…"
 }

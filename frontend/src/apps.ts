@@ -446,10 +446,12 @@ export function installedApps(views: Api.ApplicationView[], entities: Api.Entity
     const id = view.name || view.app;
     const isDedicatedConfigApp = /(?:^|[-_])settings$/i.test(id) || view.surface === "master-data" || id === "build";
     const explicitSettings: { type: string; label: string; description?: string }[] = [];
+    const settingsRoutes: NavItem[] = [];
     let settingsTitle = "";
     const rawSections = (view.menu ?? []).flatMap((group, index): NavSection[] => {
       if (group.layout === "settings") {
         if (!settingsTitle && group.title) settingsTitle = group.title;
+        settingsRoutes.push(...menuEntries(group.entries, entities, views));
         for (const page of group.entries ?? []) {
           if (page.object && !explicitSettings.some((s) => s.type === page.object)) {
             explicitSettings.push({ type: page.object, label: page.title || page.name, description: page.description });
@@ -466,7 +468,7 @@ export function installedApps(views: Api.ApplicationView[], entities: Api.Entity
         ? [{ id: group.id || items[0]?.id || groups[0]?.id || `section-${index}`, title: group.title || "Pages", collapsed: group.collapsed, items, groups: groups.length ? groups : undefined }]
         : [];
     });
-    const allRoutes = rawSections.flatMap(sectionItems);
+    const allRoutes = [...rawSections.flatMap(sectionItems), ...settingsRoutes];
     if (!rawSections.length && !explicitSettings.length) return [];
     const seenReports = new Set(allRoutes.filter((entry) => entry.kind === "report").map((entry) => `${entry.object}:${entry.report}`));
     const appObjects = Array.from(new Set([...allRoutes.flatMap((entry) => entry.object ? [entry.object] : []), ...explicitSettings.map((s) => s.type)]));

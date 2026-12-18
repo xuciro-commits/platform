@@ -25,8 +25,9 @@ import { describe, type Described, headerStatus, statusField, type Values, withR
 import { ProjectObjectsSection } from "./ExtensionCreator";
 import { KeyboardHelp } from "./KeyboardHelp";
 import { type Media, MediaPreview } from "./MediaPreview";
+import { ConnectedDownstreamSection } from "./ConnectedStream";
 import { type Editor, FieldGroup, useEditor } from "./RecordFields";
-import { DownstreamDocuments, RecordFiles, RecordLinks, relatedGroups } from "./RecordAttachments";
+import { RecordFiles, RecordLinks, relatedGroups } from "./RecordAttachments";
 import { Collaboration, RecordActivity } from "./RecordActivity";
 import { compareObjectChanges, RecordComparison } from "./RecordComparison";
 import { type ContributedAction, ExtensionHost, extensionsOf } from "./RecordExtensions";
@@ -477,7 +478,7 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
                     const canAddRows = read.status === "ready" && !kept.archived && !pastDraft;
                     return <RecordLines key={set.name} parent={described.type} id={id} set={set} child={describe(type, catalog)} parentView={described.entity.view} canAddRows={canAddRows} canEditRows={canAddRows && editAllowed} />;
                   })}
-                  <DownstreamDocuments read={links} parentEntity={described.entity} id={id} values={values} baseHref={base} archived={kept.archived} entities={entities} catalog={catalog} inlineTypes={inlineTypes} people={people} />
+                  <ConnectedDownstreamSection read={links} parentEntity={described.entity} id={id} values={values} baseHref={base} archived={kept.archived} entities={entities} catalog={catalog} inlineTypes={inlineTypes} people={people} />
                 </VStack>
               )}
               {tab !== "details" && extensions.length > 0 && (

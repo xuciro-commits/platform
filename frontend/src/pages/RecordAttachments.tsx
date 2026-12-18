@@ -12,7 +12,7 @@ import { useRecordHref } from "../recordRoutes";
 import { type Api, type Read, request, requestBlob, reread, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
 import { AttachmentGallery, useFilePasteAndDrop } from "./AttachmentGallery";
-import { ConnectedDownstreamSection, ConnectedStreamCard } from "./ConnectedStream";
+import { ConnectedStreamCard } from "./ConnectedStream";
 import { describe, type Described, type Values } from "./describe";
 import { AudioSlot, detectSafeMime, kindOf, MediaPreview } from "./MediaPreview";
 
@@ -223,44 +223,5 @@ export function RecordFiles({ read, attach, detach, target }: { read: Section; a
         />
       )}
     </VStack>
-  );
-}
-
-export function DownstreamDocuments({
-  read,
-  parentEntity,
-  id,
-  values,
-  baseHref,
-  archived,
-  entities,
-  catalog = [],
-  inlineTypes,
-  people,
-}: {
-  read: Section;
-  parentEntity?: Api.EntityInfo;
-  id: string;
-  values?: Values;
-  baseHref?: string;
-  archived?: boolean;
-  entities: Api.EntityInfo[];
-  catalog?: Api.Action[];
-  inlineTypes: ReadonlySet<string>;
-  people?: Record<string, string>;
-}) {
-  return (
-    <ConnectedDownstreamSection
-      read={read}
-      parentEntity={parentEntity}
-      id={id}
-      values={values}
-      baseHref={baseHref}
-      archived={archived}
-      entities={entities}
-      catalog={catalog}
-      inlineTypes={inlineTypes}
-      people={people}
-    />
   );
 }
