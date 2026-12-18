@@ -42,3 +42,16 @@ func SubmitScheduleRan(authority platform.Authority, c platform.Caller, s *pb.Su
 		return func(r *pb.ChangeRecord) { c.Put(r, schedule) }, nil
 	})
 }
+
+func (o *Owner) ReadPipelineSchedules(rows []any, err *platform.Error, lookup func(string) (any, *platform.Error)) ([]PipelineSchedule, *platform.Error) {
+	if err != nil {
+		return nil, err
+	}
+	return o.PipelineSchedules(rows, func(id string) (Pipeline, bool) {
+		rec, e := lookup(id)
+		if e != nil || rec == nil {
+			return Pipeline{}, false
+		}
+		return rec.(Pipeline), true
+	})
+}

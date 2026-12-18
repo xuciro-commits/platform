@@ -82,6 +82,7 @@ func (t *Tenant) submit(ctx context.Context, m platform.Member, s *pb.Submission
 			t.notifySoftQuota(now)
 		}
 		t.conversationEngine(func() time.Time { return now }, m, nil).ObserveMessageSubmission(t.ID, m, s)
+		dataowner.ObserveDeviceSystemWires(t.deviceHost(), s, now)
 	}
 	return result.record, refusal, result.issues
 }

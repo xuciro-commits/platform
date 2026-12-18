@@ -2,12 +2,15 @@ import { Button } from "@astryxdesign/core/Button";
 import { InfoTip } from "@astryxdesign/core/InfoTip";
 import { HStack } from "@astryxdesign/core/Layout";
 import { MoreMenu } from "@astryxdesign/core/MoreMenu";
+import { PrinterIcon } from "@heroicons/react/24/outline";
+import { useState } from "react";
 import type { Api } from "../host";
 import { t } from "../i18n";
 import { navigate } from "../router";
 import { usePageCommands } from "../commandScope";
 import { isDangerAction, recordSteps, stepIntent, useAct } from "./act";
 import type { Described, Step, Values } from "./describe";
+import { DevicePrintDialog, useAvailablePrinters } from "./DeviceWidgets";
 import type { ContributedAction } from "./RecordExtensions";
 
 export type Instances = { field: string; path: string };
@@ -41,6 +44,9 @@ function Gated({ label, verdict, busy, danger, onClick }: { label: string; verdi
 
 export function Transitions({ described, id, values, revision, title, instances, allowed, contributed = [], publishProblem, refreshing, printHref, onRenderPdf, renderingPdf, onFailure }: TransitionsProps) {
   const act = useAct(described);
+  const printers = useAvailablePrinters();
+  const [printOpen, setPrintOpen] = useState(false);
+  const canWorkshopPrint = printers.length > 0 && !described.type.startsWith("build.") && !described.type.startsWith("platform.");
   const busy = act.busy || Boolean(refreshing) || Boolean(renderingPdf);
   const lifecycle = described.lifecycle;
   const { current, offered, more: offeredMore } = recordSteps(described, values, allowed);
@@ -101,6 +107,7 @@ export function Transitions({ described, id, values, revision, title, instances,
       isDisabled: !entry.verdict.allowed || busy,
       onClick: () => runContributed(entry),
     })),
+    ...(canWorkshopPrint ? [{ id: "record.workshopPrint", label: t("Send to workshop printer"), description: undefined, isDisabled: busy, onClick: () => setPrintOpen(true) }] : []),
     ...(onRenderPdf ? [{ id: "record.renderPdf", label: t("Generate official PDF"), description: undefined, isDisabled: busy, onClick: onRenderPdf }] : []),
     ...(printHref ? [{ id: "record.print", label: t("Print"), description: undefined, isDisabled: false, onClick: () => void navigate(printHref) }] : []),
   ];
@@ -115,11 +122,29 @@ export function Transitions({ described, id, values, revision, title, instances,
     <>
       <HStack gap={2} vAlign="center">
         {link && <Button label={t("Open records")} variant="secondary" href={link} />}
+        {canWorkshopPrint && (
+          <Button
+            label={t("Print to workshop")}
+            variant="secondary"
+            icon={<PrinterIcon width={15} height={15} />}
+            isDisabled={busy}
+            onClick={() => setPrintOpen(true)}
+          />
+        )}
         {first && <Gated label={t(first.step.transition.title)} verdict={first.verdict} busy={busy} danger={isDangerAction(first.step.action, toneOf(first.step))} onClick={() => click(first.step, first.verdict)} />}
         {lead && <Gated label={t(lead.action.title)} verdict={lead.verdict} busy={busy} danger={isDangerAction(lead.action)} onClick={() => run(lead.action, lead.verdict)} />}
         {items.length > 0 && <MoreMenu label={t("More actions")} items={items} alignment="end" />}
       </HStack>
       {act.element}
+      {printOpen && (
+        <DevicePrintDialog
+          described={described}
+          id={id}
+          title={title}
+          values={values}
+          onClose={() => setPrintOpen(false)}
+        />
+      )}
     </>
   );
 }

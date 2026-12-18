@@ -19,7 +19,6 @@ import {
   MoonIcon,
   PaintBrushIcon,
   PlusIcon,
-  ScaleIcon,
   SunIcon,
   SwatchIcon,
   UserCircleIcon,
@@ -215,7 +214,6 @@ export function MemberMenu({ compact, expanded }: { compact?: boolean; expanded?
             onClick={() => chooseMode("system")}
           />
         </DropdownMenuSubMenu>
-        <DropdownMenuItem icon={ScaleIcon} label={t("Field devices")} onClick={() => setSettingsPanel("field")} />
         <DropdownMenuItem icon={PaintBrushIcon} label={t("Preferences")} onClick={() => setSettingsPanel("appearance")} />
         <DropdownMenuItem icon={Cog6ToothIcon} label={t("Settings")} onClick={() => setSettingsPanel("language")} />
         <DropdownMenuDivider />

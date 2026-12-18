@@ -83,7 +83,7 @@ export type RailGroup = "start" | "installed" | "build" | "run" | "manage";
 
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "settings";
 export const settingsItemId = (title?: string) => `settings-${slug(title || "settings")}`;
-export type App = { id: string; label: string; description?: string; icon: IconType; badge?: boolean; group: RailGroup; sections: NavSection[]; dashboard?: Api.DashboardBlock[]; packageId?: string; hasDemo?: boolean; canLoadDemo?: boolean; surface?: string };
+export type App = { id: string; label: string; description?: string; icon: IconType; badge?: boolean; group: RailGroup; sections: NavSection[]; routes?: NavItem[]; dashboard?: Api.DashboardBlock[]; packageId?: string; hasDemo?: boolean; canLoadDemo?: boolean; surface?: string };
 
 export const apps: App[] = [
   {
@@ -256,6 +256,22 @@ export const apps: App[] = [
     ],
   },
   {
+    id: "devices",
+    group: "run",
+    label: "Devices",
+    icon: CpuChipIcon,
+    sections: [
+      {
+        title: "Physical world",
+        items: [
+          { id: "overview", label: "All devices", icon: CpuChipIcon },
+          { id: "queues", label: "Print & output queues", icon: QueueListIcon },
+          { id: "switchboard", label: "Wiring switchboard", icon: ArrowsRightLeftIcon },
+        ],
+      },
+    ],
+  },
+  {
     id: "operations",
     group: "run",
     label: "Operations",
@@ -339,8 +355,9 @@ export function locate(path: string, available: App[] = apps) {
   const [, appId, itemId] = path.split("/");
   const app = available.find((candidate) => candidate.id === appId) ?? available[0];
   const items = app.sections.flatMap((section) => sectionItems(section));
-  const item = items.find((candidate) => candidate.id === itemId) ?? items[0];
-  return { app, item, found: (!appId || app.id === appId) && (!itemId || item?.id === itemId) };
+  const direct = items.find((candidate) => candidate.id === itemId) ?? app.routes?.find((candidate) => candidate.id === itemId);
+  const item = direct ?? items[0];
+  return { app, item, found: (!appId || app.id === appId) && (!itemId || Boolean(direct)) };
 }
 
 export function pathOf(app: App, item?: NavItem) {
@@ -350,6 +367,8 @@ export function pathOf(app: App, item?: NavItem) {
 }
 
 const CROSS_APP_LINK_RE = /^\[[^\]]+\]\((\/([a-z0-9_-]+)\/([a-z0-9_.-]+))\)$/;
+const CONFIG_SLUG_RE = /(?:^|_)(?:settings?|configs?|polic(?:y|ies)|postingrule|tax_template|tax_rule|withholding|fiscal_year|dimension|account_category|report_template|mode_of_payment|payment_terms|currency_exchange|cost_centers|company|item_group|item_attribute|packunit|suppliergroup)(?:$|_)/i;
+const localSlugOf = (value?: string) => (value && value.includes(".") ? value.slice(value.indexOf(".") + 1) : value ?? "");
 
 function findMenuPage(view: Api.ApplicationView, pageName: string): Api.ApplicationPage | undefined {
   for (const grp of view.menu ?? []) {
@@ -420,26 +439,37 @@ function menuEntries(entries: Api.ApplicationPage[] | undefined, entities: Api.E
 }
 
 export function installedApps(views: Api.ApplicationView[], entities: Api.EntityInfo[]): App[] {
+  const reportHosts = new Set(
+    entities.filter((e) => ((e.view as { reports?: { name: string }[] } | undefined)?.reports?.length ?? 0) > 0).map((e) => e.type),
+  );
   return views.flatMap((view) => {
-    const sections = (view.menu ?? []).flatMap((group, index): NavSection[] => {
+    const id = view.name || view.app;
+    const isDedicatedConfigApp = /(?:^|[-_])settings$/i.test(id) || view.surface === "master-data" || id === "build";
+    const explicitSettings: { type: string; label: string; description?: string }[] = [];
+    let settingsTitle = "";
+    const rawSections = (view.menu ?? []).flatMap((group, index): NavSection[] => {
       if (group.layout === "settings") {
-        const settings = (group.entries ?? []).flatMap((page) => page.object ? [{ type: page.object, label: page.title || page.name, description: page.description }] : []);
-        const id = settingsItemId(group.title);
-        return settings.length ? [{ id, title: "", items: [{ id, label: group.title || "Settings", icon: Cog6ToothIcon, settings }] }] : [];
+        if (!settingsTitle && group.title) settingsTitle = group.title;
+        for (const page of group.entries ?? []) {
+          if (page.object && !explicitSettings.some((s) => s.type === page.object)) {
+            explicitSettings.push({ type: page.object, label: page.title || page.name, description: page.description });
+          }
+        }
+        return [];
       }
       const items = menuEntries(group.entries, entities, views);
       const groups = (group.groups ?? []).flatMap((sub, subIndex): NavGroup[] => {
         const subItems = menuEntries(sub.entries, entities, views);
-        if (subItems.length === 0) return [];
-        return [{ id: sub.id || subItems[0]?.id || `${group.id || index}-${subIndex}`, title: sub.title || "Pages", collapsed: sub.collapsed, items: subItems }];
+        return subItems.length ? [{ id: sub.id || subItems[0]?.id || `${group.id || index}-${subIndex}`, title: sub.title || "Pages", collapsed: sub.collapsed, items: subItems }] : [];
       });
       return items.length || groups.length
         ? [{ id: group.id || items[0]?.id || groups[0]?.id || `section-${index}`, title: group.title || "Pages", collapsed: group.collapsed, items, groups: groups.length ? groups : undefined }]
         : [];
     });
-    if (!sections.length) return [];
-    const seenReports = new Set(sections.flatMap((section) => sectionItems(section)).filter((entry) => entry.kind === "report").map((entry) => `${entry.object}:${entry.report}`));
-    const appObjects = Array.from(new Set(sections.flatMap((section) => sectionItems(section)).flatMap((entry) => entry.object ? [entry.object] : [])));
+    const allRoutes = rawSections.flatMap(sectionItems);
+    if (!rawSections.length && !explicitSettings.length) return [];
+    const seenReports = new Set(allRoutes.filter((entry) => entry.kind === "report").map((entry) => `${entry.object}:${entry.report}`));
+    const appObjects = Array.from(new Set([...allRoutes.flatMap((entry) => entry.object ? [entry.object] : []), ...explicitSettings.map((s) => s.type)]));
     const declaredReports: NavItem[] = appObjects.flatMap((objectType) => {
       const entity = entities.find((candidate) => candidate.type === objectType);
       const reports = (entity?.view as { reports?: { name: string; title?: string }[] } | undefined)?.reports ?? [];
@@ -449,31 +479,52 @@ export function installedApps(views: Api.ApplicationView[], entities: Api.Entity
         return [{ id: `${objectType}--${rep.name}`, label: rep.title || rep.name, icon: ChartBarIcon, kind: "report", object: objectType, report: rep.name }];
       });
     });
-    const isSettingsSection = (sec: NavSection) => sec.title === "" && sec.items.length === 1 && Boolean(sec.items[0]?.settings);
-    const isConfigTailItem = (item: NavItem) => /(?:^|[._-])(?:settings?|configs?|polic(?:y|ies))(?:$|[._-])/i.test(`${item.id} ${item.object ?? ""}`);
-    const isConfigTailSection = (sec: NavSection) => {
-      if (isSettingsSection(sec)) return false;
-      if (/(?:\bpolicy\b|\bconfig\b)/i.test(sec.title)) return true;
-      const pages = sectionItems(sec);
-      return pages.length > 0 && pages.every(isConfigTailItem);
+    const settingTypes = new Set(explicitSettings.map((s) => s.type));
+    const canFoldToSettings = (entry: NavItem) => {
+      if (isDedicatedConfigApp || !entry.object || entry.href || (entry.kind && entry.kind !== "page")) return false;
+      if (reportHosts.has(entry.object)) return false;
+      return CONFIG_SLUG_RE.test(localSlugOf(entry.object)) || CONFIG_SLUG_RE.test(localSlugOf(entry.id));
     };
+    const totalPageEntries = allRoutes.filter((entry) => Boolean(entry.object) && (!entry.kind || entry.kind === "page"));
+    const foldableExist = !isDedicatedConfigApp && totalPageEntries.some((entry) => !canFoldToSettings(entry) && !settingTypes.has(entry.object!));
+    const seenVisibleObjects = new Set<string>();
+    const filterItems = (items: NavItem[]) => items.filter((entry) => {
+      if (!entry.object || entry.href || (entry.kind && entry.kind !== "page")) return true;
+      if (foldableExist && canFoldToSettings(entry)) {
+        if (!settingTypes.has(entry.object)) {
+          settingTypes.add(entry.object);
+          explicitSettings.push({ type: entry.object, label: entry.label, description: entry.description });
+        }
+        return false;
+      }
+      if (settingTypes.has(entry.object) || seenVisibleObjects.has(entry.object)) return false;
+      seenVisibleObjects.add(entry.object);
+      return true;
+    });
+    const filteredSections = rawSections.flatMap((sec): NavSection[] => {
+      const items = filterItems(sec.items);
+      const groups = (sec.groups ?? []).flatMap((sub): NavGroup[] => {
+        const subItems = filterItems(sub.items);
+        return subItems.length ? [{ ...sub, items: subItems }] : [];
+      });
+      return items.length || groups.length ? [{ ...sec, items, groups: groups.length ? groups : undefined }] : [];
+    });
+    const ledgerSec = filteredSections.find((sec) => sec.items.some((item) => localSlugOf(item.object) === "book"));
+    const lonePeriodIdx = ledgerSec
+      ? filteredSections.findIndex((sec) => sec !== ledgerSec && !sec.groups?.length && sec.items.length === 1 && localSlugOf(sec.items[0].object) === "period")
+      : -1;
+    if (ledgerSec && lonePeriodIdx >= 0) {
+      ledgerSec.items.push(...filteredSections[lonePeriodIdx].items);
+      filteredSections.splice(lonePeriodIdx, 1);
+    }
     const isReportsSection = (sec: NavSection) => {
-      if (isSettingsSection(sec) || isConfigTailSection(sec)) return false;
       const rawId = (sec.id ?? "").trim().toLowerCase();
       const rawTitle = sec.title.trim();
       const pages = sectionItems(sec);
-      return (
-        rawId === "reports" ||
-        rawTitle.toLowerCase() === "reports" ||
-        rawTitle === t("Reports") ||
-        (pages.length > 0 && pages.every((entry) => entry.kind === "report"))
-      );
+      return rawId === "reports" || rawTitle.toLowerCase() === "reports" || rawTitle === t("Reports") || (pages.length > 0 && pages.every((entry) => entry.kind === "report"));
     };
-    const nonTailSections = sections.filter((sec) => !isSettingsSection(sec) && !isConfigTailSection(sec));
-    const existingReportSections = nonTailSections.filter(isReportsSection);
-    const businessSections = nonTailSections.filter((sec) => !isReportsSection(sec));
-    const configSections = sections.filter(isConfigTailSection);
-    const settingsSections = sections.filter(isSettingsSection);
+    const existingReportSections = filteredSections.filter(isReportsSection);
+    const businessSections = filteredSections.filter((sec) => !isReportsSection(sec));
     const mergedReportGroups = existingReportSections.flatMap((sec) => sec.groups ?? []);
     const mergedReportItems = [...existingReportSections.flatMap((sec) => sec.items), ...declaredReports];
     const reportSections: NavSection[] = mergedReportItems.length > 0 || mergedReportGroups.length > 0
@@ -485,18 +536,22 @@ export function installedApps(views: Api.ApplicationView[], entities: Api.Entity
           groups: mergedReportGroups.length ? mergedReportGroups : undefined,
         }]
       : [];
-    const orderedCanonical = [...businessSections, ...reportSections, ...configSections, ...settingsSections];
-    sections.splice(0, sections.length, ...orderedCanonical);
+    const resolvedSettingsTitle = settingsTitle || "Settings";
+    const sid = settingsItemId(resolvedSettingsTitle);
+    const settingsSections: NavSection[] = explicitSettings.length
+      ? [{ id: sid, title: "", items: [{ id: sid, label: resolvedSettingsTitle, icon: Cog6ToothIcon, settings: explicitSettings }] }]
+      : [];
+    const sections = [...businessSections, ...reportSections, ...settingsSections];
+    if (!sections.length) return [];
     const allItems = sections.flatMap((section) => sectionItems(section));
     const hasDashboardEntry = allItems.some((page) => page.id === "dashboard" || page.kind === "dashboard");
     const dashboard = view.dashboard?.length ? view.dashboard : undefined;
     if (dashboard && !hasDashboardEntry && sections[0]) {
       sections[0].items = [{ kind: "dashboard", id: "dashboard", label: "Dashboard", icon: ChartPieIcon }, ...sections[0].items];
     }
-    const id = view.name || view.app;
     const builtinIcon = id === "build" ? WrenchScrewdriverIcon : undefined;
     const group: RailGroup = id === "build" ? "build" : "installed";
-    return [{ id, label: view.title, description: view.description, icon: view.icon ? iconOf(view.icon, RectangleGroupIcon) : (builtinIcon ?? RectangleGroupIcon), badge: !view.icon && !builtinIcon, group, sections, dashboard, packageId: view.package, hasDemo: view.hasDemo, canLoadDemo: view.canLoadDemo, surface: view.surface }];
+    return [{ id, label: view.title, description: view.description, icon: view.icon ? iconOf(view.icon, RectangleGroupIcon) : (builtinIcon ?? RectangleGroupIcon), badge: !view.icon && !builtinIcon, group, sections, routes: allRoutes, dashboard, packageId: view.package, hasDemo: view.hasDemo, canLoadDemo: view.canLoadDemo, surface: view.surface }];
   });
 }
 
@@ -521,54 +576,6 @@ export function navigationApps(installed: App[], canManage = false): App[] {
   return [...(canManage || center.sections.length > 1 ? [center] : []), ...installed.filter((app) => app.surface !== "master-data")];
 }
 
-export type PrimaryHubMeta = { primaryHub?: boolean; primaryHubMode?: "auto" | "object" | "off"; primaryHubLimit?: number; primaryHubSource?: string };
-export type PrimaryHubMatch = { entry: NavItem; entity: Api.EntityInfo; basePath: string; limit: number; source: "policy" | "declared" | "inferred" };
-
-export function readPrimaryHubMeta(view: unknown): PrimaryHubMeta {
-  return view && typeof view === "object" && !Array.isArray(view) ? (view as PrimaryHubMeta) : {};
-}
-
 export function visibleObjectEntries(app: App): NavItem[] {
   return app.sections.flatMap(sectionItems).filter((entry) => Boolean(entry.object) && (!entry.kind || entry.kind === "page"));
-}
-
-export function inferPrimaryHub(app: App, entities: Api.EntityInfo[]): PrimaryHubMatch | undefined {
-  if (app.group !== "installed" || entities.length === 0) return undefined;
-  const entries = visibleObjectEntries(app);
-  const appObjectSet = new Set(entries.map((entry) => entry.object!));
-  const operational = new Set(entities.filter((e) => (e.lifecycle?.states?.length ?? 0) >= 2 || Boolean(e.ledger)).map((e) => e.type));
-  let best: { entry: NavItem; entity: Api.EntityInfo; score: number; limit: number } | undefined;
-  for (const entry of entries) {
-    const entity = entities.find((candidate) => candidate.type === entry.object);
-    if (!entity || entity.ledger || entity.fields.some((f) => f.type === "money" && !f.readOnly)) continue;
-    const opSets = (entity.sets ?? []).filter((s) => s.direction === "inverse" && s.object !== entity.type && operational.has(s.object));
-    if (opSets.length === 0) continue;
-    if (entity.fields.some((f) => f.type === "reference" && f.ref && f.ref !== entity.type && appObjectSet.has(f.ref))) continue;
-    const meta = readPrimaryHubMeta(entity.view);
-    const limit = meta.primaryHubLimit && meta.primaryHubLimit >= 1 ? meta.primaryHubLimit : 12;
-    const score = opSets.length * 10;
-    if (!best || score > best.score) best = { entry, entity, score, limit };
-  }
-  return best ? { entry: best.entry, entity: best.entity, basePath: pathOf(app, best.entry), limit: best.limit, source: "inferred" } : undefined;
-}
-
-export function resolvePrimaryHub(app: App, entities: Api.EntityInfo[]): PrimaryHubMatch | undefined {
-  if (app.group !== "installed" || entities.length === 0) return undefined;
-  let allDisabledByPolicy = false;
-  let hasPolicyAuto = false;
-  for (const entry of visibleObjectEntries(app)) {
-    const entity = entities.find((candidate) => candidate.type === entry.object);
-    if (!entity) continue;
-    const meta = readPrimaryHubMeta(entity.view);
-    const limit = meta.primaryHubLimit && meta.primaryHubLimit >= 1 ? meta.primaryHubLimit : 12;
-    if (meta.primaryHubMode === "off") { allDisabledByPolicy = true; continue; }
-    if (meta.primaryHubMode === "auto") hasPolicyAuto = true;
-    if (meta.primaryHub === true) {
-      return { entry, entity, basePath: pathOf(app, entry), limit, source: meta.primaryHubSource === "policy" ? "policy" : "declared" };
-    }
-  }
-  if (allDisabledByPolicy) return undefined;
-  const inferred = inferPrimaryHub(app, entities);
-  if (!inferred || readPrimaryHubMeta(inferred.entity.view).primaryHub === false) return undefined;
-  return hasPolicyAuto ? { ...inferred, source: "policy" } : inferred;
 }

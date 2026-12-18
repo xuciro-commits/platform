@@ -69,6 +69,14 @@ func assigned(ctx context.Context, h FieldHost, m platform.Member, id string, no
 	return b, nil
 }
 
+func PairFieldBindingCode(ctx context.Context, h FieldHost, m platform.Member, id, binding string, now time.Time, start func() (string, *platform.Error)) (map[string]string, *platform.Error) {
+	if err := PairBinding(ctx, h, m, binding, now); err != nil {
+		return nil, err
+	}
+	c, err := start()
+	return map[string]string{"code": c}, err
+}
+
 func PairBinding(ctx context.Context, h FieldHost, m platform.Member, id string, now time.Time) *platform.Error {
 	if endpoint, ok := strings.CutPrefix(id, "endpoint:"); ok {
 		e, err := assignedEndpoint(ctx, h, m, endpoint, now)

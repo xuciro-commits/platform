@@ -18,8 +18,9 @@ import (
 	"platformserver/platform"
 )
 
-// Pair codes exist only for the handoff. Revocation and the lifetime of the
-// underlying delegation remain owned by the existing token ledger.
+// Pair codes exist only for the handoff. Workspace devices authenticate with
+// tenant-scoped device credentials (dev_*) whose lifetime and rotation are
+// governed by build.device.tokenGeneration rather than any employee's session.
 type FieldPairs struct {
 	mu      sync.Mutex
 	pending map[string]offer
@@ -27,6 +28,13 @@ type FieldPairs struct {
 type offer struct {
 	tenant, credential string
 	expires            time.Time
+}
+
+type deviceGrant struct {
+	Tenant     string `json:"tenant"`
+	DeviceID   string `json:"deviceId"`
+	Generation int    `json:"generation"`
+	PairedBy   string `json:"pairedBy,omitempty"`
 }
 
 func NewFieldPairs() *FieldPairs { return &FieldPairs{pending: make(map[string]offer)} }
@@ -79,6 +87,67 @@ func (p *FieldPairs) Start(s protocol.IdentitySessions, tenant string, m platfor
 	p.pending[code] = offer{tenant, "field_" + base64.RawURLEncoding.EncodeToString(value), now.Add(3 * time.Minute)}
 	return code, nil
 }
+
+func (p *FieldPairs) StartDevice(tenant, deviceID string, generation int, pairedBy string, now time.Time) (string, *platform.Error) {
+	denied := platform.Refuse(pb.ErrorCode_ERROR_CODE_POLICY_DENIED, "Token signing key unavailable")
+	if tenant == "" || deviceID == "" || generation < 1 {
+		return "", platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Device pairing requires a registered workspace device")
+	}
+	key, err := fieldCipher()
+	if err != nil {
+		return "", denied
+	}
+	raw, mErr := json.Marshal(deviceGrant{
+		Tenant:     tenant,
+		DeviceID:   deviceID,
+		Generation: generation,
+		PairedBy:   pairedBy,
+	})
+	if mErr != nil {
+		return "", denied
+	}
+	sealed := key.Seal(nil, nil, raw, []byte(tenant))
+	code := rand.Text()[:12]
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for k, item := range p.pending {
+		if !now.Before(item.expires) {
+			delete(p.pending, k)
+		}
+	}
+	p.pending[code] = offer{tenant, "dev_" + base64.RawURLEncoding.EncodeToString(sealed), now.Add(3 * time.Minute)}
+	return code, nil
+}
+
+func DevicePrincipal(tenant, bearer string) (string, int, bool) {
+	key, err := fieldCipher()
+	raw, ok := strings.CutPrefix(strings.TrimSpace(bearer), "dev_")
+	if err != nil || !ok || tenant == "" {
+		return "", 0, false
+	}
+	encrypted, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil || len(encrypted) < key.Overhead() {
+		return "", 0, false
+	}
+	plain, err := key.Open(nil, nil, encrypted, []byte(tenant))
+	if err != nil {
+		return "", 0, false
+	}
+	var grant deviceGrant
+	if json.Unmarshal(plain, &grant) != nil || grant.Tenant != tenant || grant.DeviceID == "" || grant.Generation < 1 {
+		return "", 0, false
+	}
+	return grant.DeviceID, grant.Generation, true
+}
+
+func SignDeviceProof(tenant, deviceID, value, unit string, seq int64, at time.Time) string {
+	tokenKeyMu.RLock()
+	baseKey := slices.Clone(tokenKey)
+	tokenKeyMu.RUnlock()
+	sum := sha256.Sum256(append(baseKey, []byte(tenant+"|"+deviceID+"|"+value+"|"+unit+"|"+at.UTC().Format(time.RFC3339Nano))...))
+	return "devproof_" + base64.RawURLEncoding.EncodeToString(sum[:16])
+}
+
 func (p *FieldPairs) Take(tenant, code string, now time.Time) string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -92,6 +161,7 @@ func (p *FieldPairs) Take(tenant, code string, now time.Time) string {
 	}
 	return item.credential
 }
+
 func (p *FieldPairs) Claim(now func() time.Time) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -109,6 +179,7 @@ func (p *FieldPairs) Claim(now func() time.Time) http.HandlerFunc {
 		json.NewEncoder(w).Encode(map[string]string{"credential": credential})
 	}
 }
+
 func FieldMember(s protocol.IdentitySessions, tenant, bearer string, now time.Time) (platform.Member, bool) {
 	key, err := fieldCipher()
 	raw, ok := strings.CutPrefix(bearer, "field_")

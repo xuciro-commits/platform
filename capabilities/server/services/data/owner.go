@@ -38,12 +38,13 @@ type Owner struct {
 	releaseDraftIDs map[platform.AssetRef]string
 	inventory       IntegrationInventory
 	telemetry       *TelemetryStore
+	devicesHub      *DeviceLiveHub
 }
 
 type IntegrationInventory func(platform.AssetKind) ([]any, error)
 
 func New(host Host, resolver publication.Resolver) *Owner {
-	return &Owner{host: host, resolver: resolver, telemetry: newTelemetryStore()}
+	return &Owner{host: host, resolver: resolver, telemetry: newTelemetryStore(), devicesHub: newDeviceLiveHub()}
 }
 
 func (o *Owner) Telemetry() *TelemetryStore {
@@ -53,12 +54,19 @@ func (o *Owner) Telemetry() *TelemetryStore {
 	return o.telemetry
 }
 
+func (o *Owner) DevicesHub() *DeviceLiveHub {
+	if o == nil {
+		return nil
+	}
+	return o.devicesHub
+}
+
 func (o *Owner) AttachFiles(files runtimeprotocol.MediaFileHost) {
 	o.files = files
 }
 
 func (o *Owner) Fork(host Host) *Owner {
-	return &Owner{host: host, resolver: o.resolver, files: o.files, integration: o.integration, releaseDraftIDs: cloneDraftIDs(o.releaseDraftIDs), telemetry: o.telemetry}
+	return &Owner{host: host, resolver: o.resolver, files: o.files, integration: o.integration, releaseDraftIDs: cloneDraftIDs(o.releaseDraftIDs), telemetry: o.telemetry, devicesHub: o.devicesHub}
 }
 
 func (o *Owner) WithInventory(inventory IntegrationInventory) *Owner {
@@ -125,6 +133,9 @@ func (o *Owner) VisitEntities(include func(string) bool, visit func(platform.Rec
 	add(WritebackType, o.writebackEntity)
 	add(MatchType, o.matchEntity)
 	add(ObservationType, o.observationEntity)
+	add(DeviceType, o.deviceEntity)
+	add(DeviceJobType, o.deviceJobEntity)
+	add(DeviceWireType, o.deviceWireEntity)
 	add(platform.ScheduleType, o.scheduleEntity)
 	if include(platform.MediaSetType) || include(platform.MediaSetVersionType) {
 		for _, entity := range MediaSetEntities() {
@@ -150,6 +161,7 @@ func (o *Owner) Actions() []platform.Action {
 	actions = append(actions, sourceActions()...)
 	actions = append(actions, writebackActions()...)
 	actions = append(actions, pipelineActions()...)
+	actions = append(actions, deviceActions()...)
 	actions = append(actions, MediaSetActions()...)
 	actions = append(actions, ScheduleActions()...)
 	return actions
@@ -176,7 +188,10 @@ func (o *Owner) Handles(submission *pb.Submission) bool {
 		strings.HasPrefix(schema, PipelineType+".") ||
 		strings.HasPrefix(schema, WritebackType+".") ||
 		strings.HasPrefix(schema, MatchType+".") ||
-		strings.HasPrefix(schema, ObservationType+".")
+		strings.HasPrefix(schema, ObservationType+".") ||
+		strings.HasPrefix(schema, DeviceType+".") ||
+		strings.HasPrefix(schema, DeviceJobType+".") ||
+		strings.HasPrefix(schema, DeviceWireType+".")
 }
 
 func (o *Owner) Decide(authority platform.Authority, c platform.Caller, submission *pb.Submission, now time.Time) (*pb.ChangeRecord, *platform.Error, bool) {
@@ -213,6 +228,24 @@ func (o *Owner) Decide(authority platform.Authority, c platform.Caller, submissi
 		return record, err, true
 	case SchemaWritebackAnswered:
 		record, err := o.SubmitWritebackAnswered(authority, c, submission, now)
+		return record, err, true
+	case SchemaDevicePrint:
+		record, err := o.SubmitDevicePrint(authority, c, submission, now)
+		return record, err, true
+	case SchemaDeviceRotate:
+		record, err := o.SubmitDeviceRotate(authority, c, submission, now)
+		return record, err, true
+	case SchemaDeviceMarkPaired:
+		record, err := o.SubmitDeviceMarkPaired(authority, c, submission, now)
+		return record, err, true
+	case SchemaDeviceHeartbeat:
+		record, err := o.SubmitDeviceHeartbeat(authority, c, submission, now)
+		return record, err, true
+	case SchemaDeviceJobComplete, SchemaDeviceJobBlock, SchemaDeviceJobResume, SchemaDeviceJobCancel:
+		record, err := o.SubmitDeviceJobTransition(authority, c, submission, now)
+		return record, err, true
+	case SchemaDeviceWireFired:
+		record, err := o.SubmitDeviceWireFired(authority, c, submission, now)
 		return record, err, true
 	case platform.SchemaMediaSetAdd, platform.SchemaMediaSetRemove:
 		record, err := SubmitMediaSet(authority, o.files, c, submission, now)

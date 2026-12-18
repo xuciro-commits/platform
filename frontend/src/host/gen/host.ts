@@ -2091,6 +2091,71 @@ export type DependencyView = {
   usedBy: AssetRef[];
 };
 
+export type DeviceChannelAnswer = {
+  deviceId: string;
+  title?: string;
+  space?: string;
+  organ?: string;
+  dimension?: string;
+  unit?: string;
+  deliveryMode?: string;
+  state?: string;
+  headJob?: DeviceChannelJob;
+  queueDepth: number;
+  sample?: DeviceLiveSample;
+  triggeredWires?: string[];
+};
+
+export type DeviceChannelJob = {
+  id: string;
+  kind: string;
+  title: string;
+  sourceType?: string;
+  sourceId?: string;
+  content?: string;
+  copies: number;
+  sequence: number;
+};
+
+export type DeviceChannelRequest = {
+  kind: string;
+  value?: string;
+  unit?: string;
+  stable?: boolean;
+  event?: string;
+  jobId?: string;
+  receipt?: string;
+  reason?: string;
+};
+
+export type DeviceLiveSample = {
+  deviceId: string;
+  value: string;
+  unit?: string;
+  dimension?: string;
+  stable: boolean;
+  event?: string;
+  seq: number;
+  placementSeq: number;
+  proof?: string;
+  at: string;
+};
+
+export type DeviceSignalAnswer = {
+  sample: DeviceLiveSample;
+  triggeredWires?: string[];
+  queuedJobs: number;
+  executedSteps: number;
+};
+
+export type DeviceSignalInput = {
+  value: string;
+  unit?: string;
+  stable?: boolean;
+  event?: string;
+  force?: boolean;
+};
+
 export type DirectNavItem = {
   channelId: string;
   memberId: string;

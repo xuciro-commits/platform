@@ -23,6 +23,7 @@ import { currentCurrency, t, useFormatConfig } from "../i18n";
 import { MemberInput } from "./MemberField";
 import { currencyMeta, formatTenantNumber, parseMoney, parseQuantity, PersonAvatar, STANDARD_DIMENSION_UNITS } from "../semantic";
 import { ReferenceInput } from "./ReferenceField";
+import { DeviceCaptureBar } from "./DeviceWidgets";
 import { stereotypesOf } from "./enterprise";
 import { type InputStatus, isNumericParameter, isMultipleParameter, referenceTypeField, dependentReferences, changeInput } from "./fieldRules";
 
@@ -133,9 +134,11 @@ function OptionsInput({ parameter, value, form, label, description, status, onCh
   />;
 }
 
-function LinesInput({ parameter, value, form, label, description, status, onChange, labelHidden }: ParameterInputProps & { label: string; description?: string }) {
+function LinesInput({ parameter, described, value, form, label, description, status, onChange, labelHidden }: ParameterInputProps & { label: string; description?: string }) {
   const id = useId();
   const rows = Array.isArray(value) ? value as Record<string, unknown>[] : [];
+  const qtyCol = parameter.fields?.find((c) => c.type === "quantity");
+  const qtyUnit = (qtyCol?.dimension && STANDARD_DIMENSION_UNITS[qtyCol.dimension]?.[0]) || "kg";
   return <Field label={label} inputID={id} labelID={`${id}-label`} isGroupLabel isLabelHidden={labelHidden}
     isRequired={parameter.required} description={description} descriptionID={description ? `${id}-description` : undefined} status={status} statusVariant="detached">
     <VStack id={id} role="group" aria-labelledby={`${id}-label`} aria-describedby={description ? `${id}-description` : undefined} gap={3}>
@@ -150,8 +153,24 @@ function LinesInput({ parameter, value, form, label, description, status, onChan
           </HStack>
         </VStack>
       ))}
-      <HStack hAlign="start">
+      <HStack gap={2} hAlign="start" vAlign="start" wrap="wrap">
         <Button label={t("Add a row")} variant="secondary" size="sm" onClick={() => onChange([...rows, {}])} />
+        {qtyCol && (
+          <DeviceCaptureBar
+            dimension={qtyCol.dimension || ""}
+            targetUnit={qtyUnit}
+            objectType={described?.type}
+            fieldName={qtyCol.name}
+            onCapture={(captured) => {
+              const emptyIdx = rows.findIndex((r) => !r[qtyCol.name]);
+              if (emptyIdx >= 0) {
+                onChange(rows.map((r, i) => (i === emptyIdx ? { ...r, [qtyCol.name]: captured } : r)));
+              } else {
+                onChange([...rows, { [qtyCol.name]: captured }]);
+              }
+            }}
+          />
+        )}
       </HStack>
     </VStack>
   </Field>;
@@ -284,7 +303,7 @@ function MoneyInput({ parameter, value, label, description, status, onChange, on
   );
 }
 
-function QuantityInput({ parameter, described, value, label, description, status, onChange, onEnter, labelHidden, control, focused }: ParameterInputProps & {
+function QuantityInput({ parameter, described, value, label, description, status, onChange, onEnter, labelHidden, quiet, control, focused }: ParameterInputProps & {
   label: string;
   description?: string;
   control?: ComponentProps<typeof NumberInput>["controlXstyle"];
@@ -326,58 +345,69 @@ function QuantityInput({ parameter, described, value, label, description, status
     if (parsed?.amount) onChange({ amount: parsed.amount, unit: clean || unit });
   };
   return (
-    <HStack gap={1.5} vAlign="end">
-      <StackItem size="fill">
-        {isRational ? (
-          <TextInput
-            label={label}
-            isLabelHidden={labelHidden}
-            description={description}
-            isRequired={parameter.required}
-            status={status}
-            value={parsed?.amount ?? ""}
+    <VStack gap={1.5}>
+      <HStack gap={1.5} vAlign="end">
+        <StackItem size="fill">
+          {isRational ? (
+            <TextInput
+              label={label}
+              isLabelHidden={labelHidden}
+              description={description}
+              isRequired={parameter.required}
+              status={status}
+              value={parsed?.amount ?? ""}
+              controlXstyle={control}
+              onChange={(text) => onChange(text.trim() ? { amount: text.trim(), unit } : "")}
+              onEnter={onEnter}
+              hasAutoFocus={focused}
+            />
+          ) : (
+            <NumberInput
+              label={label}
+              isLabelHidden={labelHidden}
+              description={description}
+              isRequired={parameter.required}
+              status={status}
+              value={amountNum != null && Number.isFinite(amountNum) ? amountNum : null}
+              formatValue={(number) => formatTenantNumber(number, { maximumFractionDigits: 6 })}
+              controlXstyle={control}
+              onChange={(number) => onChange(Number.isFinite(number) ? { amount: String(number), unit } : "")}
+              onEnter={onEnter}
+              hasAutoFocus={focused}
+            />
+          )}
+        </StackItem>
+        {unitOptions.length > 0 || unitRef ? (
+          <Selector
+            label={t("Unit")}
+            isLabelHidden
+            isDisabled={Boolean(unitRef && refRecords.status !== "ready" && unitOptions.length === 0)}
             controlXstyle={control}
-            onChange={(text) => onChange(text.trim() ? { amount: text.trim(), unit } : "")}
-            onEnter={onEnter}
-            hasAutoFocus={focused}
+            value={unit}
+            options={unitOptions}
+            onChange={(next) => selectUnit(next ?? fallbackUnit)}
           />
         ) : (
-          <NumberInput
-            label={label}
-            isLabelHidden={labelHidden}
-            description={description}
-            isRequired={parameter.required}
-            status={status}
-            value={amountNum != null && Number.isFinite(amountNum) ? amountNum : null}
-            formatValue={(number) => formatTenantNumber(number, { maximumFractionDigits: 6 })}
+          <TextInput
+            label={t("Unit")}
+            isLabelHidden
+            value={unit}
             controlXstyle={control}
-            onChange={(number) => onChange(Number.isFinite(number) ? { amount: String(number), unit } : "")}
+            onChange={selectUnit}
             onEnter={onEnter}
-            hasAutoFocus={focused}
           />
         )}
-      </StackItem>
-      {unitOptions.length > 0 || unitRef ? (
-        <Selector
-          label={t("Unit")}
-          isLabelHidden
-          isDisabled={Boolean(unitRef && refRecords.status !== "ready" && unitOptions.length === 0)}
-          controlXstyle={control}
-          value={unit}
-          options={unitOptions}
-          onChange={(next) => selectUnit(next ?? fallbackUnit)}
-        />
-      ) : (
-        <TextInput
-          label={t("Unit")}
-          isLabelHidden
-          value={unit}
-          controlXstyle={control}
-          onChange={selectUnit}
-          onEnter={onEnter}
+      </HStack>
+      {!quiet && (
+        <DeviceCaptureBar
+          dimension={dimension}
+          targetUnit={unit}
+          objectType={described?.type}
+          fieldName={parameter.name}
+          onCapture={(next) => onChange(next)}
         />
       )}
-    </HStack>
+    </VStack>
   );
 }
 

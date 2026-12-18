@@ -3,7 +3,6 @@ package host
 import (
 	"context"
 	"encoding/json"
-
 	"net/http"
 	"slices"
 	"time"
@@ -16,8 +15,6 @@ import (
 	controlowner "platformserver/services/security/control"
 )
 
-type ObservationDecisionEvidence = platform.ObservationDecisionEvidence
-
 type ObservationEvaluation struct {
 	Observation *platform.ObservationResult `json:"observation,omitempty"`
 	Matched     bool                        `json:"matched"`
@@ -28,16 +25,10 @@ type ObservationEvaluation struct {
 func (t *Tenant) Observations(m platform.Member) ([]dataowner.ObservationInfo, *platform.Error) {
 	return recordRead(t, context.Background(), func(t *Tenant) ([]dataowner.ObservationInfo, *platform.Error) { return t.observationSources().Infos(m) })
 }
-
 func (t *Tenant) observationDefinitions(m platform.Member) ([]platform.Definition, error) {
-	definitions, err := t.ownedAssetDefinitions(t.definitions)
-	if err != nil {
-		return nil, err
-	}
-	definitions = slices.DeleteFunc(definitions, func(def platform.Definition) bool { return def.Observation == nil })
-	return t.definitionsFrom(m, definitions), nil
+	defs, err := t.ownedAssetDefinitions(t.definitions)
+	return t.definitionsFrom(m, slices.DeleteFunc(defs, func(def platform.Definition) bool { return def.Observation == nil })), err
 }
-
 func (t *Tenant) ReadObservation(ctx context.Context, m platform.Member, ref platform.AssetRef, q dataowner.ObservationRead, now time.Time) (platform.ObservationResult, *platform.Error) {
 	return t.observationSources().Read(ctx, q, now, func() (dataowner.ObservationPlan, *platform.Error) {
 		return recordRead(t, ctx, func(t *Tenant) (dataowner.ObservationPlan, *platform.Error) {
@@ -45,7 +36,6 @@ func (t *Tenant) ReadObservation(ctx context.Context, m platform.Member, ref pla
 		})
 	})
 }
-
 func (t *Tenant) IngestObservationSamples(ctx context.Context, m platform.Member, ref platform.AssetRef, req dataowner.ObservationIngestRequest, now time.Time) (dataowner.ObservationIngestAnswer, *platform.Error) {
 	return t.observationSources().Ingest(req, now, func() (dataowner.ObservationIngestPlan, *platform.Error) {
 		return recordRead(t, ctx, func(t *Tenant) (dataowner.ObservationIngestPlan, *platform.Error) {
@@ -53,17 +43,15 @@ func (t *Tenant) IngestObservationSamples(ctx context.Context, m platform.Member
 		})
 	})
 }
-
 func (t *Tenant) StreamObservations(w http.ResponseWriter, r *http.Request, m platform.Member, now func() time.Time) {
 	t.observationSources().ServeStream(w, r, transport.StreamClosing(r), now, func(ref platform.AssetRef, ids []string, at time.Time) ([]dataowner.ObservationPlan, *platform.Error) {
 		return recordRead(t, r.Context(), func(t *Tenant) ([]dataowner.ObservationPlan, *platform.Error) {
 			return t.observationSources().PrepareMany(m, ref, ids, at)
 		})
-	}, func(w http.ResponseWriter, refusal *platform.Error) {
-		transport.Answer(w, nil, t.i18n.Said(refusal, t.Language(m, r)))
+	}, func(w http.ResponseWriter, err *platform.Error) {
+		transport.Answer(w, nil, t.i18n.Said(err, t.Language(m, r)))
 	})
 }
-
 func (t *Tenant) observationSources() dataowner.Observations {
 	caller := func(m platform.Member, app string) platform.Caller {
 		return platform.NewCaller(runtime{t: t, scoped: true}, m, app, false, false)
@@ -76,8 +64,8 @@ func (t *Tenant) observationSources() dataowner.Observations {
 		ObservationDefinitions:  t.observationDefinitions,
 		ObservationSourceActive: func(record string) bool { return t.Projection.ObservationSourceActive(record) },
 		Entity:                  t.Entity,
-		AuthorizeObservation: func(m platform.Member, app, permission, kind string, roles []string, at time.Time) *platform.Error {
-			return authorizationRefusal(t.authorizeNative(caller(m, app), permission, kind, roles, true, authorizationDetails{At: at}))
+		AuthorizeObservation: func(m platform.Member, app, perm, kind string, roles []string, at time.Time) *platform.Error {
+			return authorizationRefusal(t.authorizeNative(caller(m, app), perm, kind, roles, true, authorizationDetails{At: at}))
 		},
 		AuthorizeRead: func(m platform.Member, app string, q platform.AuthzRequest, at time.Time) (bool, *platform.Error) {
 			d := t.authorizeFrom(t.Projection, caller(m, app), q, at, false)
@@ -87,8 +75,8 @@ func (t *Tenant) observationSources() dataowner.Observations {
 			return t.objectOwner(t.Projection).ReadRecordFrom(t.Projection, caller(m, app), typ, id, at)
 		},
 		QueryRecords: func(m platform.Member, typ string, q platform.Query, at time.Time) ([]any, *platform.Error) {
-			page, err := t.objectOwner(t.Projection).SelectionFrom(t.Projection, m, typ, q, at)
-			return page.Records, err
+			p, e := t.objectOwner(t.Projection).SelectionFrom(t.Projection, m, typ, q, at)
+			return p.Records, e
 		},
 		ObservationConnections: func() ([]dataowner.Connection, int, *platform.Error) {
 			return platform.Find[dataowner.Connection](t.automation(build.ID, false), platform.Query{Limit: 500})
@@ -101,65 +89,52 @@ func (t *Tenant) observationSources() dataowner.Observations {
 		Rules: func() platform.RuleEngine { return t.services.Rules },
 	})
 }
-
 func (t *Tenant) visibleObservationEvidence(m platform.Member, evidence *platform.ObservationDecisionEvidence, now time.Time) *platform.ObservationDecisionEvidence {
 	caller := platform.NewCaller(runtime{t: t, scoped: true}, m, evidence.Definition.Ref.App, false, false)
-	return dataowner.VisibleObservationEvidence(evidence,
-		func() (definition platform.ObservationDefinition, found bool) {
-			registry, err := t.assetRegistryLocked()
-			if err != nil {
-				return definition, false
-			}
-			asset, err := registry.ResolvePinned(evidence.Definition.Ref, evidence.Definition.SourceVersion)
-			return definition, err == nil && json.Unmarshal(asset.Body, &definition) == nil
-		},
-		func(name string, roles []string) bool {
-			return t.authorizeNative(caller, name, "read", roles, true).Allow
-		},
-		func(typ, id string, fields []string) bool {
-			p := t.authorizeFrom(t.Projection, caller, platform.AuthzRequest{Principal: m.ID, Tenant: t.ID, Kind: "read", Type: typ, Record: id, Fields: fields}, now, false)
-			return p.Allow && len(p.Withheld) == 0
-		})
+	return dataowner.VisibleObservationEvidence(evidence, func() (def platform.ObservationDefinition, found bool) {
+		if reg, err := t.assetRegistryLocked(); err == nil {
+			asset, e := reg.ResolvePinned(evidence.Definition.Ref, evidence.Definition.SourceVersion)
+			return def, e == nil && json.Unmarshal(asset.Body, &def) == nil
+		}
+		return def, false
+	}, func(name string, roles []string) bool {
+		return t.authorizeNative(caller, name, "read", roles, true).Allow
+	}, func(typ, id string, fields []string) bool {
+		p := t.authorizeFrom(t.Projection, caller, platform.AuthzRequest{Principal: m.ID, Tenant: t.ID, Kind: "read", Type: typ, Record: id, Fields: fields}, now, false)
+		return p.Allow && len(p.Withheld) == 0
+	})
 }
-
-func (t *Tenant) observationPrior(m platform.Member, key, identity string) (*pb.ChangeRecord, *platform.Error, bool) {
-	return t.Committed.ReusedPrior(t.apps, t.ID, key, m.ID, identity)
-}
-
 func (t *Tenant) observationDecision() dataowner.ObservationDecision {
-	return dataowner.ObservationDecision{Tenant: t.ID, Sources: t.observationSources(), Admits: t.Admits, Prior: t.observationPrior, App: t.App,
-		Authorize: func(m platform.Member, app string, action platform.Action, targets bool, at time.Time, sources []string) *platform.Error {
-			caller := platform.NewCaller(runtime{t: t, scoped: true}, m, app, false, false)
-			return authorizationRefusal(t.authorizeCapability(caller, app, action.Schema, action.Roles, targets, authorizationDetails{At: at, Sources: sources}))
+	return dataowner.ObservationDecision{Tenant: t.ID, Sources: t.observationSources(), Admits: t.Admits, App: t.App,
+		Prior: func(m platform.Member, k, id string) (*pb.ChangeRecord, *platform.Error, bool) {
+			return t.Committed.ReusedPrior(t.apps, t.ID, k, m.ID, id)
 		},
-		Accept: func(m platform.Member, submission *pb.Submission, evidence *platform.ObservationDecisionEvidence, at time.Time) (*pb.ChangeRecord, *platform.Error) {
-			if refusal := t.delegatedBound(m, submission); refusal != nil {
-				return nil, refusal
+		Authorize: func(m platform.Member, app string, act platform.Action, targets bool, at time.Time, src []string) *platform.Error {
+			return authorizationRefusal(t.authorizeCapability(platform.NewCaller(runtime{t: t, scoped: true}, m, app, false, false), app, act.Schema, act.Roles, targets, authorizationDetails{At: at, Sources: src}))
+		},
+		Accept: func(m platform.Member, sub *pb.Submission, ev *platform.ObservationDecisionEvidence, at time.Time) (*pb.ChangeRecord, *platform.Error) {
+			if err := t.delegatedBound(m, sub); err != nil {
+				return nil, err
 			}
-			owner := t.App(submission.GetAuthority())
-			if owner == nil {
-				return nil, unknown()
+			if owner := t.App(sub.GetAuthority()); owner != nil {
+				return t.accept(owner, m, t.CurrentSchema(owner, sub), at, acceptOptions{observation: ev})
 			}
-			return t.accept(owner, m, t.CurrentSchema(owner, submission), at, acceptOptions{observation: evidence})
+			return nil, unknown()
 		}}
 }
-
-func observationEvaluation(a dataowner.ObservationAnswer) ObservationEvaluation {
-	answer := ObservationEvaluation{Observation: a.Observation, Matched: a.Matched, Reused: a.Reused}
-	if a.Receipt != nil {
-		answer.Receipt = &SubmissionAnswer{Record: a.Receipt}
+func observationEvaluation(a dataowner.ObservationAnswer) (out ObservationEvaluation) {
+	if out = (ObservationEvaluation{Observation: a.Observation, Matched: a.Matched, Reused: a.Reused}); a.Receipt != nil {
+		out.Receipt = &SubmissionAnswer{Record: a.Receipt}
 	}
-	return answer
+	return out
 }
-
 func (t *Tenant) EvaluateObservation(ctx context.Context, m platform.Member, ref platform.AssetRef, q dataowner.ObservationEvaluate, now time.Time) (ObservationEvaluation, *platform.Error) {
 	key, identity, err := dataowner.ObservationRequestIdentity(ref, q)
 	if err != nil {
 		return ObservationEvaluation{}, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	initial, refusal := recordRead(t, ctx, func(t *Tenant) (dataowner.ObservationPrepared, *platform.Error) {
-		m = t.authorizationMember(m)
-		return t.observationDecision().Prepare(m, ref, q, key, identity, now)
+		return t.observationDecision().Prepare(t.authorizationMember(m), ref, q, key, identity, now)
 	})
 	if refusal != nil || initial.Answer.Reused {
 		return observationEvaluation(initial.Answer), refusal
@@ -172,46 +147,38 @@ func (t *Tenant) EvaluateObservation(ctx context.Context, m platform.Member, ref
 	answer, refusal := decideOnImage(t, ctx, "observation:answer", func(t *Tenant) (dataowner.ObservationAnswer, *platform.Error) {
 		m = t.authorizationMember(m)
 		return t.observationDecision().Commit(m, ref, q, key, identity, initial, outcome, now)
-	}, func(t *Tenant, decision preparedAccepted, value dataowner.ObservationAnswer, refusal *platform.Error) (dataowner.ObservationAnswer, *platform.Error) {
-		if len(decision.entry.Body) == 0 {
-			return value, refusal
+	}, func(t *Tenant, decision preparedAccepted, val dataowner.ObservationAnswer, ref *platform.Error) (dataowner.ObservationAnswer, *platform.Error) {
+		if len(decision.entry.Body) > 0 {
+			if rec, e := t.finishPreparedSubmission(m, decision, nil, ref); rec != nil || e != nil {
+				val.Receipt, ref = rec, e
+			}
 		}
-		receipt, refusal := t.finishPreparedSubmission(m, decision, nil, refusal)
-		if receipt != nil {
-			value.Receipt = receipt
-		}
-		return value, refusal
+		return val, ref
 	})
 	return observationEvaluation(answer), refusal
 }
-
 func (t *Tenant) EvaluateObservations(at time.Time) {
 	if t.businessStopped() || !t.OwnerActive(controlowner.BuildApp) {
 		return
 	}
-	t.observationSchedule().RunDue(at)
-}
-
-func (t *Tenant) observationSchedule() dataowner.ObservationSchedule {
-	return dataowner.ObservationSchedule{Member: t.Member, Windows: &t.schedules.Windows,
+	(dataowner.ObservationSchedule{Member: t.Member, Windows: &t.schedules.Windows, Active: t.Projection.ObservationSourceActive, Publisher: t.Projection.ObservationPublisher,
 		Definitions: func() ([]platform.Definition, error) {
-			definitions, _ := coordinatedRecordRead(t, context.Background(), func(t *Tenant) ([]platform.Definition, *platform.Error) {
-				defs, _ := t.ownedAssetDefinitions(t.definitions)
-				return defs, nil
+			defs, _ := coordinatedRecordRead(t, context.Background(), func(t *Tenant) ([]platform.Definition, *platform.Error) {
+				d, _ := t.ownedAssetDefinitions(t.definitions)
+				return d, nil
 			})
-			return definitions, nil
+			return defs, nil
 		},
-		Active: t.Projection.ObservationSourceActive, Publisher: t.Projection.ObservationPublisher,
-		Records: func(member platform.Member, object string, query platform.Query, at time.Time) ([]any, int, *platform.Error) {
-			page, refusal := t.Records(context.Background(), member, object, query, at)
-			return page.Records, page.Total, refusal
+		Records: func(m platform.Member, obj string, q platform.Query, at time.Time) ([]any, int, *platform.Error) {
+			p, e := t.Records(context.Background(), m, obj, q, at)
+			return p.Records, p.Total, e
 		},
-		Evaluate: func(member platform.Member, ref platform.AssetRef, query dataowner.ObservationEvaluate, at time.Time) *platform.Error {
-			_, refusal := t.EvaluateObservation(context.Background(), member, ref, query, at)
-			return refusal
-		}}
+		Evaluate: func(m platform.Member, ref platform.AssetRef, q dataowner.ObservationEvaluate, at time.Time) *platform.Error {
+			_, e := t.EvaluateObservation(context.Background(), m, ref, q, at)
+			return e
+		},
+	}).RunDue(at)
 }
-
 func (t *Tenant) FieldRows(ctx context.Context, m platform.Member, typ string, q platform.Query, at time.Time) ([]any, *platform.Error) {
 	page, err := t.Records(ctx, m, typ, q, at)
 	if err == nil && (page.Partial || page.Total != len(page.Records)) {

@@ -119,6 +119,7 @@ export function Shell() {
       apps: builder,
       ai,
       delivery: builder,
+      devices: true,
       operations,
       admin,
       host,
@@ -137,7 +138,11 @@ export function Shell() {
     if (!signedIn || !search) return;
     const params = new URLSearchParams(search);
     const panel = params.get("settings");
-    if (panel && ["profile", "field", "voice", "access", "security", "appearance", "notifications", "language"].includes(panel)) {
+    if (panel === "field") {
+      void navigate("/devices/overview", null, true);
+      return;
+    }
+    if (panel && ["profile", "voice", "access", "security", "appearance", "notifications", "language"].includes(panel)) {
       openSettingsPanel(panel as SettingsPanelId);
       params.delete("settings");
       const rest = params.toString();
@@ -150,7 +155,10 @@ export function Shell() {
   const navApp = available.find((candidate) => candidate.id === app.id)
     ?? available.find((candidate) => candidate.sections.some((section) => sectionItems(section).some((entry) => entry.href === pathOf(app, item))))
     ?? available[0];
-  const navItem = found ? navApp.sections.flatMap(sectionItems).find((entry) => pathOf(navApp, entry) === pathOf(app, item)) : undefined;
+  const navItem = found
+    ? (navApp.sections.flatMap(sectionItems).find((entry) => pathOf(navApp, entry) === pathOf(app, item))
+      ?? (item.object ? navApp.sections.flatMap(sectionItems).find((entry) => entry.settings?.some((s) => s.type === item.object)) : undefined))
+    : undefined;
   const object = item.object ?? (app.id === "ontology" && item.id === "objects" ? decodeURIComponent(segments[3] ?? "") : "");
   const listPath = app.id === "ontology" && item.id === "objects" ? `/ontology/objects/${encodeURIComponent(object)}` : item.object ? `/${app.id}/${item.id}` : undefined;
   if (path === "/welcome" || path === "/site" || segments[1] === "welcome" || segments[1] === "site") {
@@ -310,7 +318,7 @@ function HeaderlessSidebarExpand() {
 }
 
 function listOf(app: App, type: string) {
-  const page = app.sections.flatMap((section) => sectionItems(section)).find((item) => item.object === type && item.kind !== "report");
+  const page = [...app.sections.flatMap((section) => sectionItems(section)), ...(app.routes ?? [])].find((item) => item.object === type && item.kind !== "report");
   return page && `/${app.id}/${page.id}`;
 }
 
