@@ -1126,5 +1126,16 @@
   "Obsidian steel & ice": "冷冽黑曜与拉丝钛钢",
   "Y2K": "星云 · Y2K",
   "Cosmic quartz & periwinkle": "星云紫晶与柔和长春花",
-  "Follow theme": "随主题"
+  "Follow theme": "随主题",
+  "Add to favorites": "收藏到侧边栏",
+  "Remove from favorites": "取消侧边栏收藏",
+  "Added to your sidebar favorites.": "已加入你的侧边栏个人收藏。",
+  "Removed from your sidebar favorites.": "已从你的侧边栏个人收藏移除。",
+  "Primary sidebar hub": "侧边栏领域根入口",
+  "Set as primary sidebar hub for its application": "设为所属应用的默认领域根入口",
+  "Surface top-level context records (such as teams, books, or workshops) directly in this module's sidebar for everyone in the workspace.": "把本模块顶层上下文记录（如团队、账套、车间）直接展开在左侧导航栏，供全工作区成员一键切换上下文。",
+  "No root container object detected in this module.": "当前模块未检测到符合根容器条件的对象。",
+  "Sidebar limit": "侧边栏展开上限",
+  "Module navigation saved and applied.": "模块导航与领域根入口已保存并立即生效。",
+  "Returned to default module navigation.": "已恢复默认模块导航配置。"
 }

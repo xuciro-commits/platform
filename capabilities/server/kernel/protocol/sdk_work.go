@@ -210,6 +210,7 @@ type NavPreference struct {
 	App       string `json:"app" field:"readonly"`
 	Collapsed string `json:"collapsed,omitempty" field:"readonly" type:"longtext"`
 	Order     string `json:"order,omitempty" field:"readonly" type:"longtext"`
+	Favorites string `json:"favorites,omitempty" field:"readonly" type:"longtext"`
 }
 
 func CheckWorkViewState(raw string) error {
@@ -230,6 +231,20 @@ func CheckWorkPreferenceJSON(raw string, maxBytes int) error {
 	var obj map[string]json.RawMessage
 	if json.Unmarshal([]byte(raw), &obj) != nil || obj == nil {
 		return fmt.Errorf("preference payload must be a JSON object")
+	}
+	return nil
+}
+
+func CheckWorkPreferenceListJSON(raw string, maxBytes int) error {
+	if raw == "" {
+		return nil
+	}
+	if len(raw) > maxBytes {
+		return fmt.Errorf("preference payload exceeds size limit")
+	}
+	var arr []json.RawMessage
+	if json.Unmarshal([]byte(raw), &arr) != nil || arr == nil {
+		return fmt.Errorf("preference payload must be a JSON array")
 	}
 	return nil
 }

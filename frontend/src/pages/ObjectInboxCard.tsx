@@ -138,6 +138,7 @@ export function ObjectInboxCard({
   const existingInbox = (currentView.inbox && typeof currentView.inbox === "object" ? currentView.inbox : undefined) as InboxConfig | undefined;
   const currentScope = useMemo(() => parseScopeObject(source.scope), [source.scope]);
 
+  const [primaryHub, setPrimaryHub] = useState(() => Boolean(currentView.primaryHub));
   const [scopeOwner, setScopeOwner] = useState(() => String(currentScope.owner ?? ""));
   const [scopeUnit, setScopeUnit] = useState(() => String(currentScope.unit ?? ""));
   const [enabled, setEnabled] = useState(() => Boolean(existingInbox?.member));
@@ -148,8 +149,10 @@ export function ObjectInboxCard({
   const [failure, setFailure] = useState("");
 
   useEffect(() => {
-    const inbox = (parseViewObject(source.view).inbox ?? undefined) as InboxConfig | undefined;
+    const parsedView = parseViewObject(source.view);
+    const inbox = (parsedView.inbox ?? undefined) as InboxConfig | undefined;
     const scope = parseScopeObject(source.scope);
+    setPrimaryHub(Boolean(parsedView.primaryHub));
     setScopeOwner(String(scope.owner ?? ""));
     setScopeUnit(String(scope.unit ?? ""));
     setEnabled(Boolean(inbox?.member));
@@ -160,13 +163,14 @@ export function ObjectInboxCard({
 
   const hasMember = memberOptions.length > 0;
   const dirty = useMemo(() => {
+    if (primaryHub !== Boolean(currentView.primaryHub)) return true;
     if (scopeOwner !== String(currentScope.owner ?? "") || scopeUnit !== String(currentScope.unit ?? "")) return true;
     const wasEnabled = Boolean(existingInbox?.member);
     if (enabled !== wasEnabled) return true;
     if (!enabled) return false;
     const prevOpen = (existingInbox?.open?.state ?? []).join(",");
     return member !== String(existingInbox?.member ?? "") || due !== String(existingInbox?.due ?? "") || openStates.join(",") !== prevOpen;
-  }, [scopeOwner, scopeUnit, currentScope, enabled, existingInbox, member, due, openStates]);
+  }, [primaryHub, currentView.primaryHub, scopeOwner, scopeUnit, currentScope, enabled, existingInbox, member, due, openStates]);
 
   const invalidInbox = enabled && (!member || (!due && stateOptions.length === 0) || (stateOptions.length > 0 && openStates.length === 0));
 
@@ -191,6 +195,8 @@ export function ObjectInboxCard({
           columns: fields.flatMap((f) => (f.name ? [String(f.name)] : [])).slice(0, 8),
           ...currentView,
         };
+        if (primaryHub) nextView.primaryHub = true;
+        else delete nextView.primaryHub;
         if (enabled && member) {
           if (!nextView.lanes && stateOptions.length > 0) nextView.lanes = "state";
           if (!nextView.dates && due) nextView.dates = due;
@@ -239,6 +245,14 @@ export function ObjectInboxCard({
         <Text type="supporting" color="secondary">
           {t("Separate data visibility (who can view or step in) from active duty (whose to-do queue receives open records).")}
         </Text>
+        {canWriteView && (
+          <CheckboxInput
+            label={t("Set as primary sidebar hub for its application")}
+            value={primaryHub}
+            isDisabled={saving || refreshing}
+            onChange={setPrimaryHub}
+          />
+        )}
         {(memberOptions.length > 0 || unitOptions.length > 0) && canWriteScope && (
           <HStack gap={3} wrap="wrap" vAlign="end">
             {memberOptions.length > 0 && (

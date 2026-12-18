@@ -53,10 +53,11 @@ func viewActions() []platform.Action {
 				{Name: "inspector", Type: "string", Description: "Personal Property Inspector preferences JSON"},
 			}},
 		{Schema: SchemaNavPreference, Target: NavPreferenceType, New: true, Capability: "views", Title: "Set personal navigation preference",
-			Description: "Save personal sidebar collapse states and custom navigation item ordering for an application.", Roles: roles, Payload: []platform.Field{
+			Description: "Save personal sidebar collapse states, custom navigation item ordering, and personal starred items for an application.", Roles: roles, Payload: []platform.Field{
 				{Name: "app", Type: "string", Required: true, Description: "Application ID"},
 				{Name: "collapsed", Type: "string", Description: "Collapsed section and group states JSON"},
 				{Name: "order", Type: "string", Description: "Custom navigation ordering JSON"},
+				{Name: "favorites", Type: "string", Description: "Personal starred records JSON array"},
 			}},
 	}
 }
@@ -215,13 +216,15 @@ func (w *Work) navPreference(c platform.Caller, s *pb.Submission) (func(*pb.Chan
 		App       string
 		Collapsed string
 		Order     string
+		Favorites string
 	}
 	if json.Unmarshal(s.GetPayload(), &input) != nil || !validPreferenceKey(input.App) {
 		return nil, invalid
 	}
 	_, hasCollapsed := fields["collapsed"]
 	_, hasOrder := fields["order"]
-	if !hasCollapsed && !hasOrder {
+	_, hasFavorites := fields["favorites"]
+	if !hasCollapsed && !hasOrder && !hasFavorites {
 		return nil, invalid
 	}
 	if hasCollapsed {
@@ -231,6 +234,11 @@ func (w *Work) navPreference(c platform.Caller, s *pb.Submission) (func(*pb.Chan
 	}
 	if hasOrder {
 		if err := protocol.CheckWorkPreferenceJSON(input.Order, maxPreferencePatchSize); err != nil {
+			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+		}
+	}
+	if hasFavorites {
+		if err := protocol.CheckWorkPreferenceListJSON(input.Favorites, maxPreferencePatchSize); err != nil {
 			return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 		}
 	}
@@ -245,6 +253,9 @@ func (w *Work) navPreference(c platform.Caller, s *pb.Submission) (func(*pb.Chan
 	}
 	if hasOrder {
 		pref.Order = input.Order
+	}
+	if hasFavorites {
+		pref.Favorites = input.Favorites
 	}
 	return func(record *pb.ChangeRecord) { c.Put(record, pref) }, nil
 }

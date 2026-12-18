@@ -18,6 +18,9 @@ const (
 	InboxPolicyType         = "work.inbox.policy"
 	SchemaInboxPolicySave   = InboxPolicyType + ".save"
 	SchemaInboxPolicyRemove = InboxPolicyType + ".remove"
+	AppPolicyType           = "work.app.policy"
+	SchemaAppPolicySave     = AppPolicyType + ".save"
+	SchemaAppPolicyRemove   = AppPolicyType + ".remove"
 )
 
 type ApprovalPolicy struct {
@@ -39,6 +42,14 @@ type InboxPolicy struct {
 	OpenStates []string `json:"openStates,omitempty" title:"States"`
 }
 
+type AppPolicy struct {
+	platform.Record
+	App       string `json:"app" field:"required,search" title:"App"`
+	HubMode   string `json:"hubMode" field:"required" title:"Primary hub mode"`
+	HubObject string `json:"hubObject,omitempty" title:"Primary hub object"`
+	HubLimit  int    `json:"hubLimit,omitempty" title:"Sidebar limit"`
+}
+
 func policyEntity() platform.RecordType {
 	return platform.RecordType{Type: PolicyType, Title: "Approval policy", Plural: "Approval policies", Model: ApprovalPolicy{}, Display: "schema",
 		Description: "How many distinct approvals an action needs in this tenant, on top of the action's own levels."}
@@ -47,6 +58,11 @@ func policyEntity() platform.RecordType {
 func inboxPolicyEntity() platform.RecordType {
 	return platform.RecordType{Type: InboxPolicyType, Title: "Inbox routing policy", Plural: "Inbox routing policies", Model: InboxPolicy{}, Display: "object",
 		Description: "Configure whose to-do queue receives open records of an object in this workspace."}
+}
+
+func appPolicyEntity() platform.RecordType {
+	return platform.RecordType{Type: AppPolicyType, Title: "Application navigation policy", Plural: "Application navigation policies", Model: AppPolicy{}, Display: "app",
+		Description: "Configure primary workspace hubs and sidebar navigation structure for an application in this workspace."}
 }
 
 func (w *Work) policyActions() []platform.Action {
@@ -77,6 +93,18 @@ func (w *Work) policyActions() []platform.Action {
 			Roles: administrators, Ask: true, AskReason: ask},
 		{Schema: SchemaInboxPolicyRemove, Target: InboxPolicyType, Capability: "views", Title: "Reset inbox routing",
 			Description: "Remove custom inbox routing for an object and return to its default rule.",
+			Payload:     []platform.Field{}, Roles: administrators, Ask: true, AskReason: ask},
+		{Schema: SchemaAppPolicySave, Target: AppPolicyType, New: true, Capability: "views", Title: "Save application navigation policy",
+			Description: "Configure the primary workspace hub shown in an application's sidebar.",
+			Payload: []platform.Field{
+				{Name: "app", Type: "string", Required: true, Description: "Application ID"},
+				{Name: "hubMode", Type: "string", Required: true, Choices: []string{"auto", "object", "off"}, Description: "Primary hub selection mode"},
+				{Name: "hubObject", Type: "string", Description: "Object type when hubMode is object"},
+				{Name: "hubLimit", Type: "number", Description: "Maximum hub records shown in sidebar (1..24)"},
+			},
+			Roles: administrators, Ask: true, AskReason: ask},
+		{Schema: SchemaAppPolicyRemove, Target: AppPolicyType, Capability: "views", Title: "Reset application navigation policy",
+			Description: "Remove custom application navigation policy and return to default hub resolution.",
 			Payload:     []platform.Field{}, Roles: administrators, Ask: true, AskReason: ask},
 	}
 }
@@ -213,6 +241,57 @@ func (w *Work) inboxPolicy(c platform.Caller, s *pb.Submission) (func(*pb.Change
 	return func(r *pb.ChangeRecord) { c.Put(r, pol) }, nil
 }
 
+func (w *Work) appPolicy(c platform.Caller, s *pb.Submission) (func(*pb.ChangeRecord), *platform.Error) {
+	id := s.GetTarget().GetId()
+	existing, known := platform.Get[AppPolicy](c, id)
+	if s.GetSchema().GetName() == SchemaAppPolicyRemove {
+		if !known || existing.Archived {
+			return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND}
+		}
+		existing.Archived = true
+		return func(r *pb.ChangeRecord) { c.Put(r, existing) }, nil
+	}
+	var p struct {
+		App       string `json:"app"`
+		HubMode   string `json:"hubMode"`
+		HubObject string `json:"hubObject"`
+		HubLimit  int    `json:"hubLimit"`
+	}
+	if json.Unmarshal(s.GetPayload(), &p) != nil {
+		return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
+	}
+	app := strings.TrimSpace(p.App)
+	mode := strings.TrimSpace(p.HubMode)
+	obj := strings.TrimSpace(p.HubObject)
+	if app == "" || !slices.Contains([]string{"auto", "object", "off"}, mode) {
+		return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
+	}
+	if mode == "object" && obj == "" {
+		return nil, platform.Refuse(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Choose an object when setting an explicit primary hub.")
+	}
+	if mode != "object" {
+		obj = ""
+	}
+	limit := p.HubLimit
+	if limit != 0 && (limit < 1 || limit > 24) {
+		return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT}
+	}
+	pol := AppPolicy{
+		App:       app,
+		HubMode:   mode,
+		HubObject: obj,
+		HubLimit:  limit,
+	}
+	pol.ID, pol.Archived = id, false
+	if known {
+		pol.Revision, pol.Created, pol.Changed = existing.Revision, existing.Created, existing.Changed
+	}
+	if err := c.Check(pol); err != nil {
+		return nil, err
+	}
+	return func(r *pb.ChangeRecord) { c.Put(r, pol) }, nil
+}
+
 func ApplyInboxPolicies(store *records.Store, entities []platform.RecordTypeInfo) []platform.RecordTypeInfo {
 	policies := map[string]InboxPolicy{}
 	for _, pol := range storeRows[InboxPolicy](store, InboxPolicyType) {
@@ -224,12 +303,54 @@ func ApplyInboxPolicies(store *records.Store, entities []platform.RecordTypeInfo
 			policies[pol.Object] = pol
 		}
 	}
+	appPolicies := map[string]AppPolicy{}
+	for _, pol := range storeRows[AppPolicy](store, AppPolicyType) {
+		if pol.App == "" {
+			continue
+		}
+		prev, exists := appPolicies[pol.App]
+		if !exists || pol.Changed.At.After(prev.Changed.At) || (pol.Changed.At.Equal(prev.Changed.At) && pol.ID > prev.ID) {
+			appPolicies[pol.App] = pol
+		}
+	}
 	for i := range entities {
 		if policy, ok := policies[entities[i].Type]; ok {
 			entities[i] = ApplyInboxPolicy(entities[i], policy)
 		}
+		owner := entities[i].App
+		if _, ok := appPolicies[owner]; !ok {
+			owner = platform.OwnerOfType(entities[i].Type)
+		}
+		if _, ok := appPolicies[owner]; !ok {
+			if prefix, _, hasDot := strings.Cut(entities[i].Type, "."); hasDot {
+				owner = prefix
+			}
+		}
+		if appPol, ok := appPolicies[owner]; ok {
+			entities[i] = ApplyAppPolicy(entities[i], appPol)
+		}
 	}
 	return entities
+}
+
+func ApplyAppPolicy(info platform.RecordTypeInfo, policy AppPolicy) platform.RecordTypeInfo {
+	var view map[string]json.RawMessage
+	if json.Unmarshal(info.View, &view) != nil || view == nil {
+		view = map[string]json.RawMessage{"version": json.RawMessage("1"), "layout": json.RawMessage(`"table"`)}
+	}
+	view["primaryHubSource"] = platform.Raw("policy")
+	view["primaryHubMode"] = platform.Raw(policy.HubMode)
+	if policy.HubLimit > 0 {
+		view["primaryHubLimit"] = platform.Raw(policy.HubLimit)
+	}
+	switch policy.HubMode {
+	case "off":
+		view["primaryHub"] = platform.Raw(false)
+	case "object":
+		view["primaryHub"] = platform.Raw(info.Type == policy.HubObject)
+	}
+	info.View = platform.Raw(view)
+	return info
 }
 
 type inboxRule struct {

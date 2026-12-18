@@ -63,7 +63,8 @@ export function RouterLink({ ref, onClick, ...rest }: AnchorHTMLAttributes<HTMLA
     const plain = event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
     if (event.defaultPrevented || !plain || !href?.startsWith("/") || event.currentTarget.target === "_blank") return;
     event.preventDefault();
-    navigate(href);
+    const inNav = Boolean(event.currentTarget.closest("nav"));
+    void navigate(href, inNav ? { from: undefined } : null);
   };
   return <a ref={ref} onClick={follow} {...rest} />;
 }

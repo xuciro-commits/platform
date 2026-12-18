@@ -46,6 +46,7 @@ import { type Api, useRead } from "../host";
 import { t } from "../i18n";
 import type { MessagesSidebarView, MessagesSummaryView } from "../pages/messagesModel";
 import { navigate, useSearch } from "../router";
+import { AppQuickHubsSection } from "./AppQuickHubsSection";
 import { MessagesSidebarSection } from "./MessagesSidebarSection";
 import { isNavPreferenceRecent, scheduleNavPreference } from "./shellPreferences";
 import { SidebarToggleButton } from "./sidebarControl";
@@ -54,7 +55,7 @@ import { useAppSidebarDemo } from "./useAppSidebarDemo";
 import { orderSidebarItems, sidebarOrderStyles, useSidebarOrder } from "./useSidebarOrder";
 
 type Preference = { entity?: string; surface?: string; pinned?: string[] };
-type NavPreferenceRecord = { id: string; app: string; collapsed?: string; order?: string };
+type NavPreferenceRecord = { id: string; app: string; collapsed?: string; order?: string; favorites?: string };
 type ToggleEntry = { collapsed: boolean; route: string };
 type ToggleMap = Record<string, ToggleEntry>;
 
@@ -461,6 +462,15 @@ export function AppSidebar({ app, item, apps, object, listPath, onCollapse, inDr
             })}
           </VStack>
         </SideNavSection>
+
+        {!isMessagesApp && (
+          <AppQuickHubsSection
+            app={app}
+            tenantId={me.status === "ready" ? me.data.tenantId : ""}
+            principalId={principalId}
+            remoteFavorites={navPrefRecord?.favorites}
+          />
+        )}
 
         {isMessagesApp && (
           <MessagesSidebarSection

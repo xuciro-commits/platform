@@ -10,12 +10,14 @@ import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Tab, TabList } from "@astryxdesign/core/TabList";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import { useToast } from "@astryxdesign/core/Toast";
-import { CheckIcon, ClipboardDocumentIcon } from "@heroicons/react/24/outline";
+import { CheckIcon, ClipboardDocumentIcon, StarIcon } from "@heroicons/react/24/outline";
+import { StarIcon as StarSolidIcon } from "@heroicons/react/24/solid";
 import { type ReactNode, lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { DraftButton } from "./DraftButton";
 import { type Api, reasonOf, renderRecordPdf, useDocumentRenderBound, useRead } from "../host";
 import { t } from "../i18n";
 import { originOf, usePath, useSearch } from "../router";
+import { usePersonalFavorites } from "../shell/shellPreferences";
 import { useCommandSearch } from "../commandScope";
 import { PageTitle, useGutter } from "./frame";
 import { DefinitionRows, stateProblem } from "./DefinitionRows";
@@ -267,8 +269,47 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
     }
   };
 
+  const routeApp = listPath.split("/")[1] ?? "";
+  const canFavorite = Boolean(
+    routeApp &&
+      !["ontology", "data", "logic", "apps", "ai", "delivery", "operations", "admin", "host", "messages", "home"].includes(routeApp) &&
+      !described.type.startsWith("build.") &&
+      !described.type.startsWith("platform."),
+  );
+  const me = useRead<Api.MeView>(canFavorite ? "/v1/me" : null);
+  const tenantId = me.status === "ready" ? me.data.tenantId : "";
+  const principalId = me.status === "ready" ? me.data.principalId : "";
+  const navPrefId = principalId ? `${principalId}@${routeApp}` : "";
+  const navPrefDomain = navPrefId ? encodeURIComponent(JSON.stringify([["id", "=", navPrefId]])) : "";
+  const navPrefRead = useRead<Api.RecordPage>(canFavorite && navPrefId ? `/v1/records/work.navpreference?domain=${navPrefDomain}&limit=1` : null);
+  const remoteFavorites = navPrefRead.status === "ready" ? (navPrefRead.data.records[0] as { favorites?: string } | undefined)?.favorites : undefined;
+  const { items: personalFavorites, toggle: toggleFavorite } = usePersonalFavorites(tenantId, principalId, routeApp, remoteFavorites);
+  const isStarred = canFavorite && personalFavorites.some((entry) => entry.type === described.type && entry.id === id);
+
   const actions = kept && (
     <HStack gap={2} vAlign="center" wrap="wrap">
+      {canFavorite && (
+        <IconButton
+          label={isStarred ? t("Remove from favorites") : t("Add to favorites")}
+          tooltip={isStarred ? t("Remove from favorites") : t("Add to favorites")}
+          variant="ghost"
+          icon={
+            <HStack key={isStarred ? "starred" : "unstarred"} xstyle={motionStyles.popEnter}>
+              <Icon icon={isStarred ? StarSolidIcon : StarIcon} color={isStarred ? "warning" : undefined} />
+            </HStack>
+          }
+          onClick={() => {
+            const added = toggleFavorite({
+              type: described.type,
+              id,
+              label: name,
+              href: base,
+              icon: String(values.icon || described.entity.icon || ""),
+            });
+            toast({ body: added ? t("Added to your sidebar favorites.") : t("Removed from your sidebar favorites.") });
+          }}
+        />
+      )}
       {canCompose && (blockSet || article) && <DraftButton entity={detail.entity} entities={entities} actions={catalog} listPath={listPath} id={id} />}
       <Transitions
         described={described}

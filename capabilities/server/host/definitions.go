@@ -86,7 +86,7 @@ func (t *Tenant) viewEpoch() uint64 {
 		access = t.IdentityOwner.AccessFingerprint()
 	}
 	base := transport.MixViewEpoch(t.definitionsFingerprint(), t.Projection.LiveVersion(build.ResourceType), t.words.Fingerprint(), access)
-	return transport.MixViewEpoch(base, t.Projection.LiveVersion("work.inbox.policy"), 0, 0)
+	return transport.MixViewEpoch(base, t.Projection.LiveVersion("work.inbox.policy"), t.Projection.LiveVersion("work.app.policy"), 0)
 }
 
 func (t *Tenant) setDefinitions(definitions []platform.Definition) {

@@ -147,6 +147,7 @@ func New(tenant string, authorities platform.Authorities) *Work {
 		DelegationType,
 		PolicyType,
 		InboxPolicyType,
+		AppPolicyType,
 	)
 	return w
 }
@@ -231,6 +232,7 @@ var (
 		out := []platform.RecordType{
 			policyEntity(),
 			inboxPolicyEntity(),
+			appPolicyEntity(),
 			savedViewEntity(),
 			inboxStateEntity(),
 			{Type: ViewPreferenceType, Title: "Saved view preference", Model: runtimeprotocol.SavedViewPreference{},
@@ -312,6 +314,8 @@ func (w *Work) Submit(c platform.Caller, s *pb.Submission, now time.Time) (*pb.C
 			return w.policy(c, s)
 		case schema == SchemaInboxPolicySave || schema == SchemaInboxPolicyRemove:
 			return w.inboxPolicy(c, s)
+		case schema == SchemaAppPolicySave || schema == SchemaAppPolicyRemove:
+			return w.appPolicy(c, s)
 		case schema == SchemaQuestionRequest:
 			if w.host == nil {
 				return nil, &platform.Error{Code: pb.ErrorCode_ERROR_CODE_UNKNOWN_SCHEMA}
