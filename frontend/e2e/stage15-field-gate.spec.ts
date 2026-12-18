@@ -1142,3 +1142,192 @@ if (packages) test("Meridian 15.5: partner second-brand station, shadow reconcil
     rmSync(workRoot, { recursive: true, force: true });
   }
 });
+
+if (packages) test("Meridian 15.6: 1-click entry discoverability, MES station pass-through interlock, external RCS HTTP dispatch, AGV floor pose and conserved putaway", async ({ page }) => {
+  test.setTimeout(240_000);
+  const sql = async (query: string) => (await run("docker", [...JSON.parse(process.env.TRUNK_FIELD_PSQL!), query], { timeout: 10000 })).stdout.trim();
+
+  // 1. 1-click entry discoverability & grouped Field operations navigation (zero dead-end empty state).
+  await signIn(page, "admin-1 · blank");
+  await page.goto("/inventory/inventory.dockvisit");
+  await page.getByRole("button", { name: "Account", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Field devices", exact: true }).click();
+  await expect(page.getByText("No verified instruments assigned to you.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Open Field operations", exact: true }).click();
+  await expect(page).toHaveURL(/\/field\/(dashboard|field\.station)$/);
+  for (const groupTitle of ["Stations & Devices", "Shopfloor & Logistics", "Exceptions & Audits"]) {
+    await expect(page.getByText(groupTitle, { exact: true }).first()).toBeVisible();
+  }
+  await page.getByText("Pair field devices", { exact: true }).first().click();
+  await page.getByRole("link", { name: "Open device pairing code dialog", exact: true }).click();
+  await expect(page.getByText("No verified instruments assigned to you.", { exact: true })).toBeVisible();
+  await expect(page).not.toHaveURL(/settings=field/);
+  await page.keyboard.press("Escape");
+
+  // 2. Install discrete-manufacturing & bind station.pass/1 + material.move/1.
+  const dmBytes = readFileSync(join(packages, "discrete-manufacturing.json"));
+  const { version: dmVersion } = JSON.parse(dmBytes.toString());
+  const { digest: dmDigest } = await hostJSON<{ digest: string }>(page, "/v1/packages/inspect", {
+    contentBase64: dmBytes.toString("base64"), expectedSha256: createHash("sha256").update(dmBytes).digest("hex"),
+  });
+  const dmAdded = await submit(page, "platform.package.import", "platform.package", "discrete-manufacturing", {
+    id: "discrete-manufacturing", digest: dmDigest,
+  }, 0);
+  await submit(page, "platform.package.install", "platform.package", "discrete-manufacturing", {
+    id: "discrete-manufacturing", version: dmVersion,
+  }, dmAdded.record.revision);
+  await expect.poll(
+    async () => (await hostJSON<{ ready: boolean }>(page, "/v1/packages/discrete-manufacturing/readiness?version=" + dmVersion)).ready,
+    { timeout: 60_000 },
+  ).toBe(true);
+
+  for (const [member, app, role] of [
+    ["admin-1", "discretemfg", "supervisor"],
+    ["admin-1", "discretemfg", "planner"],
+    ["admin-1", "field", "operator"],
+  ]) {
+    await submit(page, "platform.member.grant", "platform.member", member, { app, role });
+  }
+  for (const contract of ["station.pass/1", "material.move/1"]) {
+    await submit(page, "platform.protocol.bind", "platform.protocol", contract, { provider: "build" });
+  }
+
+  // Verify cross-app shopfloor link inside Discrete Manufacturing.
+  await page.goto("/discretemfg/discretemfg.workorder");
+  await expect(page.getByText("Shopfloor Stations & Pass-Through", { exact: true }).first()).toBeVisible();
+
+  // 3. MES Station Pass-Through & Torque Interlock (armstation -> interlocked NG -> rework passed -> complete).
+  const mesStation = "Z-LINE-01";
+  await submit(page, "field.station.create", "field.station", mesStation, {
+    title: "Assembly Torque Station 01", team: "Line 1 crew", urgent: true, owner: "user-1", lead: "admin-1",
+  }, 0);
+  await submit(page, "discretemfg.workcenter.create", "discretemfg.workcenter", "WC-ASSY-01", {
+    title: "Servo Drive Torque Cell 01", code: "WC-ASSY-01", dailyhours: 16,
+  }, 0);
+  await submit(page, "discretemfg.bom.create", "discretemfg.bom", "BOM-DRIVE-01", {
+    title: "Servo Drive Assembly BOM", productcode: "FG-SERVO-01", componentcode: "MAT-ROTOR-01",
+    baseqty: 1, setupallowance: 0, scraprate: 0,
+  }, 0);
+  await submit(page, "discretemfg.bom.activate", "discretemfg.bom", "BOM-DRIVE-01", {});
+  await submit(page, "discretemfg.workorder.create", "discretemfg.workorder", "WO-MES-01", {
+    title: "Servo Drive Lot 2026-12", bom: "BOM-DRIVE-01", workcenter: "WC-ASSY-01",
+    orderqty: 1, scraprate: 0, prioritytier: "expedite", ordersource: "direct",
+  }, 0);
+  await submit(page, "discretemfg.workorder.schedule", "discretemfg.workorder", "WO-MES-01", {
+    workcenter: "WC-ASSY-01", scheduleddate: "2026-12-18",
+  });
+  await submit(page, "discretemfg.workorder.armstation", "discretemfg.workorder", "WO-MES-01", {
+    station: mesStation, serial: "SN-DRV-0001",
+  });
+
+  const passId = "PASS-WO-MES-01";
+  await expect.poll(
+    async () => (await hostJSON<{ record?: { state: string } }>(page, "/v1/records/field.stationpass/" + passId).catch(() => ({ record: undefined }))).record?.state,
+    { timeout: 10_000 },
+  ).toBe("waiting");
+  await expect(submit(page, "discretemfg.workorder.complete", "discretemfg.workorder", "WO-MES-01", {})).rejects.toThrow(/interlock must pass/);
+  await expect(submit(page, "field.stationpass.check", "field.stationpass", passId, {
+    scan: "WRONG-SN", passed: true, metric: "12.5 N·m",
+  })).rejects.toThrow(/does not match/);
+  await submit(page, "field.stationpass.check", "field.stationpass", passId, {
+    scan: "SN-DRV-0001", passed: false, metric: "11.1 N·m", reason: "Torque below 12.0 N·m spec",
+  });
+  expect((await hostJSON<{ record: { state: string } }>(page, "/v1/records/field.stationpass/" + passId)).record.state).toBe("interlocked");
+  await expect(submit(page, "discretemfg.workorder.complete", "discretemfg.workorder", "WO-MES-01", {})).rejects.toThrow(/interlock must pass/);
+  await submit(page, "field.stationpass.check", "field.stationpass", passId, {
+    scan: "SN-DRV-0001", passed: true, metric: "12.6 N·m", reason: "Re-torqued within spec",
+  });
+  expect((await hostJSON<{ record: { state: string } }>(page, "/v1/records/field.stationpass/" + passId)).record.state).toBe("passed");
+  await submit(page, "discretemfg.workorder.complete", "discretemfg.workorder", "WO-MES-01", {});
+  expect((await hostJSON<{ record: { state: string } }>(page, "/v1/records/discretemfg.workorder/WO-MES-01")).record.state).toBe("completed");
+
+  // 4. External RCS HTTP integration + live AGV 2D floor pose + conserved storage-zone putaway.
+  const rcsTasks: { path: string; body: string }[] = [];
+  const rcsServer = proxyServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = Buffer.concat(chunks).toString();
+    if (req.method === "POST" && req.url === "/rcs/tasks") {
+      rcsTasks.push({ path: req.url, body });
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ accepted: true, taskId: "RCS-9001" }));
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ status: "ok" }));
+  });
+  await new Promise<void>(r => rcsServer.listen(0, "127.0.0.1", r));
+
+  try {
+    const rcsAddr = rcsServer.address();
+    if (!rcsAddr || typeof rcsAddr === "string") throw new Error("missing mock RCS server port");
+    const connections = await hostJSON<{ records: { name: string; id: string }[] }>(page, "/v1/records/build.connection");
+    const rcsConn = connections.records.find(c => c.name === "rcsbridge")!;
+    await submit(page, "build.connection.configure", "build.connection", rcsConn.id, {
+      address: "http://127.0.0.1:" + rcsAddr.port, allowPrivate: true,
+    });
+    await submit(page, "build.connection.check", "build.connection", rcsConn.id, {});
+    await expect.poll(
+      async () => (await hostJSON<{ record: { state: string } }>(page, "/v1/records/build.connection/" + rcsConn.id)).record.state,
+      { timeout: 10_000 },
+    ).toBe("ready");
+
+    const storageZone = "Z-STORAGE-A1";
+    await submit(page, "inventory.zone.create", "inventory.zone", storageZone, {
+      title: storageZone, warehouse: "MAIN", frame: "warehouse-floor", minx: 60, miny: 0, maxx: 75, maxy: 12,
+    }, 0);
+    await expect(submit(page, "inventory.dockvisit.requestputaway", "inventory.dockvisit", "DOCK-201", {
+      targetzone: "Z-DOCK-02",
+    })).rejects.toThrow(/distinct from the receiving dock zone/);
+    await submit(page, "inventory.dockvisit.requestputaway", "inventory.dockvisit", "DOCK-201", {
+      targetzone: storageZone,
+    });
+
+    const moveId = "MOVE-DOCK-201";
+    await expect.poll(
+      async () => (await hostJSON<{ record?: { state: string } }>(page, "/v1/records/field.transport/" + moveId).catch(() => ({ record: undefined }))).record?.state,
+      { timeout: 10_000 },
+    ).toBe("requested");
+    await expect(submit(page, "inventory.dockvisit.completeputaway", "inventory.dockvisit", "DOCK-201", {
+      on: "2026-12-18",
+    })).rejects.toThrow(/Await confirmed AGV delivery receipt/);
+
+    await submit(page, "field.transport.dispatchrcs", "field.transport", moveId, { agv: "AGV-01" });
+    await expect.poll(() => rcsTasks.length, { timeout: 10_000 }).toBe(1);
+    expect(rcsTasks[0].body).toContain("MOVE-DOCK-201");
+    expect(rcsTasks[0].body).toContain("AGV-01");
+
+    // Out-of-lane 2D AGV floor pose updates memory ring with zero PostgreSQL journal entries.
+    const seqBeforePose = await sql("select max(seq) from journal where tenant='blank'");
+    await hostJSON(page, "/v1/observations/build/agvpose/samples", {
+      samples: [{
+        device: "AGV-01",
+        at: new Date().toISOString(),
+        receivedAt: new Date().toISOString(),
+        value: { frame: "warehouse-floor", x: 48.5, y: 6.0, accuracy: 0.2 },
+      }],
+    });
+    expect(await sql("select max(seq) from journal where tenant='blank'")).toBe(seqBeforePose);
+
+    await expect(submit(page, "field.transport.confirmarrival", "field.transport", moveId, {
+      carrier: "P-201", tozone: "Z-DOCK-02", receipt: "RCS-9001",
+    })).rejects.toThrow(/does not match/);
+    await submit(page, "field.transport.confirmarrival", "field.transport", moveId, {
+      carrier: "P-201", tozone: storageZone, receipt: "RCS-9001",
+    });
+    await submit(page, "inventory.dockvisit.completeputaway", "inventory.dockvisit", "DOCK-201", {
+      on: "2026-12-18",
+    });
+
+    await restartHost("replay");
+    const putawayVisit = (await hostJSON<{ record: { state: string; targetzone: string } }>(page, "/v1/records/inventory.dockvisit/DOCK-201")).record;
+    expect(putawayVisit).toMatchObject({ state: "putaway", targetzone: storageZone });
+    const zoneLegs = (await hostJSON<{ records: { id: string; visit: string; zonecode: string; massqty: { amount: string } }[] }>(
+      page, "/v1/records/inventory.zoneledger?limit=50",
+    )).records.filter(r => r.visit === "DOCK-201");
+    expect(zoneLegs).toEqual(expect.arrayContaining([
+      expect.objectContaining({ zonecode: "Z-DOCK-02", massqty: expect.objectContaining({ amount: "-1000" }) }),
+      expect.objectContaining({ zonecode: "Z-STORAGE-A1", massqty: expect.objectContaining({ amount: "1000" }) }),
+    ]));
+  } finally {
+    rcsServer.close();
+  }
+});

@@ -19,7 +19,9 @@ import { navigate, useHash, usePath, useSearch } from "../router";
 import { AppRail } from "./AppRail";
 import { hydrateAccentTone, hydrateStyleTheme, setAppearance } from "./appearance";
 import { AppSidebar } from "./AppSidebar";
+import { openSettingsPanel } from "./MemberMenu";
 import { isProfilePreferenceRecent, scheduleProfilePreference, setActiveShellPrincipal } from "./shellPreferences";
+import type { SettingsPanelId } from "./settings/SettingsDialog";
 import { CommandSearch } from "./CommandSearch";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { legacyTarget } from "./legacy";
@@ -131,6 +133,17 @@ export function Shell() {
   useEffect(() => {
     if (signedIn && rawPath !== path) void navigate(path + search, null, true);
   }, [signedIn, rawPath, path, search]);
+  useEffect(() => {
+    if (!signedIn || !search) return;
+    const params = new URLSearchParams(search);
+    const panel = params.get("settings");
+    if (panel && ["profile", "field", "voice", "access", "security", "appearance", "notifications", "language"].includes(panel)) {
+      openSettingsPanel(panel as SettingsPanelId);
+      params.delete("settings");
+      const rest = params.toString();
+      void navigate(path + (rest ? `?${rest}` : ""), null, true);
+    }
+  }, [signedIn, path, search]);
   const directObject = segments[1] === "ontology" && segments[2] === "objects" && Boolean(segments[3]);
   const routes = me.status === "ready" ? [...available, ...installed.filter((candidate) => !available.some((app) => app.id === candidate.id))] : available;
   const { app, item, found } = locate(path, directObject ? apps : routes);

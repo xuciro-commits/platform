@@ -46,9 +46,9 @@ const styles = stylex.create({
   shell: { height: "min(800px, calc(100dvh - 2rem))" },
 });
 
-function PanelBody({ panel, account }: { panel: PanelId; account: ReturnType<typeof useAccount> }) {
+function PanelBody({ panel, account, onClose }: { panel: PanelId; account: ReturnType<typeof useAccount>; onClose: () => void }) {
   if (panel === "profile") return <ProfilePanel account={account} />;
-  if (panel === "field") return <FieldPanel />;
+  if (panel === "field") return <FieldPanel onClose={onClose} />;
   if (panel === "voice") return <PhonePanel />;
   if (panel === "access") return <SelfAccessPanel />;
   if (panel === "security") return <SecurityPanel />;
@@ -88,7 +88,7 @@ export function SettingsDialog({ onClose, onPanel, initialPanel = "profile" }: {
         <StackItem size="fill"><PanelHeading panel={panel} /></StackItem>
         {!isNarrow && <VStack aria-hidden="true" width={32} />}
       </HStack>
-      <PanelBody panel={active} account={account} />
+      <PanelBody panel={active} account={account} onClose={onClose} />
     </VStack>
   );
   return (

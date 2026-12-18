@@ -12,7 +12,7 @@
 
 ## 阶段 15 · 息壤·经纬
 
-一单一托，按净重验收。设计依据见[现场架构](../capabilities/field/DESIGN.md)。设备配对沿用 Astryx `settings-dialog`，从账户设置进入。下一步验证现场旁观与多工位复制。
+一单一托，按净重验收。见[现场架构](../capabilities/field/DESIGN.md)。配对支持账户菜单一级入口与 `?settings=field` 一键唤起，与现场作业、库存、离散制造双向直达，贯通月台称重贴标、产线过站防呆（`station.pass/1`）及外部 RCS / AGV 守恒入库（`material.move/1`）。下一步验证真机签收。
 
 ### 15.3 单托真机旁观与掉电对账
 
