@@ -109,7 +109,9 @@ go test -run '^$' -bench BenchmarkFieldMoving -benchmem -count=3
 
 `meridian simulate -grams 50000` 在虚拟时钟上运行真实稳定段判断。可选 `-scenario normal|gap|clock|changed|drift`，分别演练稳定、缺号、时钟不可信、换绑和持续不稳定。结果标注 `simulation: true`，独立命令不加载工位、网络、待交目录或生产令牌。
 
-伙伴可独立运行只读适配器，在现场端指定 `{"protocol":"driver/1","endpoint":"tcp://127.0.0.1:9012"}`。外部连接按部署选择 TLS。工位在建立连接后发一行 `meridian/1 measure.mass/1 g A one`，依次指定接口、契约、单位、来源和代次，参数不含空白或逗号，行尾 LF。适配器只在匹配时输出连续的 `正序号,Unix微秒,整数值,单位`，每行一帧。精度不足、来源不符或状态未知应中断本次测量，不得缓存旧读数充当新帧。适配器不接收业务对象、授权令牌或执行命令。参照 [TCP 驱动验收](device/driver_test.go)。
+`meridian shadow` 提供环境硬隔离的只读旁观模式：禁止携带 `-host`、`-tenant`、`MERIDIAN_TOKEN` 或已配对 `link.json` 目录运行，不驱动执行设备、不改写正式库存。旁观连接现场或伙伴适配器逐笔记录工位、型号、固件、责任人、实测采样率与稳定延迟，并可对照 `-manual` 手工码单输出一致、差异、拒绝原因、误判与漏判统计。
+
+伙伴可独立运行适配器，在现场端指定 `{"protocol":"driver/1","endpoint":"tcp://127.0.0.1:9012"}`。外部连接按部署选择 TLS。工位在建立连接后发一行 `meridian/1 measure.mass/1 g A one`，依次指定接口、契约、单位、来源和代次，参数不含空白或逗号，行尾 LF。适配器只在匹配时输出连续的 `正序号,Unix微秒,整数值,单位[,stable|dynamic]`，每行一帧；未带第 5 列时按 `stable` 处理，`dynamic` 实时上屏但重置稳定段保持计时。精度不足、超载、来源不符或状态未知应立即中断本次测量，不得缓存旧读数充当新帧。适配器不接收业务对象、授权令牌或执行命令。`cmd/field-partner` 以纯标准库独立实现第二品牌赛多利斯/茵泰科 `SBI` 称量驱动与 TSC `TSPL2` 标签执行控制器，内置 `[min, max)` 认证固件区间校验、`selftest` 离线一致性自测剧本及 `activate` / `rollback` 探活切换与原子回退，更换品牌无需改动平台或业务包源码。参照 [TCP 驱动验收](device/driver_test.go) 与 [伙伴自测](partner/partner_test.go)。
 
 ### 工位部署与配对
 

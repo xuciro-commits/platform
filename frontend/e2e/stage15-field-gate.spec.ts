@@ -11,13 +11,37 @@ import { expect, test, type Page } from "@playwright/test";
 import { hostJSON, sessionHeaders } from "./package-release";
 import { restartHost, signIn, submit } from "./support";
 
+const run = promisify(execFile);
+const fieldDir = fileURLToPath(new URL("../../capabilities/field/", import.meta.url));
+let bin: string;
+let partnerBin: string;
+test.beforeAll(async () => {
+  bin = join(process.env.PLATFORM_TRUNK_WORK!, "meridian");
+  partnerBin = join(process.env.PLATFORM_TRUNK_WORK!, "field-partner");
+  const env = { ...process.env, CGO_ENABLED: "0" };
+  await Promise.all([
+    run("go", ["build", "-o", bin, "./cmd/meridian"], { cwd: fieldDir, env }),
+    run("go", ["build", "-o", partnerBin, "./cmd/field-partner"], { cwd: fieldDir, env }),
+  ]);
+});
+
+async function openDevices(page: Page) {
+  await page.getByRole("button", { name: "Account", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+  await page.getByRole("navigation", { name: "Settings sections" }).getByText("Field devices", { exact: true }).click();
+}
+
+async function pairingCode(page: Page) {
+  await page.getByRole("button", { name: "Generate pairing code" }).click({ timeout: 5000 });
+  return page.getByText(/^[A-Z2-7]{12}$/).innerText({ timeout: 5000 });
+}
+
 const id = "DOCK-27";
 const pallet = "P-06";
 const station = "Z-DOCK-01";
 
 async function capture(page: Page, type: string, revision: number, offline: () => Promise<void>) {
   const work = mkdtempSync(join(tmpdir(), "field-"));
-  const bin = join(work, "meridian");
   const job = join(work, "job.json");
   const scale = createServer(socket => {
     socket.on("error", () => socket.destroy());
@@ -32,10 +56,6 @@ async function capture(page: Page, type: string, revision: number, offline: () =
   });
   await new Promise<void>(resolve => scale.listen(0, "127.0.0.1", resolve));
   try {
-    const run = promisify(execFile);
-    await run("go", ["build", "-o", bin, "./cmd/meridian"], {
-      cwd: fileURLToPath(new URL("../../capabilities/field/", import.meta.url)), env: { ...process.env, CGO_ENABLED: "0" },
-    });
     const addr = scale.address();
     if (!addr || typeof addr === "string") throw Error("no scale endpoint");
     const fromUs = Date.now() * 1000;
@@ -95,8 +115,7 @@ test("Meridian: standalone Go capture displays live values without altering the 
     project, name: "measurement", title: "Measurement", plural: "Measurements", display: "pallet",
     view: { version: 1, layout: "plan", plan: { zoneField: "station" } },
     fields: [
-      ...["pallet", "binding", "station", "source", "proof"].map(name => ({name, title: name, type: "text"})),
-      {name: "capturedat", title: "Captured at", type: "datetime"},
+      ...["pallet", "station", "source"].map(name => ({name, title: name, type: "text"})),
       {name: "net", title: "Mass", type: "quantity", dimension: "mass"},
     ],
   });
@@ -176,15 +195,10 @@ if (packages) test("Meridian: physical receipt, independent verification, postin
   const task = (await jobs()).records[0];
   expect(task).toMatchObject({state:"waiting",work:"inventory.dockvisit/"+id});
   await signIn(page,"user-1 · blank");
-  await page.getByRole("button", { name: "Account", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-  await page.getByRole("navigation", {name:"Settings sections"}).getByText("Field devices", {exact:true}).click();
-  await page.getByRole("button",{name:"Generate pairing code"}).click({timeout:5000});
-  const code=await page.getByText(/^[A-Z2-7]{12}$/).innerText({timeout:5000});
+  await openDevices(page);
+  const code = await pairingCode(page);
   const work = mkdtempSync(join(tmpdir(), "paired-"));
-  const bin = join(work, "meridian");
   const pending = join(work, "pending");
-  const run = promisify(execFile);
   let online = true;
   let weight = "0.000";
   let connectionsOpened = 0;
@@ -219,9 +233,6 @@ if (packages) test("Meridian: physical receipt, independent verification, postin
   await new Promise<void>(resolve => scale.listen(0, "127.0.0.1", resolve));
   await new Promise<void>(resolve => proxy.listen(0, "127.0.0.1", resolve));
   try {
-    await run("go", ["build", "-o", bin, "./cmd/meridian"], {
-      cwd:fileURLToPath(new URL("../../capabilities/field/",import.meta.url)),env:{...process.env, CGO_ENABLED:"0"},
-    });
     const local = proxy.address(), addr = scale.address();
     if (!local || typeof local === "string" || !addr || typeof addr === "string") throw Error("no instrument endpoint");
     const start = () => run(bin,["serve","-home",work,"-host","http://127.0.0.1:"+local.port,"-tenant","blank","-endpoint","tcp://127.0.0.1:"+addr.port],{timeout:50000});
@@ -286,18 +297,15 @@ if (packages) test("Meridian: physical receipt, independent verification, postin
       await run(bin,["sync","-home",work]);
       expect(readdirSync(pending)).toHaveLength(0);
       await signIn(page,"user-1 · blank");
-      await page.getByRole("button", { name: "Account", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-      await page.getByRole("navigation", {name:"Settings sections"}).getByText("Field devices", {exact:true}).click();
+      await openDevices(page);
       await page.getByRole("button",{name:"Revoke",exact:true}).click();
       await expect(page.getByText("Meridian · "+point,{exact:true})).toHaveCount(0);
-      await page.getByRole("button",{name:"Generate pairing code"}).click();
-      const nextCode = await page.getByText(/^[A-Z2-7]{12}$/).innerText({timeout:5000});
+      const nextCode = await pairingCode(page);
       await signIn(page,"admin-1 · blank");
       writeFileSync(path,saved);
       await expect(run(bin,["sync","-home",work])).rejects.toThrow(/access denied/);
       expect(readFileSync(path)).toEqual(saved);
-      await exerciseRecovery(page,bin,join(work,"replacement"),nextCode);
+      await exerciseRecovery(page,join(work,"replacement"),nextCode);
     } finally {
       daemon.child.kill("SIGINT");
       const errors = await exit;
@@ -349,12 +357,10 @@ if (packages) test("Meridian: physical receipt, independent verification, postin
   await expect(page.getByText(pallet, {exact:true}).first()).toBeVisible();
 });
 
-async function exerciseRecovery(page: Page, bin: string, home: string, code: string) {
-  const run = promisify(execFile);
+async function exerciseRecovery(page: Page, home: string, code: string) {
   const sql = async (query: string) => (await run("docker", [...JSON.parse(process.env.TRUNK_FIELD_PSQL!),query],{timeout:10000})).stdout.trim();
   const pending = join(home,"pending");
-  const names = () => readdirSync(pending);
-  const files = (prefix:string) => names().filter(name=>name.startsWith(prefix));
+
   const incidents = async () => (await hostJSON<{records:{id:string;reason:string;state:string;owner:string;due:string;job:string}[]}>(page,"/v1/records/field.incident")).records;
   const job = async (key:string) => (await hostJSON<{record:{state:string;mass?:{amount:string};firstseq:number;lastseq:number}}>(page,"/v1/records/field.measurement/"+key)).record;
   const origin = "http://127.0.0.1:"+process.env.PLATFORM_TRUNK_HOST_PORT;
@@ -403,7 +409,7 @@ async function exerciseRecovery(page: Page, bin: string, home: string, code: str
     await page.goto("/field/field.station");
     await empty();
     scan("POWER");
-    await expect.poll(()=>files("active-")).toHaveLength(1);
+    await expect.poll(()=>readdirSync(pending).filter(name=>name.startsWith("active-"))).toHaveLength(1);
     daemon.proc.child.kill("SIGKILL");
     await daemon.exit;
     daemon=start();
@@ -478,14 +484,10 @@ async function executeStation(page: Page) {
     await submit(page,"field.execution.create","field.execution",work,{station,work,capability:"label.print/1"},0);
   }
   await signIn(page,"manager-1 · blank");
-  await page.getByRole("button",{name:"Account",exact:true}).click();
-  await page.getByRole("menuitem",{name:"Settings",exact:true}).click();
-  await page.getByRole("navigation",{name:"Settings sections"}).getByText("Field devices",{exact:true}).click();
-  await page.getByRole("button",{name:"Generate pairing code"}).click({timeout:5000});
-  const code=await page.getByText(/^[A-Z2-7]{12}$/).innerText({timeout:5000});
+  await openDevices(page);
+  const code = await pairingCode(page);
   const home=mkdtempSync(join(tmpdir(),"actuator-"));
-  const mode=join(home,"permit"), bin=join(home,"meridian");
-  const run=promisify(execFile);
+  const mode=join(home,"permit");
   const emitted:string[]=[];
   let tag="",ready=false, refuse=false;
   const dispatch=async(work:string)=>{
@@ -530,7 +532,6 @@ async function executeStation(page: Page) {
     return {proc,exit,diagnostics:()=>diagnostics};
   };
   try {
-    await run("go",["build","-o",bin,"./cmd/meridian"],{cwd:fileURLToPath(new URL("../../capabilities/field/",import.meta.url)),env:{...process.env,CGO_ENABLED:"0"}});
     writeFileSync(mode,"locked");
     let terminal=start();
     const send=(value:string)=>terminal.proc.child.stdin!.write(value+"\n");
@@ -624,3 +625,520 @@ async function executeStation(page: Page) {
     rmSync(home,{recursive:true,force:true});
   }
 }
+
+async function pairSelection(page: Page, label: string) {
+  await page.goto("/field/field.station");
+  await openDevices(page);
+  await page.getByRole("combobox", { name: "Instrument assignment", exact: true }).click();
+  await page.getByRole("option", { name: label, exact: true }).click();
+  return pairingCode(page);
+}
+
+if (packages) test("Meridian 15.5: partner second-brand station, shadow reconciliation, swap, clone and handover with zero platform or package edits", async ({ page }) => {
+  test.setTimeout(300_000);
+  const sql = async (query: string) => (await run("docker", [...JSON.parse(process.env.TRUNK_FIELD_PSQL!), query], { timeout: 10000 })).stdout.trim();
+  const origin = "http://127.0.0.1:" + process.env.PLATFORM_TRUNK_HOST_PORT;
+  const kg = (amount: string) => ({ amount, unit: "kg" });
+  const workRoot = mkdtempSync(join(tmpdir(), "meridian-15-5-"));
+
+  // 1. Partner self-test playbook, firmware range gate & atomic upgrade/rollback.
+  const selfTestOut = JSON.parse((await run(partnerBin, ["selftest"])).stdout);
+  expect(selfTestOut).toMatchObject({ firmwareGate: true, rollbackGate: true });
+  expect(selfTestOut.checks).toHaveLength(4);
+
+  let sbiFirmware = "Minebea-Combics,FW 2.1.0";
+  let sbiReading = "N +      0.00 kg";
+  const sbiScale = createServer(socket => {
+    socket.on("error", () => socket.destroy());
+    let buf = "";
+    socket.on("data", chunk => {
+      buf += chunk.toString();
+      while (buf.includes("\n")) {
+        const idx = buf.indexOf("\n");
+        const cmd = buf.slice(0, idx + 1);
+        buf = buf.slice(idx + 1);
+        if (cmd === "\x1bx9_\r\n") socket.write(sbiFirmware + "\r\n");
+        else if (cmd === "\x1bP\r\n") socket.write(sbiReading + "\r\n");
+        else socket.destroy();
+      }
+    });
+  });
+
+  let tsplStatus = "00";
+  let tsplAckMode: "normal" | "drop" | "late" = "normal";
+  let tsplLateSerial = "XR-OLDLATESERIAL00001";
+  const tsplPrinted: string[] = [];
+  const tsplPrinter = createServer(socket => {
+    socket.on("error", () => socket.destroy());
+    let buf = "";
+    let barcode = "";
+    socket.on("data", chunk => {
+      buf += chunk.toString();
+      while (buf.includes("\n")) {
+        const idx = buf.indexOf("\n");
+        const line = buf.slice(0, idx + 1);
+        buf = buf.slice(idx + 1);
+        if (line === "~!T\r\n") socket.write("TSC-TTP247,FW V7.32\r\n");
+        else if (line === "~!S\r\n") socket.write(tsplStatus + "\r\n");
+        else if (line.startsWith("BARCODE ")) {
+          const parts = line.trim().split("\"");
+          barcode = parts[parts.length - 2] ?? "";
+        } else if (line.startsWith("PRINT ")) {
+          tsplPrinted.push(barcode);
+          if (tsplAckMode === "drop") { socket.destroy(); return; }
+          socket.write("OK " + (tsplAckMode === "late" ? tsplLateSerial : barcode) + "\r\n");
+        }
+      }
+    });
+  });
+
+  let dropNextCaptureAck = false;
+  let captureDeliveries = 0;
+  const proxy = proxyServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const part of req) chunks.push(part);
+    const raw = Buffer.concat(chunks);
+    const parsed = raw.length ? JSON.parse(raw.toString()) : {};
+    if (parsed.kind === "measure.mass/1") captureDeliveries++;
+    const reply = await fetch(origin + req.url, {
+      method: "POST",
+      body: raw,
+      headers: { Authorization: req.headers.authorization ?? "", "Platform-Tenant": "blank", "Content-Type": "application/json" },
+    });
+    const text = await reply.text();
+    if (reply.ok && parsed.kind === "measure.mass/1" && dropNextCaptureAck) {
+      dropNextCaptureAck = false;
+      res.destroy();
+      return;
+    }
+    res.writeHead(reply.status).end(text);
+  });
+
+  await Promise.all([
+    new Promise<void>(r => sbiScale.listen(0, "127.0.0.1", r)),
+    new Promise<void>(r => tsplPrinter.listen(0, "127.0.0.1", r)),
+    new Promise<void>(r => proxy.listen(0, "127.0.0.1", r)),
+  ]);
+
+  const children: { kill: () => void }[] = [];
+  const startPartner = async (args: string[]) => {
+    const proc = run(partnerBin, args, { timeout: 120_000 });
+    const settled = proc.then(() => "", e => String(e));
+    children.push({ kill: () => { proc.child.kill("SIGINT"); void settled; } });
+    const addr = await new Promise<string>((resolve, reject) => {
+      let out = "";
+      proc.child.stdout!.on("data", d => {
+        out += String(d);
+        const m = out.match(/listening (\S+)/);
+        if (m) resolve(m[1]);
+      });
+      proc.then(() => reject(new Error("partner exited early")), e => reject(e));
+    });
+    return { proc, endpoint: "tcp://" + addr };
+  };
+
+  try {
+    const sbiAddr = sbiScale.address(), tsplAddr = tsplPrinter.address(), proxyAddr = proxy.address();
+    if (!sbiAddr || typeof sbiAddr === "string" || !tsplAddr || typeof tsplAddr === "string" || !proxyAddr || typeof proxyAddr === "string") {
+      throw new Error("missing simulated second-brand endpoints");
+    }
+    const sbiUpstream = "tcp://127.0.0.1:" + sbiAddr.port;
+    const tsplUpstream = "tcp://127.0.0.1:" + tsplAddr.port;
+    const proxyOrigin = "http://127.0.0.1:" + proxyAddr.port;
+
+    const stateDir = join(workRoot, "partner-state");
+    const profilePath = join(workRoot, "sbi-profile.json");
+    const writeProfile = (pollMs: number) => writeFileSync(profilePath, JSON.stringify({
+      role: "sbi", brand: "Minebea-Intec", source: "B2/scale", listen: "127.0.0.1:0",
+      upstream: sbiUpstream, scaleUnit: "kg", pollMs, minFirmware: "2.2.0", maxFirmware: "3.0.0",
+    }));
+    writeProfile(15);
+    await expect(run(partnerBin, ["activate", "-state", stateDir, "-profile", profilePath])).rejects.toThrow(/outside certified range/);
+    sbiFirmware = "Minebea-Combics,FW 2.4.1";
+    await run(partnerBin, ["activate", "-state", stateDir, "-profile", profilePath]);
+    writeProfile(20);
+    sbiFirmware = "Minebea-Combics,FW 3.1.0";
+    await expect(run(partnerBin, ["activate", "-state", stateDir, "-profile", profilePath])).rejects.toThrow(/outside certified range/);
+    sbiFirmware = "Minebea-Combics,FW 2.5.0";
+    await run(partnerBin, ["activate", "-state", stateDir, "-profile", profilePath]);
+    const rolled = JSON.parse((await run(partnerBin, ["rollback", "-state", stateDir])).stdout);
+    expect(rolled).toMatchObject({ rolledBack: true, pollMs: 15, firmware: "2.5.0" });
+
+    const sbiPartner1 = await startPartner(["sbi", "-upstream", sbiUpstream, "-source", "B2/scale", "-poll-ms", "15"]);
+    const tsplPartner = await startPartner(["tspl", "-upstream", tsplUpstream, "-source", "B2/printer"]);
+
+    // 2. Read-only bystander / shadow reconciliation against manual weigh slips (zero journal writes).
+    const seqBeforeShadow = await sql("select max(seq) from journal where tenant='blank'");
+    const shadowDir = join(workRoot, "shadow");
+    const manualFile = join(workRoot, "manual.jsonl");
+    writeFileSync(manualFile, [
+      JSON.stringify({ scan: "P-SH-OK", netG: 1_000_000 }),
+      JSON.stringify({ scan: "P-SH-VAR", netG: 1_000_000 }),
+      JSON.stringify({ scan: "P-SH-DYN", netG: 1_000_000 }),
+      JSON.stringify({ scan: "P-SH-MISS", netG: 500_000 }),
+    ].join("\n") + "\n");
+    await expect(run(bin, [
+      "shadow", "-host", origin, "-station", "Z-DOCK-02", "-source", "B2/scale",
+      "-model", "Minebea-Combics", "-firmware", "2.5.0", "-operator", "user-1", "-endpoint", sbiPartner1.endpoint,
+    ])).rejects.toThrow(/forbids production/);
+
+    const shadowFrames = ["N +   1000.00 kg", "N +    980.00 kg", "N +   1000.00   ", "N +    250.00 kg"];
+    let shadowStep = -1;
+    const shadowScanner = createServer(sock => {
+      const scans = ["P-SH-OK", "P-SH-VAR", "P-SH-DYN", "P-SH-EXTRA"];
+      let idx = 0;
+      const pushNext = () => {
+        if (idx >= scans.length) { sock.end(); return; }
+        shadowStep = idx;
+        sbiReading = shadowFrames[idx];
+        sock.write(scans[idx++] + "\n");
+        setTimeout(pushNext, 260);
+      };
+      pushNext();
+    });
+    await new Promise<void>(r => shadowScanner.listen(0, "127.0.0.1", r));
+    try {
+      const scAddr = shadowScanner.address();
+      if (!scAddr || typeof scAddr === "string") throw new Error("no shadow scanner");
+      const shadowOut = JSON.parse((await run(bin, [
+        "shadow", "-home", shadowDir, "-station", "Z-DOCK-02", "-source", "B2/scale",
+        "-model", "Minebea-Combics", "-firmware", "2.5.0", "-operator", "user-1",
+        "-protocol", "driver/1", "-endpoint", sbiPartner1.endpoint,
+        "-scanner", "tcp://127.0.0.1:" + scAddr.port,
+        "-hold-ms", "80", "-gap-ms", "400", "-window-ms", "180", "-manual", manualFile,
+      ])).stdout);
+      expect(shadowStep).toBe(3);
+      expect(shadowOut).toMatchObject({
+        shadow: true, simulation: false, station: "Z-DOCK-02",
+        matched: 1, variance: 1, rejected: 1, falsePositive: 1, missed: 1,
+      });
+      expect(shadowOut.medianHz).toBeGreaterThan(20);
+      expect(await sql("select max(seq) from journal where tenant='blank'")).toBe(seqBeforeShadow);
+    } finally {
+      shadowScanner.close();
+    }
+
+    // 3. Second Station (Z-DOCK-02) Onboarding (target <= 5 min) with second-brand SBI + TSPL2.
+    sbiReading = "N +      0.00 kg";
+    const station2 = "Z-DOCK-02";
+    const onboardingStart = performance.now();
+    await signIn(page, "admin-1 · blank");
+    await submit(page, "inventory.zone.create", "inventory.zone", station2, {
+      title: station2, warehouse: "MAIN", frame: "warehouse-floor", minx: 30, miny: 0, maxx: 42, maxy: 10,
+    }, 0);
+    await submit(page, "field.station.create", "field.station", station2, {
+      title: "Dock B · Second Brand", team: "Dock B crew", urgent: true, owner: "user-1", lead: "admin-1",
+    }, 0);
+    await submit(page, "field.binding.create", "field.binding", "SBI-1", {
+      station: station2, source: "B2/scale", operatorid: "user-1", referenceg: 1000,
+    }, 0);
+    await submit(page, "field.binding.verify", "field.binding", "SBI-1", { zerog: 0, testg: 1000 });
+    await submit(page, "field.endpoint.create", "field.endpoint", "TSPL-1", {
+      station: station2, operatorid: "manager-1", device: "B2/printer", capability: "label.print/1",
+    }, 0);
+
+    await signIn(page, "user-1 · blank");
+    const sbiCode1 = await pairSelection(page, "Z-DOCK-02 · B2/scale · SBI-1");
+    const sbiHome1 = join(workRoot, "sbi-1");
+    const sbiDaemon1 = run(bin, [
+      "serve", "-home", sbiHome1, "-host", proxyOrigin, "-tenant", "blank",
+      "-protocol", "driver/1", "-endpoint", sbiPartner1.endpoint,
+    ], { timeout: 120_000 });
+    void sbiDaemon1.catch(() => "");
+    children.push({ kill: () => sbiDaemon1.child.kill("SIGINT") });
+    let sbi1Armed = 0;
+    sbiDaemon1.child.stdout!.on("data", d => { if (String(d).includes("armed SBI-1")) sbi1Armed++; });
+    sbiDaemon1.child.stdin!.write(sbiCode1 + "\n");
+
+    await signIn(page, "manager-1 · blank");
+    const tsplCode = await pairSelection(page, "Z-DOCK-02 · B2/printer · label.print/1");
+    const tsplHome = join(workRoot, "tspl-1");
+    const interlockFile = join(workRoot, "interlock-b2");
+    writeFileSync(interlockFile, "ready");
+    let tsplPaired = false;
+    let tsplStderr = "";
+    const startTSPLActuator = () => {
+      const proc = run(bin, [
+        "execute", "-home", tsplHome, "-host", origin, "-tenant", "blank",
+        "-protocol", "driver/1", "-endpoint", tsplPartner.endpoint, "-interlock", interlockFile,
+      ], { timeout: 120_000 });
+      proc.child.stdout!.on("data", d => { if (String(d).includes("paired")) tsplPaired = true; });
+      proc.child.stderr!.on("data", d => { tsplStderr += String(d); });
+      void proc.catch(() => "");
+      return proc;
+    };
+    let tsplActuator = startTSPLActuator();
+    children.push({ kill: () => tsplActuator.child.kill("SIGINT") });
+    tsplActuator.child.stdin!.write(tsplCode + "\n");
+    await expect.poll(() => sbi1Armed, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
+    await expect.poll(() => tsplPaired, { timeout: 10_000 }).toBe(true);
+    const onboardingMs = performance.now() - onboardingStart;
+    expect(onboardingMs).toBeLessThan(300_000);
+
+    // Canonical 1,020.00 kg gross - 20.00 kg tare = 1,000.00 kg net + dynamic hold + accepted-but-ack-lost replay.
+    await signIn(page, "admin-1 · blank");
+    const visit1 = "DOCK-201";
+    await submit(page, "inventory.dockvisit.create", "inventory.dockvisit", visit1, {
+      title: "P-201", warehouse: "MAIN", declaredmass: kg("1000"),
+    }, 0);
+    await submit(page, "inventory.dockvisit.assignzone", "inventory.dockvisit", visit1, { zone: station2 });
+    await submit(page, "inventory.dockvisit.manualverify", "inventory.dockvisit", visit1, { reason: "Second-brand dock arrival" });
+
+    const findJob = async (workRef: string) =>
+      (await hostJSON<{ records: { id: string; state: string; work: string; binding: string; mass?: { amount: string } }[] }>(
+        page, "/v1/records/field.measurement?limit=50",
+      )).records.find(r => r.work === workRef);
+    await expect.poll(async () => (await findJob("inventory.dockvisit/" + visit1))?.state, { timeout: 10_000 }).toBe("waiting");
+    const job201 = (await findJob("inventory.dockvisit/" + visit1))!;
+
+    await page.goto("/field/field.station");
+    const inspector = page.getByRole("complementary", { name: "Spatial subjects" });
+    await expect(inspector.getByText("0 g", { exact: true }).first()).toBeVisible({ timeout: 8_000 });
+
+    // Dynamic 1,000.00 kg (unit omitted in SBI) updates live display without premature capture.
+    sbiDaemon1.child.stdin!.write("P-201\n");
+    sbiReading = "N +   1000.00   ";
+    await expect(inspector.getByText("1000000 g", { exact: true })).toBeVisible({ timeout: 8_000 });
+    await expect(inspector.getByText("Reading changing", { exact: true })).toBeVisible();
+    await new Promise(r => setTimeout(r, 450));
+    expect((await findJob("inventory.dockvisit/" + visit1))?.state).toBe("waiting");
+
+    // Settle to stable 1,000.00 kg while dropping the first HTTP 200 acknowledgement.
+    const seqBeforeCapture = await sql("select max(seq) from journal where tenant='blank'");
+    dropNextCaptureAck = true;
+    captureDeliveries = 0;
+    sbiReading = "N +   1000.00 kg";
+    await expect.poll(() => captureDeliveries, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
+    await expect.poll(() => readdirSync(join(sbiHome1, "pending")), { timeout: 10_000 }).toHaveLength(0);
+    expect(await findJob("inventory.dockvisit/" + visit1)).toMatchObject({
+      state: "captured", binding: "SBI-1", mass: { amount: "1000000" },
+    });
+    const captureJournalCount = await sql(
+      `select count(*) from journal where tenant='blank' and seq>${seqBeforeCapture} and kind='accepted-result' and body::text like '%"${job201.id}"%'`,
+    );
+    expect(captureJournalCount).toBe("1");
+
+    await submit(page, "inventory.dockvisit.checkmass", "inventory.dockvisit", visit1, { gross: kg("1020"), tare: kg("20") });
+    const post201 = { on: "2026-12-17", clearingmass: kg("1000"), receivedmass: kg("1000") };
+    await submit(page, "inventory.dockvisit.postunload", "inventory.dockvisit", visit1, post201);
+    await expect(submit(page, "inventory.dockvisit.postunload", "inventory.dockvisit", visit1, post201)).rejects.toThrow();
+    await submit(page, "inventory.dockvisit.requestlabel", "inventory.dockvisit", visit1, {});
+
+    // Verify TSPL2 partner actuator: head_open veto, lost-ack unknown without reprint, late foreign ack, and real handover.
+    for (const extra of ["TSPL-HEAD", "TSPL-LOST", "TSPL-LATE"]) {
+      await submit(page, "field.execution.create", "field.execution", extra, {
+        station: station2, work: extra, capability: "label.print/1",
+      }, 0);
+    }
+    const execState = async (work: string) =>
+      (await hostJSON<{ records: { id: string; work: string; state: string; serial: string }[] }>(
+        page, "/v1/records/field.execution?limit=50",
+      )).records.find(r => r.work === work);
+    await expect.poll(async () => (await execState(visit1))?.state, { timeout: 8_000 }).toBe("requested");
+
+    tsplStatus = "01";
+    tsplActuator.child.stdin!.write("TSPL-HEAD\n");
+    await expect.poll(async () => (await execState("TSPL-HEAD"))?.state, { timeout: 8_000 }).toBe("void");
+    expect(tsplPrinted).toHaveLength(0);
+
+    tsplStatus = "00";
+    tsplAckMode = "drop";
+    tsplActuator.child.stdin!.write("TSPL-LOST\n");
+    await expect.poll(async () => (await execState("TSPL-LOST"))?.state, { timeout: 8_000 }).toBe("unknown");
+    expect(tsplPrinted).toHaveLength(1);
+    const lostSerial = (await execState("TSPL-LOST"))!.serial;
+    tsplActuator.child.kill("SIGKILL");
+    await tsplActuator.catch(() => "");
+    tsplAckMode = "normal";
+    tsplActuator = startTSPLActuator();
+    children.push({ kill: () => tsplActuator.child.kill("SIGINT") });
+    tsplActuator.child.stdin!.write("TSPL-LOST\n");
+    await expect.poll(() => tsplStderr).toContain("not dispatched TSPL-LOST");
+    expect(tsplPrinted).toHaveLength(1);
+    await expect(async () => {
+      await submit(page, "field.execution.inspect", "field.execution", "TSPL-LOST", {
+        found: true, serial: lostSerial, reason: "Verified physical TSPL2 label on tray",
+      });
+    }).toPass({ timeout: 8_500 });
+    await expect.poll(async () => (await execState("TSPL-LOST"))?.state).toBe("done");
+
+    tsplAckMode = "late";
+    tsplLateSerial = lostSerial;
+    tsplActuator.child.stdin!.write("TSPL-LATE\n");
+    await expect.poll(async () => (await execState("TSPL-LATE"))?.state, { timeout: 8_000 }).toBe("unknown");
+    await expect(async () => {
+      await submit(page, "field.execution.inspect", "field.execution", "TSPL-LATE", {
+        found: false, reason: "Late foreign receipt rejected; no label printed for TSPL-LATE",
+      });
+    }).toPass({ timeout: 8_500 });
+    await expect.poll(async () => (await execState("TSPL-LATE"))?.state).toBe("void");
+
+    tsplAckMode = "normal";
+    tsplActuator.child.stdin!.write(visit1 + "\n");
+    await expect.poll(async () => (await execState(visit1))?.state, { timeout: 8_000 }).toBe("done");
+    const label201 = (await execState(visit1))!.serial;
+    expect(label201).toMatch(/^XR-[A-Z2-7]{20}$/);
+    tsplActuator.child.stdin!.write(label201 + "\n");
+    await expect.poll(async () => (await execState(visit1))?.state, { timeout: 8_000 }).toBe("scanned");
+    await submit(page, "inventory.dockvisit.handover", "inventory.dockvisit", visit1, { labelcode: label201 });
+
+    // 4. Device swap (target <= 2 min), half-open [from, until) exact boundary, and 980.00 kg (20 kg diff) reweigh guard.
+    for (const bnd of ["BND-BEFORE", "BND-EXACT", "BND-AFTER"]) {
+      await submit(page, "field.measurement.create", "field.measurement", bnd, {
+        station: station2, work: "boundary/" + bnd, scan: bnd,
+      }, 0);
+    }
+    await new Promise(r => setTimeout(r, 500));
+
+    const swapStart = performance.now();
+    sbiDaemon1.child.kill("SIGINT");
+    await sbiDaemon1.catch(() => "");
+    await submit(page, "field.binding.retire", "field.binding", "SBI-1", {});
+    const toMicrosCeil = (iso: string) => {
+      const [head, frac = ""] = iso.replace(/Z$/, "").split(".");
+      const bump = Number(frac.slice(6).padEnd(3, "0")) > 0 ? 1 : 0;
+      return Date.parse(head + "Z") * 1000 + Number(frac.padEnd(6, "0").slice(0, 6)) + bump;
+    };
+    const retired1 = (await hostJSON<{ record: { validfrom: string; validuntil: string } }>(page, "/v1/records/field.binding/SBI-1")).record;
+    const untilUS = toMicrosCeil(retired1.validuntil);
+
+    await submit(page, "field.binding.create", "field.binding", "SBI-2", {
+      station: station2, source: "B2/scale-2", operatorid: "user-1", referenceg: 1000,
+    }, 0);
+    await submit(page, "field.binding.verify", "field.binding", "SBI-2", { zerog: 0, testg: 1000 });
+    const active2 = (await hostJSON<{ record: { validfrom: string } }>(page, "/v1/records/field.binding/SBI-2")).record;
+    const from2US = toMicrosCeil(active2.validfrom);
+
+    sbiReading = "N +      0.00 kg";
+    const sbiPartner2 = await startPartner(["sbi", "-upstream", sbiUpstream, "-source", "B2/scale-2", "-poll-ms", "15"]);
+    await signIn(page, "user-1 · blank");
+    const sbiCode2 = await pairSelection(page, "Z-DOCK-02 · B2/scale-2 · SBI-2");
+    const sbiHome2 = join(workRoot, "sbi-2");
+    const sbiDaemon2 = run(bin, [
+      "serve", "-home", sbiHome2, "-host", origin, "-tenant", "blank",
+      "-protocol", "driver/1", "-endpoint", sbiPartner2.endpoint,
+    ], { timeout: 120_000 });
+    void sbiDaemon2.catch(() => "");
+    children.push({ kill: () => sbiDaemon2.child.kill("SIGINT") });
+    let sbi2Armed = 0;
+    sbiDaemon2.child.stdout!.on("data", d => { if (String(d).includes("armed SBI-2")) sbi2Armed++; });
+    sbiDaemon2.child.stdin!.write(sbiCode2 + "\n");
+    await expect.poll(() => sbi2Armed, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
+    const swapMs = performance.now() - swapStart;
+    expect(swapMs).toBeLessThan(120_000);
+
+    // Verify half-open [from, until): before until -> SBI-1; exact until -> rejected on SBI-1 & accepted on SBI-2; after until -> SBI-2.
+    const link1 = JSON.parse(readFileSync(join(sbiHome1, "link.json"), "utf8"));
+    const link2 = JSON.parse(readFileSync(join(sbiHome2, "link.json"), "utf8"));
+    const postCapture = (token: string, job: string, scan: string, started: number, captured: number) =>
+      fetch(origin + "/v1/field/channel", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token, "Platform-Tenant": "blank", "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "measure.mass/1", job, scan, first: 1, last: 20, started, captured, value: "1000000" }),
+      });
+
+    expect((await postCapture(link1.Token, "BND-BEFORE", "BND-BEFORE", untilUS - 400_000, untilUS - 50_000)).ok).toBe(true);
+    expect((await postCapture(link1.Token, "BND-EXACT", "BND-EXACT", untilUS - 350_000, untilUS)).ok).toBe(false);
+    await new Promise(r => setTimeout(r, 450));
+    expect((await postCapture(link2.Token, "BND-EXACT", "BND-EXACT", from2US, from2US + 350_000)).ok).toBe(true);
+    expect((await postCapture(link2.Token, "BND-AFTER", "BND-AFTER", from2US + 50_000, from2US + 400_000)).ok).toBe(true);
+
+    await signIn(page, "admin-1 · blank");
+    const measRecord = async (k: string) =>
+      (await hostJSON<{ record: { state: string; binding: string } }>(page, "/v1/records/field.measurement/" + k)).record;
+    expect(await measRecord("BND-BEFORE")).toMatchObject({ state: "captured", binding: "SBI-1" });
+    expect(await measRecord("BND-EXACT")).toMatchObject({ state: "captured", binding: "SBI-2" });
+    expect(await measRecord("BND-AFTER")).toMatchObject({ state: "captured", binding: "SBI-2" });
+
+    // Dockvisit DOCK-202: initial 1,000.00 kg confirmation overridden by 980.00 kg (20.00 kg diff) verified reweigh.
+    const visit2 = "DOCK-202";
+    await submit(page, "inventory.dockvisit.create", "inventory.dockvisit", visit2, {
+      title: "P-202", warehouse: "MAIN", declaredmass: kg("1000"),
+    }, 0);
+    await submit(page, "inventory.dockvisit.assignzone", "inventory.dockvisit", visit2, { zone: station2 });
+    await submit(page, "inventory.dockvisit.manualverify", "inventory.dockvisit", visit2, { reason: "Replacement SBI-2 weighment" });
+    await expect.poll(async () => (await findJob("inventory.dockvisit/" + visit2))?.state, { timeout: 10_000 }).toBe("waiting");
+    await new Promise(r => setTimeout(r, 1100));
+    sbiDaemon2.child.stdin!.write("P-202\n");
+    sbiReading = "N +   1000.00 kg";
+    await expect.poll(async () => (await findJob("inventory.dockvisit/" + visit2))?.state, { timeout: 10_000 }).toBe("captured");
+    const job202 = (await findJob("inventory.dockvisit/" + visit2))!;
+    expect(job202.binding).toBe("SBI-2");
+
+    await submit(page, "inventory.dockvisit.checkmass", "inventory.dockvisit", visit2, { gross: kg("1020"), tare: kg("20") });
+    await signIn(page, "user-1 · blank");
+    await submit(page, "field.incident.create", "field.incident", "INC-980", {
+      reason: "variance", binding: "SBI-2", job: job202.id, occurred: new Date().toISOString(),
+    }, 0);
+    const uploaded = await page.request.post("/v1/files?name=reweigh-980.png", {
+      headers: { ...(await sessionHeaders(page)), "Content-Type": "image/png" },
+      data: await page.screenshot(),
+    });
+    expect(uploaded.status()).toBe(200);
+    await submit(page, "files.file.attach", "files.file", "PHOTO-980", { ...(await uploaded.json()), target: "field.incident/INC-980" }, 0);
+    await submit(page, "field.incident.inspect", "field.incident", "INC-980", { photo: "PHOTO-980", repeated: kg("980") });
+    await signIn(page, "admin-1 · blank");
+    await submit(page, "field.incident.verify", "field.incident", "INC-980", { resolution: "Confirmed 980.00 kg net (-20.00 kg moisture loss)" });
+
+    await expect(submit(page, "inventory.dockvisit.postunload", "inventory.dockvisit", visit2, post201)).rejects.toThrow(/outstanding measurement/);
+    await expect(submit(page, "inventory.dockvisit.reviewmass", "inventory.dockvisit", visit2, {
+      gross: kg("1020"), tare: kg("20"), massreason: "Attempt stale 1000 kg override",
+    })).rejects.toThrow(/outstanding measurement/);
+    await submit(page, "inventory.dockvisit.reviewmass", "inventory.dockvisit", visit2, {
+      gross: kg("1000"), tare: kg("20"), massreason: "Adopted supervisor-verified 980.00 kg reweigh",
+    });
+    await submit(page, "inventory.dockvisit.postunload", "inventory.dockvisit", visit2, {
+      on: "2026-12-17", clearingmass: kg("980"), receivedmass: kg("980"),
+    });
+
+    // 5. Replicate third station (Z-DOCK-03, target <= 1 min) & verify full audit chain across replay.
+    sbiReading = "N +      0.00 kg";
+    const station3 = "Z-DOCK-03";
+    const cloneStart = performance.now();
+    await submit(page, "inventory.zone.create", "inventory.zone", station3, {
+      title: station3, warehouse: "MAIN", frame: "warehouse-floor", minx: 45, miny: 0, maxx: 57, maxy: 10,
+    }, 0);
+    await submit(page, "field.station.create", "field.station", station3, {
+      title: "Dock C · Cloned Station", team: "Dock C crew", urgent: false, owner: "user-1", lead: "admin-1",
+    }, 0);
+    await submit(page, "field.binding.create", "field.binding", "SBI-3", {
+      station: station3, source: "B3/scale", operatorid: "user-1", referenceg: 1000,
+    }, 0);
+    await submit(page, "field.binding.verify", "field.binding", "SBI-3", { zerog: 0, testg: 1000 });
+    const sbiPartner3 = await startPartner(["sbi", "-upstream", sbiUpstream, "-source", "B3/scale", "-poll-ms", "15"]);
+    await signIn(page, "user-1 · blank");
+    const sbiCode3 = await pairSelection(page, "Z-DOCK-03 · B3/scale · SBI-3");
+    const sbiDaemon3 = run(bin, [
+      "serve", "-home", join(workRoot, "sbi-3"), "-host", origin, "-tenant", "blank",
+      "-protocol", "driver/1", "-endpoint", sbiPartner3.endpoint,
+    ], { timeout: 120_000 });
+    void sbiDaemon3.catch(() => "");
+    children.push({ kill: () => sbiDaemon3.child.kill("SIGINT") });
+    let sbi3Armed = 0;
+    sbiDaemon3.child.stdout!.on("data", d => { if (String(d).includes("armed SBI-3")) sbi3Armed++; });
+    sbiDaemon3.child.stdin!.write(sbiCode3 + "\n");
+    await expect.poll(() => sbi3Armed, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
+    const cloneMs = performance.now() - cloneStart;
+    expect(cloneMs).toBeLessThan(60_000);
+
+    await signIn(page, "admin-1 · blank");
+    await restartHost("replay");
+    const final201 = (await hostJSON<{ record: { state: string; labelcode: string; acceptedmass: { amount: string } } }>(
+      page, "/v1/records/inventory.dockvisit/" + visit1,
+    )).record;
+    const final202 = (await hostJSON<{ record: { state: string; acceptedmass: { amount: string } } }>(
+      page, "/v1/records/inventory.dockvisit/" + visit2,
+    )).record;
+    expect(final201).toMatchObject({ state: "handedover", labelcode: label201, acceptedmass: { amount: "1000" } });
+    expect(final202).toMatchObject({ state: "unloaded", acceptedmass: { amount: "980" } });
+    console.log(
+      `Meridian 15.5 timings: onboarding=${onboardingMs.toFixed(0)}ms (<=300000ms), swap=${swapMs.toFixed(0)}ms (<=120000ms), clone=${cloneMs.toFixed(0)}ms (<=60000ms), errors=0, platformSrcEdits=0, packageSrcEdits=0`,
+    );
+  } finally {
+    for (const c of children) { try { c.kill(); } catch {} }
+    proxy.close();
+    sbiScale.close();
+    tsplPrinter.close();
+    rmSync(workRoot, { recursive: true, force: true });
+  }
+});

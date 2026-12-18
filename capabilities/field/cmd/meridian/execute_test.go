@@ -47,3 +47,36 @@ func (u unlockOnEOF) Read([]byte) (int, error) {
 	}
 	return 0, io.EOF
 }
+
+func TestExecuteLeavesMeasurementQueueAlone(t *testing.T) {
+	home := t.TempDir()
+	h, _ := newCapture()
+	h.Token = "test"
+	h.Source = "lamp"
+	h.Capability = "signal.pulse/1"
+	if err := publish(home, "link.json", h); err != nil {
+		t.Fatal(err)
+	}
+	pending := filepath.Join(home, "pending")
+	if err := os.Mkdir(pending, 0700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(pending, ".writing-unfinished")
+	if err := os.WriteFile(file, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"execute", "-home", home, "-endpoint", "tcp://127.0.0.1:1", "-protocol", "zpl", "-interlock", "mode"}); err == nil {
+		t.Fatal("wrong controller capability")
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Fatal("actuator touched unfinished measurement", err)
+	}
+}
+
+func TestExecuteValidatesBeforePairing(t *testing.T) {
+	home := t.TempDir()
+	err := run([]string{"execute", "-home", home, "-host", "https://example.test", "-tenant", "plant", "-endpoint", "tcp://127.0.0.1:1", "-scanner", "not-a-scanner"})
+	if err == nil || !strings.Contains(err.Error(), "-interlock") {
+		t.Fatal("opened scanner before validating controller settings", err)
+	}
+}

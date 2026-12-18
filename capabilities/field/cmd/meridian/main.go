@@ -38,10 +38,11 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("expected pair, serve, execute, capture, simulate, sync, scan, label or status")
+		return errors.New("expected pair, serve, execute, shadow, capture, simulate, sync, scan, label or status")
 	}
-	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
-	if args[0] == "simulate" {
+	command := args[0]
+	flags := flag.NewFlagSet(command, flag.ContinueOnError)
+	if command == "simulate" {
 		scenario := flags.String("scenario", "normal", "normal, gap, clock, changed, drift")
 		value := flags.Int64("grams", 50000, "virtual reading in grams")
 		if err := flags.Parse(args[1:]); err != nil {
@@ -66,21 +67,39 @@ func run(args []string) error {
 	observe := flags.String("observe", "", "authorized display-only observation name")
 	home := flags.String("home", "meridian-data", "directory for one paired instrument")
 	interlock := flags.String("interlock", "", "local controller mode input (ready, busy or locked)")
+	protocol := flags.String("protocol", "sics", "measurement protocol or actuator driver (driver/1, zpl)")
+	endpoint := flags.String("endpoint", "", "serial, tcp or tls endpoint")
+	deviceBaud := flags.Int("scale-baud", 9600, "device baud rate")
 	var d device.Reader
-	flags.StringVar(&d.Protocol, "protocol", "sics", "scale protocol")
-	flags.StringVar(&d.Endpoint, "endpoint", "", "serial, tcp or tls endpoint")
-	flags.IntVar(&d.PollMS, "poll-ms", 50, "polling interval in milliseconds")
-	flags.IntVar(&d.Baud, "scale-baud", 9600, "scale baud rate")
-	flags.StringVar(&d.Topic, "topic", "", "MQTT topic")
-	flags.StringVar(&d.DataSet.Publisher, "publisher", "", "OPC UA publisher")
-	flags.StringVar(&d.DataSet.Field, "field", "", "OPC UA mass field in grams")
 	var writer, unit, function, register uint
-	flags.UintVar(&writer, "writer", 0, "OPC UA writer id")
-	flags.UintVar(&unit, "unit", 1, "Modbus unit id")
-	flags.UintVar(&function, "function", 3, "Modbus read function")
-	flags.UintVar(&register, "register", 0, "Modbus grams register")
-	flags.BoolVar(&d.Register.Wide, "wide", false, "two-register mass")
-	flags.BoolVar(&d.Register.Signed, "signed", false, "signed register")
+	var sh shadowConfig
+	if command == "serve" || command == "shadow" {
+		flags.IntVar(&d.PollMS, "poll-ms", 50, "polling interval in milliseconds")
+		flags.StringVar(&d.Topic, "topic", "", "MQTT topic")
+		flags.StringVar(&d.DataSet.Publisher, "publisher", "", "OPC UA publisher")
+		flags.StringVar(&d.DataSet.Field, "field", "", "OPC UA mass field in grams")
+		flags.UintVar(&writer, "writer", 0, "OPC UA writer id")
+		flags.UintVar(&unit, "unit", 1, "Modbus unit id")
+		flags.UintVar(&function, "function", 3, "Modbus read function")
+		flags.UintVar(&register, "register", 0, "Modbus grams register")
+		flags.BoolVar(&d.Register.Wide, "wide", false, "two-register mass")
+		flags.BoolVar(&d.Register.Signed, "signed", false, "signed register")
+	}
+	if command == "shadow" {
+		flags.StringVar(&sh.Station, "station", "", "station identifier")
+		flags.StringVar(&sh.Source, "source", "", "instrument source identifier")
+		flags.StringVar(&sh.Model, "model", "", "instrument model")
+		flags.StringVar(&sh.Firmware, "firmware", "", "instrument firmware version")
+		flags.StringVar(&sh.Operator, "operator", "", "responsible person on site")
+		flags.StringVar(&sh.ManualFile, "manual", "", "manual weigh slips JSONL")
+		flags.StringVar(&sh.OutFile, "out", "", "shadow report output file")
+		flags.Int64Var(&sh.StepG, "step-g", 1, "scale resolution in grams")
+		flags.Int64Var(&sh.MaxG, "max-g", 10000000, "maximum capacity in grams")
+		flags.Int64Var(&sh.HoldMS, "hold-ms", 300, "stability hold in milliseconds")
+		flags.Int64Var(&sh.GapMS, "gap-ms", 1000, "maximum sample gap in milliseconds")
+		flags.Int64Var(&sh.WindowMS, "window-ms", 30000, "capture window in milliseconds")
+		flags.Int64Var(&sh.ToleranceG, "tolerance-g", 0, "allowed absolute difference in grams")
+	}
 	jobFile := flags.String("job", "", "offline capture fixture")
 	host := flags.String("host", "", "Xirang HTTPS origin")
 	tenant := flags.String("tenant", "", "workspace identifier")
@@ -95,7 +114,23 @@ func run(args []string) error {
 	h := Host{URL: strings.TrimSuffix(*host, "/"), Tenant: *tenant}
 	dir := filepath.Join(*home, "pending")
 	link := filepath.Join(*home, "link.json")
-	switch args[0] {
+	switch command {
+	case "execute":
+		if *interlock == "" || *endpoint == "" {
+			return errors.New("execute requires -endpoint and -interlock")
+		}
+		if *protocol != "driver/1" && *protocol != "zpl" {
+			return errors.New("choose -protocol driver/1 or zpl")
+		}
+	case "serve", "shadow":
+		if writer > 65535 || register > 65535 || unit > 255 || function > 255 || *endpoint == "" {
+			return errors.New("invalid instrument settings")
+		}
+		d.Protocol, d.Endpoint, d.Baud = *protocol, *endpoint, *deviceBaud
+		d.DataSet.Writer = uint16(writer)
+		d.Register.Unit, d.Register.Function, d.Register.Address = byte(unit), byte(function), uint16(register)
+	}
+	switch command {
 	case "sync", "serve", "execute":
 		raw, err := os.ReadFile(link)
 		if err == nil {
@@ -108,20 +143,12 @@ func run(args []string) error {
 			if h.Binding == "" || h.Token == "" {
 				return errors.New("missing paired channel")
 			}
-			if args[0] == "sync" {
+			if command == "sync" {
 				return h.sync(dir)
 			}
-			if err = h.recover(dir); err != nil {
-				return err
-			}
-		} else if !os.IsNotExist(err) || args[0] == "sync" {
+		} else if !os.IsNotExist(err) || command == "sync" {
 			return err
 		}
-		if writer > 65535 || register > 65535 || unit > 255 || function > 255 || d.Endpoint == "" {
-			return errors.New("invalid instrument settings")
-		}
-		d.DataSet.Writer = uint16(writer)
-		d.Register.Unit, d.Register.Function, d.Register.Address = byte(unit), byte(function), uint16(register)
 	case "status":
 		files, err := os.ReadDir(dir)
 		if err != nil {
@@ -141,12 +168,28 @@ func run(args []string) error {
 		}
 		fmt.Printf("pending=%d review=%d partial=%d entries=%d limit=%d\n", pending, review, partial, len(files), maxEntries)
 		return nil
-	case "pair", "capture", "scan", "label":
+	case "pair", "shadow", "capture", "scan", "label":
 	default:
 		return errors.New("unknown command")
 	}
+	if command == "shadow" {
+		sh.Home, sh.Host, sh.Tenant, sh.Reader = *home, *host, *tenant, d
+		var input io.Reader = os.Stdin
+		if *address != "" {
+			scannerConn, err := device.Connect(*address, *baud, time.Now().Add(30*time.Second))
+			if err != nil {
+				return err
+			}
+			defer scannerConn.Close()
+			if err = scannerConn.SetDeadline(time.Time{}); err != nil {
+				return err
+			}
+			input = scannerConn
+		}
+		return runShadow(sh, bufio.NewReader(input))
+	}
 	var j Job
-	if args[0] == "capture" {
+	if command == "capture" {
 		f, err := os.Open(*jobFile)
 		if err != nil {
 			return err
@@ -169,7 +212,7 @@ func run(args []string) error {
 			return err
 		}
 		defer scanner.Close()
-		if args[0] == "serve" || args[0] == "execute" {
+		if command == "serve" || command == "execute" {
 			deadline = time.Time{}
 		}
 		if err = scanner.SetDeadline(deadline); err != nil {
@@ -178,12 +221,12 @@ func run(args []string) error {
 		input = scanner
 	}
 	scanner := bufio.NewReader(input)
-	if args[0] == "pair" || (args[0] == "serve" || args[0] == "execute") && h.Token == "" {
+	if command == "pair" || (command == "serve" || command == "execute") && h.Token == "" {
 		var err error
 		if err = h.validate(); err != nil {
 			return err
 		}
-		if err = os.MkdirAll(dir, 0700); err != nil {
+		if err = os.MkdirAll(*home, 0700); err != nil {
 			return err
 		}
 		if _, err = os.Stat(link); !os.IsNotExist(err) {
@@ -206,34 +249,39 @@ func run(args []string) error {
 		}
 		h.Binding = a.Binding
 		h.Incidents = a.Incidents
-		h.Source, h.Capability = a.Source, a.Capability
+		if a.Capability != "" {
+			h.Source, h.Capability = a.Source, a.Capability
+		} else if err = os.MkdirAll(dir, 0700); err != nil {
+			return err
+		}
 		if err = publish(*home, "link.json", h); err != nil {
 			return err
 		}
 		fmt.Println("paired", a.Station, a.Source, a.Binding)
-		if args[0] == "pair" {
+		if command == "pair" {
 			return nil
 		}
 	}
-	if args[0] == "execute" {
-		if *interlock == "" || h.Capability == "" || h.Source == "" {
-			return errors.New("requires an actuator pairing and -interlock")
+	if command == "execute" {
+		if h.Capability == "" || h.Source == "" {
+			return errors.New("execute requires an actuator pairing")
 		}
-		a := device.Actuator{Source: h.Source, Capability: h.Capability, Interlock: *interlock, Endpoint: d.Endpoint, Baud: d.Baud}
-		if d.Protocol == "zpl" {
+		a := device.Actuator{Source: h.Source, Capability: h.Capability, Interlock: *interlock, Endpoint: *endpoint, Baud: *deviceBaud}
+		if *protocol == "zpl" {
 			if a.Capability != "label.print/1" {
 				return errors.New("ZPL needs the label printing capability")
 			}
 			a.Encode = func(p device.Permit) ([]byte, error) { return device.Label(p.Serial) }
-		} else if d.Protocol != "driver/1" {
-			return errors.New("choose -protocol driver/1 or zpl")
 		}
 		return h.execute(scanner, a)
 	}
-	if args[0] == "serve" && h.Capability != "" {
-		return errors.New("actuator requires execute")
-	}
-	if args[0] == "serve" {
+	if command == "serve" {
+		if h.Capability != "" {
+			return errors.New("actuator requires execute")
+		}
+		if err := h.recover(dir); err != nil {
+			return err
+		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		return h.serve(ctx, dir, d, scanner)
@@ -242,7 +290,7 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	switch args[0] {
+	switch command {
 	case "scan":
 		fmt.Println(code)
 		return nil

@@ -70,3 +70,39 @@ func TestIndependentDriver(t *testing.T) {
 		t.Fatal(r, err)
 	}
 }
+
+func TestIndependentDriverDynamicHoldReset(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		conn, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		line, err := bufio.NewReader(conn).ReadString('\n')
+		if err != nil || line != "meridian/1 measure.mass/1 g A one\n" {
+			return
+		}
+		for i := 1; i <= 5; i++ {
+			if _, err := fmt.Fprintf(conn, "%d,%d,50000,g,dynamic\n", i, time.Now().UnixMicro()); err != nil {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		for i := 6; i <= 10; i++ {
+			if _, err := fmt.Fprintf(conn, "%d,%d,50000,g,stable\n", i, time.Now().UnixMicro()); err != nil {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	op, b := measurement(time.Now().UnixMicro())
+	r, err := (Reader{Protocol: "driver/1", Endpoint: "tcp://" + l.Addr().String()}).Capture(op, b)
+	if err != nil || r.State != field.Captured || r.First.Sequence != 6 || r.Last.Value != 50000 {
+		t.Fatalf("expected stable segment starting at seq 6, got %+v (%v)", r, err)
+	}
+}

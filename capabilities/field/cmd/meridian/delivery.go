@@ -102,9 +102,6 @@ func (h Host) validate() error {
 }
 
 func (h *Host) sync(dir string) error {
-	if err := h.validate(); err != nil {
-		return err
-	}
 	files, err := os.ReadDir(dir)
 	if err != nil {
 		return err
@@ -197,9 +194,14 @@ func (h Host) channel(q any, answer any) error {
 
 func (h Host) poll() (assignment, error) {
 	var a assignment
-	err := h.channel(map[string]string{"kind": "poll"}, &a)
-	if err == nil && (a.Binding == "" || a.Station == "" || a.Source == "" || a.From <= 0 || h.Binding != "" && a.Binding != h.Binding) {
+	if err := h.channel(map[string]string{"kind": "poll"}, &a); err != nil {
+		return a, err
+	}
+	if a.Binding == "" || a.Station == "" || a.Source == "" || a.From <= 0 || h.Binding != "" && a.Binding != h.Binding {
 		return a, errors.New("invalid assignment")
+	}
+	if len(a.Jobs) == 0 {
+		return a, nil
 	}
 	a.byScan = make(map[string]string, len(a.Jobs))
 	for _, job := range a.Jobs {
@@ -209,7 +211,7 @@ func (h Host) poll() (assignment, error) {
 			a.byScan[job.Scan] = job.ID
 		}
 	}
-	return a, err
+	return a, nil
 }
 
 func (h Host) deliver(p pending) (string, error) {

@@ -84,7 +84,20 @@ func externalDriver(_ Reader, c Port, b field.Binding) (nextSample, error) {
 		if err != nil {
 			return err
 		}
-		s.Sequence, s.AtUS, s.Value, err = parseSample(bytes.TrimRight(line, "\r\n"), b.Unit)
+		raw := bytes.TrimRight(line, "\r\n")
+		if bytes.Count(raw, []byte(",")) == 4 {
+			idx := bytes.LastIndexByte(raw, ',')
+			switch string(raw[idx+1:]) {
+			case "stable":
+				s.Quality = field.Good
+			case "dynamic":
+				s.Quality = field.Dynamic
+			default:
+				return errors.New("driver sample state must be stable or dynamic")
+			}
+			raw = raw[:idx]
+		}
+		s.Sequence, s.AtUS, s.Value, err = parseSample(raw, b.Unit)
 		return err
 	}, nil
 }
