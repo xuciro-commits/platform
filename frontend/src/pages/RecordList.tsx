@@ -23,6 +23,7 @@ const ImportWizard = lazy(() => import("./ImportWizard").then((module) => ({ def
 const CustomViewSurface = lazy(() => import("./CustomViewSurface").then((module) => ({ default: module.CustomViewSurface })));
 import { type Described, describe, numeric, type Step } from "./describe";
 import { BatchActions, canBatch } from "./BatchActions";
+import { buildWorkspaceSetPanels } from "./ConnectedStream";
 import { type Options, useOptions, useRelatedCounts } from "./options";
 import { ExtensionListLoaders, type ExtensionMap, extensionListColumns, extensionsOf } from "./RecordExtensions";
 import { type RecordPanel, RecordPage } from "./RecordPage";
@@ -133,6 +134,7 @@ function shape(described: Described, declared: Declared, listPath: string, extra
     about: declared.about,
     ...extra,
     defaultView: described.entity.view,
+    displayKey: described.entity.display,
     carryView: true,
     savedViews: declared.type,
     peekType: declared.type,
@@ -195,13 +197,16 @@ export function recordList(declared: Declared) {
   }, { recordType: declared.type });
 }
 
-export function Records({ declared, listPath, id, back, primaryExtra, initialCreate, report }: { declared: Declared; listPath: string; id?: string; back?: Back; primaryExtra?: ReactNode; initialCreate?: boolean; report?: string }) {
+export function Records({ declared, listPath, id, back, primaryExtra, initialCreate, report, embedded, scopedDomain, scopedDefaults, defaultLayout }: {
+  declared: Declared; listPath: string; id?: string; back?: Back; primaryExtra?: ReactNode; initialCreate?: boolean; report?: string;
+  embedded?: boolean; scopedDomain?: unknown[][]; scopedDefaults?: Record<string, unknown>; defaultLayout?: "table" | "board" | "gantt" | "calendar";
+}) {
   const pending = useMemo<ListShape<Api.RecordPage, Row>>(() => ({ title: declared.title ?? "", about: declared.about, rows: () => [], id: () => "", columns: [] }), [declared]);
   const types = useRead<Api.EntityInfo[]>("/v1/entities");
   const actions = useRead<Api.Action[]>("/v1/actions");
   const observationsRead = useObservations(!id);
   const customViewsRead = useCustomViews(true);
-  const [creating, setCreating] = useState<Record<string, unknown> | false>(() => initialCreate ? {} : false);
+  const [creating, setCreating] = useState<Record<string, unknown> | false>(() => initialCreate ? { ...scopedDefaults } : false);
   const [importing, setImporting] = useState(false);
   const [exportFailure, setExportFailure] = useState("");
   const recordHref = useRecordHref();
@@ -212,14 +217,19 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
   const fallback = useMemo(() => {
     const columns = described ? shape(described, declared, listPath).columns.filter((column) => !column.hiddenByDefault).map((column) => column.key) : [];
     const baseView = described?.entity.view == null ? newView(columns) : readView(JSON.stringify(described.entity.view), newView(columns));
-    return reportView(baseView, described?.entity.view, report);
-  }, [declared, described, listPath, report]);
-  const surfaceKey = useMemo(() => normalizeSurfaceKey(listPath, report), [listPath, report]);
-  const surface = useSurfacePreferences({ surfaceKey: id ? "" : surfaceKey, entity: id ? "" : declared.type, fallback, currentSearch });
+    const patched = defaultLayout ? { ...baseView, layout: defaultLayout } : baseView;
+    return reportView(patched, described?.entity.view, report);
+  }, [declared, described, listPath, report, defaultLayout]);
+  const surfaceKey = useMemo(() => normalizeSurfaceKey(embedded ? `${listPath}--embed` : listPath, report), [listPath, report, embedded]);
+  const surface = useSurfacePreferences({ surfaceKey: id ? "" : surfaceKey, entity: id ? "" : declared.type, fallback, currentSearch: embedded ? "" : currentSearch });
   const view = surface.view;
   const params = new URLSearchParams(currentSearch);
-  const externalDomain = params.get("domain") ?? "";
-  const focus = params.get("focus") === "mine";
+  const externalDomain = useMemo(() => {
+    const raw = embedded ? "" : (params.get("domain") ?? "");
+    if (!scopedDomain?.length) return raw;
+    return JSON.stringify([...parseDomain(raw), ...scopedDomain]);
+  }, [embedded, currentSearch, scopedDomain]);
+  const focus = !embedded && params.get("focus") === "mine";
   const extensions = useMemo(
     () => (described && !id && types.status === "ready" && actions.status === "ready" ? extensionsOf(described.type, types.data, actions.data) : []),
     [described, id, types, actions],
@@ -352,7 +362,7 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
     related: (row) => related[String(row.id)],
     create: create && (!lifecycle || laneField.name !== lifecycle.field)
       && create.payload.some((parameter) => parameter.name === laneField.name && enterable(parameter))
-      ? (lane) => setCreating({ [laneField.name]: lane }) : undefined,
+      ? (lane) => setCreating({ ...scopedDefaults, [laneField.name]: lane }) : undefined,
     total: numericField && {
       key: numericField.name,
       label: numericField.title,
@@ -371,7 +381,7 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
     move: reschedule,
     create: create && !extDate ? (field, day) => {
       const target = described?.field(field);
-      setCreating(target && create.payload.some((p) => p.name === field && enterable(p)) ? { [field]: dayValue(target, undefined, day) } : {});
+      setCreating(target && create.payload.some((p) => p.name === field && enterable(p)) ? { ...scopedDefaults, [field]: dayValue(target, undefined, day) } : { ...scopedDefaults });
     } : undefined,
   } : undefined;
   const laneDot = (row: Row, rowFormats?: Formats): Dot | undefined => {
@@ -455,22 +465,9 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
       : []),
     [described, observationsRead],
   );
-  const hasPlan = Boolean(
-    described && (
-      entityObservations.length > 0 ||
-      readPlanDeclaration(described.entity.view) !== undefined ||
-      (described.entity.view as { layout?: string } | undefined)?.layout === "plan" ||
-      view.layout === "plan"
-    ),
-  );
-  const objectCustomViews = useMemo(
-    () => (described && customViewsRead.status === "ready" ? customViewsRead.data.filter((cv) => cv.object === described.type) : []),
-    [described, customViewsRead],
-  );
-  const listCustomDescriptor = useMemo(
-    () => objectCustomViews.find((cv) => cv.surfaces.includes("list")),
-    [objectCustomViews],
-  );
+  const hasPlan = Boolean(described && (entityObservations.length > 0 || readPlanDeclaration(described.entity.view) !== undefined || (described.entity.view as { layout?: string } | undefined)?.layout === "plan" || view.layout === "plan"));
+  const objectCustomViews = useMemo(() => (described && customViewsRead.status === "ready" ? customViewsRead.data.filter((cv) => cv.object === described.type) : []), [described, customViewsRead]);
+  const listCustomDescriptor = useMemo(() => objectCustomViews.find((cv) => cv.surfaces.includes("list")), [objectCustomViews]);
   const mergedPanels = useMemo<RecordPanel[]>(() => {
     const base = declared.panels ?? [];
     if (!described || actions.status !== "ready") return base;
@@ -492,8 +489,14 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
           </Suspense>
         ),
       }));
-    return [...base, ...contributed];
-  }, [declared.panels, described, actions, objectCustomViews]);
+    const existing = new Set([...base, ...contributed].map((p) => p.value));
+    const setPanels = types.status === "ready"
+      ? buildWorkspaceSetPanels(described.entity, types.data, existing, (ws) => (
+          <Records declared={{ type: ws.type, about: ws.about }} listPath={recordHref(ws.type)} embedded scopedDomain={ws.scopedDomain} scopedDefaults={ws.scopedDefaults} defaultLayout={ws.defaultLayout} />
+        ))
+      : [];
+    return [...base, ...contributed, ...setPanels];
+  }, [declared.panels, described, actions, objectCustomViews, types, recordHref]);
   const definition = useMemo(() => {
     if (!described) return pending;
     const effective = editRowsAllowed ? described : { ...described, edit: undefined, editable: new Set<string>() };
@@ -553,24 +556,19 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
       {extensions.length > 0 && (
         <ExtensionListLoaders extensions={extensions} activeTypes={activeExtTypes} baseIds={baseIds} onPage={onExtPage} />
       )}
-      <ListView smartActions={smartActions.actions} primaryRowAction={smartActions.primaryAction} rowSignal={smartActions.rowSignal} canEditSmartCell={smartActions.canEditCell}
-        key={(described?.type ?? declared.type) + "/" + JSON.stringify(described?.entity.view ?? {})}
-        definition={definition}
-        read={read}
-        back={back}
+      <ListView embedded={embedded} smartActions={smartActions.actions} primaryRowAction={smartActions.primaryAction} quickToggle={smartActions.quickToggle} rowSignal={smartActions.rowSignal} canEditSmartCell={smartActions.canEditCell}
+        key={(described?.type ?? declared.type) + "/" + JSON.stringify(described?.entity.view ?? {}) + (embedded ? ":embed" : "")}
+        definition={definition} read={read} back={back}
         primary={described ? (
           <HStack gap={2} vAlign="center">
             {primaryExtra}
-            {types.status === "ready" && actions.status === "ready" && (
-              <ObjectGovernanceButton described={described} catalog={actions.data} />
-            )}
-            {createAllowed && types.status === "ready" && actions.status === "ready" &&
-              <DraftButton entity={described.entity} entities={types.data} actions={actions.data} listPath={listPath} />}
-            {createAllowed && <Button label={t("New")} variant="primary" onClick={() => setCreating({})} />}
-            <MoreMenu label={t("More actions")} alignment="end" items={[
+            {!embedded && types.status === "ready" && actions.status === "ready" && <ObjectGovernanceButton described={described} catalog={actions.data} />}
+            {!embedded && createAllowed && types.status === "ready" && actions.status === "ready" && <DraftButton entity={described.entity} entities={types.data} actions={actions.data} listPath={listPath} />}
+            {createAllowed && <Button label={t("New")} variant="primary" size={embedded ? "sm" : undefined} onClick={() => setCreating({ ...scopedDefaults })} />}
+            {!embedded && <MoreMenu label={t("More actions")} alignment="end" items={[
               ...(createAllowed ? [{ id: "import-records", label: t("Import"), onClick: () => setImporting(true) }] : []),
               { id: "export-records", label: t("Export as CSV"), onClick: () => void exportList() },
-            ]} />
+            ]} />}
           </HStack>
         ) : undefined}
       />
@@ -581,18 +579,9 @@ export function Records({ declared, listPath, id, back, primaryExtra, initialCre
         <declared.creator onClose={() => setCreating(false)} onDone={(created) => navigate(`${listPath}/${encodeURIComponent(created)}`, { fresh: created })} />
       )}
       {creating && create && described && !declared.creator && (
-        <ActionDialog
-          action={create}
-          described={described.entity}
-          heading={t(create.title)}
-          confirm={t("Create")}
-          revision={0}
-          initial={creating}
-          owned={declared.project}
-          onClose={() => setCreating(false)}
-          quick
-          onDone={(created) => navigate(`${listPath}/${encodeURIComponent(created)}`, { fresh: created })}
-        />
+        <ActionDialog action={create} described={described.entity} heading={t(create.title)} confirm={t("Create")} revision={0}
+          initial={creating} owned={declared.project} onClose={() => setCreating(false)} quick
+          onDone={(created) => { if (!embedded) navigate(`${listPath}/${encodeURIComponent(created)}`, { fresh: created }); }} />
       )}
     </>
   );

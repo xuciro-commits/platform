@@ -29,6 +29,7 @@ import { Collaboration, RecordActivity } from "./RecordActivity";
 import { compareObjectChanges, RecordComparison } from "./RecordComparison";
 import { type ContributedAction, ExtensionHost, extensionsOf } from "./RecordExtensions";
 import { RecordLines } from "./RecordLines";
+import { RecordMetricStrip } from "./RecordMetricStrip";
 import { RecordPrint } from "./RecordPrint";
 import { ObjectPreview } from "./ObjectPreview";
 import { RecordApprovalBanner } from "./RecordApprovalBanner";
@@ -414,6 +415,7 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
                     catalog={catalog}
                     onFailure={setRefusal}
                   />
+                  <RecordMetricStrip described={detail} values={values} restricted={restricted} />
                   <FieldGroup described={detail} editor={editor} sections={body.sections} direction="horizontal-labels" focusEmpty={fresh} fold={!fresh} refs={refs} restricted={restricted} />
                   {isProjectRecord && (
                     <ProjectObjectsSection
@@ -434,7 +436,7 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
                     const canAddRows = read.status === "ready" && !kept.archived && !pastDraft;
                     return <RecordLines key={set.name} parent={described.type} id={id} set={set} child={describe(type, catalog)} parentView={described.entity.view} canAddRows={canAddRows} canEditRows={canAddRows && editAllowed} />;
                   })}
-                  <DownstreamDocuments read={links} id={id} entities={entities} inlineTypes={inlineTypes} />
+                  <DownstreamDocuments read={links} parentEntity={described.entity} id={id} values={values} baseHref={base} archived={kept.archived} entities={entities} catalog={catalog} inlineTypes={inlineTypes} people={people} />
                 </VStack>
               )}
               {tab !== "details" && extensions.length > 0 && (
@@ -447,7 +449,7 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
                   afterHeader={t("Draft")}
                 />
               )}
-              {tab === "links" && <RecordLinks read={links} id={id} entities={entities} />}
+              {tab === "links" && <RecordLinks read={links} id={id} entities={entities} catalog={catalog} />}
               {tab === "files" && <RecordFiles read={files} attach={attach} detach={detach} target={`${described.type}/${id}`} />}
               {tab === "access" && isProjectRecord && <ProjectAccessPanel project={id} title={name} />}
               {tab === "activity" && <RecordActivity described={described} id={id} comments={comments} catalog={catalog} entities={entities} />}

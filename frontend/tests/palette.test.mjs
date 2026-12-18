@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   isDeadlineFieldName,
   isTerminalRecordState,
+  pickSummaryFields,
   resolveAppHue,
   resolveChoiceDot,
   resolveDeadlineUrgency,
@@ -68,4 +69,78 @@ test("deadline urgency highlights overdue and due-today fields only while record
   assert.equal(resolveDeadlineUrgency("due_date", "2099-12-31", false), undefined);
   assert.equal(resolveDeadlineUrgency("due_date", "2020-01-01", isTerminalRecordState("completed", false)), undefined);
   assert.equal(resolveDeadlineUrgency("created_at", "2020-01-01", false), undefined);
+});
+
+test("pickSummaryFields reserves balanced slots across context, metric, signal and owner while suppressing longtext and routine noise", () => {
+  const ticketEntity = {
+    display: "subject",
+    lifecycle: { field: "state" },
+    view: { columns: ["subject", "customer", "priority", "queue", "owner", "responsesla", "resolutionsla", "resolveby"] },
+    fields: [
+      { name: "subject", title: "Subject", type: "text" },
+      { name: "description", title: "Description", type: "longtext" },
+      { name: "customer", title: "Customer", type: "reference" },
+      { name: "channel", title: "Channel", type: "reference" },
+      { name: "queue", title: "Queue", type: "reference" },
+      { name: "priority", title: "Priority", type: "reference" },
+      { name: "owner", title: "Assigned agent", type: "member" },
+      { name: "responsesla", title: "Response SLA", type: "choice" },
+      { name: "resolutionsla", title: "Resolution SLA", type: "choice" },
+      { name: "resolveby", title: "Resolution due", type: "datetime" },
+      { name: "replycount", title: "Replies", type: "integer" },
+      { name: "state", title: "State", type: "choice" },
+    ],
+  };
+
+  const pickedNormal = pickSummaryFields(ticketEntity, {
+    subject: "SSO failure",
+    description: "Long stack trace that should not crowd out core summary slots",
+    customer: "CUST-1",
+    channel: "portal",
+    queue: "tech",
+    priority: "high",
+    owner: "user-1",
+    responsesla: "due",
+    resolutionsla: "due",
+    resolveby: "2099-12-31T00:00:00Z",
+    replycount: 0,
+    state: "open",
+  });
+  assert.deepEqual(
+    pickedNormal.map((f) => f.name),
+    ["customer", "priority", "queue", "owner"],
+  );
+
+  const pickedOverdue = pickSummaryFields(ticketEntity, {
+    subject: "SSO failure",
+    description: "Long stack trace",
+    customer: "CUST-1",
+    queue: "tech",
+    priority: "high",
+    owner: "user-1",
+    responsesla: "missed",
+    resolveby: "2020-01-01T00:00:00Z",
+    state: "open",
+  });
+  assert.deepEqual(
+    pickedOverdue.map((f) => f.name),
+    ["customer", "owner", "responsesla", "resolveby"],
+  );
+
+  const custEntity = {
+    display: "name",
+    fields: [
+      { name: "name", title: "Customer", type: "text" },
+      { name: "tier", title: "Service tier", type: "choice" },
+      { name: "opentickets", title: "Open tickets", type: "integer" },
+      { name: "owner", title: "Account owner", type: "member" },
+      { name: "party", title: "Counterparty", type: "reference" },
+    ],
+  };
+  const pickedCust = pickSummaryFields(
+    custEntity,
+    { name: "苏州汇川智能装备有限公司", tier: "dedicated", opentickets: 0, owner: "user-1", party: "xh-party-01" },
+    { refs: { party: { "xh-party-01": "苏州汇川智能装备有限公司" } } },
+  );
+  assert.deepEqual(pickedCust.map((f) => f.name), ["tier", "owner"]);
 });

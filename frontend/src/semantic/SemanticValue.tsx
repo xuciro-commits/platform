@@ -156,15 +156,15 @@ export function SemanticValue({
   const resolvedRef = (field.type === "reference" ? field.ref : undefined) || dynamicRefType;
   if (resolvedRef) {
     const targetId = String(given);
-    return <ReferenceValue type={resolvedRef} id={targetId} name={name ?? refs?.[targetId]} size={size} />;
+    return <ReferenceValue type={resolvedRef} id={targetId} name={name ?? refs?.[targetId]} size={size} interactive={interactive} />;
   }
 
   if (field.type === "references" && field.ref && Array.isArray(given)) {
-    return <ReferenceListValue type={field.ref} ids={given.map(String)} names={refs} size={size} max={surface === "cell" ? 2 : 4} />;
+    return <ReferenceListValue type={field.ref} ids={given.map(String)} names={refs} size={size} max={surface === "cell" || surface === "card" ? 2 : 4} interactive={interactive} />;
   }
 
   if (field.type === "money") {
-    return <MoneyValue value={given} size={size} compact={compactMoney} align={align} />;
+    return <MoneyValue value={given} size={size} compact={compactMoney} align={align} weight={surface === "card" ? "medium" : undefined} />;
   }
 
   if (isPercentField(field)) {

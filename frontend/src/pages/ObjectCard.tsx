@@ -1,6 +1,7 @@
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
+import { Divider } from "@astryxdesign/core/Divider";
 import { Icon } from "@astryxdesign/core/Icon";
 import { InfoTip } from "@astryxdesign/core/InfoTip";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
@@ -8,19 +9,18 @@ import { Link } from "@astryxdesign/core/Link";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { MoreMenu } from "@astryxdesign/core/MoreMenu";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
-import { Text } from "@astryxdesign/core/Text";
+import { Heading, Text } from "@astryxdesign/core/Text";
 import { useToast } from "@astryxdesign/core/Toast";
-import { ArrowTopRightOnSquareIcon, DocumentTextIcon, LockClosedIcon, RectangleGroupIcon } from "@heroicons/react/24/outline";
+import { ArrowTopRightOnSquareIcon, DocumentTextIcon, LockClosedIcon } from "@heroicons/react/24/outline";
 import { useMemo, useState } from "react";
 import { type Api, reasonOf, renderRecordPdf, reread, useDocumentRenderBound, useRead } from "../host";
 import { t } from "../i18n";
 import { useRecordHref } from "../recordRoutes";
-import { CodeValue, StatusValue } from "../semantic";
+import { CodeValue, EntityIconBadge, pickSummaryFields, SemanticValue, StatusValue } from "../semantic";
 import { isDangerAction, stepIntent, useAct } from "./act";
 import { describe, headerStatus } from "./describe";
-import { iconOf } from "./icons";
 import type { ObjectCardItem } from "./messagesModel";
-import { plain, present } from "./values";
+import { plain } from "./values";
 
 export function ObjectCard({
   reference,
@@ -102,17 +102,7 @@ export function ObjectCard({
   const title = described ? described.name(values, id) : id;
   const status = described ? headerStatus(described, values, resolved.archived) : undefined;
   const fullHref = recordHref(type, id);
-  const glyph = iconOf(entity?.icon, RectangleGroupIcon);
-
-  const summaryFields = described
-    ? described.columns
-        .filter((field) => field.name !== entity?.display && field.name !== described.lifecycle?.field && !restricted.has(field.name))
-        .filter((field) => {
-          const val = plain(values[field.name]);
-          return val !== undefined && val !== null && val !== "";
-        })
-        .slice(0, 4)
-    : [];
+  const summaryFields = pickSummaryFields(entity, values, { restricted, refs: resolved.refs, max: 4 });
 
   const revision = resolved.revision ?? 0;
   const currentState = described?.lifecycle ? String(plain(values[described.lifecycle.field]) ?? "") : "";
@@ -162,45 +152,51 @@ export function ObjectCard({
     <Card padding={3}>
       <VStack gap={2}>
         {failure && <Banner status="error" title={t("Not done")} description={failure} />}
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Icon icon={glyph} size="sm" color="secondary" />
-          <StackItem size="fill">
-            <HStack gap={1.5} vAlign="center" wrap="wrap">
+        <VStack gap={1}>
+          <HStack gap={2} vAlign="center">
+            <EntityIconBadge type={type} icon={entity?.icon} />
+            <StackItem size="fill">
               {onPeek ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  label={title}
-                  onClick={() => onPeek(type, id, title)}
-                />
+                <Button variant="ghost" size="sm" label={title} onClick={() => onPeek(type, id, title)} />
               ) : (
-                <Link href={fullHref} weight="medium" maxLines={1}>{title}</Link>
+                <Heading level={4}>
+                  <Link href={fullHref} color="primary" maxLines={1}>{title}</Link>
+                </Heading>
               )}
-              <CodeValue value={id} size="xs" />
-              {entity && <Text type="supporting" color="secondary" maxLines={1}>{t(entity.title)}</Text>}
+            </StackItem>
+            <HStack gap={1.5} vAlign="center">
+              {status && <StatusValue label={t(status.title)} tone={status.tone} size="xs" appearance="pill" />}
+              <Link href={fullHref} aria-label={t("Open full page")}>
+                <Icon icon={ArrowTopRightOnSquareIcon} size="sm" color="secondary" />
+              </Link>
             </HStack>
-          </StackItem>
-          <HStack gap={1.5} vAlign="center">
-            {status && <StatusValue label={t(status.title)} tone={status.tone} size="xs" appearance="pill" />}
-            <Link href={fullHref} aria-label={t("Open full page")}>
-              <Icon icon={ArrowTopRightOnSquareIcon} size="sm" color="secondary" />
-            </Link>
           </HStack>
-        </HStack>
+          {(entity || id !== title) && (
+            <HStack gap={1.5} vAlign="center" wrap="wrap">
+              {entity && <Text type="supporting" color="secondary" maxLines={1}>{t(entity.title)}</Text>}
+              {id !== title && <CodeValue value={id} size="xs" />}
+            </HStack>
+          )}
+        </VStack>
 
         {summaryFields.length > 0 && (
-          <MetadataList>
-            {summaryFields.map((field) => {
-              const rawVal = plain(values[field.name]);
-              const refName = typeof rawVal === "string" ? resolved.refs?.[field.name]?.[rawVal] : undefined;
-              const formatted = refName || present(field, values[field.name]);
-              return (
+          <>
+            <Divider />
+            <MetadataList>
+              {summaryFields.map((field) => (
                 <MetadataListItem key={field.name} label={t(field.title)}>
-                  <Text type="supporting" maxLines={1}>{formatted}</Text>
+                  <SemanticValue
+                    field={field}
+                    value={values[field.name]}
+                    refs={resolved.refs?.[field.name]}
+                    size="xs"
+                    surface="card"
+                    interactive={false}
+                  />
                 </MetadataListItem>
-              );
-            })}
-          </MetadataList>
+              ))}
+            </MetadataList>
+          </>
         )}
 
         {(primarySteps.length > 0 || overflowSteps.length > 0 || canSendPdf) && (

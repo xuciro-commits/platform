@@ -94,8 +94,8 @@ const purpose: Record<Kind, string> = {
   groups: "record lists by category",
   map: "shared category to records; a second dimension adds a right axis",
   timeline: "dated records by day",
-  board: "record cards in lifecycle or queue lanes",
-  cards: "gallery of records and their details",
+  board: "record cards in lifecycle or queue lanes with counterparty, measure, owner or due",
+  cards: "gallery of records with counterparty, measure, signal or owner",
   coverage: "filter by filled vs missing",
   records: "table of semantic fields",
 };
@@ -148,7 +148,8 @@ export function composeRequest(selection: Api.ModelSelection, entity: string, fi
     return [f.name, f.type, f.title.slice(0, 36), ...hints.filter(Boolean)];
   });
   const anchor = fields.find(f => f.name === roles.lifecycle && dimension(f)) ?? fields.find(dimension);
-  const example = anchor ? ["board", anchor.name] : firstBlock("records", fields);
+  const sampleDetails = fields.filter(f => f !== anchor && f.name !== roles.display && f.type !== "longtext").slice(0, 3).map(f => f.name);
+  const example = anchor ? ["board", anchor.name, ...sampleDetails] : firstBlock("records", fields);
   const system = [
     tools ? "Call " + toolName + " once. Use ordered field keys in each block."
       : "Return JSON only: " + JSON.stringify({ blocks: [example] }) + ". Replace the example with your proposal.",

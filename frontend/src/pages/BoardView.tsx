@@ -6,6 +6,7 @@ import { IconButton } from "@astryxdesign/core/IconButton";
 import { HStack, Layout, LayoutContent, LayoutHeader, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Link } from "@astryxdesign/core/Link";
 import { Heading, Text } from "@astryxdesign/core/Text";
+import { spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { PlusIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
 import { Fragment, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -24,8 +25,13 @@ export type BoardCard = {
   column: string;
   title: string;
   cells: Cells;
+  context?: DisplayColumn;
+  metric?: DisplayColumn;
+  progress?: DisplayColumn;
+  chips: DisplayColumn[];
   lines: DisplayColumn[];
   owner?: DisplayColumn;
+  footerCode?: DisplayColumn;
   updated?: DisplayColumn;
   actions?: ReactNode;
 };
@@ -46,6 +52,7 @@ type BoardProps = {
   page?: { hasMore: boolean; loading: boolean; loadMore: () => void };
 };
 const columnWidth = 300;
+const PROGRESS_BAR_COL_RE = /(?:^|_)(?:progress|completion|complete_?pct|fulfill)/i;
 
 const styles = stylex.create({
   columns: { overflowX: "auto", overflowY: "hidden", height: "100%" },
@@ -54,24 +61,34 @@ const styles = stylex.create({
   fluidColumn: { flexGrow: 1, flexBasis: 266 },
   column: { flexShrink: 0, flexBasis: columnWidth, height: "100%" },
   cardBody: { minWidth: 0 },
+  chipItem: { minWidth: 0, maxWidth: "100%" },
+  footer: { minWidth: 0, paddingBlockStart: spacingVars["--spacing-0-5"] },
   clickableCard: { cursor: "pointer" },
 });
 
 export function CardBody({ card, onSelect, embedded }: { card: BoardCard; onSelect?: (id: string) => void; embedded?: boolean }) {
+  const related = card.cells.__related || "";
+  const inlineRelated = Boolean(related && card.chips.length && card.chips.length <= 2 && !related.includes("·") && related.length <= 10);
+  const blockRelated = Boolean(related && !inlineRelated);
+  const hasSignals = card.chips.length > 0 || inlineRelated;
+  const hasFooter = Boolean(card.owner || card.footerCode || card.updated);
+  const standaloneProgressLabeled = Boolean(card.progress && !card.metric && !PROGRESS_BAR_COL_RE.test(card.progress.key));
+
   return (
     <VStack gap={2} xstyle={styles.cardBody}>
-      <VStack gap={1} xstyle={styles.cardBody}>
-        <HStack gap={1} vAlign="center">
+      <VStack gap={1.5} xstyle={styles.cardBody}>
+        <HStack gap={1.5} vAlign="start">
           <StackItem size="fill" xstyle={styles.cardBody}>
             <Heading level={4}>
               <Link
                 href={card.cells.__href || undefined}
+                color="primary"
                 onClick={embedded && onSelect ? (event) => {
                   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                   event.preventDefault();
                   onSelect(card.id);
                 } : undefined}
-                maxLines={card.actions ? 2 : 1}
+                maxLines={2}
               >
                 {card.title || card.id}
               </Link>
@@ -83,20 +100,61 @@ export function CardBody({ card, onSelect, embedded }: { card: BoardCard; onSele
             </HStack>
           )}
         </HStack>
-        {card.lines.map(column => {
-          const labeled = column.boolean || ["percent", "number", "date", "time", "quantity"].includes(column.kind ?? "");
-          return (
-            <HStack key={column.key} gap={1.5} vAlign="center">
-              {labeled && <Text type="supporting" color="secondary" maxLines={1}>{t(column.header)}</Text>}
-              <ListCell column={column} cells={card.cells} surface="card" />
-            </HStack>
-          );
-        })}
-        {card.cells.__related && <Text type="supporting" color="secondary" maxLines={1}>{card.cells.__related}</Text>}
+
+        {card.context && (
+          <HStack gap={1.5} vAlign="center" xstyle={styles.cardBody}>
+            <ListCell column={card.context} cells={card.cells} surface="card" />
+          </HStack>
+        )}
+
+        {(card.metric || card.progress) && (
+          <HStack gap={1.5} vAlign="center" wrap="wrap" xstyle={styles.cardBody}>
+            {card.metric && <ListCell column={card.metric} cells={card.cells} surface="card" />}
+            {card.metric && card.progress && <Text type="supporting" color="secondary">·</Text>}
+            {card.progress && (
+              <HStack gap={1} vAlign="center" xstyle={styles.chipItem}>
+                {standaloneProgressLabeled && <Text type="supporting" color="secondary" maxLines={1}>{t(card.progress.header)}</Text>}
+                <ListCell column={card.progress} cells={card.cells} surface="card" />
+              </HStack>
+            )}
+          </HStack>
+        )}
+
+        {card.lines.map((column) => (
+          <HStack key={column.key} gap={1.5} vAlign="center" xstyle={styles.cardBody}>
+            <ListCell column={column} cells={card.cells} surface="card" />
+          </HStack>
+        ))}
+
+        {hasSignals && (
+          <HStack gap={2} vAlign="center" wrap="wrap" xstyle={styles.cardBody}>
+            {card.chips.map((column) => {
+              const labeled = column.boolean || ["number", "date", "time", "quantity"].includes(column.kind ?? "");
+              return (
+                <HStack key={column.key} gap={1} vAlign="center" xstyle={styles.chipItem}>
+                  {labeled && <Text type="supporting" color="secondary" maxLines={1}>{t(column.header)}</Text>}
+                  <ListCell column={column} cells={card.cells} surface="card" />
+                </HStack>
+              );
+            })}
+            {inlineRelated && (
+              <Text type="supporting" color="secondary" maxLines={1}>{related}</Text>
+            )}
+          </HStack>
+        )}
+
+        {blockRelated && (
+          <Text type="supporting" color="secondary" maxLines={1}>{related}</Text>
+        )}
       </VStack>
-      {(card.owner || card.updated) && (
-        <HStack gap={2} vAlign="center">
-          {card.owner && <ListCell column={card.owner} cells={card.cells} surface="card" />}
+
+      {hasFooter && (
+        <HStack gap={2} vAlign="center" xstyle={styles.footer}>
+          {card.owner ? (
+            <ListCell column={card.owner} cells={card.cells} surface="card" />
+          ) : card.footerCode ? (
+            <ListCell column={card.footerCode} cells={card.cells} surface="card" />
+          ) : null}
           <StackItem size="fill" />
           {card.updated && <ListCell column={card.updated} cells={card.cells} surface="card" />}
         </HStack>
@@ -200,7 +258,12 @@ export function BoardView({ columns, cards, onMove, accepts, onCreate, onSelect,
   const lifted = drag ? shownCards.find((card) => card.id === drag.id) : undefined;
   const heights = new Map<string, number>();
   if (embedded) for (const card of shownCards) {
-    const height = (card.actions ? 80 : 56) + card.lines.length * 24 + (card.owner || card.updated ? 28 : 0);
+    const bodyRows =
+      (card.context ? 1 : 0) +
+      (card.metric || card.progress ? 1 : 0) +
+      card.lines.length +
+      (card.chips.length > 0 || card.cells.__related ? 1 : 0);
+    const height = (card.actions ? 80 : 58) + bodyRows * 24 + (card.owner || card.footerCode || card.updated ? 28 : 0);
     heights.set(card.column, (heights.get(card.column) ?? 0) + height);
   }
   const peekHeight = (total ? 96 : 60) + Math.max(144, ...heights.values());

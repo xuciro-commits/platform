@@ -87,8 +87,10 @@ function parseSerialized(raw?: string): unknown {
   }
 }
 
-export function ListCell({ column, cells, first, onSelect, onPeek, surface = "cell" }: {
-  column: Column; cells: Cells; first?: boolean; onSelect?: (id: string) => void; onPeek?: (id: string) => void; surface?: "cell" | "card";
+const PROGRESS_COL_RE = /(?:^|_)(?:progress|completion|complete_?pct|fulfill)/i;
+
+export function ListCell({ column, cells, first, leading, completed, onSelect, onPeek, surface = "cell" }: {
+  column: Column; cells: Cells; first?: boolean; leading?: ReactNode; completed?: boolean; onSelect?: (id: string) => void; onPeek?: (id: string) => void; surface?: "cell" | "card";
 }) {
   const card = surface === "card";
   const size = card ? "xs" : "sm";
@@ -109,8 +111,8 @@ export function ListCell({ column, cells, first, onSelect, onPeek, surface = "ce
           event.preventDefault();
           onSelect(cells[idKey]);
         } : undefined}
-        color="primary"
-        weight="medium"
+        color={completed ? "secondary" : "primary"}
+        weight={completed ? "normal" : "medium"}
         maxLines={1}
       >
         {(column.kind === "member" || column.kind === "person") && value ? (
@@ -120,23 +122,26 @@ export function ListCell({ column, cells, first, onSelect, onPeek, surface = "ce
         )}
       </Link>
     );
-    if (!onPeek) return link;
+    if (!onPeek && !leading) return link;
     return (
       <HStack gap={1} vAlign="center" xstyle={styles.firstCell}>
+        {leading}
         <StackItem size="fill" xstyle={styles.firstTitle}>{link}</StackItem>
-        <HStack xstyle={styles.peekTrigger}>
-          <IconButton
-            variant="ghost"
-            size="sm"
-            icon={<Icon icon={EyeIcon} size="sm" />}
-            label={t("Open side peek")}
-            tooltip={t("Open side peek")}
-            onClick={(event) => {
-              event.stopPropagation();
-              onPeek(cells[idKey]);
-            }}
-          />
-        </HStack>
+        {onPeek && (
+          <HStack xstyle={styles.peekTrigger}>
+            <IconButton
+              variant="ghost"
+              size="sm"
+              icon={<Icon icon={EyeIcon} size="sm" />}
+              label={t("Open side peek")}
+              tooltip={t("Open side peek")}
+              onClick={(event) => {
+                event.stopPropagation();
+                onPeek(cells[idKey]);
+              }}
+            />
+          </HStack>
+        )}
       </HStack>
     );
   }
@@ -169,7 +174,7 @@ export function ListCell({ column, cells, first, onSelect, onPeek, surface = "ce
 
   if (column.kind === "percent") {
     const parsed = parseSerialized(rawJson);
-    if (parsed != null && parsed !== "") return <PercentValue value={parsed} size={size} />;
+    if (parsed != null && parsed !== "") return <PercentValue value={parsed} size={size} bar={PROGRESS_COL_RE.test(column.key)} />;
     return value ? <Text type="body" hasTabularNumbers maxLines={1}>{value}</Text> : null;
   }
 
@@ -219,7 +224,7 @@ export function ListCell({ column, cells, first, onSelect, onPeek, surface = "ce
   }
 
   if (column.kind === "time" && value) {
-    return <TemporalValue value={parseSerialized(rawJson) ?? value} kind="datetime" mode={rawJson ? "absolute" : "relative"} size={size} surface={surface} urgency={urgency} />;
+    return <TemporalValue value={parseSerialized(rawJson) ?? value} kind="datetime" mode={card ? (rawJson ? "compact" : "relative") : (rawJson ? "absolute" : "relative")} size={size} surface={surface} urgency={urgency} />;
   }
 
   if (!value) return null;

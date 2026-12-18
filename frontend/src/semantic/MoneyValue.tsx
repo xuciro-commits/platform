@@ -1,6 +1,8 @@
-import { HStack } from "@astryxdesign/core/Layout";
+import { HStack, Stack } from "@astryxdesign/core/Layout";
+import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Text } from "@astryxdesign/core/Text";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
+import * as stylex from "@stylexjs/stylex";
 import { t, useFormatConfig } from "../i18n";
 import { formatMoneyValue, formatQuantityValue, formatTenantNumber, isExactDecimalText } from "./format";
 import { type SemanticSize, textTypeOf } from "./types";
@@ -101,23 +103,54 @@ export function NumberValue({
   return align === "end" ? <HStack width="100%" hAlign="end" vAlign="center">{content}</HStack> : content;
 }
 
+const styles = stylex.create({
+  barBox: {
+    width: 56,
+    flexShrink: 0,
+  },
+  barBoxWide: {
+    width: 84,
+    flexShrink: 0,
+  },
+});
+
 export function PercentValue({
   value,
   size = "md",
   color = "primary",
   align = "start",
+  bar = false,
+  wideBar = false,
 }: {
   value: unknown;
   size?: SemanticSize;
   color?: "primary" | "secondary";
   align?: "start" | "end";
+  bar?: boolean;
+  wideBar?: boolean;
 }) {
   useFormatConfig();
   if (value == null || value === "") return null;
   const num = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(num) && !isExactDecimalText(value)) return null;
-  const formatted = `${formatTenantNumber(isExactDecimalText(value) ? value : num, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}%`;
-  const content = (
+  const formatted = `${formatTenantNumber(isExactDecimalText(value) ? value : num, { minimumFractionDigits: 0, maximumFractionDigits: 1 })}%`;
+  const clamped = Number.isFinite(num) ? Math.max(0, Math.min(100, num)) : undefined;
+  const content = bar && clamped !== undefined ? (
+    <HStack gap={2} vAlign="center">
+      <Stack xstyle={wideBar ? styles.barBoxWide : styles.barBox}>
+        <ProgressBar
+          value={clamped}
+          max={100}
+          variant={clamped >= 100 ? "success" : undefined}
+          label={formatted}
+          isLabelHidden
+        />
+      </Stack>
+      <Text type={textTypeOf(size)} color={color} hasTabularNumbers maxLines={1}>
+        {formatted}
+      </Text>
+    </HStack>
+  ) : (
     <Text type={textTypeOf(size)} color={color} hasTabularNumbers maxLines={1}>
       {formatted}
     </Text>

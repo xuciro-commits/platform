@@ -133,6 +133,7 @@ export type ListShape<Answer, Row> = {
   bulk?: (ids: string[], clear: () => void) => ReactNode;
   detail?: (id: string) => ReactNode;
   peekType?: string;
+  displayKey?: string;
   defaultView?: unknown;
   carryView?: boolean;
   page?: { total: number; loaded: number; hasMore: boolean; loading: boolean; loadMore: () => void };

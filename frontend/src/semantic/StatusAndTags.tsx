@@ -1,8 +1,11 @@
 import { HoverCard } from "@astryxdesign/core/HoverCard";
 import { Icon } from "@astryxdesign/core/Icon";
-import { HStack } from "@astryxdesign/core/Layout";
+import { HStack, Stack } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
 import { Token } from "@astryxdesign/core/Token";
+import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
+import { ExclamationCircleIcon } from "@heroicons/react/24/solid";
+import * as stylex from "@stylexjs/stylex";
 import type { ComponentProps } from "react";
 import type { Api } from "../host";
 import { t } from "../i18n";
@@ -86,6 +89,48 @@ export function StatusValue({
   );
 }
 
+const PRIORITY_FIELD_RE = /(?:^|_)(?:priority|urgency|severity)(?:$|_)/i;
+
+const prioStyles = stylex.create({
+  signal: {
+    height: 12,
+    flexShrink: 0,
+  },
+  bar1: { width: 2.5, height: 4, borderRadius: 1, flexShrink: 0 },
+  bar2: { width: 2.5, height: 7.5, borderRadius: 1, flexShrink: 0 },
+  bar3: { width: 2.5, height: 11, borderRadius: 1, flexShrink: 0 },
+  litHigh: { backgroundColor: colorVars["--color-warning"] },
+  litNormal: { backgroundColor: colorVars["--color-text-secondary"] },
+  dim: { backgroundColor: colorVars["--color-border-emphasized"], opacity: 0.85 },
+  urgentText: { color: colorVars["--color-text-error"] },
+});
+
+export function resolvePriorityLevel(raw?: string): "urgent" | "high" | "medium" | "low" | "none" | undefined {
+  if (!raw) return undefined;
+  const k = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (k === "urgent" || k === "critical" || k === "blocker" || k === "p0") return "urgent";
+  if (k === "high" || k === "severe" || k === "p1") return "high";
+  if (k === "medium" || k === "normal" || k === "p2") return "medium";
+  if (k === "low" || k === "minor" || k === "p3") return "low";
+  if (k === "none" || k === "no_priority" || k === "p4") return "none";
+  return undefined;
+}
+
+export function PrioritySignal({ level, size = "sm" }: { level: "urgent" | "high" | "medium" | "low" | "none"; size?: SemanticSize }) {
+  if (level === "urgent") {
+    return <Icon icon={ExclamationCircleIcon} color="error" size={iconSizeOf(size)} />;
+  }
+  const bars = level === "high" ? 3 : level === "medium" ? 2 : level === "low" ? 1 : 0;
+  const lit = level === "high" ? prioStyles.litHigh : prioStyles.litNormal;
+  return (
+    <HStack gap={0.5} vAlign="end" aria-hidden="true" xstyle={prioStyles.signal}>
+      <Stack xstyle={[prioStyles.bar1, bars >= 1 ? lit : prioStyles.dim]} />
+      <Stack xstyle={[prioStyles.bar2, bars >= 2 ? lit : prioStyles.dim]} />
+      <Stack xstyle={[prioStyles.bar3, bars >= 3 ? lit : prioStyles.dim]} />
+    </HStack>
+  );
+}
+
 export function ChoiceValue({
   field,
   fieldName,
@@ -95,6 +140,7 @@ export function ChoiceValue({
   tone,
   size = "md",
   color,
+  iconOnly = false,
 }: {
   field?: Pick<Api.FieldInfo, "name" | "choices" | "choiceTitles">;
   fieldName?: string;
@@ -104,19 +150,39 @@ export function ChoiceValue({
   tone?: string;
   size?: SemanticSize;
   color?: "primary" | "secondary";
+  iconOnly?: boolean;
 }) {
   if (value == null || value === "") return null;
   const raw = String(value);
   const index = field?.choices?.indexOf(raw) ?? -1;
   const rawTitle = index >= 0 ? (field?.choiceTitles?.[index] ?? raw) : raw;
   const label = t(rawTitle);
+  const effectiveField = fieldName ?? field?.name ?? "";
+  const prioLevel = PRIORITY_FIELD_RE.test(effectiveField) ? resolvePriorityLevel(rawKey ?? raw) : undefined;
+  if (prioLevel) {
+    if (iconOnly) return <PrioritySignal level={prioLevel} size={size} />;
+    return (
+      <HStack gap={1.5} vAlign="center">
+        <PrioritySignal level={prioLevel} size={size} />
+        <Text
+          type={textTypeOf(size)}
+          color={prioLevel === "urgent" ? undefined : color}
+          weight={prioLevel === "urgent" ? "medium" : undefined}
+          maxLines={1}
+          xstyle={prioLevel === "urgent" ? prioStyles.urgentText : undefined}
+        >
+          {label}
+        </Text>
+      </HStack>
+    );
+  }
   if (dot) {
     return <StatusValue label={label} dot={dot} tone={tone} size={size} color={color} appearance="dot" />;
   }
   if (tone) {
     return <Token size={tokenSizeOf(size)} color={toneToTokenColor(tone)} label={label} />;
   }
-  const inferredDot = resolveInlineChoiceDot(field, rawKey ?? raw, undefined, fieldName ?? field?.name);
+  const inferredDot = resolveInlineChoiceDot(field, rawKey ?? raw, undefined, effectiveField);
   if (inferredDot) {
     return (
       <HStack gap={size === "xs" ? 1.5 : 2} vAlign="center">

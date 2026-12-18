@@ -16,11 +16,12 @@ import { t } from "../i18n";
 import { elementType } from "../pages/enterprise";
 import { iconOf } from "../pages/icons";
 import { usePeek } from "../peekScope";
-import { formatMoneyValue, formatQuantityValue, formatTenantNumber, isExactDecimalText, isPercentField, unwrapPlain } from "./format";
-import { type CategoricalHue, resolveEntityHue } from "./palette";
+import { isCodeField, isPercentField, isUrlField, parseQuantity, unwrapPlain } from "./format";
+import { MoneyValue, NumberValue, PercentValue, QuantityValue } from "./MoneyValue";
+import { type CategoricalHue, pickSummaryFields, resolveDeadlineUrgency, resolveEntityHue } from "./palette";
 import { PersonValue } from "./PersonValue";
-import { StatusValue } from "./StatusAndTags";
-import { BooleanValue, CodeValue, TemporalValue } from "./TemporalAndScalar";
+import { ChoiceValue, StatusValue, TagListValue } from "./StatusAndTags";
+import { BooleanValue, CodeValue, TemporalValue, UrlValue } from "./TemporalAndScalar";
 import { iconSizeOf, type SemanticSize, textTypeOf, tokenSizeOf } from "./types";
 
 const styles = stylex.create({
@@ -53,6 +54,16 @@ const styles = stylex.create({
     minWidth: 0,
   },
 });
+
+export function EntityIconBadge({ type, icon, hue }: { type?: string; icon?: string; hue?: CategoricalHue }) {
+  const resolvedHue = hue ?? resolveEntityHue(type);
+  const Glyph = iconOf(icon, type === elementType ? BuildingOffice2Icon : CubeIcon);
+  return (
+    <HStack hAlign="center" vAlign="center" xstyle={styles.cardBadge(resolvedHue)}>
+      <Icon icon={Glyph} size="sm" />
+    </HStack>
+  );
+}
 
 function stopEvent(event: SyntheticEvent) {
   event.stopPropagation();
@@ -114,47 +125,28 @@ function useExpandableHoverCard() {
   };
 }
 
-function PreviewFieldValue({ field, value, refs }: { field: Api.FieldInfo; value: unknown; refs?: Record<string, string> }) {
+function SummaryFieldValue({ field, value, refs }: { field: Api.FieldInfo; value: unknown; refs?: Record<string, string> }) {
   const given = unwrapPlain(value);
   if (given == null || given === "") return null;
-  if (field.type === "member") {
-    return <PersonValue id={String(given)} name={refs?.[String(given)]} size="xs" card={false} />;
-  }
-  if (field.type === "money") {
-    const formatted = formatMoneyValue(given);
-    return formatted ? <Text type="supporting" hasTabularNumbers>{formatted.text}</Text> : null;
-  }
-  if (isPercentField(field)) {
-    if (isExactDecimalText(given)) return <Text type="supporting" hasTabularNumbers>{`${formatTenantNumber(given)}%`}</Text>;
-    const num = Number(given);
-    return Number.isFinite(num) ? <Text type="supporting" hasTabularNumbers>{`${formatTenantNumber(num)}%`}</Text> : null;
-  }
+  if (field.type === "member") return <PersonValue id={String(given)} name={refs?.[String(given)]} size="xs" card={false} />;
+  if (field.type === "money") return <MoneyValue value={given} size="xs" weight="medium" />;
+  if (isPercentField(field)) return <PercentValue value={given} size="xs" />;
   if (field.type === "integer" || field.type === "decimal" || field.type === "float") {
-    if (isExactDecimalText(given)) {
-      return <Text type="supporting" hasTabularNumbers>{formatTenantNumber(given, { maximumFractionDigits: field.type === "integer" ? 0 : 6 })}</Text>;
-    }
-    const num = Number(given);
-    return Number.isFinite(num)
-      ? <Text type="supporting" hasTabularNumbers>{formatTenantNumber(num, { maximumFractionDigits: field.type === "integer" ? 0 : 6 })}</Text>
-      : null;
+    return <NumberValue value={given} integer={field.type === "integer"} size="xs" />;
   }
-  if (field.type === "boolean") {
-    return <BooleanValue value={given} size="xs" surface="detail" />;
-  }
+  if (parseQuantity(given)) return <QuantityValue value={given} size="xs" />;
+  if (field.type === "choice") return <ChoiceValue field={field} value={given} size="xs" />;
+  if (field.type === "tags" && Array.isArray(given)) return <TagListValue items={given.map(String)} size="xs" max={2} />;
+  if (field.type === "boolean") return <BooleanValue value={given} size="xs" surface="detail" />;
   if (field.type === "date" || field.type === "datetime") {
-    return <TemporalValue value={given} kind={field.type} size="xs" surface="detail" />;
-  }
-  if (field.type === "choice" && typeof given === "string") {
-    const idx = field.choices?.indexOf(given) ?? -1;
-    const title = idx >= 0 ? (field.choiceTitles?.[idx] ?? given) : given;
-    return <Text type="supporting">{t(title)}</Text>;
+    return <TemporalValue value={given} kind={field.type} size="xs" surface="detail" urgency={resolveDeadlineUrgency(field.name, given)} />;
   }
   if (field.type === "reference") {
     const label = refs?.[String(given)] ?? String(given);
     return <Text type="supporting" maxLines={1}>{label}</Text>;
   }
-  const qty = formatQuantityValue(given);
-  if (qty) return <Text type="supporting" hasTabularNumbers>{qty.text}</Text>;
+  if (isUrlField(field, given)) return <UrlValue value={given} size="xs" surface="card" interactive={false} />;
+  if (isCodeField(field)) return <CodeValue value={given} size="xs" />;
   return <Text type="supporting" maxLines={1}>{Array.isArray(given) ? given.join(", ") : String(given)}</Text>;
 }
 
@@ -164,20 +156,22 @@ function ElementReferenceValue({
   size = "md",
   showIcon = true,
   color,
+  interactive = true,
 }: {
   id: string;
   name: string;
   size?: SemanticSize;
   showIcon?: boolean;
   color?: "primary" | "secondary" | "accent";
+  interactive?: boolean;
 }) {
   const hover = useExpandableHoverCard();
-  const resolved = useRead<Api.EnterpriseQueryResult>(hover.active ? `/v1/enterprise-resolve?ids=${encodeURIComponent(id)}` : null);
+  const resolved = useRead<Api.EnterpriseQueryResult>(interactive && hover.active ? `/v1/enterprise-resolve?ids=${encodeURIComponent(id)}` : null);
   const element = resolved.status === "ready" ? resolved.data.elements.find((item) => item.id === id) : undefined;
   const displayTitle = element?.name || name;
   const hasMetadata = Boolean(element && (element.kind || element.shortName || element.closed));
   const labelNode = (
-    <Text type={textTypeOf(size)} color={color} maxLines={1} xstyle={styles.hoverLabel}>
+    <Text type={textTypeOf(size)} color={color} maxLines={1} xstyle={interactive ? styles.hoverLabel : undefined}>
       {name}
     </Text>
   );
@@ -187,6 +181,8 @@ function ElementReferenceValue({
       {labelNode}
     </HStack>
   ) : labelNode;
+
+  if (!interactive) return trigger;
 
   return (
     <HoverCard
@@ -207,9 +203,7 @@ function ElementReferenceValue({
           <HStack gap={2} vAlign="center">
             <StackItem size="fill" xstyle={styles.titleWrap}>
               <HStack gap={2} vAlign="center">
-                <HStack hAlign="center" vAlign="center" xstyle={styles.cardBadge("blue")}>
-                  <Icon icon={BuildingOffice2Icon} size="sm" />
-                </HStack>
+                <EntityIconBadge type={elementType} hue="blue" />
                 <Heading level={4} maxLines={1}>{displayTitle}</Heading>
               </HStack>
             </StackItem>
@@ -254,6 +248,7 @@ export function ReferenceValue({
   size = "md",
   showIcon = true,
   color,
+  interactive = true,
 }: {
   type: string;
   id: string;
@@ -262,16 +257,17 @@ export function ReferenceValue({
   size?: SemanticSize;
   showIcon?: boolean;
   color?: "primary" | "secondary" | "accent";
+  interactive?: boolean;
 }) {
   const hover = useExpandableHoverCard();
   const types = useRead<Api.EntityInfo[]>("/v1/entities");
   const target = types.status === "ready" ? types.data.find((item) => item.type === type) : undefined;
   const needsName = Boolean(id && !name);
-  const read = useRead<Api.RecordView>(hover.active || needsName ? `/v1/records/${encodeURIComponent(type)}/${encodeURIComponent(id)}` : null);
+  const read = useRead<Api.RecordView>((interactive && hover.active) || needsName ? `/v1/records/${encodeURIComponent(type)}/${encodeURIComponent(id)}` : null);
 
   if (!id) return null;
   if (type === elementType) {
-    return <ElementReferenceValue id={id} name={name || id} size={size} showIcon={showIcon} color={color} />;
+    return <ElementReferenceValue id={id} name={name || id} size={size} showIcon={showIcon} color={color} interactive={interactive} />;
   }
 
   const values = read.status === "ready" ? read.data.values : undefined;
@@ -282,27 +278,30 @@ export function ReferenceValue({
   const EntityIcon = iconOf(target?.icon, CubeIcon);
   const lifecycle = target?.lifecycle;
   const state = lifecycle?.states?.find((candidate) => candidate.name === values?.[lifecycle.field]);
-  const previewFields = target?.fields
-    .filter((field) => field.name !== target.display && field.name !== lifecycle?.field && values?.[field.name] != null && values?.[field.name] !== "")
-    .slice(0, 4);
+  const previewFields = pickSummaryFields(target, values, {
+    restricted: read.status === "ready" && read.data.restricted ? new Set(read.data.restricted) : undefined,
+    refs: read.status === "ready" ? read.data.refs : undefined,
+    max: 4,
+  });
 
   const labelNode = href ? (
     <Link href={href} type={textTypeOf(size)} color={color} maxLines={1}>
       {resolvedDisplay}
     </Link>
   ) : (
-    <Text type={textTypeOf(size)} color={color} maxLines={1} xstyle={styles.hoverLabel}>
+    <Text type={textTypeOf(size)} color={color} maxLines={1} xstyle={interactive ? styles.hoverLabel : undefined}>
       {resolvedDisplay}
     </Text>
   );
 
-  const entityHue = resolveEntityHue(type);
   const trigger = showIcon ? (
     <HStack gap={1.5} vAlign="center" xstyle={styles.trigger}>
       <Icon icon={EntityIcon} size={iconSizeOf(size)} color="secondary" />
       {labelNode}
     </HStack>
   ) : labelNode;
+
+  if (!interactive) return trigger;
 
   return (
     <HoverCard
@@ -323,9 +322,7 @@ export function ReferenceValue({
           <HStack gap={2} vAlign="center">
             <StackItem size="fill" xstyle={styles.titleWrap}>
               <HStack gap={2} vAlign="center">
-                <HStack hAlign="center" vAlign="center" xstyle={styles.cardBadge(entityHue)}>
-                  <Icon icon={EntityIcon} size="sm" />
-                </HStack>
+                <EntityIconBadge type={type} icon={target?.icon} />
                 <Heading level={4} maxLines={1}>{resolvedDisplay}</Heading>
               </HStack>
             </StackItem>
@@ -345,13 +342,13 @@ export function ReferenceValue({
             {id !== resolvedDisplay && <CodeValue value={id} size="xs" />}
             {state && <StatusValue label={t(state.title)} tone={state.tone} size="xs" appearance="pill" />}
           </HStack>
-          {previewFields && previewFields.length > 0 && (
+          {previewFields.length > 0 && (
             <>
               <Divider />
               <MetadataList>
                 {previewFields.map((field) => (
                   <MetadataListItem key={field.name} label={t(field.title)}>
-                    <PreviewFieldValue field={field} value={values?.[field.name]} refs={read.status === "ready" ? read.data.refs?.[field.name] : undefined} />
+                    <SummaryFieldValue field={field} value={values?.[field.name]} refs={read.status === "ready" ? read.data.refs?.[field.name] : undefined} />
                   </MetadataListItem>
                 ))}
               </MetadataList>
@@ -371,12 +368,14 @@ export function ReferenceListValue({
   names,
   max = 2,
   size = "sm",
+  interactive = true,
 }: {
   type: string;
   ids: string[];
   names?: Record<string, string>;
   max?: number;
   size?: SemanticSize;
+  interactive?: boolean;
 }) {
   const clean = ids.map((id) => id.trim()).filter(Boolean);
   if (clean.length === 0) return null;
@@ -386,21 +385,25 @@ export function ReferenceListValue({
   return (
     <HStack gap={2} vAlign="center" wrap={size === "md" ? "wrap" : "nowrap"}>
       {shown.map((id) => (
-        <ReferenceValue key={id} type={type} id={id} name={names?.[id]} size={size} />
+        <ReferenceValue key={id} type={type} id={id} name={names?.[id]} size={size} interactive={interactive} />
       ))}
       {hidden.length > 0 && (
-        <HoverCard
-          placement="below"
-          content={
-            <VStack gap={1.5} onClick={stopEvent} onPointerDown={stopEvent} onMouseUp={stopEvent}>
-              {hidden.map((id) => (
-                <ReferenceValue key={id} type={type} id={id} name={names?.[id]} size="xs" />
-              ))}
-            </VStack>
-          }
-        >
+        interactive ? (
+          <HoverCard
+            placement="below"
+            content={
+              <VStack gap={1.5} onClick={stopEvent} onPointerDown={stopEvent} onMouseUp={stopEvent}>
+                {hidden.map((id) => (
+                  <ReferenceValue key={id} type={type} id={id} name={names?.[id]} size="xs" />
+                ))}
+              </VStack>
+            }
+          >
+            <Token size={tokenSizeOf(size)} color="gray" label={`+${hidden.length}`} />
+          </HoverCard>
+        ) : (
           <Token size={tokenSizeOf(size)} color="gray" label={`+${hidden.length}`} />
-        </HoverCard>
+        )
       )}
     </HStack>
   );

@@ -1,46 +1,23 @@
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
-import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { FileInput } from "@astryxdesign/core/FileInput";
-import { Icon } from "@astryxdesign/core/Icon";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { List, ListItem } from "@astryxdesign/core/List";
-import { Heading, Text } from "@astryxdesign/core/Text";
-import { borderVars, colorVars, radiusVars } from "@astryxdesign/core/theme/tokens.stylex";
-import { ChevronRightIcon, LinkIcon } from "@heroicons/react/24/outline";
-import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
+import { Text } from "@astryxdesign/core/Text";
+import { useEffect, useMemo, useState } from "react";
 import { useRecordHref } from "../recordRoutes";
 import { type Api, type Read, request, requestBlob, reread, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
 import { AttachmentGallery, useFilePasteAndDrop } from "./AttachmentGallery";
-import { iconOf } from "./icons";
+import { ConnectedDownstreamSection, ConnectedStreamCard } from "./ConnectedStream";
+import { describe, type Described, type Values } from "./describe";
 import { AudioSlot, detectSafeMime, kindOf, MediaPreview } from "./MediaPreview";
-import type { Values } from "./describe";
-import { shown } from "./values";
 
 type Section = Read<Api.RecordSectionView>;
 type Attached = { id: string; revision?: number; name: string; size: number; contentType: string; by?: string };
-
-const styles = stylex.create({
-  header: {
-    borderBlockEndColor: colorVars["--color-border"],
-    borderBlockEndStyle: "solid",
-    borderBlockEndWidth: borderVars["--border-width"],
-  },
-  tile: {
-    display: "grid",
-    placeItems: "center",
-    width: 24,
-    height: 24,
-    flexShrink: 0,
-    borderRadius: radiusVars["--radius-inner"],
-    backgroundColor: colorVars["--color-background-muted"],
-  },
-});
 
 function InlineAudioCard({ file, path, onFailure }: { file: Attached; path: string; onFailure: (reason: string) => void }) {
   const [url, setUrl] = useState("");
@@ -84,70 +61,23 @@ export function relatedGroups(section: Api.RecordSectionView) {
   return [...(section.related ?? []), ...(section.linked ?? [])].filter((group) => group.total > 0);
 }
 
-function RelatedGroupCard({
-  group,
-  type,
-  route,
-  domain,
-  limit,
-  alwaysShowAll,
+export function RecordLinks({
+  read,
+  id,
+  entities,
+  catalog = [],
 }: {
-  group: NonNullable<Api.RecordSectionView["related"]>[number];
-  type?: Api.EntityInfo;
-  route: string;
-  domain: unknown[];
-  limit: number;
-  alwaysShowAll?: boolean;
+  read: Section;
+  id: string;
+  entities: Api.EntityInfo[];
+  catalog?: Api.Action[];
 }) {
-  const rows = group.records as (Values & { id: string })[];
-  const summaryFields = (type?.fields ?? []).filter((f) =>
-    f.name !== type?.display && (f.type === "choice" || f.type === "money" || f.type === "decimal" || f.type === "float" || f.type === "integer")
-  ).slice(0, 3);
-  const showViewAll = alwaysShowAll || group.total > limit;
-  return (
-    <Card padding={0}>
-      <HStack gap={2} vAlign="center" paddingInline={4} paddingBlock={3} xstyle={styles.header}>
-        <HStack xstyle={styles.tile}>
-          <Icon icon={iconOf(type?.icon, LinkIcon)} size="sm" />
-        </HStack>
-        <Heading level={3} accessibilityLevel={2}>{t(group.title)}</Heading>
-        <Badge variant="neutral" label={String(group.total)} />
-        <StackItem size="fill" />
-        {showViewAll && (
-          <Button
-            label={t("View all")}
-            variant="ghost"
-            size="sm"
-            href={`${route}?${new URLSearchParams({ domain: JSON.stringify(domain) })}`}
-          />
-        )}
-      </HStack>
-      <List density="balanced" hasDividers edge="bleed">
-        {rows.slice(0, limit).map((row) => {
-          const summary = summaryFields
-            .map((f) => {
-              const v = shown(row[f.name]);
-              return v ? `${t(f.title)}: ${f.type === "choice" ? t(v) : v}` : "";
-            })
-            .filter(Boolean)
-            .join(" · ");
-          return (
-            <ListItem
-              key={row.id}
-              label={(type && shown(row[type.display])) || row.id}
-              description={summary || undefined}
-              href={`${route}/${encodeURIComponent(row.id)}`}
-              endContent={<Icon icon={ChevronRightIcon} size="sm" color="secondary" />}
-            />
-          );
-        })}
-      </List>
-    </Card>
-  );
-}
-
-export function RecordLinks({ read, id, entities }: { read: Section; id: string; entities: Api.EntityInfo[] }) {
   const href = useRecordHref();
+  const describedCache = useMemo(() => {
+    const map = new Map<string, Described>();
+    for (const entity of entities) map.set(entity.type, describe(entity, catalog));
+    return map;
+  }, [entities, catalog]);
   if (read.status === "loading") return <Text type="supporting">{t("Loading…")}</Text>;
   if (read.status !== "ready") return <Banner status="warning" title={t("Links could not be loaded")} description={read.reason} />;
   const groups = relatedGroups(read.data);
@@ -166,14 +96,16 @@ export function RecordLinks({ read, id, entities }: { read: Section; id: string;
             ? [[refField.refType, "=", rows[0]?.[refField.refType] ?? ""], [group.field, "=", id]]
             : [[group.field, "=", id]];
         return (
-          <RelatedGroupCard
+          <ConnectedStreamCard
             key={`${group.type}/${group.field}/${linked}`}
             group={group}
             type={type}
+            described={type ? describedCache.get(type.type) : undefined}
             route={href(group.type)}
             domain={domain}
             limit={5}
             alwaysShowAll
+            people={read.data.people}
           />
         );
       })}
@@ -294,35 +226,41 @@ export function RecordFiles({ read, attach, detach, target }: { read: Section; a
   );
 }
 
-export function DownstreamDocuments({ read, id, entities, inlineTypes }: { read: Section; id: string; entities: Api.EntityInfo[]; inlineTypes: ReadonlySet<string> }) {
-  const href = useRecordHref();
-  if (read.status !== "ready") return null;
-  const groups = relatedGroups(read.data).filter((group) => !inlineTypes.has(group.type));
-  if (!groups.length) return null;
+export function DownstreamDocuments({
+  read,
+  parentEntity,
+  id,
+  values,
+  baseHref,
+  archived,
+  entities,
+  catalog = [],
+  inlineTypes,
+  people,
+}: {
+  read: Section;
+  parentEntity?: Api.EntityInfo;
+  id: string;
+  values?: Values;
+  baseHref?: string;
+  archived?: boolean;
+  entities: Api.EntityInfo[];
+  catalog?: Api.Action[];
+  inlineTypes: ReadonlySet<string>;
+  people?: Record<string, string>;
+}) {
   return (
-    <VStack gap={4}>
-      <Heading level={3} accessibilityLevel={2}>{t("Downstream documents")}</Heading>
-      {groups.map((group) => {
-        const type = entities.find((entity) => entity.type === group.type);
-        const rows = group.records as (Values & { id: string })[];
-        const linked = (read.data.linked ?? []).includes(group);
-        const refField = type?.fields.find((f) => f.name === group.field);
-        const domain = linked
-          ? [["id", "in", rows.map((row) => row.id)]]
-          : refField?.refType
-            ? [[refField.refType, "=", rows[0]?.[refField.refType] ?? ""], [group.field, "=", id]]
-            : [[group.field, "=", id]];
-        return (
-          <RelatedGroupCard
-            key={`${group.type}/${group.field}/${linked}`}
-            group={group}
-            type={type}
-            route={href(group.type)}
-            domain={domain}
-            limit={10}
-          />
-        );
-      })}
-    </VStack>
+    <ConnectedDownstreamSection
+      read={read}
+      parentEntity={parentEntity}
+      id={id}
+      values={values}
+      baseHref={baseHref}
+      archived={archived}
+      entities={entities}
+      catalog={catalog}
+      inlineTypes={inlineTypes}
+      people={people}
+    />
   );
 }

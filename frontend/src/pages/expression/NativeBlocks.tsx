@@ -32,14 +32,17 @@ const styles = stylex.create({
   laneHeader: { fontWeight: fontWeightVars["--font-weight-medium"] },
 });
 
-function cardProjector({ projection, described, operable }: BlockProps, fields: Field[]) {
-  const display = described.entity.display;
-  const details = fields.flatMap((f) => projection.columns.find((c) => c.key === f.name && c.key !== display) ?? []);
-  const metadata = [...details.filter((c) => c.kind === "member"), ...projection.columns.filter((c) => c.key === "changed")];
+function cardProjector({ projection, described, operable }: BlockProps, fields: Field[], laneKey?: string) {
+  const displayKey = described.entity.display;
+  const preferred = fields.flatMap((f) => projection.columns.find((c) => c.key === f.name) ?? []);
   return (row: Row, column: string) => {
     const id = String(row.id);
     const cells = projection.cells.get(id)!;
-    const card = boardCard(cells, cells[display] || described.name(row, id), details, metadata, column);
+    const card = boardCard(cells, preferred, projection.columns, column, {
+      displayKey,
+      laneKey,
+      fallbackTitle: described.name(row, id),
+    });
     return operable && projection.actions ? { ...card, actions: projection.actions(row) } : card;
   };
 }
@@ -100,7 +103,7 @@ export function FlowBoard(props: BlockProps) {
       ),
     };
   });
-  const card = cardProjector(props, details);
+  const card = cardProjector(props, details, field.name);
   const cards = visible.flatMap((group) => group.rows.filter((row) => shown.has(row)).map((row) => card(row, group.key)));
   const total = details.some((f) => f.name === projection.total?.key && f.type === "money") ? projection.total?.label : undefined;
   return (

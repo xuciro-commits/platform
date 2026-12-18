@@ -11,6 +11,7 @@ import { usePath } from "../router";
 import { isDangerAction, recordSteps, stepIntent, useAct } from "./act";
 import type { Described, Step, Values } from "./describe";
 import type { RowActionSignal } from "./listModel";
+import { QuickCompleteToggle, resolveQuickCompletion } from "./quickComplete";
 
 type Choice = { key: string; action: Api.Action; verdict: Api.RecordAction; step?: Step };
 
@@ -354,9 +355,20 @@ export function useRecordListActions(described: Described | undefined, read: Rea
     );
   }
 
+  function quickToggle(row: Values) {
+    if (!session || !described || read.status !== "ready") return undefined;
+    const id = typeof row.id === "string" ? row.id : "";
+    const revision = typeof row.revision === "number" ? row.revision : 0;
+    if (!id || revision < 1) return undefined;
+    const spec = resolveQuickCompletion(described, row, read.data.actions?.[id]);
+    if (!spec) return undefined;
+    return { done: spec.done, node: <QuickCompleteToggle spec={spec} id={id} revision={revision} /> };
+  }
+
   return {
     actions,
     primaryAction,
+    quickToggle,
     rowSignal,
     canEditCell,
     dialog: (

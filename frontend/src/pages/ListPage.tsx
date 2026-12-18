@@ -26,7 +26,7 @@ import { hasWorkbenchLens } from "./expression/data";
 import { PageTitle, useGutter } from "./frame";
 import { type Cells, dotOf, idKey, ListCell, ListDetail, rawOf, toneOf } from "./ListDetail";
 import { FilterBar } from "./ListFilters";
-import { boardCard, buildFilterChips, formatFilterLabel, type ListProjection, prepareRows, type RawRow, sortPreparedRows, stuck, tableColumns } from "./listModel";
+import { boardCard, buildFilterChips, formatFilterLabel, type ListProjection, prepareRows, type RawRow, resolveTitleColumn, sortPreparedRows, stuck, tableColumns } from "./listModel";
 import { ListOptions } from "./ListOptions";
 import type { ListShape } from "./listShape";
 import { buildListTablePlugins } from "./listTablePlugins";
@@ -68,15 +68,17 @@ type ListViewProps<Answer, Row> = {
   definition: ListShape<Answer, Row>;
   read: Read<Answer>;
   primary?: ReactNode;
+  embedded?: boolean;
   smartActions?: ListProjection["actions"];
   primaryRowAction?: ListProjection["primaryAction"];
+  quickToggle?: (row: RawRow) => { done: boolean; node: ReactNode } | undefined;
   rowSignal?: ListProjection["rowSignal"];
   canEditSmartCell?: (row: Record<string, unknown>, key: string) => boolean;
   back?: { href: string; label: string };
   exportRef?: { current: (() => { headers: string[]; rows: string[][] }) | null };
 };
 
-export function ListView<Answer, Row>({ definition, read, primary, smartActions, primaryRowAction, rowSignal, canEditSmartCell, back, exportRef }: ListViewProps<Answer, Row>) {
+export function ListView<Answer, Row>({ definition, read, primary, embedded, smartActions, primaryRowAction, quickToggle, rowSignal, canEditSmartCell, back, exportRef }: ListViewProps<Answer, Row>) {
   const currentPath = usePath();
   const currentSearch = useSearch();
   const gutter = useGutter();
@@ -157,6 +159,10 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
     const shownColumns = ordered.filter((column, position) => position === 0 || (column.key !== activeGroup && column.key !== activeSubGroup));
     return shownColumns.length ? shownColumns : definition.columns.slice(0, 1);
   }, [definition.columns, view.columns, activeGroup, activeSubGroup]);
+  const titleColumn = useMemo(
+    () => resolveTitleColumn(definition.columns, orderedColumns, definition.displayKey) ?? orderedColumns[0],
+    [definition.columns, orderedColumns, definition.displayKey],
+  );
 
   const chips = useMemo(() => buildFilterChips(orderedColumns), [orderedColumns]);
   const fields = useMemo(
@@ -241,9 +247,10 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
   const columns = tableColumns(orderedColumns, shown, compactSurface, groupDepth, (column, cells, position) => {
     if (group && isHeader(cells)) return null;
     const row = rowOf.get(cells[idKey]);
+    const quick = position === 0 && row && quickToggle ? quickToggle(row as RawRow) : undefined;
     return column.edit && row && editing?.id === cells[idKey] && editing.key === column.key && canEditCellAt(cells[idKey], column)
       ? <CellProperty edit={column.edit} row={row} close={() => setEditing(null)} onTab={(shift) => advanceCell(cells[idKey], column.key, shift)} />
-      : <ListCell column={column} cells={cells} first={position === 0} onPeek={position === 0 && hasPeek ? setActive : undefined} />;
+      : <ListCell column={column} cells={cells} first={position === 0} leading={quick?.node} completed={quick?.done} onPeek={position === 0 && hasPeek ? setActive : undefined} />;
   });
   if (primaryRowAction && shown.some((c) => Boolean(rowOf.get(c[idKey]) && primaryRowAction(rowOf.get(c[idKey]) as RawRow)))) {
     columns.push({ key: "__primary", header: "", width: pixel(176), resizable: false, align: "end", renderCell: (c) => (group && isHeader(c) ? null : rowOf.get(c[idKey]) ? <HStack hAlign="end">{primaryRowAction(rowOf.get(c[idKey]) as RawRow)}</HStack> : null) });
@@ -339,10 +346,10 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
           <LayoutHeader label={t("List filters and actions")}>
             <VStack gap={0} xstyle={styles.headerWrap}>
               {!onlyActionable && definition.page?.loading && <ProgressBar label={t("Loading…")} isLabelHidden isIndeterminate xstyle={styles.progress} />}
-              <Section variant="transparent" padding={gutter} paddingBlockStart={3} paddingBlockEnd={3} xstyle={styles.toolbarContainer}>
+              <Section variant="transparent" padding={embedded ? 0 : gutter} paddingBlockStart={embedded ? 0 : 3} paddingBlockEnd={3} xstyle={styles.toolbarContainer}>
                 <VStack gap={3}>
-                  <PageTitle title={t(definition.title)} back={back && { href: back.href, label: t(back.label) }} actions={!onlyActionable && (!empty || dirty || Boolean(board) || Boolean(calendar) || Boolean(gantt) || Boolean(plan) || Boolean(workbenchCustom) || Boolean(activeSmart)) && primary} />
-                  {toolbar && (
+                  {!embedded && <PageTitle title={t(definition.title)} back={back && { href: back.href, label: t(back.label) }} actions={!onlyActionable && (!empty || dirty || Boolean(board) || Boolean(calendar) || Boolean(gantt) || Boolean(plan) || Boolean(workbenchCustom) || Boolean(activeSmart)) && primary} />}
+                  {(toolbar || embedded) && (
                     <HStack gap={3} vAlign="center" wrap="wrap" minHeight={30}>
                       <StackItem size="fill" xstyle={!onlyActionable ? styles.toolbarPrimary : undefined}>
                         {onlyActionable ? <ToggleButton size="sm" label={t("Focus actionable")} isPressed onPressedChange={selectFocus}>{t("Focus actionable")}</ToggleButton> : power ? (
@@ -393,6 +400,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
                             </>
                           )}
                         </HStack></>}
+                        {embedded && primary}
                       </HStack>
                     </HStack>
                   )}
@@ -415,7 +423,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
             padding={0}
             end={!compactSurface && !onlyActionable && hasPeek ? (
               <ListDetail recordType={definition.peekType} surfaceKey={resolvedSurfaceKey} activeId={active} columns={definition.columns}
-                title={orderedColumns[0]} cells={activeCells} actions={activeCells ? definition.detail?.(activeCells[idKey]) : undefined}
+                title={titleColumn} cells={activeCells} actions={activeCells ? definition.detail?.(activeCells[idKey]) : undefined}
                 surface="panel" onClose={() => setActive(null)} />
             ) : undefined}
             content={
@@ -460,7 +468,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
                   selectedId={active}
                   onSelect={hasPeek ? setActive : undefined}
                   cards={shown.map((cells) => {
-                    const card = boardCard(cells, cells[orderedColumns[0].key], orderedColumns.slice(1, 5).filter((c) => c.key !== board.key), definition.columns, cells.__lane);
+                    const card = boardCard(cells, orderedColumns, definition.columns, cells.__lane, { displayKey: definition.displayKey, laneKey: board.key });
                     const raw = rowOf.get(cells[idKey]);
                     const actNode = primaryRowAction && raw ? primaryRowAction(raw as RawRow) : undefined;
                     return actNode ? { ...card, actions: actNode } : card;
@@ -481,7 +489,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
                   onField={(dates) => update({ dates })}
                   onCreate={calendar.create && ((day) => calendar.create?.(dateField, day))}
                   page={definition.page}
-                  items={shown.map((cells) => ({ id: cells[idKey], day: cells.__day, title: cells[orderedColumns[0].key], href: cells.__href }))}
+                  items={shown.map((cells) => ({ id: cells[idKey], day: cells.__day, title: (titleColumn && cells[titleColumn.key]) || cells[idKey], href: cells.__href }))}
                   accepts={calendar.accepts}
                   onMove={calendar.move && ((id, day) => { setFailure(""); calendar.move?.(id, dateField, day).catch(moveFailed); })}
                 />
@@ -493,7 +501,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
                   month={shownMonth(view)} scale={view.scale} startField={gantt.startField} endField={gantt.endField} fields={gantt.fields}
                   grouped={Boolean(group)} groupOrder={group?.order} activeId={active} page={definition.page} unscheduled={gantt.unscheduled}
                   onMonth={(month) => update({ month })} onScale={(scale: GanttScale) => update({ scale })} onStartField={(dates) => update({ dates })} onEndField={(until) => update({ until })} onSelect={setActive}
-                  items={shown.filter((cells) => Boolean(cells.__start && cells.__end)).map((cells) => ({ id: cells[idKey], title: cells[orderedColumns[0].key], start: cells.__start, end: cells.__end, after: cells.__after || undefined, group: cells.__group || undefined, dot: (cells.__ganttDot || undefined) as Dot | undefined, href: cells.__href }))}
+                  items={shown.filter((cells) => Boolean(cells.__start && cells.__end)).map((cells) => ({ id: cells[idKey], title: (titleColumn && cells[titleColumn.key]) || cells[idKey], start: cells.__start, end: cells.__end, after: cells.__after || undefined, group: cells.__group || undefined, dot: (cells.__ganttDot || undefined) as Dot | undefined, href: cells.__href }))}
                   accepts={gantt.accepts}
                   onMove={gantt.move && ((id, start, end) => { setFailure(""); return gantt.move?.(id, gantt.startField, gantt.endField, start, end).catch((err: Error) => { moveFailed(err); throw err; }); })}
                 />
@@ -552,7 +560,7 @@ export function ListView<Answer, Row>({ definition, read, primary, smartActions,
         }
       />
       {compactSurface && !onlyActionable && hasPeek && (
-        <ListDetail recordType={definition.peekType} surfaceKey={resolvedSurfaceKey} activeId={active} columns={definition.columns} title={orderedColumns[0]}
+        <ListDetail recordType={definition.peekType} surfaceKey={resolvedSurfaceKey} activeId={active} columns={definition.columns} title={titleColumn}
           cells={activeCells} actions={activeCells ? definition.detail?.(activeCells[idKey]) : undefined} surface="drawer" onClose={() => setActive(null)} />
       )}
       {saved.dialogs}

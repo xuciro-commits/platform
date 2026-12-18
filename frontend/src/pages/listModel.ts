@@ -2,7 +2,7 @@ import type { Api } from "../host";
 import { pixel, proportional, type TableColumn, type TablePlugin } from "@astryxdesign/core/Table";
 import type { PowerSearchFilter } from "@astryxdesign/core/PowerSearch";
 import { t } from "../i18n";
-import { formatTenantNumber } from "../semantic";
+import { formatTenantNumber, isAnomalyChoiceToken, isDeadlineFieldName } from "../semantic";
 import { type Cells, dotOf, hrefOf, idKey, rawOf, targetOf, toneOf, typeOf, urgencyOf } from "./ListDetail";
 import type { DisplayColumn as Column, ListBoard, ListCalendar, ListColumn, ListGantt, ListGroup, ListShape } from "./listShape";
 import type { Chip } from "./ListFilters";
@@ -112,11 +112,223 @@ export function tableColumns<C extends Column>(columns: C[], rows: Cells[], comp
   return result;
 }
 
-export function boardCard(cells: Cells, title: string, details: Column[], metadata: Column[], column: string): BoardCard {
-  const owner = metadata.find(c => c.kind === "member" && cells[c.key]);
-  const updated = metadata.find(c => c.key === "changed" && cells[c.key]);
-  const lines = details.filter(c => c.key !== updated?.key && c.key !== owner?.key && cells[c.key] && !(c.boolean && cells[rawOf(c.key)] === "false"));
-  return { id: cells[idKey], column, title, cells, lines, owner, updated };
+const TITLE_KEY_RE = /(?:^|_)(?:title|subject|name|fullname|legalname|summary|label|topic|prompt|itemname)(?:$|_)/i;
+const NON_TITLE_KINDS = new Set(["date", "time", "number", "money", "percent", "quantity", "code", "enum", "attachment", "tags"]);
+const COUNTER_KEY_RE = /(?:count|replies|total|lines|items)$/i;
+
+export function resolveTitleColumn<C extends Column>(
+  allColumns: readonly C[],
+  orderedColumns: readonly C[],
+  displayKey?: string,
+): C | undefined {
+  if (displayKey) {
+    const declared = allColumns.find((c) => c.key === displayKey);
+    if (declared) return declared;
+  }
+  const first = orderedColumns[0];
+  if (first && !first.boolean && !NON_TITLE_KINDS.has(first.kind ?? "string")) {
+    return first;
+  }
+  const pool = [...orderedColumns, ...allColumns.filter((c) => !orderedColumns.includes(c))];
+  return (
+    pool.find((c) => !c.boolean && (c.kind === "string" || c.kind === "person") && TITLE_KEY_RE.test(c.key)) ??
+    pool.find((c) => !c.boolean && (c.kind === "string" || c.kind === "person")) ??
+    first ??
+    allColumns[0]
+  );
+}
+
+function parseRawScalar(raw?: string): string {
+  if (!raw) return "";
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed == null ? "" : String(parsed);
+  } catch {
+    return raw;
+  }
+}
+
+function isCardAnomaly(column: Column, cells: Cells): boolean {
+  if (cells[urgencyOf(column.key)]) return true;
+  const dot = cells[dotOf(column.key)];
+  if (dot === "red" || dot === "error") return true;
+  return isAnomalyChoiceToken(parseRawScalar(cells[rawOf(column.key)]));
+}
+
+export type BoardCardOptions = {
+  displayKey?: string;
+  laneKey?: string;
+  fallbackTitle?: string;
+};
+
+export function boardCard(
+  cells: Cells,
+  preferredColumns: readonly Column[],
+  allColumns: readonly Column[],
+  column: string,
+  options?: BoardCardOptions,
+): BoardCard {
+  const titleCol = resolveTitleColumn(allColumns, preferredColumns, options?.displayKey);
+  const fallbackTextCol = preferredColumns.find(
+    (c) => !c.boolean && (c.kind === "string" || c.kind === "person") && Boolean(cells[c.key]?.trim()),
+  );
+  const title =
+    (titleCol && cells[titleCol.key]?.trim()) ||
+    options?.fallbackTitle?.trim() ||
+    (fallbackTextCol && cells[fallbackTextCol.key]?.trim()) ||
+    cells[idKey];
+
+  const owner =
+    preferredColumns.find((c) => c.kind === "member" && Boolean(cells[c.key])) ??
+    allColumns.find((c) => c.kind === "member" && Boolean(cells[c.key]));
+  const updated = allColumns.find((c) => c.key === "changed" && Boolean(cells[c.key]));
+
+  const excluded = new Set<string>([idKey, "changed"]);
+  if (titleCol) excluded.add(titleCol.key);
+  if (options?.laneKey) excluded.add(options.laneKey);
+  if (owner) excluded.add(owner.key);
+  if (updated) excluded.add(updated.key);
+
+  const namedBases = new Set(
+    allColumns
+      .filter((c) => c.key.length > 4 && /name$/i.test(c.key) && Boolean(cells[c.key]?.trim()))
+      .map((c) => c.key.slice(0, -4).toLowerCase()),
+  );
+
+  const seenText = new Set<string>([title.trim(), (cells[idKey] ?? "").trim()].filter(Boolean));
+  const isEligible = (c: Column): boolean => {
+    if (excluded.has(c.key) || c.kind === "attachment") return false;
+    const val = (cells[c.key] ?? "").trim();
+    if (!val) return false;
+    if (namedBases.has(c.key.toLowerCase()) && !cells[typeOf(c.key)]) return false;
+    if (c.boolean && cells[rawOf(c.key)] === "false") return false;
+    const rawScalar = parseRawScalar(cells[rawOf(c.key)]);
+    if (c.kind === "number" && (val === "0" || rawScalar === "0") && COUNTER_KEY_RE.test(c.key)) return false;
+    if (c.kind !== "number" && c.kind !== "money" && c.kind !== "percent" && c.kind !== "quantity" && !c.boolean) {
+      if (seenText.has(val)) return false;
+    }
+    return true;
+  };
+
+  const isRoutineTemporal = (c: Column) => (c.kind === "date" || c.kind === "time") && !cells[urgencyOf(c.key)];
+
+  const selected: Column[] = [];
+  const selectedKeys = new Set<string>();
+  const deferredTemporal: Column[] = [];
+
+  const primaryMoney = preferredColumns.find((c) => c.kind === "money" && isEligible(c));
+  if (primaryMoney) {
+    selected.push(primaryMoney);
+    selectedKeys.add(primaryMoney.key);
+  }
+
+  let primarySlots = selected.length;
+  let promotedAnomalies = 0;
+
+  for (const c of preferredColumns) {
+    if (selectedKeys.has(c.key) || !isEligible(c)) continue;
+    if (isRoutineTemporal(c)) {
+      deferredTemporal.push(c);
+      continue;
+    }
+    const anomaly = isCardAnomaly(c, cells);
+    if (primarySlots < 3 || (anomaly && promotedAnomalies < 1)) {
+      selected.push(c);
+      selectedKeys.add(c.key);
+      const val = (cells[c.key] ?? "").trim();
+      if (val && c.kind !== "number" && c.kind !== "money" && c.kind !== "percent" && c.kind !== "quantity" && !c.boolean) {
+        seenText.add(val);
+      }
+      if (primarySlots < 3) primarySlots += 1;
+      else promotedAnomalies += 1;
+    }
+  }
+
+  if (selected.length < 2) {
+    for (const c of allColumns) {
+      if (selected.length >= 3) break;
+      if (selectedKeys.has(c.key) || !isEligible(c)) continue;
+      if (isRoutineTemporal(c)) {
+        deferredTemporal.push(c);
+        continue;
+      }
+      const highSignal =
+        Boolean(cells[dotOf(c.key)]) ||
+        Boolean(cells[typeOf(c.key)]) ||
+        c.kind === "money" ||
+        c.kind === "percent" ||
+        c.kind === "quantity" ||
+        c.kind === "enum" ||
+        c.kind === "code" ||
+        Boolean(cells[urgencyOf(c.key)]);
+      if (highSignal) {
+        selected.push(c);
+        selectedKeys.add(c.key);
+        const val = (cells[c.key] ?? "").trim();
+        if (val) seenText.add(val);
+      }
+    }
+  }
+
+  let footerCode: Column | undefined;
+  if (!owner) {
+    footerCode =
+      selected.find((c) => c.kind === "code") ??
+      preferredColumns.find((c) => c.kind === "code" && !selectedKeys.has(c.key) && isEligible(c));
+  }
+
+  const pool = footerCode ? selected.filter((c) => c.key !== footerCode!.key) : [...selected];
+  const take = (predicate: (c: Column) => boolean): Column | undefined => {
+    const idx = pool.findIndex(predicate);
+    if (idx < 0) return undefined;
+    return pool.splice(idx, 1)[0];
+  };
+
+  const context = take((c) => Boolean(cells[typeOf(c.key)]) && !cells[dotOf(c.key)]);
+  const metric = take((c) => c.kind === "money") ?? take((c) => c.kind === "quantity");
+  const progress = take((c) => c.kind === "percent");
+
+  const chips: Column[] = [];
+  const lines: Column[] = [];
+  const isCompactChip = (c: Column) =>
+    Boolean(cells[urgencyOf(c.key)]) ||
+    Boolean(cells[dotOf(c.key)]) ||
+    c.kind === "enum" ||
+    c.kind === "tags" ||
+    Boolean(c.boolean) ||
+    c.kind === "number" ||
+    c.kind === "date" ||
+    c.kind === "time" ||
+    (Boolean(cells[typeOf(c.key)]) && (cells[c.key]?.length ?? 0) <= 18);
+
+  for (const c of pool) {
+    if (isCompactChip(c)) {
+      if (chips.length < 3) chips.push(c);
+    } else if (lines.length < (context || metric || progress ? 1 : 2)) {
+      lines.push(c);
+    }
+  }
+
+  const bodyCount = (context ? 1 : 0) + (metric || progress ? 1 : 0) + chips.length + lines.length + (footerCode ? 1 : 0);
+  if (bodyCount < 2 && deferredTemporal.length > 0 && chips.length < 3) {
+    const bestDate = deferredTemporal.find((c) => isDeadlineFieldName(c.key)) ?? deferredTemporal[0];
+    if (bestDate) chips.push(bestDate);
+  }
+
+  return {
+    id: cells[idKey],
+    column,
+    title,
+    cells,
+    context,
+    metric,
+    progress,
+    chips,
+    lines,
+    owner,
+    footerCode,
+    updated,
+  };
 }
 
 function columnWidthSpec(column: Column, position: number, compact: boolean, groupDepth: number, rows: Cells[]) {

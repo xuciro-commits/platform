@@ -97,10 +97,38 @@ export function TemporalValue({
   const effectiveWeight = weight ?? (urgency === "overdue" ? "semibold" : undefined);
 
   if (kind === "date" && /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-    const shown = dayText(raw);
+    const full = dayText(raw);
+    if (surface === "cell" || surface === "card" || mode === "compact" || mode === "relative") {
+      const [y, m, d] = raw.split("-").map(Number);
+      const nowParts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: zone || undefined,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date()).split("-").map(Number);
+      const targetUTC = Date.UTC(y, m - 1, d);
+      const todayUTC = Date.UTC(nowParts[0], nowParts[1] - 1, nowParts[2]);
+      const diff = Math.round((targetUTC - todayUTC) / 86_400_000);
+      let compactLabel = full;
+      if (diff === 0) compactLabel = t("Today");
+      else if (diff === 1) compactLabel = t("Tomorrow");
+      else if (diff === -1) compactLabel = t("Yesterday");
+      else if (diff >= 2 && diff <= 6) {
+        compactLabel = dateText(`${raw}T12:00:00Z`, { weekday: "short", timeZone: "UTC" });
+      } else if (y === nowParts[0]) {
+        compactLabel = dateText(`${raw}T12:00:00Z`, { month: "short", day: "numeric", timeZone: "UTC" });
+      }
+      return (
+        <Tooltip content={full} hasHoverIndication={false}>
+          <Text type={textTypeOf(size)} color={effectiveColor} weight={effectiveWeight} hasTabularNumbers maxLines={1} xstyle={urgencyStyle}>
+            {compactLabel}
+          </Text>
+        </Tooltip>
+      );
+    }
     return (
       <Text type={textTypeOf(size)} color={effectiveColor} weight={effectiveWeight} hasTabularNumbers maxLines={1} xstyle={urgencyStyle}>
-        {shown}
+        {full}
       </Text>
     );
   }

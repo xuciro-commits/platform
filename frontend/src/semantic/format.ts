@@ -309,8 +309,11 @@ export function isUrlField(field?: Pick<Api.FieldInfo, "name" | "type">, raw?: u
   return typeof raw === "string" && /^https?:\/\/\S+$/i.test(raw.trim());
 }
 
+const CODE_FIELD_RE = /^(?:id|code|key|slug|serial|serial_?no|sku|hash|barcode|voucher|lot_?no|batch_?no|case_?no)$/i;
+const CODE_SUFFIX_RE = /(?:^|_)(?:code|sku|serialno|barcode|voucher|rowcode|versioncode|commoncode|creditcode|statementref|gatewayreceipt)$/i;
+
 export function isCodeField(field?: Pick<Api.FieldInfo, "name" | "type">): boolean {
-  return Boolean(field && field.type === "text" && ["id", "code", "key", "slug", "serial", "sku", "hash"].includes(field.name));
+  return Boolean(field && field.type === "text" && (CODE_FIELD_RE.test(field.name) || CODE_SUFFIX_RE.test(field.name)));
 }
 
 export function normalizeExternalUrl(raw: string): string | undefined {

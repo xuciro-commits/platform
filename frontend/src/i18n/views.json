@@ -294,5 +294,17 @@
   "More properties · {count}": "更多属性 · {count}",
   "Collapse more properties": "收起更多属性",
   "Reset column widths": "恢复默认列宽",
-  "Reset inspector": "恢复默认属性"
+  "Reset inspector": "恢复默认属性",
+  "Tomorrow": "明天",
+  "Yesterday": "昨天",
+  "Mine": "我的",
+  "Favorites": "星标收藏",
+  "Mark complete": "标记完成",
+  "Open board & views": "在页签中打开视图",
+  "Connected workspaces": "关联工作流",
+  "Quick jump": "快捷直达",
+  "Add record": "新建关联记录",
+  "Create {item}": "新建{item}",
+  "No {items} yet": "暂无{items}",
+  "Spaces": "工作空间"
 }

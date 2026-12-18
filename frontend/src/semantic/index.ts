@@ -46,6 +46,8 @@ export {
 } from "./PersonValue";
 export {
   ChoiceValue,
+  PrioritySignal,
+  resolvePriorityLevel,
   StatusValue,
   type TagItem,
   TagListValue,
@@ -53,7 +55,7 @@ export {
   toneToDot,
   toneToTokenColor,
 } from "./StatusAndTags";
-export { ReferenceListValue, ReferenceValue } from "./ReferenceValue";
+export { EntityIconBadge, ReferenceListValue, ReferenceValue } from "./ReferenceValue";
 export {
   AttachmentValue,
   BooleanValue,
@@ -70,9 +72,11 @@ export {
   type DeadlineUrgency,
   dotToTokenColor,
   hashSeed,
+  isAnomalyChoiceToken,
   isDeadlineFieldName,
   isTerminalRecordState,
   type PaletteColor,
+  pickSummaryFields,
   resolveAppHue,
   resolveChoiceDot,
   resolveDeadlineUrgency,

@@ -415,11 +415,18 @@ func (c MigrationCoverage) HasGovernedPlan() bool {
 	return len(c.Chain) > 0 && len(c.Problems) == 0
 }
 
+func isCompilerProvenanceField(name string) bool {
+	return name == "rulewithheld" || strings.HasPrefix(name, "rulesources") || strings.HasPrefix(name, "aisources")
+}
+
 func (c MigrationCoverage) CoversStoredShape(before, after platform.RecordTypeInfo) bool {
 	if !c.HasGovernedPlan() || !c.BeforeObjects[before.Type] {
 		return false
 	}
 	for _, next := range after.Fields {
+		if isCompilerProvenanceField(next.Name) {
+			continue
+		}
 		old, existed := before.Field(next.Name)
 		if !existed {
 			if next.Required && !c.CoveredAddedRequired[before.Type][next.Name] && !c.CoveredChangedFields[before.Type][next.Name] {
@@ -448,6 +455,9 @@ func (c MigrationCoverage) CoversStoredShape(before, after platform.RecordTypeIn
 		}
 	}
 	for _, old := range before.Fields {
+		if isCompilerProvenanceField(old.Name) {
+			continue
+		}
 		if _, stillThere := after.Field(old.Name); !stillThere {
 			if !c.CoveredRemovedFields[before.Type][old.Name] {
 				return false

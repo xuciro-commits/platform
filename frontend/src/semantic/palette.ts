@@ -219,7 +219,7 @@ const TERMINAL_STATE_KEYS = new Set([
   "fulfilled",
 ]);
 
-const DEADLINE_FIELD_PATTERN = /(?:^|_)(?:due|duedate|deadline|expire|expiry|expires|responseby|nextstepdue|closing|expectedclose|sla_due|target_date)(?:$|_)/i;
+const DEADLINE_FIELD_PATTERN = /(?:^|_)(?:due|duedate|deadline|expire|expiry|expires|warrantyexpiry|responseby|resolveby|nextstepdue|closing|expectedclose|sla_due|target_date|neededon)(?:$|_)/i;
 const SEMANTIC_CHOICE_FIELD_PATTERN = /(?:^|_)(?:status|state|stage|phase|priority|severity|urgency|health|verdict|result|outcome|relationship|risk|approval)(?:$|_)/i;
 
 export function hashSeed(input: string): number {
@@ -465,4 +465,120 @@ export function resolveDeadlineUrgency(
   const parsedKey = `${parsedDate.getFullYear()}-${String(parsedDate.getMonth() + 1).padStart(2, "0")}-${String(parsedDate.getDate()).padStart(2, "0")}`;
   if (parsedKey === todayKey) return "soon";
   return undefined;
+}
+
+const SUMMARY_PERCENT_RE = /(?:^|_)(?:probability|percent|percentage|progress|winrate|discountrate)(?:$|_)/i;
+const SUMMARY_COUNTER_RE = /(?:count|replies|tickets|issues|orders|tasks|deals|claims|lines|items|^open|^total)/i;
+
+function unwrapSummaryValue(raw: unknown): unknown {
+  if (typeof raw === "object" && raw !== null && "kind" in raw && "value" in raw) {
+    return (raw as { value: unknown }).value;
+  }
+  return raw;
+}
+
+export function isAnomalyChoiceToken(raw?: string): boolean {
+  if (!raw) return false;
+  const token = normalizeChoiceToken(raw);
+  return (
+    DANGER_KEYS.has(token) ||
+    token === "at_risk" ||
+    token === "atrisk" ||
+    token === "delayed" ||
+    token === "expiring" ||
+    token === "due_soon" ||
+    token === "rework" ||
+    token === "degraded"
+  );
+}
+
+export function pickSummaryFields(
+  entity: Pick<Api.EntityInfo, "display" | "fields" | "lifecycle" | "view"> | undefined,
+  values: Record<string, unknown> | undefined,
+  options?: { restricted?: ReadonlySet<string>; refs?: Record<string, Record<string, string>>; max?: number },
+): Api.FieldInfo[] {
+  if (!entity || !values) return [];
+  const max = options?.max ?? 4;
+  const restricted = options?.restricted;
+  const refs = options?.refs;
+  const lifecycleField = entity.lifecycle?.field;
+  const stateVal = lifecycleField ? unwrapSummaryValue(values[lifecycleField]) : undefined;
+  const terminal = isTerminalRecordState(stateVal != null ? String(stateVal) : undefined);
+  const viewCols = (entity.view as { columns?: string[] } | undefined)?.columns ?? [];
+  const viewRank = new Map(viewCols.map((name, idx) => [name, idx]));
+  const rawDisplay = entity.display ? unwrapSummaryValue(values[entity.display]) : undefined;
+  const displayVal = rawDisplay != null ? (refs?.[entity.display]?.[String(rawDisplay)] ?? String(rawDisplay)).trim() : "";
+
+  type Bucket = "urgent" | "context" | "metric" | "signal" | "owner" | "detail" | "date" | "longtext";
+  const scored: { field: Api.FieldInfo; bucket: Bucket; tier: number; order: number }[] = [];
+
+  entity.fields.forEach((field, index) => {
+    if (field.name === entity.display || field.name === lifecycleField) return;
+    if (restricted?.has(field.name) || field.type === "attachment") return;
+    const val = unwrapSummaryValue(values[field.name]);
+    if (val == null || val === "" || (Array.isArray(val) && val.length === 0)) return;
+    if (field.type === "boolean" && val !== true && val !== "true") return;
+    if ((field.type === "integer" || field.type === "decimal" || field.type === "float") && Number(val) === 0 && SUMMARY_COUNTER_RE.test(field.name)) {
+      return;
+    }
+    const resolvedLabel = typeof val === "string" ? refs?.[field.name]?.[val] : undefined;
+    if (displayVal && ((typeof val === "string" && val.trim() === displayVal) || (resolvedLabel && resolvedLabel.trim() === displayVal))) {
+      return;
+    }
+
+    const order = viewRank.get(field.name) ?? (100 + index);
+    let bucket: Bucket = "detail";
+    let tier = 5;
+    if ((field.type === "date" || field.type === "datetime") && resolveDeadlineUrgency(field.name, val, terminal)) {
+      bucket = "urgent";
+      tier = 0;
+    } else if (field.type === "choice" || SEMANTIC_CHOICE_FIELD_PATTERN.test(field.name)) {
+      bucket = "signal";
+      tier = isAnomalyChoiceToken(String(val)) ? 0 : 2;
+    } else if (
+      field.type === "money" ||
+      field.type === "quantity" ||
+      ((field.type === "integer" || field.type === "decimal" || field.type === "float") &&
+        (SUMMARY_PERCENT_RE.test(field.name) || /\(%\)|％|%/.test(field.title)))
+    ) {
+      bucket = "metric";
+      tier = 1;
+    } else if (field.type === "reference" || field.type === "references") {
+      bucket = "context";
+      tier = 1;
+    } else if (field.type === "member") {
+      bucket = "owner";
+      tier = 3;
+    } else if (field.type === "longtext") {
+      bucket = "longtext";
+      tier = 7;
+    } else if (field.type === "date" || field.type === "datetime") {
+      bucket = "date";
+      tier = 6;
+    }
+    scored.push({ field, bucket, tier, order });
+  });
+
+  scored.sort((a, b) => a.tier - b.tier || a.order - b.order);
+
+  const chosen = new Set<string>();
+  const picked: typeof scored = [];
+  const reserveBuckets: readonly Bucket[] = ["urgent", "context", "metric", "signal", "owner"];
+  for (const targetBucket of reserveBuckets) {
+    if (picked.length >= max) break;
+    const match = scored.find((entry) => entry.bucket === targetBucket && !chosen.has(entry.field.name));
+    if (match) {
+      chosen.add(match.field.name);
+      picked.push(match);
+    }
+  }
+  for (const entry of scored) {
+    if (picked.length >= max) break;
+    if (!chosen.has(entry.field.name)) {
+      chosen.add(entry.field.name);
+      picked.push(entry);
+    }
+  }
+
+  return picked.sort((a, b) => a.order - b.order).map((entry) => entry.field);
 }
