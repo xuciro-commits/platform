@@ -12,6 +12,15 @@ import { Token } from "@astryxdesign/core/Token";
 import { useId, useState } from "react";
 import { t } from "../i18n";
 import type { InputStatus } from "./fieldRules";
+import {
+  LedgerBalancesEditor,
+  MatchKeysEditor,
+  MatchPreferEditor,
+  ObjectSpatialViewEditor,
+  ObservationBindingEditor,
+  ObservationDecisionEditor,
+  PipelineExpectationsEditor,
+} from "./SpecializedJsonEditors";
 
 export function StringListInput({
   label,
@@ -111,11 +120,13 @@ export function StructuredJsonInput({
 }) {
   const id = useId();
   const parsed = parseValue(value);
+  const specializedNames = new Set(["expectations", "keys", "prefer", "subjectBinding", "decision", "balances", "view", "objectView"]);
+  const isSpecialized = specializedNames.has(name);
   const isStepsField = name === "steps";
   const isConditionsField = ["where", "domain", "filter", "trigger"].includes(name) && (parsed === undefined || Array.isArray(parsed));
-  const isFlatMap = !isStepsField && !isConditionsField && (parsed === undefined || (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)));
+  const isFlatMap = !isSpecialized && !isStepsField && !isConditionsField && (parsed === undefined || (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)));
 
-  const [mode, setMode] = useState<"visual" | "code">(isStepsField || isConditionsField || isFlatMap ? "visual" : "code");
+  const [mode, setMode] = useState<"visual" | "code">(isSpecialized || isStepsField || isConditionsField || isFlatMap ? "visual" : "code");
   const [rawText, setRawText] = useState(() => (parsed === undefined ? "" : JSON.stringify(parsed, null, 2)));
   const [parseError, setParseError] = useState("");
   const [newKey, setNewKey] = useState("");
@@ -171,6 +182,20 @@ export function StructuredJsonInput({
             />
             {parseError && <Banner status="error" title={t("Invalid JSON")} description={parseError} />}
           </VStack>
+        ) : name === "expectations" ? (
+          <PipelineExpectationsEditor value={parsed} onChange={syncValue} />
+        ) : name === "keys" ? (
+          <MatchKeysEditor value={parsed} onChange={syncValue} />
+        ) : name === "prefer" ? (
+          <MatchPreferEditor value={parsed} onChange={syncValue} />
+        ) : name === "subjectBinding" ? (
+          <ObservationBindingEditor value={parsed} onChange={syncValue} />
+        ) : name === "decision" ? (
+          <ObservationDecisionEditor value={parsed} onChange={syncValue} />
+        ) : name === "balances" ? (
+          <LedgerBalancesEditor value={parsed} onChange={syncValue} />
+        ) : (name === "view" || name === "objectView") ? (
+          <ObjectSpatialViewEditor value={parsed} onChange={syncValue} />
         ) : isStepsField ? (
           <VStack gap={2}>
             {steps.map((step, idx) => (

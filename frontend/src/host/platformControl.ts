@@ -281,3 +281,21 @@ export function pairSharedDevice(id: string) {
 export function ingestSharedDeviceSignal(id: string, body: { value?: number | string; signal?: string; unit?: string; event?: string }) {
   return request<Record<string, unknown>>(`/v1/devices/${encodeURIComponent(id)}/ingest`, { body });
 }
+
+export type DevMailMessage = {
+  id: string;
+  from: string;
+  to: string;
+  subject: string;
+  text: string;
+  sentAt: string;
+};
+
+export function fetchDevMailbox(to?: string) {
+  const qs = to && to.trim() ? `?to=${encodeURIComponent(to.trim())}` : "";
+  return request<DevMailMessage[]>(`/v1/dev/mailbox${qs}`);
+}
+
+export function restoreDeletedWorkspace(tenant: string) {
+  return request<Api.MeTenant>(`/v1/auth/workspaces/${encodeURIComponent(tenant)}/restore`, { body: {} });
+}

@@ -6,9 +6,9 @@ import { HStack, Layout, LayoutContent, LayoutFooter, StackItem, VStack } from "
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useToast } from "@astryxdesign/core/Toast";
-import { ArrowDownTrayIcon, TrashIcon } from "@heroicons/react/24/outline";
+import { ArrowDownTrayIcon, ArrowPathIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { useState } from "react";
-import { type Api, reasonOf, request, requestBlob, startSession, useSession } from "../host";
+import { type Api, reasonOf, request, requestBlob, reread, restoreDeletedWorkspace, startSession, useRead, useSession } from "../host";
 import { t } from "../i18n";
 import { navigate } from "../router";
 import { SettingsCard, SettingsRow } from "./SettingsRows";
@@ -16,11 +16,15 @@ import { SettingsCard, SettingsRow } from "./SettingsRows";
 export function WorkspaceLifecycleSettings() {
   const session = useSession();
   const toast = useToast();
+  const identity = useRead<Api.IdentityEntry>("/v1/auth/me");
   const [exporting, setExporting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [reason, setReason] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [restoringId, setRestoringId] = useState("");
   const [failure, setFailure] = useState("");
+
+  const recoverable = identity.status === "ready" ? (identity.data.recoverable ?? []) : [];
 
   const exportWorkspace = async () => {
     if (!session || exporting) return;
@@ -59,8 +63,22 @@ export function WorkspaceLifecycleSettings() {
     }
   };
 
+  const handleRestore = async (tenantId: string) => {
+    if (restoringId) return;
+    setRestoringId(tenantId);
+    try {
+      await restoreDeletedWorkspace(tenantId);
+      reread();
+      toast({ body: t("Workspace {id} restored.").replace("{id}", tenantId) });
+    } catch (problem) {
+      toast({ body: reasonOf(problem), type: "error" });
+    } finally {
+      setRestoringId("");
+    }
+  };
+
   return (
-    <>
+    <VStack gap={4}>
       <SettingsCard>
         <SettingsRow
           title={t("Export workspace")}
@@ -75,6 +93,35 @@ export function WorkspaceLifecycleSettings() {
           control={<Button label={t("Delete workspace")} variant="destructive" size="sm" onClick={() => { setFailure(""); setReason(""); setConfirmDelete(true); }} />}
         />
       </SettingsCard>
+
+      <SettingsCard title={t("Deleted workspaces (30-day grace period)")}>
+        {recoverable.length === 0 ? (
+          <SettingsRow
+            title={t("No deleted workspaces pending recovery")}
+            description={t("Any workspace you administer that enters the 30-day deletion grace period can be restored here or from the workspace switcher.")}
+            icon={ArrowPathIcon}
+          />
+        ) : (
+          recoverable.map((ws) => (
+            <SettingsRow
+              key={ws.id}
+              title={ws.name || ws.id}
+              description={ws.graceUntil ? t("Grace period ends {date}").replace("{date}", ws.graceUntil.slice(0, 10)) : ws.id}
+              icon={ArrowPathIcon}
+              control={
+                <Button
+                  label={t("Restore workspace")}
+                  variant="primary"
+                  size="sm"
+                  isLoading={restoringId === ws.id}
+                  onClick={() => void handleRestore(ws.id)}
+                />
+              }
+            />
+          ))
+        )}
+      </SettingsCard>
+
       {confirmDelete && session && (
         <Dialog isOpen onOpenChange={(open) => !open && !deleting && setConfirmDelete(false)} width={480} purpose="form">
           <Layout
@@ -106,6 +153,6 @@ export function WorkspaceLifecycleSettings() {
           />
         </Dialog>
       )}
-    </>
+    </VStack>
   );
 }
