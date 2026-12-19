@@ -110,7 +110,7 @@ export function CapabilitiesList() {
   return (
     <ListView
       read={protocols}
-      primary={empty ? <Button label={t("Browse marketplace")} variant="primary" href="/delivery/marketplace?kind=capability" /> : undefined}
+      primary={empty ? <Button label={t("Browse marketplace")} variant="primary" href="/admin/marketplace?kind=capability" /> : undefined}
       definition={{
         title: "Capabilities",
         about: "Manage shared capabilities for this workspace. Choose a provider to enable its features across connected applications.",
@@ -273,7 +273,7 @@ export function CapabilityPage({ id }: { id: string }) {
                   <VStack gap={2}>
                     <Text type="supporting" color="secondary">{t("No providers are installed for this capability yet.")}</Text>
                     <HStack>
-                      <Link href="/delivery/marketplace?kind=capability">{t("Browse marketplace")}</Link>
+                      <Link href="/admin/marketplace?kind=capability">{t("Browse marketplace")}</Link>
                     </HStack>
                   </VStack>
                 ) : singleProvider && !protocol.bound ? (

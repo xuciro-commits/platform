@@ -61,7 +61,7 @@ export function ObjectGovernanceButton({
   );
 }
 
-function ObjectGovernanceDialog({
+export function ObjectGovernanceDialog({
   described,
   catalog,
   onClose,

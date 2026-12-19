@@ -244,7 +244,7 @@ export function ConnectorSetupCard({
                   <Text type="supporting" color="secondary">
                     {t("Requires a {kind} credential allowing consumer implementation/{id}.").replace("{kind}", credentialKind).replace("{id}", connector.id)}
                   </Text>
-                  <Link href="/admin/credentials">{t("Manage credentials")}</Link>
+                  <Link href="/data/connections">{t("Manage credentials")}</Link>
                 </HStack>
               )}
               {auth === "basic" && <Text type="supporting" color="secondary">{t("Use a password credential containing username:password.")}</Text>}

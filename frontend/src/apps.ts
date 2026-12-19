@@ -5,6 +5,7 @@ import type { IconType } from "@astryxdesign/core/Icon";
 import {
   AdjustmentsHorizontalIcon,
   ArchiveBoxIcon,
+  ArrowPathIcon,
   ArrowTopRightOnSquareIcon,
   ArrowUpTrayIcon,
   ArrowsRightLeftIcon,
@@ -16,7 +17,6 @@ import {
   BuildingOffice2Icon,
   BuildingOfficeIcon,
   BuildingStorefrontIcon,
-  CalendarDaysIcon,
   ChartBarIcon,
   ChartPieIcon,
   ChatBubbleLeftEllipsisIcon,
@@ -34,7 +34,7 @@ import {
   DocumentTextIcon,
   EyeIcon,
   FingerPrintIcon,
-  FolderIcon,
+  GlobeAltIcon,
   HashtagIcon,
   HeartIcon,
   HomeIcon,
@@ -43,8 +43,8 @@ import {
   LanguageIcon,
   LifebuoyIcon,
   LinkIcon,
-  LockClosedIcon,
   MapIcon,
+  PhoneIcon,
   PhotoIcon,
   PlayIcon,
   PresentationChartLineIcon,
@@ -57,14 +57,16 @@ import {
   ServerStackIcon,
   ShareIcon,
   ShieldCheckIcon,
+  ShieldExclamationIcon,
   SignalIcon,
   SparklesIcon,
   Square3Stack3DIcon,
   Squares2X2Icon,
   SquaresPlusIcon,
+  StarIcon,
   SwatchIcon,
+  TableCellsIcon,
   TagIcon,
-  TruckIcon,
   UserGroupIcon,
   UserIcon,
   UsersIcon,
@@ -97,8 +99,7 @@ export const apps: App[] = [
         items: [
           { id: "overview", label: "Overview", icon: Squares2X2Icon },
           { id: "inbox", label: "Inbox", icon: InboxIcon },
-          { id: "proposals", label: "Proposals", icon: DocumentCheckIcon },
-          { id: "projects", label: "Projects", icon: FolderIcon },
+          { id: "following", label: "Following & delegations", icon: StarIcon },
         ],
       },
     ],
@@ -110,13 +111,21 @@ export const apps: App[] = [
     icon: ChatBubbleLeftRightIcon,
     sections: [
       {
-        title: "Messages",
+        title: "Internal communication",
         items: [
           { id: "unreads", label: "Unreads", icon: InboxIcon },
           { id: "threads", label: "Threads", icon: ChatBubbleLeftEllipsisIcon },
-          { id: "saved", label: "Saved messages", icon: BookmarkIcon },
           { id: "channels", label: "Channels", icon: HashtagIcon },
+          { id: "saved", label: "Saved messages", icon: BookmarkIcon },
+          { id: "scheduled", label: "Scheduled & polls", icon: ClockIcon },
+          { id: "calls", label: "Voice & missed calls", icon: PhoneIcon },
+        ],
+      },
+      {
+        title: "Omnichannel service",
+        items: [
           { id: "operations", label: "Service operations", icon: PresentationChartLineIcon },
+          { id: "omnichannel", label: "WebChat & IM bridges", icon: GlobeAltIcon },
         ],
       },
     ],
@@ -124,34 +133,35 @@ export const apps: App[] = [
   {
     id: "data",
     group: "build",
-    label: "Data",
+    label: "Connectivity & IoT",
     icon: CircleStackIcon,
     sections: [
       {
-        title: "Ingest",
+        title: "IoT & edge",
         items: [
-          { id: "connections", label: "Connections", icon: LinkIcon },
           { id: "devices", label: "Devices", icon: CpuChipIcon },
-          { id: "sources", label: "Sources", icon: ServerStackIcon },
-          { id: "listeners", label: "Listeners", icon: SignalIcon },
-          { id: "writebacks", label: "Writebacks", icon: ArrowUpTrayIcon },
+          { id: "edge-gateways", label: "Edge & device twin", icon: SignalIcon },
           { id: "observation-sources", label: "Observation sources", icon: EyeIcon },
         ],
       },
       {
-        title: "Transform",
+        title: "Data integration",
         items: [
-          { id: "datasets", label: "Datasets", icon: RectangleStackIcon },
+          { id: "connections", label: "Connections", icon: LinkIcon },
+          { id: "sources", label: "Sources", icon: ServerStackIcon },
+          { id: "listeners", label: "Listeners", icon: SignalIcon },
+          { id: "writebacks", label: "Writebacks", icon: ArrowUpTrayIcon },
           { id: "pipelines", label: "Pipelines", icon: ArrowsRightLeftIcon },
-          { id: "schedules", label: "Schedules", icon: CalendarDaysIcon },
+          { id: "datasets", label: "Datasets", icon: RectangleStackIcon },
           { id: "matching-rules", label: "Matching rules", icon: ScaleIcon },
           { id: "media-sets", label: "Media sets", icon: PhotoIcon },
+          { id: "lineage", label: "Lineage", icon: ShareIcon },
         ],
       },
       {
-        title: "Trace",
+        title: "Open ecosystem",
         items: [
-          { id: "lineage", label: "Lineage", icon: ShareIcon },
+          { id: "open-gateway", label: "MCP & OpenAPI gateway", icon: CommandLineIcon },
         ],
       },
     ],
@@ -159,59 +169,45 @@ export const apps: App[] = [
   {
     id: "ontology",
     group: "build",
-    label: "Ontology",
+    label: "Studio",
     icon: CubeIcon,
     sections: [
       {
-        title: "Define",
+        title: "Projects & ontology",
         items: [
+          { id: "modules", label: "Projects & modules", icon: RectangleGroupIcon },
+          { id: "er-graph", label: "Enterprise ontology map", icon: ShareIcon },
           { id: "object-types", label: "Object types", icon: CubeIcon },
           { id: "link-types", label: "Link types", icon: LinkIcon },
-          { id: "action-types", label: "Action types", icon: BoltIcon },
+          { id: "object-sets", label: "Object sets & queries", icon: QueueListIcon },
           { id: "interfaces", label: "Interfaces", icon: PuzzlePieceIcon },
           { id: "shared-properties", label: "Shared properties", icon: SwatchIcon },
           { id: "value-types", label: "Value types", icon: AdjustmentsHorizontalIcon },
           { id: "object-type-groups", label: "Object type groups", icon: Square3Stack3DIcon },
+          { id: "objects", label: "Objects", icon: CubeTransparentIcon },
+        ],
+      },
+      {
+        title: "Logic & solvers",
+        items: [
+          { id: "action-types", label: "Action types", icon: BoltIcon },
+          { id: "decision-tables", label: "Decision tables", icon: TableCellsIcon },
+          { id: "code-solvers", label: "Code functions & solvers", icon: CodeBracketIcon },
+          { id: "automations", label: "Automations", icon: PlayIcon },
+        ],
+      },
+      {
+        title: "Views, contracts & release",
+        items: [
+          { id: "object-views", label: "Object views", icon: WindowIcon },
+          { id: "custom-views", label: "Custom view sandbox", icon: SquaresPlusIcon },
           { id: "contracts", label: "Capability contracts", icon: ClipboardDocumentCheckIcon },
           { id: "implementations", label: "Capability implementations", icon: CpuChipIcon },
           { id: "connector-setups", label: "Connector setups", icon: WrenchScrewdriverIcon },
           { id: "capability-calls", label: "Capability calls", icon: PlayIcon },
-        ],
-      },
-      {
-        title: "Explore",
-        items: [
-          { id: "objects", label: "Objects", icon: CubeTransparentIcon },
-        ],
-      },
-    ],
-  },
-  {
-    id: "logic",
-    group: "build",
-    label: "Logic",
-    icon: CodeBracketIcon,
-    sections: [
-      {
-        title: "Build",
-        items: [
-          { id: "functions", label: "Functions", icon: CommandLineIcon },
-          { id: "automations", label: "Automations", icon: PlayIcon },
-        ],
-      },
-    ],
-  },
-  {
-    id: "apps",
-    group: "build",
-    label: "Apps",
-    icon: RectangleGroupIcon,
-    sections: [
-      {
-        title: "Build",
-        items: [
-          { id: "modules", label: "Modules", icon: RectangleGroupIcon },
-          { id: "object-views", label: "Object views", icon: WindowIcon },
+          { id: "branches", label: "Branches & simulation", icon: DocumentCheckIcon },
+          { id: "products", label: "Products & releases", icon: TagIcon },
+          { id: "test-plans", label: "Test plans & samples", icon: BeakerIcon },
         ],
       },
     ],
@@ -219,39 +215,38 @@ export const apps: App[] = [
   {
     id: "ai",
     group: "build",
-    label: "AI",
+    label: "AI & Agents",
     icon: SparklesIcon,
     sections: [
       {
-        title: "Build",
+        title: "Agent command",
         items: [
+          { id: "control-center", label: "Control & kill switch", icon: ShieldExclamationIcon },
           { id: "delegations", label: "Delegations", icon: BoltIcon },
+        ],
+      },
+      {
+        title: "Knowledge & semantics",
+        items: [
           { id: "knowledge", label: "Knowledge", icon: BookOpenIcon },
+          { id: "glossary", label: "Business glossary", icon: LanguageIcon },
+        ],
+      },
+      {
+        title: "Functions & flywheel",
+        items: [
+          { id: "functions", label: "AI functions", icon: CommandLineIcon },
           { id: "evaluations", label: "Evaluations", icon: ClipboardDocumentCheckIcon },
-        ],
-      },
-    ],
-  },
-  {
-    id: "delivery",
-    group: "run",
-    label: "Delivery",
-    icon: TruckIcon,
-    sections: [
-      {
-        title: "Install",
-        items: [
-          { id: "marketplace", label: "Marketplace", icon: BuildingStorefrontIcon },
-          { id: "installations", label: "Installations", icon: WrenchScrewdriverIcon },
+          { id: "training-flywheel", label: "Training flywheel", icon: ArrowPathIcon },
+          { id: "transcripts", label: "AI transcripts", icon: DocumentTextIcon },
         ],
       },
       {
-        title: "Release",
+        title: "Models & governance",
         items: [
-          { id: "products", label: "Products", icon: CubeIcon },
-          { id: "versions", label: "Versions", icon: TagIcon },
-          { id: "test-plans", label: "Test plans", icon: BeakerIcon },
-          { id: "sample-sets", label: "Sample sets", icon: QueueListIcon },
+          { id: "models", label: "Models & speech", icon: CpuChipIcon },
+          { id: "ai-usage", label: "AI usage", icon: ChartPieIcon },
+          { id: "ai-limits", label: "AI limits", icon: AdjustmentsHorizontalIcon },
         ],
       },
     ],
@@ -263,18 +258,25 @@ export const apps: App[] = [
     icon: ChartBarIcon,
     sections: [
       {
-        title: "Observe",
+        title: "Execution assurance",
         items: [
+          { id: "dispatches", label: "Device dispatches", icon: QueueListIcon },
+          { id: "workflows", label: "Workflows & dead letters", icon: ArrowsRightLeftIcon },
+          { id: "confirmations", label: "Confirmations", icon: ClipboardDocumentCheckIcon },
+          { id: "effects", label: "Effects", icon: BoltIcon },
+          { id: "schedules", label: "Schedules", icon: ClockIcon },
+          { id: "recovery", label: "Recovery & ledger chain", icon: ShieldCheckIcon },
+        ],
+      },
+      {
+        title: "Observability",
+        items: [
+          { id: "health", label: "Health", icon: HeartIcon },
+          { id: "metrics", label: "Metrics", icon: PresentationChartLineIcon },
           { id: "runs", label: "Runs", icon: PlayIcon },
           { id: "logs", label: "Logs", icon: DocumentTextIcon },
           { id: "traces", label: "Traces", icon: MapIcon },
-          { id: "metrics", label: "Metrics", icon: PresentationChartLineIcon },
           { id: "alerts", label: "Alerts", icon: BellAlertIcon },
-          { id: "schedules", label: "Schedules", icon: ClockIcon },
-          { id: "dispatches", label: "Device dispatches", icon: QueueListIcon },
-          { id: "effects", label: "Effects", icon: BoltIcon },
-          { id: "health", label: "Health", icon: HeartIcon },
-          { id: "audit", label: "Audit", icon: ShieldCheckIcon },
         ],
       },
     ],
@@ -286,34 +288,39 @@ export const apps: App[] = [
     icon: Cog6ToothIcon,
     sections: [
       {
-        title: "People",
+        title: "Apps & capabilities",
         items: [
+          { id: "marketplace", label: "Marketplace", icon: BuildingStorefrontIcon },
+          { id: "installations", label: "Installations", icon: WrenchScrewdriverIcon },
+          { id: "capabilities", label: "Capabilities", icon: SquaresPlusIcon },
+        ],
+      },
+      {
+        title: "Organization & identity",
+        items: [
+          { id: "organization", label: "Organization", icon: BuildingOffice2Icon },
           { id: "members", label: "Members", icon: UsersIcon },
           { id: "people", label: "People", icon: UserIcon },
           { id: "teams", label: "Teams", icon: UserGroupIcon },
-          { id: "organization", label: "Organization", icon: BuildingOffice2Icon },
+          { id: "sso", label: "Sign-in & identity", icon: FingerPrintIcon },
         ],
       },
       {
-        title: "Access",
+        title: "Access & governance",
         items: [
-          { id: "access-requests", label: "Access requests", icon: InboxIcon },
           { id: "roles", label: "Roles & permissions", icon: KeyIcon },
           { id: "policies", label: "Policies & inspector", icon: ShieldCheckIcon },
           { id: "markings", label: "Markings", icon: TagIcon },
+          { id: "approval-policies", label: "Approval & inbox rules", icon: ClipboardDocumentCheckIcon },
+          { id: "access-requests", label: "Access requests", icon: InboxIcon },
           { id: "support-grants", label: "Support grants", icon: LifebuoyIcon },
-          { id: "tokens", label: "Personal tokens", icon: FingerPrintIcon },
         ],
       },
       {
-        title: "Workspace",
+        title: "Compliance & workspace",
         items: [
-          { id: "capabilities", label: "Capabilities", icon: SquaresPlusIcon },
-          { id: "models", label: "Models", icon: CpuChipIcon },
-          { id: "ai-usage", label: "AI usage", icon: ChartPieIcon },
-          { id: "ai-limits", label: "AI limits", icon: AdjustmentsHorizontalIcon },
+          { id: "audit", label: "Audit & privacy reads", icon: ShieldCheckIcon },
           { id: "vocabulary", label: "Language and vocabulary", icon: LanguageIcon },
-          { id: "credentials", label: "Credentials", icon: LockClosedIcon },
           { id: "settings", label: "Settings", icon: Cog6ToothIcon },
         ],
       },
@@ -329,8 +336,9 @@ export const apps: App[] = [
         title: "Operate",
         items: [
           { id: "tenants", label: "Tenants", icon: BuildingOfficeIcon },
-          { id: "alerts", label: "Host alerts", icon: BellAlertIcon },
           { id: "plans", label: "Plans", icon: ScaleIcon },
+          { id: "catalog-review", label: "Catalog & listings", icon: BuildingStorefrontIcon },
+          { id: "alerts", label: "Host alerts", icon: BellAlertIcon },
         ],
       },
     ],

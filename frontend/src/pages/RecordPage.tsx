@@ -14,6 +14,7 @@ import { CheckIcon, ClipboardDocumentIcon, StarIcon } from "@heroicons/react/24/
 import { StarIcon as StarSolidIcon } from "@heroicons/react/24/solid";
 import { type ReactNode, lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { DraftButton } from "./DraftButton";
+import { RecordFollowAndProvenance } from "./RecordProvenanceControls";
 import { type Api, reasonOf, renderRecordPdf, useDocumentRenderBound, useRead } from "../host";
 import { t } from "../i18n";
 import { originOf, usePath, useSearch } from "../router";
@@ -310,6 +311,7 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
           }}
         />
       )}
+      <RecordFollowAndProvenance type={described.type} id={id} catalog={catalog} />
       {canCompose && (blockSet || article) && <DraftButton entity={detail.entity} entities={entities} actions={catalog} listPath={listPath} id={id} />}
       <Transitions
         described={described}

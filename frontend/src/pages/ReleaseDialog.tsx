@@ -142,7 +142,7 @@ export function ReleaseDialog({ onClose, onDone }: { onClose: () => void; onDone
                   headingLevel={3}
                   title={t("No projects yet")}
                   description={t("Create an application or extension project before publishing a product version.")}
-                  actions={<Button label={t("Open projects")} variant="secondary" href="/home/projects" />}
+                  actions={<Button label={t("Open projects")} variant="secondary" href="/ontology/modules" />}
                 />
               ) : (
                 <>

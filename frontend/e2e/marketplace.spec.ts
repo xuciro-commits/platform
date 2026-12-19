@@ -71,7 +71,7 @@ test("blank tenant: an administrator installs CRM from the marketplace after rev
   await expect(installBtn).toBeEnabled({ timeout: 30_000 });
   await installBtn.click();
   await expect(wizard).toBeHidden({ timeout: 120_000 });
-  await expect(page).toHaveURL(/\/delivery\/installations$/, { timeout: 30_000 });
+  await expect(page).toHaveURL(/\/admin\/installations$/, { timeout: 30_000 });
   await expect(page.getByRole("listitem").filter({ hasText: /^CRM/ })).toContainText("active");
   const access = page.getByRole("dialog", { name: "Who can use it" });
   await expect(access).toContainText("Installing grants no access.");

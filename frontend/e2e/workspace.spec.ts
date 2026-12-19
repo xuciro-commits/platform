@@ -31,7 +31,7 @@ test("legacy links: open records and mapped views, and explain unavailable views
   await expect(page.getByRole("heading", { level: 1, name: "Datasets", exact: true })).toBeVisible();
 
   await page.goto("/#/apps");
-  await expect(page).toHaveURL("/delivery/marketplace");
+  await expect(page).toHaveURL("/admin/marketplace");
   await expect(page.getByRole("heading", { level: 1, name: "Marketplace", exact: true })).toBeVisible();
 
   await page.goto("/#/demo");
@@ -326,21 +326,18 @@ test("settings: the profile is edited in place and the member menu follows", asy
 
 test("entries: record types open as lists and dropped entries are gone from the menu", async ({ page }) => {
   await signIn(page);
-  for (const [app, entry] of [["Logic", "Automations"], ["Apps", "Object views"], ["AI", "Evaluations"]]) {
+  for (const [app, entry] of [["Studio", "Automations"], ["Studio", "Object views"], ["AI & Agents", "Evaluations"]]) {
     await open(page, app, entry);
     await expect(page.getByRole("heading", { level: 1, name: entry, exact: true })).toBeVisible();
   }
   const menu = page.getByRole("navigation", { name: "Primary navigation" });
   await page.getByRole("link", { name: "Home" }).click();
   await expect(menu.getByRole("link", { name: "Recent", exact: true })).toHaveCount(0);
-  await page.getByRole("link", { name: "Apps" }).click();
+  await page.getByRole("link", { name: "Studio", exact: true }).click();
   await expect(menu.getByRole("link", { name: "Templates", exact: true })).toHaveCount(0);
-  await page.getByRole("link", { name: "Delivery", exact: true }).click();
-  await expect(page).toHaveURL(/\/delivery\/marketplace$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Marketplace", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Admin", exact: true }).click();
-  await expect(page).toHaveURL(/\/admin\/members$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Members", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/admin\/marketplace$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Marketplace", exact: true })).toBeVisible();
 });
 
 
@@ -1332,7 +1329,7 @@ test("console walkthrough: delivery, admin, operations and builders guide empty 
   await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeVisible();
   await expect(main.getByRole("heading", { level: 2, name: "Nothing is installed.", exact: true })).toBeVisible();
   await main.getByRole("link", { name: "Explore marketplace", exact: true }).click();
-  await expect(page).toHaveURL(/\/delivery\/marketplace$/);
+  await expect(page).toHaveURL(/\/admin\/marketplace$/);
 
   const lib = await serveCatalog("Walkthrough library", []);
   try {
@@ -1355,7 +1352,7 @@ test("console walkthrough: delivery, admin, operations and builders guide empty 
   await expect(page.getByRole("textbox", { name: "Search", exact: true })).toHaveValue("");
 
   await page.goto("/admin/master-data");
-  await expect(main.getByRole("link", { name: "Browse marketplace", exact: true })).toHaveAttribute("href", "/delivery/marketplace?kind=master-data");
+  await expect(main.getByRole("link", { name: "Browse marketplace", exact: true })).toHaveAttribute("href", "/admin/marketplace?kind=master-data");
 
   await page.goto("/admin/models");
   await page.getByRole("button", { name: "Enable model", exact: true }).first().click();

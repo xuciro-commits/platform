@@ -24,7 +24,7 @@ import { ParameterInput } from "./ParameterInput";
 import type { Dot } from "./Transitions";
 
 const layers = "[role=listbox], [role=dialog], [role=menu], [role=grid], [role=tooltip]";
-const direct = new Set(["boolean", "attachment", "lines", "member[]", "action[]"]);
+const direct = new Set(["boolean", "attachment", "lines", "member[]", "action[]", "string[]", "json", "object"]);
 const blank = (value: unknown) => value == null || value === "";
 const sources = {
   formula: { icon: CalculatorIcon, text: "Calculated by a formula" },

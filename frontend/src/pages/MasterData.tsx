@@ -30,7 +30,7 @@ export function MasterData() {
         rows: entries,
         id: (entry) => entry.id,
         link: (entry) => entry.href,
-        emptyActions: canManage ? <Button label={t("Browse marketplace")} variant="primary" href="/delivery/marketplace?kind=master-data" /> : undefined,
+        emptyActions: canManage ? <Button label={t("Browse marketplace")} variant="primary" href="/admin/marketplace?kind=master-data" /> : undefined,
         groups: [{ key: "set", label: "Category", of: (entry) => entry.set }],
         columns: [
           { key: "title", header: "Name", text: (entry) => entry.title },

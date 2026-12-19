@@ -33,7 +33,7 @@ export function WorkspaceWelcome({ canInstall = true }: { canInstall?: boolean }
           </Text>
           <HStack gap={2} wrap="wrap" hAlign="center">
             {canInstall ? (
-              <Button variant="primary" size="lg" label={t("Explore marketplace")} onClick={() => void navigate("/delivery/marketplace")} />
+              <Button variant="primary" size="lg" label={t("Explore marketplace")} onClick={() => void navigate("/admin/marketplace")} />
             ) : (
               <RequestAccessButton variant="primary" size="lg" />
             )}

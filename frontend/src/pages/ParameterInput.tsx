@@ -23,6 +23,7 @@ import { currentCurrency, t, useFormatConfig } from "../i18n";
 import { MemberInput } from "./MemberField";
 import { currencyMeta, formatTenantNumber, parseMoney, parseQuantity, PersonAvatar, STANDARD_DIMENSION_UNITS } from "../semantic";
 import { ReferenceInput } from "./ReferenceField";
+import { StringListInput, StructuredJsonInput } from "./StructuredJsonInput";
 import { DeviceCaptureBar } from "./DeviceWidgets";
 import { stereotypesOf } from "./enterprise";
 import { type InputStatus, isNumericParameter, isMultipleParameter, referenceTypeField, dependentReferences, changeInput } from "./fieldRules";
@@ -561,6 +562,8 @@ export function ParameterInput({ parameter, described, parameters, value, form, 
     return <TextArea label={label} isLabelHidden={labelHidden} description={description} isRequired={parameter.required} status={status}
       rows={4} value={String(value ?? "")} onChange={onChange} hasAutoFocus={focused} />;
   }
+  if (parameter.type === "string[]") return <StringListInput label={label} description={description} required={parameter.required} labelHidden={labelHidden} value={value} onChange={onChange} />;
+  if (parameter.type === "json" || parameter.type === "object") return <StructuredJsonInput name={parameter.name} label={label} description={description} required={parameter.required} labelHidden={labelHidden} status={status} value={value} onChange={onChange} />;
   if (!["string", "text", "datetime", "entity"].includes(parameter.type)) {
     return <Text type="supporting" color="secondary">{t("This input type is not supported")}</Text>;
   }

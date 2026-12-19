@@ -31,9 +31,9 @@ type MetricMeta = { label: string; icon: IconType; hue: string; fallbackHref: st
 const metricMeta: Record<string, MetricMeta> = {
   records: { label: "Active records", icon: ArchiveBoxIcon, hue: "blue", fallbackHref: "/ontology/objects" },
   storage: { label: "Storage", icon: CircleStackIcon, hue: "teal", fallbackHref: "/ontology/objects" },
-  writes: { label: "Daily writes", icon: BoltIcon, hue: "orange", fallbackHref: "/operations/audit" },
-  ai: { label: "AI tokens", icon: SparklesIcon, hue: "purple", fallbackHref: "/admin/models" },
-  packages: { label: "Installed packages", icon: CubeIcon, hue: "green", fallbackHref: "/delivery/installations" },
+  writes: { label: "Daily writes", icon: BoltIcon, hue: "orange", fallbackHref: "/admin/audit" },
+  ai: { label: "AI tokens", icon: SparklesIcon, hue: "purple", fallbackHref: "/ai/models" },
+  packages: { label: "Installed packages", icon: CubeIcon, hue: "green", fallbackHref: "/admin/installations" },
 };
 
 const planTitles: Record<string, string> = {

@@ -6,7 +6,7 @@ export default settingsPage<Api.AppSettings[]>({
   about: "Each app's settings for this workspace; a change applies to every member.",
   read: "/v1/settings",
   usageRead: "/v1/monitoring/usage",
-  membersManage: true,
+  membersManage: false,
   lifecycleManage: true,
   groups: (answer) => answer.map((app) => ({ id: app.app, label: app.title || app.app, settings: app.settings })),
   action: "platform.setting.set",

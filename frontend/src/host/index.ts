@@ -109,3 +109,5 @@ export {
   type Composition, type ContentSource, type Draft, type Product,
   compositionFor, composeContent, contentText, readContent, saveComposition, sectionView, sourceDraft,
 } from "./composition";
+
+export * from "./platformControl";

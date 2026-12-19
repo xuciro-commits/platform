@@ -215,7 +215,7 @@ test("ecosystem stage 7 gate: publish, review, install, upgrade and reconcile fr
       await inspect.getByRole("button", { name: "Continue", exact: true }).click();
       await inspect.getByRole("button", { name: action + " package", exact: true }).click();
       await expect(inspect).toBeHidden();
-      await expect(page).toHaveURL(/\/delivery\/installations$/);
+      await expect(page).toHaveURL(/\/admin\/installations$/);
       if (!upgrade) {
         const access = page.getByRole("dialog", { name: "Who can use it", exact: true });
         await access.getByRole("button", { name: "Skip for now", exact: true }).click();

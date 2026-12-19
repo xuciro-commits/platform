@@ -16,7 +16,7 @@ test("delivery: install a contributed app and run its state transition", async (
   const install = review.getByRole("button", { name: "Install package", exact: true });
   await expect(install).toBeEnabled({ timeout: 30_000 });
   await install.click();
-  await expect(page).toHaveURL(/\/delivery\/installations$/, { timeout: 30_000 });
+  await expect(page).toHaveURL(/\/admin\/installations$/, { timeout: 30_000 });
   const installed = page.getByRole("listitem").filter({ hasText: "Production batch provider" });
   await expect(installed).toContainText("0.1.5");
 

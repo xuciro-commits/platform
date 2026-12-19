@@ -14,6 +14,7 @@ import { CallDock } from "../pages/CallDock";
 import { useGutter } from "../pages/frame";
 import { motionStyles } from "../pages/motion";
 import { Records } from "../pages/RecordList";
+import { StudioBranchBar } from "../pages/StudioBranchBar";
 import { useRecordHome } from "../recordRoutes";
 import { navigate, useHash, usePath, useSearch } from "../router";
 import { AppRail } from "./AppRail";
@@ -52,13 +53,46 @@ const emptyEntities: Api.EntityInfo[] = [];
 export function Shell() {
   const session = useSession();
   const rawPath = usePath();
-  const buildRedirects: Record<string, string> = {
+  const movedPrefixes: [string, string][] = [
+    ["/build/applications", "/ontology/modules"],
+    ["/build/pages", "/ontology/object-views"],
+    ["/build/objects", "/ontology/object-types"],
+    ["/home/projects", "/ontology/modules"],
+    ["/home/proposals", "/ontology/branches"],
+    ["/logic/automations", "/ontology/automations"],
+    ["/logic/functions", "/ai/functions"],
+    ["/apps/modules", "/ontology/modules"],
+    ["/apps/object-views", "/ontology/object-views"],
+    ["/delivery/marketplace", "/admin/marketplace"],
+    ["/delivery/installations", "/admin/installations"],
+    ["/delivery/products", "/ontology/products"],
+    ["/delivery/versions", "/ontology/products"],
+    ["/delivery/test-plans", "/ontology/test-plans"],
+    ["/delivery/sample-sets", "/ontology/test-plans"],
+    ["/data/schedules", "/operations/schedules"],
+    ["/operations/audit", "/admin/audit"],
+    ["/admin/models", "/ai/models"],
+    ["/admin/ai-usage", "/ai/ai-usage"],
+    ["/admin/ai-limits", "/ai/ai-limits"],
+    ["/admin/credentials", "/data/connections"],
+  ];
+  const exactRedirects: Record<string, string> = {
+    "/admin/master-data": MASTER_DATA_PATH,
     "/build": "/ontology/object-types",
-    "/build/objects": "/ontology/object-types",
-    "/build/applications": "/home/projects",
-    "/build/pages": "/apps/object-views",
+    "/logic": "/ontology/automations",
+    "/apps": "/ontology/modules",
+    "/delivery": "/admin/marketplace",
+    "/admin/tokens": "/home/overview",
   };
-  const path = rawPath === "/admin/master-data" ? MASTER_DATA_PATH : (buildRedirects[rawPath] ?? rawPath);
+  let path = exactRedirects[rawPath] ?? rawPath;
+  if (path === rawPath) {
+    for (const [fromPrefix, toPrefix] of movedPrefixes) {
+      if (rawPath === fromPrefix || rawPath.startsWith(`${fromPrefix}/`)) {
+        path = toPrefix + rawPath.slice(fromPrefix.length);
+        break;
+      }
+    }
+  }
   const search = useSearch();
   const hasInvite = Boolean(new URLSearchParams(search).get("invite"));
   const hash = useHash();
@@ -121,23 +155,30 @@ export function Shell() {
       messages: true,
       data: builder,
       ontology: builder,
-      logic: builder,
-      apps: builder,
       ai,
-      delivery: builder,
       operations,
       admin,
       host,
     };
-    const fixed = apps.filter((known) => granted[known.id]).map((known) =>
-      known.id === "home" && !builder
-        ? { ...known, sections: known.sections.map((section) => ({ ...section, items: section.items.filter((entry) => entry.id === "overview" || entry.id === "inbox") })) }
-        : known,
-    );
+    const fixed = apps.filter((known) => granted[known.id]);
     return [...fixed, ...navigationApps(installed, admin)];
   }, [installed, me]);
   useEffect(() => {
-    if (signedIn && rawPath !== path) void navigate(path + search, null, true);
+    if (!signedIn || rawPath === path) return;
+    if (rawPath === "/admin/tokens") {
+      openSettingsPanel("tokens");
+      void navigate("/home/overview", null, true);
+      return;
+    }
+    if (rawPath === "/delivery/versions" && !search) {
+      void navigate("/ontology/products?surface=versions", null, true);
+      return;
+    }
+    if (rawPath === "/delivery/sample-sets" && !search) {
+      void navigate("/ontology/test-plans?surface=samples", null, true);
+      return;
+    }
+    void navigate(path + search, null, true);
   }, [signedIn, rawPath, path, search]);
   useEffect(() => {
     if (!signedIn || !search) return;
@@ -147,7 +188,7 @@ export function Shell() {
       void navigate("/data/devices", null, true);
       return;
     }
-    if (panel && ["profile", "voice", "access", "security", "appearance", "notifications", "language"].includes(panel)) {
+    if (panel && ["profile", "voice", "access", "tokens", "security", "appearance", "notifications", "language"].includes(panel)) {
       openSettingsPanel(panel as SettingsPanelId);
       params.delete("settings");
       const rest = params.toString();
@@ -291,6 +332,7 @@ function WorkspaceShellFrame({
           <ErrorBoundary resetKey="calls"><CallDock /></ErrorBoundary>
           <VStack key={pageKey} xstyle={[motionStyles.pageSlot, motionStyles.contentEnter]}>
             <Suspense fallback={null}>
+              {navApp.id === "ontology" && <StudioBranchBar />}
               <HeaderlessSidebarExpand />
               {children}
             </Suspense>
