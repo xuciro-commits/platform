@@ -39,13 +39,13 @@ function parseVersion(value: string): ParsedVersion | null {
   return { major: nums[0], minor: nums[1], patch: nums[2], prerelease };
 }
 
-export function parseDependency(requirement: string): { id: string; constraint: string } {
+function parseDependency(requirement: string): { id: string; constraint: string } {
   const at = requirement.indexOf("@");
   if (at < 0) return { id: requirement.trim(), constraint: "" };
   return { id: requirement.slice(0, at).trim(), constraint: requirement.slice(at + 1).trim() };
 }
 
-export function matchesVersionConstraint(version: string, constraint: string): boolean {
+function matchesVersionConstraint(version: string, constraint: string): boolean {
   const parsedVersion = parseVersion(version);
   if (!parsedVersion) return false;
   if (!constraint || constraint === "*") return parsedVersion.prerelease === "";

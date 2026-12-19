@@ -146,9 +146,6 @@ export function createStudioBranch(body: { name: string; title?: string; descrip
   return request<Api.BranchDetail>("/v1/branches", { body });
 }
 
-export function checkStudioBranch(id: string, body: Record<string, unknown> = {}) {
-  return request<Record<string, unknown>>(`/v1/branches/${encodeURIComponent(id)}/checks`, { body });
-}
 
 export function recheckStudioBranch(id: string, body: Record<string, unknown> = {}) {
   return request<Api.BranchDetail>(`/v1/branches/${encodeURIComponent(id)}/recheck`, { body });
@@ -274,14 +271,6 @@ export function fetchRecordProvenance(type: string, id: string) {
   return request<RecordProvenanceView>(`/v1/records/${encodeURIComponent(type)}/${encodeURIComponent(id)}/provenance`);
 }
 
-export function pairSharedDevice(id: string) {
-  return request<{ code?: string; expiresAt?: string; token?: string }>(`/v1/devices/${encodeURIComponent(id)}/pair`, { body: {} });
-}
-
-export function ingestSharedDeviceSignal(id: string, body: { value?: number | string; signal?: string; unit?: string; event?: string }) {
-  return request<Record<string, unknown>>(`/v1/devices/${encodeURIComponent(id)}/ingest`, { body });
-}
-
 export type DevMailMessage = {
   id: string;
   from: string;
@@ -298,4 +287,8 @@ export function fetchDevMailbox(to?: string) {
 
 export function restoreDeletedWorkspace(tenant: string) {
   return request<Api.MeTenant>(`/v1/auth/workspaces/${encodeURIComponent(tenant)}/restore`, { body: {} });
+}
+
+export function inspectPackage(body: Api.PackageInspectRequest) {
+  return request<Api.PackagePreview>("/v1/packages/inspect", { body });
 }

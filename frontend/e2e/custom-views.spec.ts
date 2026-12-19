@@ -237,7 +237,7 @@ window.XirangView.onContext(render);
     const sha256 = "sha256:" + createHash("sha256").update(bytes).digest("hex");
 
     await signIn(page, "admin-1 · blank");
-    await page.goto("/delivery/marketplace");
+    await page.goto("/admin/marketplace");
     await page.getByRole("button", { name: "More actions", exact: true }).click();
     await page.getByRole("menuitem", { name: "Install from URL or file", exact: true }).click();
     const wizard = page.getByRole("dialog", { name: /Install from URL or file/ });

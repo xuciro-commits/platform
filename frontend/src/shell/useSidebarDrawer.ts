@@ -1,11 +1,11 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 
-export const SIDEBAR_DEFAULT_WIDTH = 260;
-export const SIDEBAR_MIN_WIDTH = 200;
+const SIDEBAR_DEFAULT_WIDTH = 260;
+const SIDEBAR_MIN_WIDTH = 200;
 export const SIDEBAR_MAX_WIDTH = 440;
-export const COLLAPSE_LATCH_PX = 106;
-export const REOPEN_LATCH_PX = 132;
-export const PULL_OPEN_LATCH_PX = 92;
+const COLLAPSE_LATCH_PX = 106;
+const REOPEN_LATCH_PX = 132;
+const PULL_OPEN_LATCH_PX = 92;
 const MAGNET_RADIUS_PX = 6;
 const MIN_RUBBER_MAX_PX = 20;
 const MAX_RUBBER_MAX_PX = 18;
@@ -54,17 +54,17 @@ export type DragFrameResult = {
   visual: SidebarDragVisual | null;
 };
 
-export function rubberBand(distance: number, maxTravel: number): number {
+function rubberBand(distance: number, maxTravel: number): number {
   if (distance <= 0 || maxTravel <= 0) return 0;
   const scaled = distance * 0.55;
   return (scaled * maxTravel) / (maxTravel + scaled);
 }
 
-export function clampExpanded(width: number): number {
+function clampExpanded(width: number): number {
   return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(width)));
 }
 
-export function evaluateCollapsedPull(
+function evaluateCollapsedPull(
   preDragWidth: number,
   pull: number,
   latchedCollapsed: boolean,
@@ -157,7 +157,7 @@ export function evaluateCollapsedPull(
   };
 }
 
-export function evaluateExpandedDrag(
+function evaluateExpandedDrag(
   preDragWidth: number,
   raw: number,
   latchedCollapsed: boolean,

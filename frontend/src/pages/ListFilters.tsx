@@ -86,7 +86,7 @@ const localDay = (iso: string) => {
 };
 const numeric = (value: number): PowerSearchFilter["value"] => (Number.isInteger(value) ? { type: "integer", value } : { type: "float", value });
 
-export function chipFilters(chip: Chip, filters: PowerSearchFilter[]) {
+function chipFilters(chip: Chip, filters: PowerSearchFilter[]) {
   return filters.filter((filter) => filter.field === chip.key);
 }
 

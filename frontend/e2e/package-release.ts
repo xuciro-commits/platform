@@ -42,7 +42,7 @@ export async function frozenPackage(page: Page, project: string, title: string, 
   await submit(page, "build.object.publish", "build.object", type, {}, 1);
   await submit(page, "build.app.edit", "build.app", project, { pages: [type], groups: [{ title: "Workspace", pages: [type] }] }, 1);
   await submit(page, "build.app.publish", "build.app", project, {}, 2);
-  await page.goto("/delivery/versions");
+  await page.goto("/ontology/products?surface=versions");
   await page.getByRole("button", { name: "New", exact: true }).first().click();
   const release = page.getByRole("dialog", { name: "Publish product version", exact: true });
   await release.getByRole("combobox", { name: "Product" }).click();

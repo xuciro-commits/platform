@@ -15,7 +15,7 @@ function unwrapEnvelope(value: unknown): unknown {
   return value;
 }
 
-export function parseScaled(raw: unknown): bigint | undefined {
+function parseScaled(raw: unknown): bigint | undefined {
   const unwrapped = unwrapEnvelope(raw);
   if (typeof unwrapped === "bigint") return unwrapped * SCALE;
   if (typeof unwrapped === "number") {
@@ -51,7 +51,7 @@ export function parseScaled(raw: unknown): bigint | undefined {
   return negative ? -value : value;
 }
 
-export function formatScaled(scaled: bigint, maxDecimals = 2): string {
+function formatScaled(scaled: bigint, maxDecimals = 2): string {
   const negative = scaled < 0n;
   const abs = negative ? -scaled : scaled;
   const whole = abs / SCALE;
@@ -100,7 +100,7 @@ function parseMinorMoney(raw: unknown): { minor: bigint; currency: string } | un
   return undefined;
 }
 
-export function extractMeasure(field: Api.FieldInfo, raw: unknown): { scaled: bigint; currency?: string; unit?: string } | undefined {
+function extractMeasure(field: Api.FieldInfo, raw: unknown): { scaled: bigint; currency?: string; unit?: string } | undefined {
   if (raw == null || raw === "") return undefined;
   if (field.type === "money") {
     const parsed = parseMinorMoney(raw);

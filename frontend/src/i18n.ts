@@ -75,9 +75,6 @@ export function currentTimeZone() {
   return zone;
 }
 
-export function currentDateFormat() {
-  return dateFormat;
-}
 
 export function currentCurrency() {
   return currency;

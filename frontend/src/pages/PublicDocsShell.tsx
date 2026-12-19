@@ -1,3 +1,4 @@
+import { onActivateKey } from "./publicNav";
 import { Button } from "@astryxdesign/core/Button";
 import { ClickableCard } from "@astryxdesign/core/ClickableCard";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
@@ -96,15 +97,6 @@ const styles = stylex.create({
   searchHitActive: { boxShadow: shadowVars["--shadow-inset-selected"] },
   pillBtn: { borderRadius: 999 },
 });
-
-function onActivateKey(action: () => void) {
-  return (event: ReactKeyboardEvent<HTMLElement>) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      action();
-    }
-  };
-}
 
 function clampSidebarWidth(value: number): number {
   return Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, Math.round(value)));

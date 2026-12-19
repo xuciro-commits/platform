@@ -90,7 +90,7 @@ export function sourceMeta(source: string, origin?: string): { label: string; co
   return { label: t("Retained"), color: "gray", icon: ArchiveBoxIcon };
 }
 
-export function packageCounts(view: Api.PackageView) {
+function packageCounts(view: Api.PackageView) {
   const apps = (view.descriptor.blueprint?.roots ?? []).filter((root) => root.kind === "app").length;
   const plugins = (view.descriptor.contributions ?? []).length + (view.descriptor.capabilities ?? []).length;
   return { apps, plugins };

@@ -199,7 +199,7 @@ export function isGroupDirectChannel(channel: { id: string; kind: ChannelKind; p
   return channel.id.startsWith("GDM-") || (channel.participants?.length ?? 0) > 2;
 }
 
-export function attachmentPathOf(att: MessageAttachment): string | undefined {
+function attachmentPathOf(att: MessageAttachment): string | undefined {
   const key = att.id || att.item || att.hash || "";
   return key ? `/v1/files/${encodeURIComponent(key)}` : undefined;
 }
@@ -249,40 +249,6 @@ export function shouldTriggerBuiltinAssistant(body: string, channelId: string): 
   return extractMentionIdsFromText(body).includes("assistant");
 }
 
-export async function requestAssistantChannelTurn({
-  channelId,
-  threadRoot,
-  history,
-  latestBody,
-}: {
-  channelId: string;
-  threadRoot?: string;
-  history: MessageItemView[];
-  latestBody: string;
-}): AsyncDone {
-  const recent: Api.Message[] = history
-    .filter((item) => !item.retractedAt && item.kind === "text" && Boolean(item.body?.trim()))
-    .slice(-12)
-    .map((item) => ({
-      role: item.by === "assistant" ? "assistant" : "user",
-      content: (item.body ?? "").trim(),
-    }));
-  const cleanedLatest = removeMentionFromText(latestBody, "assistant").trim() || latestBody.trim() || t("Assistant");
-  const tail = recent[recent.length - 1];
-  if (!tail || tail.role !== "user" || tail.content !== latestBody.trim()) {
-    recent.push({ role: "user", content: cleanedLatest });
-  } else {
-    recent[recent.length - 1] = { role: "user", content: cleanedLatest };
-  }
-  await request<Api.AssistantReply>("/v1/ai/assistant", {
-    body: {
-      channel: channelId,
-      threadRoot,
-      messages: recent,
-    },
-  });
-  reread();
-}
 
 export function isCiteableRecordType(type: string): boolean {
   if (!type || type.startsWith("platform.") || type.startsWith("build.") || type.startsWith("files.") || type.startsWith("enterprise.")) {
@@ -294,7 +260,7 @@ export function isCiteableRecordType(type: string): boolean {
   return true;
 }
 
-export function readLocalThreadTopic(messageId: string): string {
+function readLocalThreadTopic(messageId: string): string {
   if (!messageId) return "";
   try {
     return localStorage.getItem(`platform:thread-topic:${messageId}`) ?? "";

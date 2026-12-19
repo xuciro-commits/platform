@@ -1,3 +1,4 @@
+import { formatBytes } from "../semantic/format";
 import { Button } from "@astryxdesign/core/Button";
 import { Carousel } from "@astryxdesign/core/Carousel";
 import { Icon } from "@astryxdesign/core/Icon";
@@ -31,13 +32,6 @@ const styles = stylex.create({
   thumbLg: { width: 148 },
 });
 
-function formatByteSize(bytes?: number): string {
-  if (bytes == null || !Number.isFinite(bytes) || bytes <= 0) return "";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 export function MediaThumbnail({
   item,
   scale = "md",
@@ -66,7 +60,7 @@ export function MediaThumbnail({
   );
 }
 
-export async function downloadPlatformFile(path: string, name: string): Promise<void> {
+async function downloadPlatformFile(path: string, name: string): Promise<void> {
   const href = URL.createObjectURL(await requestBlob(path));
   Object.assign(document.createElement("a"), { href, download: name }).click();
   window.setTimeout(() => URL.revokeObjectURL(href), 1000);
@@ -156,7 +150,7 @@ export function AttachmentGallery({
     index: number;
     kind: "pdf" | "text" | "audio" | undefined;
   }) => {
-    const sizeText = showFileSize ? formatByteSize(item.size) : "";
+    const sizeText = showFileSize ? ((item.size) && (item.size) > 0 ? formatBytes(item.size) : "") : "";
     const label = sizeText ? `${item.name} (${sizeText})` : item.name;
     const FileIcon = kind === "pdf" || kind === "text" ? DocumentTextIcon : PaperClipIcon;
     if (onRemove) {

@@ -19,7 +19,7 @@ type EmojiEntry = {
   keywords: string;
 };
 
-export const quickWorkEmojis: { emoji: string; labelKey: string }[] = [
+const quickWorkEmojis: { emoji: string; labelKey: string }[] = [
   { emoji: "👍", labelKey: "Thumbs up" },
   { emoji: "✅", labelKey: "Done" },
   { emoji: "👀", labelKey: "Looking into it" },

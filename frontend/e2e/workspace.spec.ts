@@ -7,40 +7,6 @@ import { createWorkspace, serveCatalog, sha, startSecondHost, verifyByMailbox } 
 import { signIn, open, submit } from "./support";
 
 test.describe.serial("workspace and admin", () => {
-test("legacy links: open records and mapped views, and explain unavailable views", async ({ page }) => {
-  await signIn(page);
-  const session = await page.evaluate(() => JSON.parse(sessionStorage.getItem("platform:session")!) as { token: string; tenant: string });
-  const response = await page.request.get("/v1/resources", {
-    headers: { authorization: `Bearer ${session.token}`, "platform-tenant": session.tenant },
-  });
-  expect(response.ok()).toBeTruthy();
-  const directory: Api.ResourceDirectory = await response.json();
-  const resource = directory.resources.find((entry) => entry.type === "build.object" && entry.draft === "sales.opportunity");
-  expect(resource?.id).toMatch(/^ri\./);
-
-  await page.goto("/#/objects/sales.opportunity/OPP-001");
-  await expect(page).toHaveURL("/ontology/objects/sales.opportunity/OPP-001");
-  await expect(page.getByRole("heading", { level: 1, name: "冲压线改造" })).toBeVisible();
-
-  await page.goto(`/#/object-type/${resource!.id}`);
-  await expect(page).toHaveURL("/ontology/object-types/sales.opportunity");
-  await expect(page.getByRole("heading", { level: 1, name: "Opportunity", exact: true })).toBeVisible();
-
-  await page.goto("/#/dataset");
-  await expect(page).toHaveURL("/data/datasets");
-  await expect(page.getByRole("heading", { level: 1, name: "Datasets", exact: true })).toBeVisible();
-
-  await page.goto("/#/apps");
-  await expect(page).toHaveURL("/admin/marketplace");
-  await expect(page.getByRole("heading", { level: 1, name: "Marketplace", exact: true })).toBeVisible();
-
-  await page.goto("/#/demo");
-  await expect(page).toHaveURL("/home/overview");
-  const notifications = page.getByRole("region", { name: "Notifications", exact: true });
-  await expect(notifications.getByText("This legacy link has no corresponding page in the new frontend.", { exact: true })).toBeVisible();
-});
-
-
 test("mobile: the navigation drawer contains the application controls", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await signIn(page);
@@ -281,7 +247,7 @@ test("sign-in: a work account signs in by password or single sign-on and lands w
 
   await page.getByRole("button", { name: "Account", exact: true }).click();
   await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
-  await page.goto("/#/object-type");
+  await page.goto("/ontology/object-types");
   await page.getByRole("button", { name: "Continue with single sign-on", exact: true }).click();
   await expect(objectTypes).toBeVisible();
   await expect(page).toHaveURL(/\/ontology\/object-types$/);
@@ -1325,7 +1291,7 @@ test("console walkthrough: delivery, admin, operations and builders guide empty 
   const notifications = page.getByRole("region", { name: "Notifications", exact: true });
   const main = page.getByRole("main");
 
-  await page.goto("/delivery/installations");
+  await page.goto("/admin/installations");
   await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeVisible();
   await expect(main.getByRole("heading", { level: 2, name: "Nothing is installed.", exact: true })).toBeVisible();
   await main.getByRole("link", { name: "Explore marketplace", exact: true }).click();
@@ -1354,7 +1320,7 @@ test("console walkthrough: delivery, admin, operations and builders guide empty 
   await page.goto("/admin/master-data");
   await expect(main.getByRole("link", { name: "Browse marketplace", exact: true })).toHaveAttribute("href", "/admin/marketplace?kind=master-data");
 
-  await page.goto("/admin/models");
+  await page.goto("/ai/models");
   await page.getByRole("button", { name: "Enable model", exact: true }).first().click();
   const chooseModel = page.getByRole("dialog", { name: "Choose a model" });
   await expect(chooseModel.getByRole("heading", { name: "No AI providers configured", exact: true })).toBeVisible();
@@ -1419,7 +1385,7 @@ test("console walkthrough: delivery, admin, operations and builders guide empty 
   await page.keyboard.press("Escape");
   await fieldDialog.getByRole("button", { name: "Cancel", exact: true }).click();
 
-  await page.goto("/apps/modules");
+  await page.goto("/ontology/modules");
   await main.getByRole("link", { name: "Walk Module", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Walk Module", exact: true })).toBeVisible();
 

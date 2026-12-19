@@ -17,7 +17,7 @@ import { ArrowsUpDownIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { useMemo, useState } from "react";
 import { type Api, reasonOf, reread, request, useRead } from "../host";
 import { t } from "../i18n";
-import { formatTenantNumber, NumberValue } from "../semantic";
+import { formatBytes, formatTenantNumber, NumberValue } from "../semantic";
 import { PageTitle, useGutter } from "./frame";
 import { HostAlertRulesDialog } from "./HostAlertRulesDialog";
 import { HostTenantDetail } from "./HostTenantDetail";
@@ -32,13 +32,6 @@ const planLabels: Record<string, string> = {
   team: "Team",
   enterprise: "Enterprise",
 };
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${formatTenantNumber(bytes, { maximumFractionDigits: 0 })} B`;
-  if (bytes < 1024 * 1024) return `${formatTenantNumber(bytes / 1024, { maximumFractionDigits: 1 })} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${formatTenantNumber(bytes / (1024 * 1024), { maximumFractionDigits: 1 })} MB`;
-  return `${formatTenantNumber(bytes / (1024 * 1024 * 1024), { maximumFractionDigits: 2 })} GB`;
-}
 
 function isSuspended(tenant: Api.HostTenantView): boolean {
   return Boolean(tenant.lifecycle && tenant.lifecycle !== "open" && tenant.lifecycle !== "active");

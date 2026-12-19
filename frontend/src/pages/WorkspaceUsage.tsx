@@ -24,7 +24,7 @@ import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from "recharts";
 import { type Api, useRead } from "../host";
 import { t } from "../i18n";
 import { useRecordHref } from "../recordRoutes";
-import { formatTenantNumber } from "../semantic";
+import { formatBytes, formatTenantNumber } from "../semantic";
 
 type MetricMeta = { label: string; icon: IconType; hue: string; fallbackHref: string };
 
@@ -55,13 +55,6 @@ const styles = stylex.create({
   },
 });
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${formatTenantNumber(bytes, { maximumFractionDigits: 0 })} B`;
-  if (bytes < 1024 * 1024) return `${formatTenantNumber(bytes / 1024, { maximumFractionDigits: 1 })} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${formatTenantNumber(bytes / (1024 * 1024), { maximumFractionDigits: 1 })} MB`;
-  return `${formatTenantNumber(bytes / (1024 * 1024 * 1024), { maximumFractionDigits: 2 })} GB`;
-}
-
 function formatMetricAmount(unit: string, amount: number, cost?: number): string {
   const base = unit === "bytes"
     ? formatBytes(amount)
@@ -83,14 +76,25 @@ function statusOf(metric: Api.UsageMetric): { variant: "neutral" | "success" | "
   return { variant: "neutral", bar: undefined, label: "Metered" };
 }
 
+const legacyUsagePaths: Record<string, string> = {
+  "/admin/models": "/ai/models",
+  "/delivery/installations": "/admin/installations",
+};
+
+function normalizeUsagePath(raw: string): string {
+  if (raw.startsWith("/operations/audit")) return "/admin/audit" + raw.slice("/operations/audit".length);
+  return legacyUsagePaths[raw] ?? raw;
+}
+
 function sourceHref(source: Api.UsageSource, recordHref: (type: string, id?: string) => string, fallback: string): string {
-  if (source.path && !source.path.startsWith("/ontology/objects/")) {
-    return source.path;
+  const cleanPath = source.path ? normalizeUsagePath(source.path) : "";
+  if (cleanPath && !cleanPath.startsWith("/ontology/objects/")) {
+    return cleanPath;
   }
   if (source.objectSet?.object) {
     return recordHref(source.objectSet.object);
   }
-  return source.path || fallback;
+  return cleanPath || fallback;
 }
 
 function MetricCard({ metric, recordHref }: { metric: Api.UsageMetric; recordHref: (type: string, id?: string) => string }) {

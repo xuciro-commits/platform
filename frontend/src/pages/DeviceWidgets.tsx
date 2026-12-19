@@ -13,16 +13,21 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { Token } from "@astryxdesign/core/Token";
 import { KeyIcon, ScaleIcon, SignalIcon } from "@heroicons/react/24/outline";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type Api, reasonOf, reread, request, send, useRead } from "../host";
 import {
+  type Api,
   convertDeviceUnit,
   type DeviceDispatchRecord,
   ingestWorkspaceDeviceSignal,
   pairWorkspaceDevice,
+  reasonOf,
+  reread,
+  request,
+  send,
   useDeviceDispatches,
+  useRead,
   useWorkspaceDevices,
   type WorkspaceDevice,
-} from "../host/devices";
+} from "../host";
 import { t } from "../i18n";
 import { navigate } from "../router";
 import type { Described } from "./describe";

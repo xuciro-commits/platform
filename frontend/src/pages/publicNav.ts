@@ -1,3 +1,4 @@
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { PublicPortalNavItem } from "../host";
 
 type ParsedNavEntry = {
@@ -157,4 +158,13 @@ export function splitPortalChips(raw?: string): string[] {
     .split(/·|；|;|\n/)
     .map((entry) => entry.trim())
     .filter(Boolean);
+}
+
+export function onActivateKey(action: () => void) {
+  return (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      action();
+    }
+  };
 }

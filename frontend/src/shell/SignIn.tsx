@@ -18,12 +18,12 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 import {
   type Api,
-  HostRefusal,
-  enterVerifiedSession,
+    enterVerifiedSession,
   finishSingleSignOn,
   reasonOf as hostReasonOf,
   requestEmailCode,
   returningFromSingleSignOn,
+  signInReasonOf,
   signInWithPassword,
   signInDevelopment,
   startSession,
@@ -55,12 +55,6 @@ const styles = stylex.create({
   },
 });
 
-function reasonOf(problem: unknown) {
-  if (problem instanceof HostRefusal && (problem.status === 400 || problem.status === 401) && problem.code !== "state") {
-    return t("The email or password is not right.");
-  }
-  return t("Sign-in did not finish. Try again.");
-}
 
 function Credentials({ sign }: { sign: Api.SignIn }) {
   const [email, setEmail] = useState("");
@@ -74,7 +68,7 @@ function Credentials({ sign }: { sign: Api.SignIn }) {
     try {
       startSession(await signInWithPassword(sign, email, password));
     } catch (problem) {
-      setFailure(reasonOf(problem));
+      setFailure(signInReasonOf(problem));
       setBusy(false);
     }
   };
@@ -180,7 +174,7 @@ function Returning({ sign }: { sign: Api.SignIn }) {
       startSession(session);
     }, (problem: unknown) => {
       navigate("/", null, true);
-      setFailure(reasonOf(problem));
+      setFailure(signInReasonOf(problem));
     });
   }, [sign]);
   if (failure) return <Banner status="error" title={failure} />;

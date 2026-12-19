@@ -1,3 +1,4 @@
+import { openObservationStream } from "./observations";
 import type { Api } from "./contract";
 import { readObservation } from "./observations";
 import { subscribeChangeDeltas, useRead } from "./read";
@@ -117,21 +118,6 @@ export function useCustomViews(enabled = true) {
   return useRead<Api.CustomViewDescriptor[]>(enabled ? "/v1/custom-views" : null);
 }
 
-function parseObservationFrame(block: string): Api.ObservationStreamFrame | null {
-  let eventName = "";
-  let dataText = "";
-  for (const line of block.split("\n")) {
-    if (line.startsWith("event:")) eventName = line.slice(6).trim();
-    else if (line.startsWith("data:")) dataText += (dataText ? "\n" : "") + line.slice(5).trim();
-  }
-  if (!eventName || !dataText.startsWith("{")) return null;
-  try {
-    return JSON.parse(dataText) as Api.ObservationStreamFrame;
-  } catch {
-    return null;
-  }
-}
-
 export function mountCustomViewSandbox(options: CustomViewSandboxOptions): CustomViewSandboxHandle {
   const session = currentSession();
   const allowedReads = new Set<string>(options.descriptor.reads ?? []);
@@ -211,39 +197,17 @@ export function mountCustomViewSandbox(options: CustomViewSandboxOptions): Custo
     obsStreams.get(streamKey)?.abort();
     const ctrl = new AbortController();
     obsStreams.set(streamKey, ctrl);
-    const query = new URLSearchParams({ app, name, records: cleanIds.join(",") });
-    void (async () => {
-      try {
-        const res = await fetch(`/v1/observations/stream?${query}`, {
-          headers: { authorization: `Bearer ${session.token}`, "Platform-Tenant": session.tenant },
-          signal: ctrl.signal,
-        });
-        if (!owns()) return;
-        if (res.status === 401) {
-          endSessionIfCurrent(session);
-          return;
-        }
-        if (!res.ok || !res.body) return;
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done || !owns()) break;
-          buffer += decoder.decode(value, { stream: true });
-          for (let idx = buffer.indexOf("\n\n"); idx >= 0; idx = buffer.indexOf("\n\n")) {
-            const chunk = buffer.slice(0, idx);
-            buffer = buffer.slice(idx + 2);
-            const parsed = parseObservationFrame(chunk);
-            if (parsed && port) {
-              port.postMessage({ type: "xirang.view.observation", frame: parsed });
-            }
-          }
-        }
-      } catch {
-        return;
-      }
-    })();
+    void openObservationStream({
+      session,
+      app,
+      name,
+      recordsCsv: cleanIds.join(","),
+      signal: ctrl.signal,
+      owns,
+      onFrame: (parsed) => {
+        if (port) port.postMessage({ type: "xirang.view.observation", frame: parsed });
+      },
+    }).catch(() => undefined);
     return { subscribed: cleanIds.length };
   };
 

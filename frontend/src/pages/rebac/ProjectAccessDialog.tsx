@@ -1,8 +1,7 @@
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { DateInput } from "@astryxdesign/core/DateInput";
-import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
-import { HStack, Layout, LayoutContent, LayoutFooter, StackItem, VStack } from "@astryxdesign/core/Layout";
+import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
@@ -201,40 +200,5 @@ export function ProjectAccessPanel({ project, title }: { project: string; title:
         initialScope="project"
       />
     </VStack>
-  );
-}
-
-export function ProjectAccessDialog({
-  project,
-  title,
-  isOpen,
-  onClose,
-}: {
-  project: string;
-  title: string;
-  isOpen: boolean;
-  onClose: () => void;
-}) {
-  if (!isOpen) return null;
-  return (
-    <Dialog isOpen onOpenChange={(open) => !open && onClose()} width={720} purpose="form">
-      <Layout
-        height="fill"
-        padding={4}
-        header={<DialogHeader title={`${t("Project access")} · ${title || project}`} onOpenChange={(open) => !open && onClose()} />}
-        content={
-          <LayoutContent>
-            <ProjectAccessPanel project={project} title={title} />
-          </LayoutContent>
-        }
-        footer={
-          <LayoutFooter>
-            <HStack hAlign="end">
-              <Button label={t("Done")} variant="primary" onClick={onClose} />
-            </HStack>
-          </LayoutFooter>
-        }
-      />
-    </Dialog>
   );
 }

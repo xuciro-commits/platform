@@ -362,7 +362,7 @@ export function PackagePostInstallPanel({
                 label={effectiveKind === "team" ? t("Manage teams") : t("Manage all members")}
                 variant="ghost"
                 size="sm"
-                onClick={() => navigate(effectiveKind === "team" ? "/admin/access" : "/admin/members")}
+                onClick={() => navigate(effectiveKind === "team" ? "/admin/teams" : "/admin/members")}
               />
             </HStack>
             <HStack gap={4} wrap="wrap">

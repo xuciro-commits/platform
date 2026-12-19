@@ -332,7 +332,7 @@ export function CapabilityPage({ id }: { id: string }) {
                 <VStack gap={3}>
                   <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
                     <Heading level={2}>{t("Connectors")}</Heading>
-                    <Link href="/ontology/connector-setups">{t("Connector setups")}</Link>
+                    <Link href="/ontology/contracts?surface=setups">{t("Connector setups")}</Link>
                   </HStack>
                   {connectors.map((connector) => (
                     <ConnectorSetupCard
@@ -355,7 +355,7 @@ export function CapabilityPage({ id }: { id: string }) {
                 <VStack gap={3}>
                   <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
                     <Heading level={2}>{t("Capability calls")}</Heading>
-                    <Link href="/ontology/capability-calls">{t("View all calls")}</Link>
+                    <Link href="/ontology/contracts?surface=calls">{t("View all calls")}</Link>
                   </HStack>
                   {pendingCalls.length === 0 ? (
                     <Text type="supporting" color="secondary">{t("No calls with an unknown outcome.")}</Text>

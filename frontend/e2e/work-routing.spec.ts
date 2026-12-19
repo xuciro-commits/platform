@@ -22,7 +22,7 @@ test("Work routing: private delivery, shared claiming, rejected workflow, busine
     const pkg = buildWorkRoutingPackage(scratch, server);
     expect(() => buildWorkRoutingPackage(scratch, server, true)).toThrow(/must close duty/);
     await signIn(page, "admin-1 · blank");
-    await page.goto("/delivery/marketplace");
+    await page.goto("/admin/marketplace");
     await page.getByRole("button", { name: /^(更多操作|More actions)$/ }).click();
     await page.getByRole("menuitem", { name: /^(从网址或文件安装|从地址或文件安装|Install from URL or file)$/ }).click();
     const wizard = page.getByRole("dialog", { name: /(从网址或文件安装|从地址或文件安装|Install from URL or file)/ });

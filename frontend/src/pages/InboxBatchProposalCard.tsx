@@ -10,7 +10,7 @@ import { Token } from "@astryxdesign/core/Token";
 import { useMemo, useState } from "react";
 import { type Api, applyEditProposal, reasonOf, reread, send, useRead } from "../host";
 import { t } from "../i18n";
-import { StatusValue } from "../semantic";
+import { formatBytes, StatusValue } from "../semantic";
 import { type Described, describe } from "./describe";
 import { compareRecords, RecordComparison } from "./RecordComparison";
 
@@ -20,13 +20,6 @@ function operationMeta(op?: string): { color: "green" | "blue" | "red"; label: s
   if (op === "create") return { color: "green", label: t("New record") };
   if (op === "reverse") return { color: "red", label: t("Red-ink reversal") };
   return { color: "blue", label: t("Field update") };
-}
-
-function formatByteSize(bytes?: number): string {
-  if (!bytes || bytes <= 0) return "";
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
-  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
-  return `${bytes} B`;
 }
 
 export function InboxBatchProposalSection({ engine, callId }: { engine: string; callId: string }) {
@@ -173,7 +166,7 @@ export function InboxBatchProposalSection({ engine, callId }: { engine: string; 
         {proposal.fileRef && (
           <MetadataListItem label={t("Externalized payload")}>
             <HStack gap={1.5} wrap="wrap" vAlign="center">
-              <Token size="sm" label={formatByteSize(proposal.size)} />
+              <Token size="sm" label={((proposal.size) && (proposal.size) > 0 ? formatBytes(proposal.size) : "")} />
               {proposal.sha256 && <Text type="code" color="secondary">{`sha256:${proposal.sha256.slice(0, 12)}`}</Text>}
             </HStack>
           </MetadataListItem>

@@ -9,9 +9,9 @@ function railRubberBand(distance: number, maxTravel: number): number {
 export const PRODUCT_MAJOR_VERSION = "v0.6";
 export const RAIL_COLLAPSED_WIDTH = 48;
 export const RAIL_EXPANDED_WIDTH = 204;
-export const RAIL_EXPAND_LATCH_PX = 114;
-export const RAIL_COLLAPSE_LATCH_PX = 138;
-export const RAIL_LABEL_REVEAL_PX = 84;
+const RAIL_EXPAND_LATCH_PX = 114;
+const RAIL_COLLAPSE_LATCH_PX = 138;
+const RAIL_LABEL_REVEAL_PX = 84;
 const RAIL_HYSTERESIS_PX = 20;
 const RAIL_MIN_RUBBER_PX = 8;
 const RAIL_MAX_RUBBER_PX = 14;
@@ -38,7 +38,7 @@ export type AppRailDrawerController = {
   hydrate: (nextExpanded?: boolean) => void;
 };
 
-export function evaluateRailDrag(
+function evaluateRailDrag(
   startedExpanded: boolean,
   rawWidth: number,
   latchedExpanded: boolean,

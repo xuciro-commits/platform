@@ -10,6 +10,7 @@ export {
   currencyMeta,
   extractUrlDisplay,
   type FormattedMoney,
+  formatBytes,
   formatMoneyValue,
   formatQuantityValue,
   formatTenantNumber,

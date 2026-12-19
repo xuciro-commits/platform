@@ -415,7 +415,7 @@ function ErEntityNodeInner({ id, height, data }: NodeProps<ErEntityFlowNode>) {
   );
 }
 
-export const ErEntityNodeView = memo(
+const ErEntityNodeView = memo(
   ErEntityNodeInner,
   (prev, next) =>
     prev.height === next.height &&
@@ -521,7 +521,7 @@ function ErDomainNodeInner({ height, data }: NodeProps<ErDomainFlowNode>) {
   );
 }
 
-export const ErDomainNodeView = memo(
+const ErDomainNodeView = memo(
   ErDomainNodeInner,
   (prev, next) =>
     prev.height === next.height &&

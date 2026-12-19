@@ -1,3 +1,4 @@
+import { isNumericColumn } from "./recordLinesModel";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Divider } from "@astryxdesign/core/Divider";
@@ -12,7 +13,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useMemo, useState } from "react";
 import { type Api, reasonOf, renderRecordPdf, useDocumentRenderBound, useRead } from "../host";
 import { t } from "../i18n";
-import { CodeValue, isPercentField, SemanticValue, StatusValue, TemporalValue } from "../semantic";
+import { CodeValue, SemanticValue, StatusValue, TemporalValue } from "../semantic";
 import { describe, type Described, headerStatus, numeric, type Values } from "./describe";
 import { type Media, MediaPreview } from "./MediaPreview";
 import { qrDataUri } from "./qr";
@@ -49,10 +50,6 @@ const styles = stylex.create({
     width: 88,
   },
 });
-
-function isNumericColumn(field: Api.FieldInfo): boolean {
-  return numeric.has(field.type) || isPercentField(field);
-}
 
 function PrintLines({ parent, id, set, child }: { parent: string; id: string; set: Api.RecordSet; child: Described }) {
   const read = useRead<Api.RecordSetResult>(`/v1/record-sets/${parent}/${encodeURIComponent(id)}/${encodeURIComponent(set.name)}`);

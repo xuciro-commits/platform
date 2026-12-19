@@ -122,9 +122,6 @@ export function changed() {
   deltaListeners.forEach((notify) => notify(undefined, undefined));
 }
 
-export function changedTypes(types?: string[]) {
-  changedScopes(types, undefined);
-}
 
 export function changedScopes(types?: string[], scopes?: string[]) {
   const hasTypes = Boolean(types && types.length > 0);

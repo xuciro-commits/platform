@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Api } from "./contract";
 import { refusal } from "./request";
+import { parseSseFrame } from "./sse";
 
 export type WebChatStreamStatus = "connecting" | "live" | "unavailable";
 
@@ -43,16 +44,6 @@ export function saveStoredWebChat(creds: StoredWebChatCredentials | null) {
   } catch {
     return;
   }
-}
-
-function parseFrame(frame: string): { event: string; data: string } | null {
-  let event = "";
-  let data = "";
-  for (const line of frame.split("\n")) {
-    if (line.startsWith("event:")) event = line.slice(6).trim();
-    else if (line.startsWith("data:")) data += (data ? "\n" : "") + line.slice(5).trim();
-  }
-  return event ? { event, data } : null;
 }
 
 function applyWebChatEvent(
@@ -223,7 +214,7 @@ export function useWebChatStream(
           for (let end = buffer.indexOf("\n\n"); end >= 0; end = buffer.indexOf("\n\n")) {
             const raw = buffer.slice(0, end);
             buffer = buffer.slice(end + 2);
-            const parsed = parseFrame(raw);
+            const parsed = parseSseFrame(raw);
             if (!parsed || parsed.event !== "webchat") continue;
             try {
               const evt = JSON.parse(parsed.data) as WebChatSsePayload;

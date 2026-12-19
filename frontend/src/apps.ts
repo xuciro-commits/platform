@@ -84,7 +84,7 @@ export function sectionItems(section: NavSection): NavItem[] {
 export type RailGroup = "start" | "installed" | "build" | "run" | "manage";
 
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "settings";
-export const settingsItemId = (title?: string) => `settings-${slug(title || "settings")}`;
+const settingsItemId = (title?: string) => `settings-${slug(title || "settings")}`;
 export type App = { id: string; label: string; description?: string; icon: IconType; badge?: boolean; group: RailGroup; sections: NavSection[]; routes?: NavItem[]; dashboard?: Api.DashboardBlock[]; packageId?: string; hasDemo?: boolean; canLoadDemo?: boolean; surface?: string };
 
 export const apps: App[] = [
@@ -140,7 +140,6 @@ export const apps: App[] = [
         title: "IoT & edge",
         items: [
           { id: "devices", label: "Devices", icon: CpuChipIcon },
-          { id: "edge-gateways", label: "Edge & device twin", icon: SignalIcon },
           { id: "observation-sources", label: "Observation sources", icon: EyeIcon },
         ],
       },
@@ -184,7 +183,6 @@ export const apps: App[] = [
           { id: "shared-properties", label: "Shared properties", icon: SwatchIcon },
           { id: "value-types", label: "Value types", icon: AdjustmentsHorizontalIcon },
           { id: "object-type-groups", label: "Object type groups", icon: Square3Stack3DIcon },
-          { id: "objects", label: "Objects", icon: CubeTransparentIcon },
         ],
       },
       {
@@ -202,14 +200,17 @@ export const apps: App[] = [
           { id: "object-views", label: "Object views", icon: WindowIcon },
           { id: "custom-views", label: "Custom view sandbox", icon: SquaresPlusIcon },
           { id: "contracts", label: "Capability contracts", icon: ClipboardDocumentCheckIcon },
-          { id: "implementations", label: "Capability implementations", icon: CpuChipIcon },
-          { id: "connector-setups", label: "Connector setups", icon: WrenchScrewdriverIcon },
-          { id: "capability-calls", label: "Capability calls", icon: PlayIcon },
           { id: "branches", label: "Branches & simulation", icon: DocumentCheckIcon },
           { id: "products", label: "Products & releases", icon: TagIcon },
           { id: "test-plans", label: "Test plans & samples", icon: BeakerIcon },
         ],
       },
+    ],
+    routes: [
+      { id: "objects", label: "Objects", icon: CubeTransparentIcon },
+      { id: "implementations", label: "Capability implementations", icon: CpuChipIcon },
+      { id: "connector-setups", label: "Connector setups", icon: WrenchScrewdriverIcon },
+      { id: "capability-calls", label: "Capability calls", icon: PlayIcon },
     ],
   },
   {
@@ -344,6 +345,8 @@ export const apps: App[] = [
     ],
   },
 ];
+
+export const PLATFORM_APP_IDS: ReadonlySet<string> = new Set([...apps.map((app) => app.id), "master-data"]);
 
 export function locate(path: string, available: App[] = apps) {
   const [, appId, itemId] = path.split("/");

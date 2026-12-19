@@ -10,7 +10,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { colorVars, radiusVars } from "@astryxdesign/core/theme/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type Api, request, reread, useRead, reasonOf, send } from "../host";
+import { inspectPackage, type Api, request, reread, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
 import { waitPackageReferences } from "../host/packageReadiness";
 import { FormWizard, type WizardStep } from "./FormWizard";
@@ -484,8 +484,4 @@ function base64Of(file: File) {
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(file);
   });
-}
-
-async function inspectPackage(body: Api.PackageInspectRequest) {
-  return request<Api.PackagePreview>("/v1/packages/inspect", { body });
 }

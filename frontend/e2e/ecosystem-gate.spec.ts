@@ -205,7 +205,7 @@ test("ecosystem stage 7 gate: publish, review, install, upgrade and reconcile fr
     await library.getByRole("button", { name: "Close", exact: true }).last().click();
 
     const install = async (kind: string, product: string, version: string, file: Buffer, upgrade = false) => {
-      await page.goto("/delivery/marketplace?kind=" + kind);
+      await page.goto("/admin/marketplace?kind=" + kind);
       const listed = page.getByRole("listitem").filter({ hasText: "Reviewed products" }).filter({ hasText: product + " · " + version });
       const action = upgrade ? "Upgrade" : "Install";
       await listed.getByRole("button", { name: action, exact: true }).click();

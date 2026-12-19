@@ -20,7 +20,7 @@ const numericKinds = new Set<string>(["integer", "decimal", "money"]);
 const decimalPattern = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/;
 const integerPattern = /^[+-]?\d+$/;
 
-export const choicesOf = (value: unknown) =>
+const choicesOf = (value: unknown) =>
   (Array.isArray(value) ? value.map(String) : typeof value === "string" ? value.split(",") : []).flatMap((item) => {
     const [name, ...title] = item.split(":");
     return name.trim() ? [{ value: name.trim(), label: t(title.join(":").trim() || name.trim()) }] : [];
@@ -109,7 +109,7 @@ function fits(text: string, sources: ConditionSource[]) {
   return parsed.operator === "=" && parsed.values.length > 0 && parsed.values.every((val) => source.values.some((opt) => opt.value === val));
 }
 
-export function ConditionFields({
+function ConditionFields({
   label,
   field,
   values,

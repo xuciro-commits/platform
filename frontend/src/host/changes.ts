@@ -1,18 +1,9 @@
 import { useEffect } from "react";
 import { changedScopes } from "./read";
+import { readSseFrames } from "./sse";
 import { currentSession, endSessionIfCurrent, useSession } from "./session";
 
 type ChangePayload = { seq?: number; types?: string[]; scopes?: string[] };
-
-function parseFrame(frame: string): { event: string; data: string } | null {
-  let event = "";
-  let data = "";
-  for (const line of frame.split("\n")) {
-    if (line.startsWith("event:")) event = line.slice(6).trim();
-    else if (line.startsWith("data:")) data += (data ? "\n" : "") + line.slice(5).trim();
-  }
-  return event ? { event, data } : null;
-}
 
 function parseChange(data: string): { types?: string[]; scopes?: string[] } {
   if (!data.startsWith("{")) return {};
@@ -92,26 +83,15 @@ export function useLiveChanges() {
         if (connectedBefore) dispatch();
         connectedBefore = true;
         delayMs = 500;
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done || !owns()) break;
-          buffer += decoder.decode(value, { stream: true });
-          for (let end = buffer.indexOf("\n\n"); end >= 0; end = buffer.indexOf("\n\n")) {
-            const raw = buffer.slice(0, end);
-            buffer = buffer.slice(end + 2);
-            const parsed = parseFrame(raw);
-            if (!parsed || parsed.event !== "changed") continue;
-            if (firstChanged) {
-              firstChanged = false;
-              continue;
-            }
-            const delta = parseChange(parsed.data);
-            dispatch(delta.types, delta.scopes);
+        await readSseFrames(response.body, owns, (parsed) => {
+          if (parsed.event !== "changed") return;
+          if (firstChanged) {
+            firstChanged = false;
+            return;
           }
-        }
+          const delta = parseChange(parsed.data);
+          dispatch(delta.types, delta.scopes);
+        });
       } catch {
         if (closed) return;
       }

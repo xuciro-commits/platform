@@ -1186,7 +1186,7 @@ if (packages) test("Meridian 15.6: native Data/Logic/Operations IoT devices, mul
   await expect(page.getByText("Assembly Line Printer 01", { exact: true }).first()).toBeVisible();
   await page.goto("/operations/dispatches");
   await expect(page.getByText("Customer Demand #301", { exact: false }).first()).toBeVisible();
-  await page.goto("/logic/automations");
+  await page.goto("/ontology/automations");
   await expect(page.getByText("Assembly Overheat Multi-Dispatch", { exact: true }).first()).toBeVisible();
 
   // 2. Install discrete-manufacturing & bind station.pass/1 + material.move/1.

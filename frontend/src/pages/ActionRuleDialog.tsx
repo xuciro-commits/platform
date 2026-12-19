@@ -154,7 +154,7 @@ function extractRefKey(expr?: Api.Expr): string {
   return "";
 }
 
-export function formatGuardToCondition(guard: Api.Expr | undefined): string {
+function formatGuardToCondition(guard: Api.Expr | undefined): string {
   if (!guard) return "";
   if (guard.op === "or" && Array.isArray(guard.args) && guard.args.length > 0) {
     let field = "";

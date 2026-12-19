@@ -17,7 +17,7 @@ export async function selectPackage(wizard: Locator, name: string, file = false)
 }
 
 export async function packageWizard(page: Page, name: string, file = false) {
-  await page.goto("/delivery/marketplace");
+  await page.goto("/admin/marketplace");
   await page.getByRole("button", { name: "More actions", exact: true }).click();
   await page.getByRole("menuitem", { name: "Install from URL or file", exact: true }).click();
   const wizard = page.getByRole("dialog", { name: /Install from URL or file/ });

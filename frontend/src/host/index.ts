@@ -75,6 +75,7 @@ export {
   returningFromSingleSignOn,
   reviewOnboardingPackage,
   signInDevelopment,
+  signInReasonOf,
   signInWithPassword,
   startSingleSignOn,
   verifyEmailCode,
@@ -110,4 +111,14 @@ export {
   compositionFor, composeContent, contentText, readContent, saveComposition, sectionView, sourceDraft,
 } from "./composition";
 
+export {
+  type DeviceCategory,
+  type DeviceDispatchRecord,
+  type WorkspaceDevice,
+  convertDeviceUnit,
+  ingestWorkspaceDeviceSignal,
+  pairWorkspaceDevice,
+  useDeviceDispatches,
+  useWorkspaceDevices,
+} from "./devices";
 export * from "./platformControl";

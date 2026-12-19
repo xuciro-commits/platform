@@ -170,7 +170,7 @@ function ErSemanticEdgeInner({
   );
 }
 
-export const ErSemanticEdgeView = memo(
+const ErSemanticEdgeView = memo(
   ErSemanticEdgeInner,
   (prev, next) =>
     prev.sourceX === next.sourceX &&

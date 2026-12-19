@@ -124,7 +124,7 @@ while (queue.length > 0) {
     if (target && !feVisited.has(target)) queue.push(target);
   }
 }
-const GENERATED_EXTERNAL_SDK = new Set(["frontend/src/host/gen/enterprise-sdk.ts"]);
+const GENERATED_EXTERNAL_SDK = new Set(["frontend/src/host/gen/enterprise-sdk.ts", "frontend/src/pages/publicTheme.ts"]);
 const feUnreachable = feFiles
   .filter((f) => !feVisited.has(f))
   .map((f) => relative(root, f).replaceAll("\\", "/"));

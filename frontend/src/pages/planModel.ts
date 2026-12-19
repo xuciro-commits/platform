@@ -62,7 +62,7 @@ const CANCELLED_STATES = new Set(["cancelled", "canceled", "voided", "closed", "
 const CONFIRMED_STATES = new Set(["arrived", "confirmed", "completed", "active", "verified"]);
 const RESERVED_STATES = new Set(["assigned", "reserved", "scheduled", "booked", "dispatched"]);
 
-export function findManualVerifyAction(
+function findManualVerifyAction(
   described: Described,
   allowed?: Api.RecordAction[],
 ): { action: Api.Action; reasonField: string } | undefined {

@@ -47,7 +47,7 @@ export function primaryMeasureOf(described: Described, fields: readonly Field[])
   );
 }
 
-export function actionableCountOf(rows: readonly Row[], signalOf?: (row: Row) => RowActionSignal | undefined): number {
+function actionableCountOf(rows: readonly Row[], signalOf?: (row: Row) => RowActionSignal | undefined): number {
   if (!signalOf) return 0;
   let count = 0;
   for (const row of rows) {

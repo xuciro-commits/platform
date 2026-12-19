@@ -116,7 +116,7 @@ export type NestedGroupSpec<Row> = {
   dotOf?: (row: Row) => Dot | undefined;
 };
 
-export function subGroupKey(primaryKey: string, secondaryKey: string): string {
+function subGroupKey(primaryKey: string, secondaryKey: string): string {
   return `${primaryKey}\u0000${secondaryKey}`;
 }
 

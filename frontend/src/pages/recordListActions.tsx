@@ -27,7 +27,7 @@ export function offers(described: Described, row: Values, decisions?: Api.Record
   return { current, choices: choices.filter(({ action }) => action.target === described.type && !action.confirmationOnly) };
 }
 
-export function isForwardChoice(described: Described, current: string, choice: Choice): boolean {
+function isForwardChoice(described: Described, current: string, choice: Choice): boolean {
   if (choice.action.schema === described.edit?.schema) return false;
   if (isDangerAction(choice.action) || nonForwardSchema.test(choice.action.schema)) return false;
   if (choice.step && described.lifecycle) {

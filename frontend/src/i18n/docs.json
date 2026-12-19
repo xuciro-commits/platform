@@ -22,8 +22,6 @@
   "Documentation domain": "文档空间",
   "Select a package": "选择产品包",
   "Official package documentation": "官方产品包文档",
-  "Package documentation is sourced from the corresponding published version.": "文档来自各产品包对应的已发布版本。",
-  "Original source language": "原文语言",
   "Published version": "已发布版本",
   "Open source document": "查看源文档",
   "Company documentation": "企业文档",
@@ -31,8 +29,5 @@
   "No company documents have been published yet.": "企业文档尚未发布。",
   "Browse published documentation by topic.": "按主题浏览已发布文档。",
   "Choose a package to view its documentation and release history.": "选择一个产品包，查看它的使用文档与版本记录。",
-  "Package documentation is unavailable.": "产品包文档暂不可用。",
-  "Documentation catalog": "文档目录",
-  "Source repository": "源代码仓库",
-  "Documentation search": "文档搜索"
+  "Documentation catalog": "文档目录"
 }

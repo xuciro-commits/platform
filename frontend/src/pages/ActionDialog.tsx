@@ -1,3 +1,4 @@
+import { todayInZone } from "./connectedModel";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
@@ -34,19 +35,6 @@ export type ActionDialogProps = {
   onDone: (id: string, receipt?: WriteReceipt) => void;
   perform?: (payload: Values) => Applied;
 };
-
-function todayInZone(timeZone?: string) {
-  try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: timeZone || undefined,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date());
-  } catch {
-    return new Date().toISOString().slice(0, 10);
-  }
-}
 
 function resolveDefault(raw: unknown, me?: Api.MeView): unknown {
   if (raw === "member") return me?.principalId || undefined;

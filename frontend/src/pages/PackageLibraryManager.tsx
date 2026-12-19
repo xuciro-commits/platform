@@ -30,7 +30,7 @@ const styles = stylex.create({
   },
 });
 
-export const officialLibrary = "https://github.com/xuciro-commits/platform-packages";
+const officialLibrary = "https://github.com/xuciro-commits/platform-packages";
 
 function statusToken(status: string): { label: string; color: "green" | "orange" | "red" | "gray" } {
   if (status === "ready") return { label: t("Ready"), color: "green" };

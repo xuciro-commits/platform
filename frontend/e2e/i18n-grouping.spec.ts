@@ -30,7 +30,7 @@ test.describe("i18n completeness, two-level grouping and full-width layout", () 
     }
 
     // 2. Delivery -> 市场 (Screenshot 2 verification)
-    await page.goto("/delivery/marketplace");
+    await page.goto("/admin/marketplace");
     await expect(page.getByRole("heading", { level: 1, name: "市场" })).toBeVisible();
     for (const zhTitle of ["语音通话", "地点", "往来单位", "电话"]) {
       await expect(page.getByText(zhTitle, { exact: true }).first()).toBeVisible();

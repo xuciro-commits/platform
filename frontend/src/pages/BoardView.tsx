@@ -66,7 +66,7 @@ const styles = stylex.create({
   clickableCard: { cursor: "pointer" },
 });
 
-export function CardBody({ card, onSelect, embedded }: { card: BoardCard; onSelect?: (id: string) => void; embedded?: boolean }) {
+function CardBody({ card, onSelect, embedded }: { card: BoardCard; onSelect?: (id: string) => void; embedded?: boolean }) {
   const related = card.cells.__related || "";
   const inlineRelated = Boolean(related && card.chips.length && card.chips.length <= 2 && !related.includes("·") && related.length <= 10);
   const blockRelated = Boolean(related && !inlineRelated);

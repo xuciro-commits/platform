@@ -1,3 +1,4 @@
+import { onActivateKey } from "./publicNav";
 import { CodeBlock } from "@astryxdesign/core/CodeBlock";
 import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { DropdownMenu, DropdownMenuDivider, DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
@@ -87,15 +88,6 @@ const styles = stylex.create({
     ":hover": { backgroundColor: colorVars["--color-overlay-hover"] },
   },
 });
-
-function onActivateKey(action: () => void) {
-  return (event: ReactKeyboardEvent<HTMLElement>) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      action();
-    }
-  };
-}
 
 function slugifyHeading(text: string, index: number): string {
   const base = text

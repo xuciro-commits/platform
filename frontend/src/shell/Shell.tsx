@@ -4,7 +4,6 @@ import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { useHotkeys } from "@astryxdesign/core/hooks";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { MobileNav } from "@astryxdesign/core/MobileNav";
-import { useToast } from "@astryxdesign/core/Toast";
 import { lazy, type ReactNode, Suspense, useEffect, useMemo } from "react";
 import { type App, apps, installedApps, locate, MASTER_DATA_PATH, type NavItem, navigationApps, pathOf, sectionItems } from "../apps";
 import { entries } from "../apps/entries";
@@ -15,8 +14,7 @@ import { useGutter } from "../pages/frame";
 import { motionStyles } from "../pages/motion";
 import { Records } from "../pages/RecordList";
 import { StudioBranchBar } from "../pages/StudioBranchBar";
-import { useRecordHome } from "../recordRoutes";
-import { navigate, useHash, usePath, useSearch } from "../router";
+import { navigate, usePath, useSearch } from "../router";
 import { AppRail } from "./AppRail";
 import { hydrateAccentTone, hydrateStyleTheme, setAppearance } from "./appearance";
 import { AppSidebar } from "./AppSidebar";
@@ -25,7 +23,6 @@ import { isProfilePreferenceRecent, scheduleProfilePreference, setActiveShellPri
 import type { SettingsPanelId } from "./settings/SettingsDialog";
 import { CommandSearch } from "./CommandSearch";
 import { ErrorBoundary } from "./ErrorBoundary";
-import { legacyTarget } from "./legacy";
 import { SidebarControlProvider, SidebarToggleButton, useSidebarControl } from "./sidebarControl";
 import {
   AppRailDrawer,
@@ -53,52 +50,9 @@ const emptyEntities: Api.EntityInfo[] = [];
 export function Shell() {
   const session = useSession();
   const rawPath = usePath();
-  const movedPrefixes: [string, string][] = [
-    ["/build/applications", "/ontology/modules"],
-    ["/build/pages", "/ontology/object-views"],
-    ["/build/objects", "/ontology/object-types"],
-    ["/home/projects", "/ontology/modules"],
-    ["/home/proposals", "/ontology/branches"],
-    ["/logic/automations", "/ontology/automations"],
-    ["/logic/functions", "/ai/functions"],
-    ["/apps/modules", "/ontology/modules"],
-    ["/apps/object-views", "/ontology/object-views"],
-    ["/delivery/marketplace", "/admin/marketplace"],
-    ["/delivery/installations", "/admin/installations"],
-    ["/delivery/products", "/ontology/products"],
-    ["/delivery/versions", "/ontology/products"],
-    ["/delivery/test-plans", "/ontology/test-plans"],
-    ["/delivery/sample-sets", "/ontology/test-plans"],
-    ["/data/schedules", "/operations/schedules"],
-    ["/operations/audit", "/admin/audit"],
-    ["/admin/models", "/ai/models"],
-    ["/admin/ai-usage", "/ai/ai-usage"],
-    ["/admin/ai-limits", "/ai/ai-limits"],
-    ["/admin/credentials", "/data/connections"],
-  ];
-  const exactRedirects: Record<string, string> = {
-    "/admin/master-data": MASTER_DATA_PATH,
-    "/build": "/ontology/object-types",
-    "/logic": "/ontology/automations",
-    "/apps": "/ontology/modules",
-    "/delivery": "/admin/marketplace",
-    "/admin/tokens": "/home/overview",
-  };
-  let path = exactRedirects[rawPath] ?? rawPath;
-  if (path === rawPath) {
-    for (const [fromPrefix, toPrefix] of movedPrefixes) {
-      if (rawPath === fromPrefix || rawPath.startsWith(`${fromPrefix}/`)) {
-        path = toPrefix + rawPath.slice(fromPrefix.length);
-        break;
-      }
-    }
-  }
+  const path = rawPath === "/admin/master-data" ? MASTER_DATA_PATH : rawPath;
   const search = useSearch();
   const hasInvite = Boolean(new URLSearchParams(search).get("invite"));
-  const hash = useHash();
-  const recordHref = useRecordHome();
-  const legacy = useMemo(() => legacyTarget(hash, recordHref), [hash, recordHref]);
-  const toast = useToast();
   const segments = path.split("/");
   const hasTenant = Boolean(session?.tenant);
   const signInOptions = useRead<Api.SignIn>(!session && path === "/" ? "/v1/sign-in" : null);
@@ -120,26 +74,6 @@ export function Shell() {
     }
   }, [me]);
   const signedIn = hasTenant && me.status !== "loading";
-  const resourcePath = signedIn && legacy && legacy !== "unmatched" && "rid" in legacy
-    ? `/v1/resources/${encodeURIComponent(legacy.rid)}`
-    : null;
-  const resource = useRead<Api.ResourceEntry>(resourcePath);
-  useEffect(() => {
-    if (!signedIn || !legacy || location.hash !== hash) return;
-    let destination: string | undefined;
-    if (legacy !== "unmatched") {
-      if ("path" in legacy) {
-        destination = legacy.path;
-      } else {
-        if (resource.path !== resourcePath || resource.status === "loading") return;
-        if (resource.status === "ready" && resource.data.type && resource.data.draft) {
-          destination = recordHref(resource.data.type, resource.data.draft) + legacy.tab;
-        }
-      }
-    }
-    void navigate(destination ?? "/home/overview", null, true);
-    if (!destination) toast({ body: t("This legacy link has no corresponding page in the new frontend.") });
-  }, [signedIn, legacy, hash, resource, resourcePath, toast, recordHref]);
   const installed = useMemo(() => projected.status === "ready"
     ? installedApps(projected.data, entities.status === "ready" ? entities.data : emptyEntities).filter((app) => !apps.some((known) => known.id === app.id))
     : [], [projected, entities]);
@@ -165,19 +99,6 @@ export function Shell() {
   }, [installed, me]);
   useEffect(() => {
     if (!signedIn || rawPath === path) return;
-    if (rawPath === "/admin/tokens") {
-      openSettingsPanel("tokens");
-      void navigate("/home/overview", null, true);
-      return;
-    }
-    if (rawPath === "/delivery/versions" && !search) {
-      void navigate("/ontology/products?surface=versions", null, true);
-      return;
-    }
-    if (rawPath === "/delivery/sample-sets" && !search) {
-      void navigate("/ontology/test-plans?surface=samples", null, true);
-      return;
-    }
     void navigate(path + search, null, true);
   }, [signedIn, rawPath, path, search]);
   useEffect(() => {
@@ -245,7 +166,6 @@ export function Shell() {
     return <SignIn />;
   }
   if (!session.tenant || path === "/onboarding" || hasInvite) return <WorkspaceEntry />;
-  if (legacy) return null;
   const Entry = entries[`${app.id}/${item.id}`];
   const retiredLink = projected.status === "ready" && segments[3] && !directObject && !routes.some((application) => application.id === segments[1]);
   const missing = !found && projected.status === "ready" && me.status === "ready";

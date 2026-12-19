@@ -137,7 +137,7 @@ export function AssistantPanel({ isOpen, onOpenChange }: { isOpen: boolean; onOp
             label={t("Configure AI models")}
             onClick={() => {
               onOpenChange(false);
-              void navigate("/admin/models?create=1");
+              void navigate("/ai/models?create=1");
             }}
           />
         )

@@ -144,7 +144,7 @@ export function parseSurfacePatch(raw?: string | null): SurfacePatch | undefined
   }
 }
 
-export function hasActiveSurfacePatch(patch?: SurfacePatch): boolean {
+function hasActiveSurfacePatch(patch?: SurfacePatch): boolean {
   if (!patch) return false;
   return Boolean(
     patch.layout !== undefined ||

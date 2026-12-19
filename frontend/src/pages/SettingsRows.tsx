@@ -16,7 +16,7 @@ import { type AccentTone, STYLE_THEMES, type StyleThemeSlug, useIsDark, useStyle
 
 export type IconComponent = ComponentType<SVGProps<SVGSVGElement>>;
 
-export const panelContainer = "settings-panel";
+const panelContainer = "settings-panel";
 export const controlWidth = 192;
 const stacked = `@container ${panelContainer} (max-width: 480px)`;
 

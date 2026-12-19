@@ -40,7 +40,7 @@ test("upgrade tenant: CRM upgrades to the next authoritative version and the lea
   await email.press("Enter");
   await expect(property(page, "Email")).toContainText("zhou.ning@example.com");
   await installInput(page, "crm-next", "Upgrade package");
-  await page.goto("/delivery/installations");
+  await page.goto("/admin/installations");
   const access = page.getByRole("dialog", { name: "Who can use it" });
   await expect(access).toContainText("Existing role holders keep their access.");
   await access.getByRole("button", { name: "Skip for now", exact: true }).click();
@@ -242,7 +242,7 @@ actions:
     const v2 = buildArtifact("shopmig-0.2.0.json");
 
     const openReviewStep = async (fileName: string, pkg: { bytes: Buffer; sha256: string }, version: string) => {
-      await page.goto("/delivery/marketplace");
+      await page.goto("/admin/marketplace");
       await page.getByRole("button", { name: "More actions", exact: true }).click();
       await page.getByRole("menuitem", { name: "Install from URL or file", exact: true }).click();
       const wizard = page.getByRole("dialog", { name: /Install from URL or file/ });
@@ -310,7 +310,7 @@ actions:
     await expect(upgradeBtn).toBeEnabled({ timeout: 30_000 });
     await upgradeBtn.click();
     await expect(upgWiz).toBeHidden({ timeout: 120_000 });
-    await page.goto("/delivery/installations");
+    await page.goto("/admin/installations");
     const access2 = page.getByRole("dialog", { name: "Who can use it" });
     if (await access2.isVisible().catch(() => false)) {
       await access2.getByRole("button", { name: "Skip for now", exact: true }).click();

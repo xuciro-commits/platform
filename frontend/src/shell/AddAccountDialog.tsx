@@ -9,7 +9,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { useState } from "react";
 import {
   type Api,
-  HostRefusal,
+  signInReasonOf,
   signInWithPassword,
   signInDevelopment,
   startSession,
@@ -19,12 +19,6 @@ import {
 } from "../host";
 import { t } from "../i18n";
 
-function reasonOf(problem: unknown) {
-  if (problem instanceof HostRefusal && (problem.status === 400 || problem.status === 401) && problem.code !== "state") {
-    return t("The email or password is not right.");
-  }
-  return t("Sign-in did not finish. Try again.");
-}
 
 export function AddAccountDialog({ onClose }: { onClose: () => void }) {
   const options = useRead<Api.SignIn>("/v1/sign-in");
@@ -44,7 +38,7 @@ export function AddAccountDialog({ onClose }: { onClose: () => void }) {
       startSession(await signInWithPassword(sign, email, password));
       onClose();
     } catch (problem) {
-      setFailure(reasonOf(problem));
+      setFailure(signInReasonOf(problem));
       setBusy(false);
     }
   };

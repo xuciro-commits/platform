@@ -10,7 +10,7 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { colorVars, radiusVars } from "@astryxdesign/core/theme/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type Api, request, reread, useRead, reasonOf, send } from "../host";
+import { inspectPackage, type Api, request, reread, useRead, reasonOf, send } from "../host";
 import { t } from "../i18n";
 import { waitPackageReferences } from "../host/packageReadiness";
 import { packageInstallIntent, type VersionSelection } from "./packageMarket";
@@ -32,10 +32,6 @@ const styles = stylex.create({
     backgroundColor: colorVars["--color-background-surface"],
   },
 });
-
-async function inspectPackage(body: Api.PackageInspectRequest) {
-  return request<Api.PackagePreview>("/v1/packages/inspect", { body });
-}
 
 export function PackageReview({
   view,

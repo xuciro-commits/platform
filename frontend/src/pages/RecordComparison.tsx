@@ -62,7 +62,7 @@ function describeFieldSpec(raw: unknown): { title?: string; summary: string } | 
   return { title: spec.title, summary: parts.join(" · ") || String(spec.name ?? "") };
 }
 
-export function formatComparisonValue(
+function formatComparisonValue(
   value: unknown,
   path?: string,
   described?: Described,

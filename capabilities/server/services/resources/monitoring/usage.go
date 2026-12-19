@@ -157,7 +157,7 @@ func ProjectUsage(m *Monitoring, in UsageInput) protocol.TenantUsage {
 				Title: label,
 				App:   origin.App,
 				Value: count,
-				Path:  "/operations/audit?app=" + origin.App,
+				Path:  "/admin/audit?app=" + origin.App,
 			})
 		}
 	}
@@ -197,7 +197,7 @@ func ProjectUsage(m *Monitoring, in UsageInput) protocol.TenantUsage {
 			Value:     tokens,
 			Cost:      roundMoney6(aiByModelCost[model]),
 			ObjectSet: &platform.ObjectSet{Object: protocol.AIModelType},
-			Path:      "/admin/models",
+			Path:      "/ai/models",
 		})
 	}
 	sortUsageSources(aiSources)
@@ -221,7 +221,7 @@ func ProjectUsage(m *Monitoring, in UsageInput) protocol.TenantUsage {
 			App:       pkg.Namespace,
 			Value:     1,
 			ObjectSet: &platform.ObjectSet{Object: protocol.PackageType},
-			Path:      "/delivery/installations",
+			Path:      "/admin/installations",
 		})
 		if !pkg.InstalledAt.IsZero() {
 			day := pkg.InstalledAt.UTC().Format(time.DateOnly)

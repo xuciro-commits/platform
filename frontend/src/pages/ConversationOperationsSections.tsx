@@ -53,7 +53,7 @@ export function channelIconOf(kind: string): IconType {
   return channelKindIcon(kind);
 }
 
-export function channelHue(kind: string): "blue" | "green" | "purple" | "orange" | undefined {
+function channelHue(kind: string): "blue" | "green" | "purple" | "orange" | undefined {
   switch (kind) {
     case "voice":
       return "purple";

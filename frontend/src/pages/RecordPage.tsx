@@ -16,6 +16,7 @@ import { type ReactNode, lazy, Suspense, useCallback, useEffect, useMemo, useSta
 import { DraftButton } from "./DraftButton";
 import { RecordFollowAndProvenance } from "./RecordProvenanceControls";
 import { type Api, reasonOf, renderRecordPdf, useDocumentRenderBound, useRead } from "../host";
+import { PLATFORM_APP_IDS } from "../apps";
 import { t } from "../i18n";
 import { originOf, usePath, useSearch } from "../router";
 import { usePersonalFavorites } from "../shell/shellPreferences";
@@ -273,7 +274,7 @@ export function RecordPage({ described, id, listPath, listTitle, instances, enti
   const routeApp = listPath.split("/")[1] ?? "";
   const canFavorite = Boolean(
     routeApp &&
-      !["ontology", "data", "logic", "apps", "ai", "delivery", "operations", "admin", "host", "messages", "home"].includes(routeApp) &&
+      !PLATFORM_APP_IDS.has(routeApp) &&
       !described.type.startsWith("build.") &&
       !described.type.startsWith("platform."),
   );

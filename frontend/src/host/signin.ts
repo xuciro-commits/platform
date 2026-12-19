@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import type { Api } from "./contract";
 import { HostRefusal, refusal, request } from "./request";
 import { currentSession, requireSession, startSession, type Session } from "./session";
@@ -95,4 +96,14 @@ export async function signInDevelopment(token: string, tenant: string): Promise<
   const identity = await response.json() as Api.IdentityEntry;
   requireSession(active);
   return {token, tenant: identity.workspaces.some((workspace) => workspace.id === tenant) ? tenant : ""};
+}
+
+export function signInReasonOf(problem: unknown): string {
+  if (problem instanceof Error && "status" in problem && "code" in problem) {
+    const ref = problem as { status?: number; code?: string };
+    if ((ref.status === 400 || ref.status === 401) && ref.code !== "state") {
+      return t("The email or password is not right.");
+    }
+  }
+  return t("Sign-in did not finish. Try again.");
 }

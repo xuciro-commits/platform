@@ -60,7 +60,7 @@ test("Stage 9: a blank workspace installs the core suite and completes CRM, MRP,
       await submit(page, "platform.member.grant", "platform.member", actor.principalId, { app, role });
     }
 
-    await page.goto("/delivery/installations");
+    await page.goto("/admin/installations");
     await expect(page.getByRole("heading", { level: 1, name: "Installations", exact: true })).toBeVisible();
     for (const title of ["CRM", "Sales", "Purchasing", "Inventory", "Quality management", "Manufacturing", "Accounting", "HR", "Assets", "Projects", "Helpdesk"]) {
       await expect(page.getByRole("link", { name: title, exact: true }).first()).toBeVisible();

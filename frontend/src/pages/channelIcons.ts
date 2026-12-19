@@ -37,7 +37,7 @@ const feishuBodyPath =
 const feishuWingPath = "M33.595 17c-.755-2.297-2.74-7.06-6-10h-16C15.217 10.676 23 16 27 24";
 const feishuRibCurvePath = "M4 17C8.25 23.2 19.6 33.4 26.9 34.8C30.1 35.4 32.8 35.2 35 34";
 
-export function WeComLogoIcon(props: SVGProps<SVGSVGElement>) {
+function WeComLogoIcon(props: SVGProps<SVGSVGElement>) {
   return createElement(
     "svg",
     { viewBox: "-1.2 -1.2 26.4 26.4", fill: "none", ...props },
@@ -45,7 +45,7 @@ export function WeComLogoIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-export function WeComLogoFilledIcon(props: SVGProps<SVGSVGElement>) {
+function WeComLogoFilledIcon(props: SVGProps<SVGSVGElement>) {
   return createElement(
     "svg",
     { viewBox: "-0.6 -0.6 25.2 25.2", fill: "none", ...props },
@@ -53,7 +53,7 @@ export function WeComLogoFilledIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-export function DingTalkLogoIcon(props: SVGProps<SVGSVGElement>) {
+function DingTalkLogoIcon(props: SVGProps<SVGSVGElement>) {
   return createElement(
     "svg",
     { viewBox: "2.5 2.5 43 43", fill: "none", ...props },
@@ -68,7 +68,7 @@ export function DingTalkLogoIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-export function DingTalkLogoFilledIcon(props: SVGProps<SVGSVGElement>) {
+function DingTalkLogoFilledIcon(props: SVGProps<SVGSVGElement>) {
   return createElement(
     "svg",
     { viewBox: "48 48 928 928", fill: "none", ...props },
@@ -76,7 +76,7 @@ export function DingTalkLogoFilledIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-export function FeishuLogoIcon(props: SVGProps<SVGSVGElement>) {
+function FeishuLogoIcon(props: SVGProps<SVGSVGElement>) {
   return createElement(
     "svg",
     { viewBox: "1 2 46 44", fill: "none", ...props },
@@ -104,7 +104,7 @@ export function FeishuLogoIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-export function FeishuLogoFilledIcon(props: SVGProps<SVGSVGElement>) {
+function FeishuLogoFilledIcon(props: SVGProps<SVGSVGElement>) {
   return createElement(
     "svg",
     { viewBox: "1 2 46 44", fill: "none", ...props },
@@ -132,7 +132,7 @@ export function FeishuLogoFilledIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-export function WebhookLogoIcon(props: SVGProps<SVGSVGElement>) {
+function WebhookLogoIcon(props: SVGProps<SVGSVGElement>) {
   return createElement(
     "svg",
     { viewBox: "0 0 24 24", fill: "none", ...props },
@@ -152,7 +152,7 @@ export function WebhookLogoIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-export function WebhookLogoFilledIcon(props: SVGProps<SVGSVGElement>) {
+function WebhookLogoFilledIcon(props: SVGProps<SVGSVGElement>) {
   return createElement(
     "svg",
     { viewBox: "0 0 24 24", fill: "none", ...props },
@@ -172,7 +172,7 @@ export function WebhookLogoFilledIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-export function inferServiceChannelKind(channelId: string): "wecom" | "feishu" | "dingtalk" | "webhook" | "webchat" | null {
+function inferServiceChannelKind(channelId: string): "wecom" | "feishu" | "dingtalk" | "webhook" | "webchat" | null {
   if (channelId.startsWith("EXT-WECOM-")) return "wecom";
   if (channelId.startsWith("EXT-FEISHU-")) return "feishu";
   if (channelId.startsWith("EXT-DINGTALK-")) return "dingtalk";

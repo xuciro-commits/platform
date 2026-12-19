@@ -36,11 +36,11 @@ export type GanttRow =
   | { kind: "group"; key: string; label: string; count: number; collapsed: boolean }
   | { kind: "item"; key: string; item: GanttItem };
 
-export const dayMs = 86400000;
+const dayMs = 86400000;
 export const rowHeight = 36;
 export const nameColumnWidth = 240;
 
-export const dayWidthOf: Record<GanttScale, number> = {
+const dayWidthOf: Record<GanttScale, number> = {
   day: 48,
   week: 18,
   month: 6,
@@ -51,12 +51,12 @@ export function todayIso() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
-export function parseIsoDay(iso: string) {
+function parseIsoDay(iso: string) {
   const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
   return Date.UTC(y, m - 1, d);
 }
 
-export function formatIsoDay(ms: number) {
+function formatIsoDay(ms: number) {
   return new Date(ms).toISOString().slice(0, 10);
 }
 

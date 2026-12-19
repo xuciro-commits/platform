@@ -158,6 +158,73 @@ export function StudioTestPlansSamplesPage() {
   );
 }
 
+const ContractsList = recordList({
+  type: "build.contract",
+  project: true,
+  title: "Capability contracts",
+  about: "A capability contract is the versioned interface of a capability: its actions, reads and events. Objects implement it, and the tenant chooses which implementation serves it.",
+});
+
+const ImplementationsList = recordList({
+  type: "build.implementation",
+  project: true,
+  title: "Capability implementations",
+  about: "A capability implementation is a connector that serves a capability contract by calling a third-party service over https. It lists the addresses it may call and the credential it needs; the tenant binds it after it passes the contract's tests.",
+});
+
+const ConnectorSetupsList = recordList({
+  type: "build.connectorsetup",
+  title: "Connector setups",
+  about: "A connector setup gives one capability implementation this workspace's address and credential and runs the contract's tests against it. A connector can be enabled for its capability only after its tests pass with the current setup.",
+});
+
+const CapabilityCallsList = recordList({
+  type: "build.capabilitycall",
+  title: "Capability calls",
+  about: "Each call an application made through a capability that a connector serves: what was sent, and what the connector answered.",
+});
+
+type CapabilitySurface = "contracts" | "implementations" | "setups" | "calls" | "playground";
+
+export function StudioCapabilitiesHubPage() {
+  const initial = new URLSearchParams(useSearch()).get("surface");
+  const valid: CapabilitySurface =
+    initial === "implementations" || initial === "setups" || initial === "calls" || initial === "playground"
+      ? initial
+      : "contracts";
+  const [tab, setTab] = useState<CapabilitySurface>(valid);
+  const detail = Boolean(usePath().split("/")[3]);
+  const gutter = useGutter();
+  if (detail) return <ContractsList />;
+  return (
+    <VStack height="100%" gap={0}>
+      <HStack paddingInline={gutter} paddingBlockStart={3} gap={2} vAlign="center" wrap="wrap">
+        <SegmentedControl size="sm" label={t("View")} value={tab} onChange={(next) => setTab(next as CapabilitySurface)}>
+          <SegmentedControlItem value="contracts" label={t("Capability contracts")} />
+          <SegmentedControlItem value="implementations" label={t("Capability implementations")} />
+          <SegmentedControlItem value="setups" label={t("Connector setups")} />
+          <SegmentedControlItem value="calls" label={t("Call ledger")} />
+          <SegmentedControlItem value="playground" label={t("Invoke playground")} />
+        </SegmentedControl>
+        <StackItem size="fill" />
+      </HStack>
+      <StackItem size="fill">
+        {tab === "contracts" ? (
+          <ContractsList />
+        ) : tab === "implementations" ? (
+          <ImplementationsList />
+        ) : tab === "setups" ? (
+          <ConnectorSetupsList />
+        ) : tab === "calls" ? (
+          <CapabilityCallsList />
+        ) : (
+          <CapabilityInvokePlayground />
+        )}
+      </StackItem>
+    </VStack>
+  );
+}
+
 export function RelationMigrationPanel({ id, values }: { id: string; values: Record<string, unknown> }) {
   const [preview, setPreview] = useState("");
   const [busy, setBusy] = useState(false);
@@ -230,7 +297,7 @@ export function ProcessDiagnosticsPanel({ values }: { values: Record<string, unk
   );
 }
 
-export function CapabilityInvokePlayground() {
+function CapabilityInvokePlayground() {
   const gutter = useGutter();
   const capabilities = useRead<Api.CapabilityDescriptor[]>("/v1/capabilities");
   const [picked, setPicked] = useState("");

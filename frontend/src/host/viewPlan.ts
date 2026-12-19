@@ -20,7 +20,7 @@ export type Block = [Kind, ...string[]];
 export type Plan = Block[];
 export const maxBlocks = 8;
 export const compactBlock = (kind: Kind) => kind === "bars" || kind === "coverage";
-export const recordBlock = (kind: Kind) => !compactBlock(kind) && kind !== "matrix";
+const recordBlock = (kind: Kind) => !compactBlock(kind) && kind !== "matrix";
 export const kinds = Object.keys(formats) as Kind[];
 export const slots = (kind: Kind): readonly Slot[] => formats[kind];
 export const required = (kind: Kind) => kind === "matrix" ? 2 : 1;
@@ -67,7 +67,7 @@ export function validatePlan(value: unknown, fields: Field[]): Plan | undefined 
   return blocks;
 }
 
-export const shapeOf = (field: Field) => [field.type, field.ref ?? "", field.dimension ?? "", field.unitRef ?? ""].join(":");
+const shapeOf = (field: Field) => [field.type, field.ref ?? "", field.dimension ?? "", field.unitRef ?? ""].join(":");
 
 export function planState(blocks: Plan, fields: Field[]) {
   const used = new Set(blocks.flatMap(block => block.slice(1)));

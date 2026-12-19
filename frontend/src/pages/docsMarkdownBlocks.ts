@@ -121,7 +121,7 @@ function parseCalloutLines(lines: string[]): { variant: CalloutVariant; title: s
   return null;
 }
 
-export function parseCardListItem(line: string): CardGridEntry | null {
+function parseCardListItem(line: string): CardGridEntry | null {
   const bullet = line.match(/^ {0,3}[-*+]\s+(.+)$/);
   if (!bullet) return null;
   const rest = bullet[1].trim();

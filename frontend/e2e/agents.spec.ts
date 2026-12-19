@@ -123,7 +123,7 @@ test("assistant: a member asks who won the most this month, gets a record link, 
   await submit(page, "crm.deal.create", "crm.deal", id, { title, account: "demo-account-1", amount: { amount: 99_000_000, currency: "USD" }, expectedclose: today, nextstep: "Kick-off", nextstepdue: today });
   await submit(page, "crm.deal.win", "crm.deal", id, { closedate: today });
   await submit(page, "platform.member.grant", "platform.member", "admin-1", { app: "ai", role: "admin" });
-  await page.goto("/admin/models");
+  await page.goto("/ai/models");
   await page.getByRole("button", { name: "Add AI provider", exact: true }).click();
   const provider = page.getByRole("dialog", { name: "Add AI provider", exact: true });
   await provider.getByRole("textbox", { name: /^Provider ID/ }).fill("script");

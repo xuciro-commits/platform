@@ -53,7 +53,7 @@ test("ERP stage 4 step 7: sales order through MRP, procurement, production, deli
     await submit(page, "platform.protocol.bind", "platform.protocol", contract, { provider: "build" });
   }
 
-  await page.goto("/delivery/installations");
+  await page.goto("/admin/installations");
   for (const name of ["sales", "accounting", "manufacturing"]) {
     const { id, version } = input(name);
     await expect(page.getByRole("listitem").filter({ hasText: `${id} · ${version}` })).toBeVisible({ timeout: 30_000 });

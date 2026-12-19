@@ -23,7 +23,7 @@ test("Stage 14 industrial gate: clean-room discrete manufacturing package delive
     const { v1, v2 } = buildFlagshipIndustrialReleases(ws, serverDir, env);
 
     const openReviewWizard = async (fileName: string, pkg: { bytes: Buffer; sha256: string }, version: string) => {
-      await page.goto("/delivery/marketplace");
+      await page.goto("/admin/marketplace");
       await page.getByRole("button", { name: "More actions", exact: true }).click();
       await page.getByRole("menuitem", { name: "Install from URL or file", exact: true }).click();
       const wizard = page.getByRole("dialog", { name: /Install from URL or file/ });
@@ -268,7 +268,7 @@ test("Stage 14 industrial gate: clean-room discrete manufacturing package delive
     });
 
     await test.step("4. Customize installed package via customer Studio Extension (extends discretemfg.workorder) and populate customer fixture data", async () => {
-      await page.goto("/home/projects");
+      await page.goto("/ontology/modules");
       await page.getByRole("button", { name: "New", exact: true }).click();
       const projectDialog = page.getByRole("dialog", { name: "New project", exact: true });
       await projectDialog.getByRole("radio", { name: "Extension", exact: true }).click();

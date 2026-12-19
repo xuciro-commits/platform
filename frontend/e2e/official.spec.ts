@@ -124,7 +124,7 @@ test("official tenant: an extension project adds fields, an action and columns t
   await as("admin-1");
   await grantRole("admin-1", "Build", "Builder");
 
-  await page.goto("/home/projects");
+  await page.goto("/ontology/modules");
   await page.getByRole("button", { name: "New", exact: true }).click();
   const projectDialog = page.getByRole("dialog", { name: "New project", exact: true });
   await projectDialog.getByRole("radio", { name: "Extension", exact: true }).click();
@@ -201,7 +201,7 @@ test("official tenant: an extension project adds fields, an action and columns t
   await grantRole("rep-1", "Crmext", "salesrep");
   await grantRole("manager-1", "Crmext", "salesmanager");
 
-  await page.goto("/delivery/installations");
+  await page.goto("/admin/installations");
   await expect(page.getByRole("listitem").filter({ hasText: /^CRM/ })).toContainText(input("crm").version);
 
   await as("rep-1");
@@ -330,7 +330,7 @@ test("official tenant: CRM upgrades to the next authoritative version and retain
   await expect(upgrade).toBeEnabled({ timeout: 30_000 });
   await upgrade.click();
   await expect(review).toBeHidden({ timeout: 60_000 });
-  await page.goto("/delivery/installations");
+  await page.goto("/admin/installations");
   await expect(page.getByRole("listitem").filter({ hasText: /^CRM/ })).toContainText(input("crm-next").version);
 
   await as("rep-1");

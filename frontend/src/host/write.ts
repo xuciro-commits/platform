@@ -13,6 +13,7 @@ type SessionMeta = {
   session: Session | null;
   identity?: Promise<Identity>;
   declarations?: Promise<Declaration[]>;
+  actions?: Promise<Api.Action[]>;
 };
 let cached: SessionMeta | undefined;
 const keepaliveBytes = 32_000;
@@ -75,6 +76,48 @@ async function submit(session: Session | null, action: Api.Action, id: string, p
   else if (action.target || scopes.length > 0) changedScopes(action.target ? [action.target] : undefined, scopes);
   else changed();
   return { ...answer.record, id: answer.record.submission?.target?.id || id };
+}
+
+export async function submitPreferenceBySchema(
+  session: Session | null,
+  schema: string,
+  targetType: string,
+  targetId: string,
+  payload: Record<string, unknown>,
+): Promise<boolean> {
+  if (!session || currentSession() !== session) return false;
+  const meta = sessionMeta(session);
+  if (!meta.actions) {
+    const loading = request<Api.Action[]>("/v1/actions").catch((err) => {
+      if (meta.actions === loading) meta.actions = undefined;
+      throw err;
+    });
+    meta.actions = loading;
+  }
+  const [identity, declarations, actions] = await Promise.all([meta.identity, meta.declarations, meta.actions]);
+  if (currentSession() !== session) return false;
+  const action = actions.find((candidate) => candidate.schema === schema);
+  const authority = declarations.find((declaration) => declaration.dataClass === targetType)?.authorityId ?? "";
+  if (!action || !authority) return false;
+  const bytes = new TextEncoder().encode(JSON.stringify(payload));
+  const answer = await request<Accepted>("/v1/submissions", {
+    keepalive: bytes.length < keepaliveBytes,
+    headers: action.schemaVersion ? { "Platform-Schema-Version": action.schemaVersion.version } : {},
+    body: {
+      tenantId: identity.tenantId,
+      principalId: identity.principalId,
+      authority,
+      target: { type: targetType, id: targetId },
+      schema: { name: schema, version: action.schemaVersion?.family ?? 1 },
+      idempotencyKey: crypto.randomUUID(),
+      payload: btoa(String.fromCharCode(...bytes)),
+    },
+  });
+  if (currentSession() !== session) return false;
+  if (!answer.record) throw refusal(200, answer);
+  const scopes = targetType === "platform.profile" ? ["owner:platform"] : undefined;
+  changedScopes([targetType], scopes);
+  return true;
 }
 
 const attempts = 3;

@@ -1,3 +1,4 @@
+import { onActivateKey } from "./publicNav";
 import { CodeBlock } from "@astryxdesign/core/CodeBlock";
 import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { Grid } from "@astryxdesign/core/Grid";
@@ -187,15 +188,6 @@ function handleMarkdownLinkClick(href: string, event: MouseEvent<HTMLAnchorEleme
     void navigate(href);
     return false;
   }
-}
-
-function onActivateKey(action: () => void) {
-  return (event: ReactKeyboardEvent<HTMLElement>) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      action();
-    }
-  };
 }
 
 const markdownComponents = {

@@ -4,7 +4,7 @@ import { property, signIn } from "./support";
 test("extension project: create an extension object from its project page and gate an action on the base record", async ({ page }) => {
   test.setTimeout(180_000);
   await signIn(page);
-  await page.goto("/home/projects");
+  await page.goto("/ontology/modules");
   await page.getByRole("button", { name: "New", exact: true }).click();
   const projectDialog = page.getByRole("dialog", { name: "New project", exact: true });
   await projectDialog.getByRole("radio", { name: "Extension", exact: true }).click();
@@ -68,7 +68,7 @@ test("extension project: create an extension object from its project page and ga
   await publishDialog.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(publishDialog).toBeHidden();
 
-  await page.goto("/home/projects/bluestonecrm");
+  await page.goto("/ontology/modules/bluestonecrm");
   await expect(page.getByRole("link", { name: /Deal survey/ })).toBeVisible();
 
   await page.goto("/ontology/objects/crm.deal/demo-deal-4");

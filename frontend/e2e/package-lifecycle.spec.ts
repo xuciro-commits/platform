@@ -140,7 +140,7 @@ test("delivery: shared records respect roles, survive retirement and reinstall",
   await expect(member.getByRole("listitem", { name: /First shop order: .*WO-1043/ })).toBeVisible();
   await member.close();
 
-  await page.goto("/delivery/installations");
+  await page.goto("/admin/installations");
   await installation.getByRole("button", { name: "Reinstall", exact: true }).click();
   const reinstall = page.getByRole("dialog", { name: /Review and install/ });
   await expect(reinstall.getByText("Installation scope", { exact: true })).toBeVisible();
@@ -166,7 +166,7 @@ test("delivery: a builder publishes a version and installs it beside the source 
   await signIn(page);
   const packageFile = await frozenPackage(page, "releaseexample", "Release example", "Release item");
   await submit(page, "releaseexample.item.create", "releaseexample.item", "source-item", { title: "Source only" }, 0);
-  await page.goto("/delivery/marketplace");
+  await page.goto("/admin/marketplace");
   await page.getByRole("listitem").filter({ hasText: "releaseexample · 0.1.0" }).getByRole("button", { name: "Install", exact: true }).click();
   const review = page.getByRole("dialog", { name: /Review and install/ });
   const name = review.getByRole("textbox", { name: "Project API name" });
@@ -192,7 +192,7 @@ test("delivery: a builder publishes a version and installs it beside the source 
   await signIn(page, "admin-1 · blank");
   await submit(page, "platform.member.grant", "platform.member", "manager-1", { app: "platform", role: "admin" });
   await signIn(page, "manager-1 · blank");
-  await page.goto("/delivery/marketplace");
+  await page.goto("/admin/marketplace");
   await expect(page.getByRole("listitem").filter({ hasText: "releaseexample · 0.1.0" })).toHaveCount(0);
   await page.getByRole("button", { name: "More actions", exact: true }).click();
   await page.getByRole("menuitem", { name: "Install from URL or file", exact: true }).click();

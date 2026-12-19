@@ -24,9 +24,9 @@ export type AvatarCatalog = {
   items: AvatarCatalogEntry[];
 };
 
-export const avatarCatalog = rawCatalog as AvatarCatalog;
+const avatarCatalog = rawCatalog as AvatarCatalog;
 
-export const defaultAvatars = Array.from(
+const defaultAvatars = Array.from(
   { length: 20 },
   (_, index) => `default/global/gl-${String(index + 1).padStart(3, "0")}`,
 );

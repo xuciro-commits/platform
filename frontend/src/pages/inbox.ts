@@ -52,7 +52,7 @@ const deliveryLabels: Record<string, string> = {
   blocked: "Routing blocked",
 };
 
-export const deliveryOf = (item: InboxItem) => item.delivery ? t(deliveryLabels[item.delivery] ?? item.delivery) : "";
+const deliveryOf = (item: InboxItem) => item.delivery ? t(deliveryLabels[item.delivery] ?? item.delivery) : "";
 export const directWork = (item: InboxItem) => item.intent === "task" && item.delivery === "direct";
 export const kindOf = (item: InboxItem) =>
   deliveryOf(item) || (item.task?.ref?.startsWith("read:proposal:")

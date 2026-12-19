@@ -30,7 +30,7 @@ export type EmbeddedSetRenderArgs = {
   defaultLayout?: "table" | "board" | "calendar" | "gantt";
 };
 
-function todayInZone(timeZone?: string) {
+export function todayInZone(timeZone?: string) {
   try {
     return new Intl.DateTimeFormat("en-CA", {
       timeZone: timeZone || undefined,
