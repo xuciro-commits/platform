@@ -23,11 +23,12 @@ import {
   ReactFlow,
   useReactFlow,
 } from "@xyflow/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../i18n";
 import { useIsDark } from "../shell/appearance";
 import { buildEdgeMarker, erEdgeTypes, type ErFlowEdge } from "./ErGraphEdges";
 import {
+  getCachedErLayout,
   layoutErProjection,
   type ErCanvasEdgeSpec,
   type ErCanvasNodeSpec,
@@ -64,10 +65,9 @@ const styles = stylex.create({
   legendLineRef: { width: 16, height: 1.5, backgroundColor: colorVars["--color-border-emphasized"] },
   legendLineDashed: {
     width: 16,
-    height: 0,
-    borderTopWidth: 1.5,
-    borderTopStyle: "dashed",
-    borderTopColor: colorVars["--color-border-emphasized"],
+    height: 1,
+    backgroundColor: colorVars["--color-border-emphasized"],
+    opacity: 0.48,
   },
   legendLineExtends: {
     width: 16,
@@ -86,7 +86,7 @@ const styles = stylex.create({
   },
 });
 
-const FIT_OPTIONS = { maxZoom: 1.02, padding: 0.14, duration: 240 };
+const FIT_OPTIONS = { maxZoom: 1.02, padding: 0.14, duration: 180 };
 
 export function ErCanvasViewport({
   catalog,
@@ -130,23 +130,42 @@ export function ErCanvasViewport({
   const dark = useIsDark();
   const flow = useReactFlow();
   const [hoveredId, setHoveredId] = useState("");
-  const [coords, setCoords] = useState<Map<string, { x: number; y: number }>>();
+  const isMovingRef = useRef(false);
+  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevCameraKey = useRef("");
+  const prevNodesCacheRef = useRef<Map<string, ErFlowNode>>(new Map());
+  const prevEdgesCacheRef = useRef<Map<string, ErFlowEdge>>(new Map());
 
   const layoutSignature = useMemo(
     () =>
       `${direction}::` +
       nodeSpecs.map((n) => `${n.id}@${n.width}x${n.height}`).join("|") +
       "::" +
-      edgeSpecs.map((e) => `${e.sourcePortId}>${e.targetPortId}`).join("|"),
+      edgeSpecs.map((e) => `${e.source}>${e.target}`).join("|"),
     [nodeSpecs, edgeSpecs, direction],
+  );
+
+  const [coords, setCoords] = useState<Map<string, { x: number; y: number }> | undefined>(() =>
+    getCachedErLayout(layoutSignature),
   );
 
   const cameraKey = `${effectiveMode}:${domain}:${focusType}:${direction}:${nodeSpecs.length}`;
 
   useEffect(() => {
+    const cached = getCachedErLayout(layoutSignature);
+    if (cached) {
+      setCoords(cached);
+      if (prevCameraKey.current && prevCameraKey.current !== cameraKey) {
+        requestAnimationFrame(() => {
+          void flow.fitView(FIT_OPTIONS);
+        });
+      }
+      prevCameraKey.current = cameraKey;
+      return;
+    }
+
     let active = true;
-    void layoutErProjection(nodeSpecs, edgeSpecs, direction).then((map) => {
+    void layoutErProjection(nodeSpecs, edgeSpecs, direction, layoutSignature).then((map) => {
       if (!active) return;
       setCoords(map);
       if (prevCameraKey.current && prevCameraKey.current !== cameraKey) {
@@ -161,7 +180,44 @@ export function ErCanvasViewport({
     };
   }, [layoutSignature, cameraKey, flow, nodeSpecs, edgeSpecs, direction]);
 
-  const spotlightId = hoveredId || selectedId;
+  useEffect(
+    () => () => {
+      if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+    },
+    [],
+  );
+
+  const handleNodeMouseEnter = useCallback((_: unknown, node: ErFlowNode) => {
+    if (isMovingRef.current) return;
+    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+    hoverTimerRef.current = setTimeout(() => {
+      if (!isMovingRef.current) setHoveredId(node.id);
+    }, 40);
+  }, []);
+
+  const handleNodeMouseLeave = useCallback(() => {
+    if (hoverTimerRef.current) {
+      clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    setHoveredId((prev) => (prev ? "" : prev));
+  }, []);
+
+  const handleMoveStart = useCallback(() => {
+    isMovingRef.current = true;
+    if (hoverTimerRef.current) {
+      clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+  }, []);
+
+  const handleMoveEnd = useCallback(() => {
+    isMovingRef.current = false;
+  }, []);
+
+  const nodeIdSet = useMemo(() => new Set(nodeSpecs.map((n) => n.id)), [nodeSpecs]);
+  const spotlightId = hoveredId && nodeIdSet.has(hoveredId) ? hoveredId : selectedId && nodeIdSet.has(selectedId) ? selectedId : "";
+
   const connectedNodeIds = useMemo(() => {
     if (!spotlightId) return new Set<string>();
     const set = new Set<string>([spotlightId]);
@@ -174,15 +230,34 @@ export function ErCanvasViewport({
 
   const placedNodes = useMemo<ErFlowNode[] | undefined>(() => {
     if (!coords) return undefined;
-    const hasSpotlight = Boolean(spotlightId) && nodeSpecs.some((n) => n.id === spotlightId);
-    return nodeSpecs.map((spec) => {
+    const hasSpotlight = Boolean(spotlightId);
+    const prevMap = prevNodesCacheRef.current;
+    const nextMap = new Map<string, ErFlowNode>();
+
+    const out = nodeSpecs.map((spec) => {
       const pos = coords.get(spec.id) ?? { x: 0, y: 0 };
       const isSelected = selectedId === spec.id;
       const isHighlighted = hasSpotlight && connectedNodeIds.has(spec.id) && !isSelected;
       const isDimmed = hasSpotlight && !connectedNodeIds.has(spec.id);
+      const prev = prevMap.get(spec.id);
 
       if (spec.kind === "domain") {
-        return {
+        if (
+          prev &&
+          prev.type === "erDomain" &&
+          prev.position.x === pos.x &&
+          prev.position.y === pos.y &&
+          prev.height === spec.height &&
+          prev.data.domain === spec.domain &&
+          prev.data.selected === isSelected &&
+          prev.data.highlighted === isHighlighted &&
+          prev.data.dimmed === isDimmed &&
+          prev.data.direction === direction
+        ) {
+          nextMap.set(spec.id, prev);
+          return prev;
+        }
+        const created: ErFlowNode = {
           id: spec.id,
           type: "erDomain",
           width: spec.width,
@@ -200,8 +275,33 @@ export function ErCanvasViewport({
             onFocusEntity,
           },
         };
+        nextMap.set(spec.id, created);
+        return created;
       }
-      return {
+
+      if (
+        prev &&
+        prev.type === "erEntity" &&
+        prev.position.x === pos.x &&
+        prev.position.y === pos.y &&
+        prev.height === spec.height &&
+        prev.data.summary === spec.summary &&
+        prev.data.externalAnchor === spec.externalAnchor &&
+        prev.data.focal === spec.focal &&
+        prev.data.expanded === spec.expanded &&
+        prev.data.matchedQuery === spec.matchedQuery &&
+        prev.data.selected === isSelected &&
+        prev.data.highlighted === isHighlighted &&
+        prev.data.dimmed === isDimmed &&
+        prev.data.direction === direction &&
+        prev.data.visibleFkRows.length === spec.visibleFkRows.length &&
+        prev.data.visibleAttrRows.length === spec.visibleAttrRows.length
+      ) {
+        nextMap.set(spec.id, prev);
+        return prev;
+      }
+
+      const created: ErFlowNode = {
         id: spec.id,
         type: "erEntity",
         width: spec.width,
@@ -224,7 +324,12 @@ export function ErCanvasViewport({
           onFocusEntity,
         },
       };
+      nextMap.set(spec.id, created);
+      return created;
     });
+
+    prevNodesCacheRef.current = nextMap;
+    return out;
   }, [
     coords,
     nodeSpecs,
@@ -238,12 +343,40 @@ export function ErCanvasViewport({
   ]);
 
   const placedEdges = useMemo<ErFlowEdge[]>(() => {
-    const hasSpotlight = Boolean(spotlightId) && nodeSpecs.some((n) => n.id === spotlightId);
-    const showRestingBadge = effectiveMode === "galaxy" || edgeSpecs.length <= 16;
-    return edgeSpecs.map((spec) => {
+    const hasSpotlight = Boolean(spotlightId);
+    const showRestingBadge = effectiveMode === "galaxy" || edgeSpecs.length <= 12;
+    const prevMap = prevEdgesCacheRef.current;
+    const nextMap = new Map<string, ErFlowEdge>();
+    let activePillCount = 0;
+
+    const out = edgeSpecs.map((spec) => {
       const lit = hasSpotlight && (spec.source === spotlightId || spec.target === spotlightId);
       const muted = hasSpotlight && !lit;
-      return {
+      let showPill = false;
+      if (lit && activePillCount < 8) {
+        showPill = true;
+        activePillCount += 1;
+      } else if (!hasSpotlight && showRestingBadge) {
+        showPill = true;
+      }
+
+      const prev = prevMap.get(spec.id);
+      if (
+        prev &&
+        prev.source === spec.source &&
+        prev.target === spec.target &&
+        prev.sourceHandle === spec.sourceHandle &&
+        prev.targetHandle === spec.targetHandle &&
+        prev.data?.lit === lit &&
+        prev.data?.muted === muted &&
+        prev.data?.showPill === showPill &&
+        prev.data?.label === spec.label
+      ) {
+        nextMap.set(spec.id, prev);
+        return prev;
+      }
+
+      const created: ErFlowEdge = {
         id: spec.id,
         source: spec.source,
         target: spec.target,
@@ -261,11 +394,16 @@ export function ErCanvasViewport({
           crossDomain: spec.crossDomain,
           lit,
           muted,
-          showRestingBadge,
+          showPill,
         },
       };
+      nextMap.set(spec.id, created);
+      return created;
     });
-  }, [edgeSpecs, spotlightId, nodeSpecs, effectiveMode]);
+
+    prevEdgesCacheRef.current = nextMap;
+    return out;
+  }, [edgeSpecs, spotlightId, effectiveMode]);
 
   const activeDomain = domain !== "all" ? catalog.domainsById.get(domain) : undefined;
   const focalEntity = effectiveMode === "focus" ? catalog.entitiesByType.get(focusType) : undefined;
@@ -285,8 +423,11 @@ export function ErCanvasViewport({
       nodesDraggable={false}
       nodesConnectable={false}
       edgesFocusable={false}
-      onNodeMouseEnter={(_, node) => setHoveredId(node.id)}
-      onNodeMouseLeave={() => setHoveredId("")}
+      elementsSelectable={false}
+      onMoveStart={handleMoveStart}
+      onMoveEnd={handleMoveEnd}
+      onNodeMouseEnter={handleNodeMouseEnter}
+      onNodeMouseLeave={handleNodeMouseLeave}
       onNodeClick={(event, node) => {
         if ((event.target as HTMLElement).closest("a, button")) return;
         onSelectNode(node.id);
@@ -307,7 +448,7 @@ export function ErCanvasViewport({
       proOptions={{ hideAttribution: true }}
       {...stylex.props(styles.flow)}
     >
-      <Background variant={BackgroundVariant.Dots} gap={20} size={1.1} color={colorVars["--color-border-emphasized"]} />
+      <Background variant={BackgroundVariant.Dots} gap={48} size={1} color={colorVars["--color-border-emphasized"]} />
 
       <Panel position="top-left">
         <HStack paddingInline={3} paddingBlock={1.5} gap={2} vAlign="center" xstyle={styles.floatingBar}>
@@ -421,7 +562,7 @@ export function ErCanvasViewport({
               variant="ghost"
               size="sm"
               icon={<Icon icon={MagnifyingGlassPlusIcon} size="sm" />}
-              onClick={() => void flow.zoomIn({ duration: 180 })}
+              onClick={() => void flow.zoomIn({ duration: 150 })}
             />
             <IconButton
               label={t("Zoom out")}
@@ -429,7 +570,7 @@ export function ErCanvasViewport({
               variant="ghost"
               size="sm"
               icon={<Icon icon={MagnifyingGlassMinusIcon} size="sm" />}
-              onClick={() => void flow.zoomOut({ duration: 180 })}
+              onClick={() => void flow.zoomOut({ duration: 150 })}
             />
             <IconButton
               label={t("Fit to view")}

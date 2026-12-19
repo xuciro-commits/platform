@@ -77,12 +77,14 @@ export function EnterpriseErGraphPage() {
   const [selectedId, setSelectedId] = useState("");
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
 
+  const entityList = entities.status === "ready" ? entities.data : null;
+  const appList = applications.status === "ready" ? applications.data : null;
+  const actionList = actions.status === "ready" ? actions.data : null;
+
   const catalog = useMemo(() => {
-    if (entities.status !== "ready") return null;
-    const apps = applications.status === "ready" ? applications.data : [];
-    const acts = actions.status === "ready" ? actions.data : [];
-    return buildErCatalog(entities.data, apps, acts);
-  }, [entities, applications, actions]);
+    if (!entityList) return null;
+    return buildErCatalog(entityList, appList ?? [], actionList ?? []);
+  }, [entityList, appList, actionList]);
 
   useEffect(() => {
     if (!catalog) return;

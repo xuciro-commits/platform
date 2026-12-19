@@ -102,37 +102,22 @@ export const ER_FOOTER_HEIGHT = 32;
 export const ER_SECTION_DIVIDER = 1;
 
 function resolvePresetDomainMeta(ns: string): { title: string; icon: string; desc: string } | undefined {
-  const presets: Record<string, { title: string; icon: string; desc: string }> = {
-    accounting: { title: t("Accounting & Ledger"), icon: "banknotes", desc: t("General ledger, journals, accounts receivable/payable, reconciliation and fiscal books.") },
-    manufacturing: { title: t("Manufacturing & Shopfloor"), icon: "wrench-screwdriver", desc: t("Bills of materials, routings, work orders, job cards, workstations and shopfloor execution.") },
-    discretemfg: { title: t("Manufacturing & Shopfloor"), icon: "wrench-screwdriver", desc: t("Bills of materials, routings, work orders, job cards, workstations and shopfloor execution.") },
-    inventory: { title: t("Inventory & Warehouse"), icon: "cube", desc: t("Warehouses, stock balances, lots, serial numbers, receipts, shipments and stock moves.") },
-    crm: { title: t("CRM & Commercial"), icon: "briefcase", desc: t("Leads, opportunities, customer accounts, commercial quotes and sales pipeline.") },
-    sales: { title: t("Sales & Fulfillment"), icon: "shopping-cart", desc: t("Sales orders, price lists, customer deliveries and revenue fulfillment.") },
-    buying: { title: t("Procurement & Suppliers"), icon: "shopping-bag", desc: t("Purchase requisitions, RFQs, supplier orders and inbound procurement.") },
-    purchasing: { title: t("Procurement & Suppliers"), icon: "shopping-bag", desc: t("Purchase requisitions, RFQs, supplier orders and inbound procurement.") },
-    helpdesk: { title: t("Service & Warranty"), icon: "lifebuoy", desc: t("Customer support tickets, SLAs, warranty claims and field service escalations.") },
-    hr: { title: t("People & Organization"), icon: "user-group", desc: t("Employees, attendance, leave management, payroll structures and talent lifecycle.") },
-    hrms: { title: t("People & Organization"), icon: "user-group", desc: t("Employees, attendance, leave management, payroll structures and talent lifecycle.") },
-    quality: { title: t("Quality & Compliance"), icon: "clipboard-document-list", desc: t("Inspection plans, quality checks, non-conformance CAPA and continuous improvement.") },
-    projects: { title: t("Projects & Delivery"), icon: "clipboard-document-check", desc: t("Projects, milestones, WBS tasks, timesheets and deliverable tracking.") },
-    assets: { title: t("Fixed Assets & Maintenance"), icon: "building-office-2", desc: t("Capital equipment, depreciation schedules, preventive maintenance and asset lifecycle.") },
-    field: { title: t("IoT & Spatial Twin"), icon: "cpu-chip", desc: t("Physical terminals, edge gateways, spatial zones, telemetry bindings and dispatches.") },
-    portal: { title: t("Portal & Knowledge"), icon: "globe-alt", desc: t("Public websites, documentation spaces, articles and customer inquiry intake.") },
-    corporate: { title: t("Corporate Governance"), icon: "building-library", desc: t("Legal entities, board resolutions, contracts and enterprise compliance.") },
-    item: { title: t("Item & Catalog Master"), icon: "tag", desc: t("Shared item master, variants, attributes, brands and warehouse locations.") },
-    party: { title: t("Business Partners"), icon: "building-office", desc: t("Unified organizations, contacts, industries and counterparty master records.") },
-    uom: { title: t("Units & Dimensions"), icon: "scale", desc: t("Exact rational units of measure, physical dimensions and conversion factors.") },
-    geo: { title: t("Geography & Regions"), icon: "map-pin", desc: t("Countries, regions and administrative division master data.") },
-    phone: { title: t("Voice & Telephony"), icon: "phone", desc: t("Paired SIM lines, inbound/outbound call sessions and voice gateway logs.") },
-    erp: { title: t("Master Data Foundation"), icon: "cog-6-tooth", desc: t("Shared items, business partners, units of measure, currencies, taxes and master settings.") },
-    erpsettings: { title: t("Master Data Foundation"), icon: "cog-6-tooth", desc: t("Shared items, business partners, units of measure, currencies, taxes and master settings.") },
-    erp_settings: { title: t("Master Data Foundation"), icon: "cog-6-tooth", desc: t("Shared items, business partners, units of measure, currencies, taxes and master settings.") },
-    master: { title: t("Master Data Foundation"), icon: "cog-6-tooth", desc: t("Shared items, business partners, units of measure, currencies, taxes and master settings.") },
-    build: { title: t("Platform Studio & Metadata"), icon: "puzzle-piece", desc: t("Declarative projects, ontology drafts, workflows, decision tables, releases and test plans.") },
-    core: { title: t("Kernel & Governance"), icon: "shield-check", desc: t("Workspace identity, approvals, tasks, connections, AI governance and runtime policies.") },
-  };
-  return presets[ns.replace(/-/g, "_")];
+  const key = ns.replace(/-/g, "_");
+  if (key === "build") {
+    return {
+      title: t("Platform Studio & Metadata"),
+      icon: "puzzle-piece",
+      desc: t("Declarative projects, ontology drafts, workflows, decision tables, releases and test plans."),
+    };
+  }
+  if (key === "core") {
+    return {
+      title: t("Kernel & Governance"),
+      icon: "shield-check",
+      desc: t("Workspace identity, approvals, tasks, connections, AI governance and runtime policies."),
+    };
+  }
+  return undefined;
 }
 
 function namespaceOf(entity: Api.EntityInfo): string {
@@ -173,7 +158,7 @@ function describeFieldBadge(
 
 const NON_DETAIL_LINE_NOUNS = new Set([
   "pipeline", "guideline", "deadline", "baseline", "airline",
-  "online", "outline", "timeline", "hotline", "phoneline", "phone_line",
+  "online", "outline", "timeline", "hotline",
 ]);
 
 function isDetailLineEntity(entity: Api.EntityInfo): boolean {
@@ -437,11 +422,13 @@ export function buildErCatalog(
     const sorted = [...group]
       .map((e) => entitiesByType.get(e.type)!)
       .sort((a, b) => b.centrality - a.centrality || a.title.localeCompare(b.title));
+    const derivedIcon =
+      meta.icon !== "cube" ? meta.icon : sorted.find((s) => Boolean(s.entity.icon))?.entity.icon ?? "cube";
     const summary: ErDomainSummary = {
       id: domainId,
       title: meta.title,
       description: meta.description,
-      icon: meta.icon,
+      icon: derivedIcon,
       hue: meta.hue,
       entityTypes: sorted.map((s) => s.type),
       hubTypes: sorted.slice(0, 5).map((s) => s.type),

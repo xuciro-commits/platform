@@ -7,8 +7,6 @@ import { Text } from "@astryxdesign/core/Text";
 import {
   borderVars,
   colorVars,
-  durationVars,
-  easeVars,
   radiusVars,
   shadowVars,
 } from "@astryxdesign/core/theme/tokens.stylex";
@@ -27,11 +25,11 @@ import {
   Handle,
   Position,
   useUpdateNodeInternals,
-  useViewport,
+  useViewportStore,
   type Node,
   type NodeProps,
 } from "@xyflow/react";
-import { useEffect } from "react";
+import { memo, useEffect, useRef } from "react";
 import { t } from "../i18n";
 import type { CategoricalHue } from "../semantic/palette";
 import { DotMark } from "./DotMark";
@@ -43,10 +41,16 @@ const domainWidth = 304;
 const headerHeight = 56;
 const pkRowHeight = 30;
 const fkRowHeight = 28;
-const ER_ATTR_ROW_HEIGHT = 26;
-const ER_EXPAND_ROW_HEIGHT = 28;
-const ER_FOOTER_HEIGHT = 32;
+const attrRowHeight = 26;
+const expandRowHeight = 28;
+const footerHeight = 32;
 const sectionDivider = 1;
+
+const macroZoomCutoff = 0.48;
+function selectIsMacroZoom(state: { transform: [number, number, number] }): boolean {
+  const currentZoom = state.transform[2];
+  return !(currentZoom >= macroZoomCutoff);
+}
 
 const hueAccentStyles = stylex.create({
   blue: { backgroundColor: colorVars["--color-border-blue"] },
@@ -59,7 +63,7 @@ const hueAccentStyles = stylex.create({
   teal: { backgroundColor: colorVars["--color-border-teal"] },
 });
 
-export const hueTileStyles = stylex.create({
+const hueTileStyles = stylex.create({
   blue: { backgroundColor: colorVars["--color-background-blue"], color: colorVars["--color-icon-blue"] },
   cyan: { backgroundColor: colorVars["--color-background-cyan"], color: colorVars["--color-icon-cyan"] },
   green: { backgroundColor: colorVars["--color-background-green"], color: colorVars["--color-icon-green"] },
@@ -75,6 +79,7 @@ const styles = stylex.create({
     position: "relative",
     width: entityWidth,
     height,
+    contain: "layout paint",
     boxSizing: "border-box",
     overflow: "hidden",
     cursor: "pointer",
@@ -83,15 +88,12 @@ const styles = stylex.create({
     borderColor: colorVars["--color-border"],
     borderRadius: radiusVars["--radius-container"],
     backgroundColor: colorVars["--color-background-surface"],
-    boxShadow: shadowVars["--shadow-low"],
-    transitionProperty: "border-color, box-shadow, opacity",
-    transitionDuration: durationVars["--duration-fast"],
-    transitionTimingFunction: easeVars["--ease-standard"],
   }),
   domainCard: (height: number) => ({
     position: "relative",
     width: domainWidth,
     height,
+    contain: "layout paint",
     boxSizing: "border-box",
     overflow: "hidden",
     cursor: "pointer",
@@ -100,20 +102,14 @@ const styles = stylex.create({
     borderColor: colorVars["--color-border"],
     borderRadius: radiusVars["--radius-container"],
     backgroundColor: colorVars["--color-background-surface"],
-    boxShadow: shadowVars["--shadow-low"],
-    transitionProperty: "border-color, box-shadow, opacity",
-    transitionDuration: durationVars["--duration-fast"],
-    transitionTimingFunction: easeVars["--ease-standard"],
   }),
   anchorCard: {
     borderStyle: "dashed",
     borderColor: colorVars["--color-border-emphasized"],
     backgroundColor: colorVars["--color-background-body"],
-    boxShadow: "none",
   },
   cardHighlighted: {
     borderColor: colorVars["--color-border-emphasized"],
-    boxShadow: shadowVars["--shadow-med"],
   },
   cardSelected: {
     borderColor: colorVars["--color-accent"],
@@ -121,7 +117,7 @@ const styles = stylex.create({
   },
   cardFocal: {
     borderColor: colorVars["--color-accent"],
-    boxShadow: shadowVars["--shadow-med"],
+    boxShadow: shadowVars["--shadow-low"],
   },
   cardMatched: { borderColor: colorVars["--color-accent"] },
   cardDimmed: { opacity: 0.36 },
@@ -135,7 +131,7 @@ const styles = stylex.create({
   sectionRule: { width: "100%", height: sectionDivider, flexShrink: 0, backgroundColor: colorVars["--color-border"] },
   pkRow: { height: pkRowHeight, boxSizing: "border-box", flexShrink: 0, backgroundColor: colorVars["--color-background-muted"] },
   fkRow: { height: fkRowHeight, boxSizing: "border-box", flexShrink: 0 },
-  attrRow: { height: ER_ATTR_ROW_HEIGHT, boxSizing: "border-box", flexShrink: 0 },
+  attrRow: { height: attrRowHeight, boxSizing: "border-box", flexShrink: 0 },
   hubRow: {
     height: 28,
     boxSizing: "border-box",
@@ -144,36 +140,15 @@ const styles = stylex.create({
     ":hover": { backgroundColor: colorVars["--color-overlay-hover"] },
   },
   expandRow: {
-    height: ER_EXPAND_ROW_HEIGHT,
+    height: expandRowHeight,
     boxSizing: "border-box",
     flexShrink: 0,
     cursor: "pointer",
     ":hover": { backgroundColor: colorVars["--color-overlay-hover"] },
   },
-  footerRow: { height: ER_FOOTER_HEIGHT, boxSizing: "border-box", flexShrink: 0, backgroundColor: colorVars["--color-background-muted"] },
+  footerRow: { height: footerHeight, boxSizing: "border-box", flexShrink: 0, backgroundColor: colorVars["--color-background-muted"] },
   domainFooterRow: { height: 38, boxSizing: "border-box", flexShrink: 0, backgroundColor: colorVars["--color-background-muted"] },
   macroBody: { flexGrow: 1, minHeight: 0 },
-  portDotLeft: (top: number) => ({
-    position: "absolute",
-    left: -3,
-    top: top - 3,
-    width: 6,
-    height: 6,
-    borderRadius: radiusVars["--radius-full"],
-    backgroundColor: colorVars["--color-border-emphasized"],
-    pointerEvents: "none",
-  }),
-  portDotRight: (top: number) => ({
-    position: "absolute",
-    right: -3,
-    top: top - 3,
-    width: 6,
-    height: 6,
-    borderRadius: radiusVars["--radius-full"],
-    backgroundColor: colorVars["--color-accent"],
-    opacity: 0.65,
-    pointerEvents: "none",
-  }),
   handlePosLeft: (top: number) => ({ top, left: 0, width: 4, height: 4, opacity: 0, pointerEvents: "none" }),
   handlePosRight: (top: number) => ({ top, right: 0, width: 4, height: 4, opacity: 0, pointerEvents: "none" }),
   handlePosTop: (left: number) => ({ top: 0, left, width: 4, height: 4, opacity: 0, pointerEvents: "none" }),
@@ -205,8 +180,8 @@ export type ErEntityFlowNode = Node<ErPlacedEntityData, "erEntity">;
 export type ErDomainFlowNode = Node<ErPlacedDomainData, "erDomain">;
 export type ErFlowNode = ErEntityFlowNode | ErDomainFlowNode;
 
-export function ErEntityNodeView({ id, height, data }: NodeProps<ErEntityFlowNode>) {
-  const { zoom } = useViewport();
+function ErEntityNodeInner({ id, height, data }: NodeProps<ErEntityFlowNode>) {
+  const isMacroZoom = useViewportStore(selectIsMacroZoom);
   const updateInternals = useUpdateNodeInternals();
   const {
     summary,
@@ -225,13 +200,17 @@ export function ErEntityNodeView({ id, height, data }: NodeProps<ErEntityFlowNod
     onFocusEntity,
   } = data;
 
-  const fkKey = visibleFkRows.map((r) => r.name).join(",");
+  const portSig = `${direction}:${expanded}:${visibleFkRows.length}`;
+  const prevPortSigRef = useRef(portSig);
   useEffect(() => {
-    updateInternals(id);
-  }, [id, fkKey, expanded, direction, height, updateInternals]);
+    if (prevPortSigRef.current !== portSig) {
+      prevPortSigRef.current = portSig;
+      updateInternals(id);
+    }
+  }, [id, portSig, updateInternals]);
 
   const cardHeight = height ?? 160;
-  const macroMode = zoom < 0.44 && !selected && !focal && !expanded;
+  const macroMode = isMacroZoom && !selected && !focal && !expanded;
   const EntityIcon = iconOf(summary.icon, CubeIcon);
   const hue: CategoricalHue = summary.hue;
   const arch = archetypeLabel(summary.archetype, externalAnchor, summary.stateCount);
@@ -255,14 +234,17 @@ export function ErEntityNodeView({ id, height, data }: NodeProps<ErEntityFlowNod
         <>
           <Handle id="__pk" type="target" position={Position.Left} isConnectable={false} {...stylex.props(styles.handlePosLeft(pkTop))} />
           <Handle id="__out" type="source" position={Position.Right} isConnectable={false} {...stylex.props(styles.handlePosRight(pkTop))} />
-          <Stack aria-hidden="true" xstyle={styles.portDotLeft(pkTop)} />
           {visibleFkRows.map((fk, idx) => {
             const y = Math.round(fkBaseTop + idx * fkRowHeight + fkRowHeight / 2);
             return (
-              <Stack key={`port-${fk.name}`}>
-                <Handle id={`fk:${fk.name}`} type="source" position={Position.Right} isConnectable={false} {...stylex.props(styles.handlePosRight(y))} />
-                <Stack aria-hidden="true" xstyle={styles.portDotRight(y)} />
-              </Stack>
+              <Handle
+                key={`port-${fk.name}`}
+                id={`fk:${fk.name}`}
+                type="source"
+                position={Position.Right}
+                isConnectable={false}
+                {...stylex.props(styles.handlePosRight(y))}
+              />
             );
           })}
         </>
@@ -273,7 +255,14 @@ export function ErEntityNodeView({ id, height, data }: NodeProps<ErEntityFlowNod
           {visibleFkRows.map((fk, idx) => {
             const x = Math.round(((idx + 1) / (visibleFkRows.length + 1)) * entityWidth);
             return (
-              <Handle key={`port-${fk.name}`} id={`fk:${fk.name}`} type="source" position={Position.Bottom} isConnectable={false} {...stylex.props(styles.handlePosBottom(x))} />
+              <Handle
+                key={`port-${fk.name}`}
+                id={`fk:${fk.name}`}
+                type="source"
+                position={Position.Bottom}
+                isConnectable={false}
+                {...stylex.props(styles.handlePosBottom(x))}
+              />
             );
           })}
         </>
@@ -335,10 +324,9 @@ export function ErEntityNodeView({ id, height, data }: NodeProps<ErEntityFlowNod
                 <HStack key={fk.name} paddingInline={3} gap={1.5} vAlign="center" xstyle={styles.fkRow}>
                   <Icon icon={LinkIcon} size="xsm" color="accent" />
                   <StackItem size="fill" xstyle={styles.minZero}>
-                    <HStack gap={1} vAlign="center">
-                      <Text type="supporting" maxLines={1}>{fk.title}</Text>
-                      {fk.required && <Text type="supporting" weight="semibold" xstyle={styles.requiredMark}>{"*"}</Text>}
-                    </HStack>
+                    <Text type="supporting" maxLines={1}>
+                      {fk.required ? `${fk.title} *` : fk.title}
+                    </Text>
                   </StackItem>
                   <Text type="supporting" color="secondary" maxLines={1} xstyle={styles.badgeTextAccent}>
                     {`→ ${fk.refTargetTitle ?? fk.badge}`}
@@ -354,10 +342,9 @@ export function ErEntityNodeView({ id, height, data }: NodeProps<ErEntityFlowNod
               {visibleAttrRows.map((attr) => (
                 <HStack key={attr.name} paddingInline={3} gap={1.5} vAlign="center" xstyle={styles.attrRow}>
                   <StackItem size="fill" xstyle={styles.minZero}>
-                    <HStack gap={1} vAlign="center">
-                      <Text type="supporting" color="secondary" maxLines={1}>{attr.title}</Text>
-                      {attr.required && <Text type="supporting" xstyle={styles.requiredMark}>{"*"}</Text>}
-                    </HStack>
+                    <Text type="supporting" color="secondary" maxLines={1}>
+                      {attr.required ? `${attr.title} *` : attr.title}
+                    </Text>
                   </StackItem>
                   <Text
                     type="supporting"
@@ -411,7 +398,6 @@ export function ErEntityNodeView({ id, height, data }: NodeProps<ErEntityFlowNod
                 </HStack>
                 <IconButton
                   label={t("Focus lineage")}
-                  tooltip={t("Focus lineage")}
                   variant="ghost"
                   size="sm"
                   icon={<Icon icon={ArrowsPointingOutIcon} size="xsm" />}
@@ -429,7 +415,24 @@ export function ErEntityNodeView({ id, height, data }: NodeProps<ErEntityFlowNod
   );
 }
 
-export function ErDomainNodeView({ height, data }: NodeProps<ErDomainFlowNode>) {
+export const ErEntityNodeView = memo(
+  ErEntityNodeInner,
+  (prev, next) =>
+    prev.height === next.height &&
+    prev.data.summary === next.data.summary &&
+    prev.data.externalAnchor === next.data.externalAnchor &&
+    prev.data.focal === next.data.focal &&
+    prev.data.expanded === next.data.expanded &&
+    prev.data.matchedQuery === next.data.matchedQuery &&
+    prev.data.selected === next.data.selected &&
+    prev.data.highlighted === next.data.highlighted &&
+    prev.data.dimmed === next.data.dimmed &&
+    prev.data.direction === next.data.direction &&
+    prev.data.visibleFkRows.length === next.data.visibleFkRows.length &&
+    prev.data.visibleAttrRows.length === next.data.visibleAttrRows.length,
+);
+
+function ErDomainNodeInner({ height, data }: NodeProps<ErDomainFlowNode>) {
   const { domain, hubSummaries, selected, highlighted, dimmed, direction, onEnterDomain, onFocusEntity } = data;
   const DomainIcon = iconOf(domain.icon, CubeIcon);
   const cardHeight = height ?? 220;
@@ -517,6 +520,17 @@ export function ErDomainNodeView({ height, data }: NodeProps<ErDomainFlowNode>) 
     </VStack>
   );
 }
+
+export const ErDomainNodeView = memo(
+  ErDomainNodeInner,
+  (prev, next) =>
+    prev.height === next.height &&
+    prev.data.domain === next.data.domain &&
+    prev.data.selected === next.data.selected &&
+    prev.data.highlighted === next.data.highlighted &&
+    prev.data.dimmed === next.data.dimmed &&
+    prev.data.direction === next.data.direction,
+);
 
 export const erNodeTypes = {
   erEntity: ErEntityNodeView,

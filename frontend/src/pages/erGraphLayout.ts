@@ -56,7 +56,7 @@ export type ErCanvasNodeSpec =
       kind: "entity";
       width: number;
       height: number;
-      ports: { id: string; side: "WEST" | "EAST" | "NORTH" | "SOUTH"; x: number; y: number }[];
+      portIds: ReadonlySet<string>;
       summary: ErEntitySummary;
       externalAnchor: boolean;
       focal: boolean;
@@ -71,7 +71,7 @@ export type ErCanvasNodeSpec =
       kind: "domain";
       width: number;
       height: number;
-      ports: { id: string; side: "WEST" | "EAST" | "NORTH" | "SOUTH"; x: number; y: number }[];
+      portIds: ReadonlySet<string>;
       domain: ErDomainSummary;
       hubSummaries: ErEntitySummary[];
       matchedCount: number;
@@ -83,8 +83,6 @@ export type ErCanvasEdgeSpec = {
   target: string;
   sourceHandle: string;
   targetHandle: string;
-  sourcePortId: string;
-  targetPortId: string;
   kind: ErRelationKind | "domain_bundle";
   cardinality: string;
   label: string;
@@ -102,10 +100,10 @@ function buildEntityNodeSpec(
     focal: boolean;
     matchedQuery: boolean;
     visibleEntitySet: ReadonlySet<string>;
-    direction: ErDirection;
   },
 ): ErCanvasNodeSpec {
-  const { density, expanded, externalAnchor, focal, matchedQuery, visibleEntitySet, direction } = options;
+  const { density, expanded, externalAnchor, focal, matchedQuery, visibleEntitySet } = options;
+  const isDenseCanvas = visibleEntitySet.size >= 26;
   const connectedFks = summary.fkRows.filter((fk) => fk.refTarget && visibleEntitySet.has(fk.refTarget));
   const otherFks = summary.fkRows.filter((fk) => !fk.refTarget || !visibleEntitySet.has(fk.refTarget));
 
@@ -114,8 +112,10 @@ function buildEntityNodeSpec(
     : expanded || focal || density === "all"
       ? summary.fkRows.length
       : density === "compact"
-        ? Math.max(connectedFks.length, 2)
-        : Math.max(connectedFks.length, 5);
+        ? Math.min(connectedFks.length, 2)
+        : isDenseCanvas
+          ? Math.min(Math.max(connectedFks.length, 2), 4)
+          : Math.max(connectedFks.length, 5);
 
   const visibleFkRows = [...connectedFks, ...otherFks].slice(0, fkCap);
   const attrBudget = externalAnchor
@@ -124,7 +124,9 @@ function buildEntityNodeSpec(
       ? Math.min(summary.attributeRows.length, 18)
       : density === "compact"
         ? 0
-        : 4;
+        : isDenseCanvas
+          ? 2
+          : 4;
 
   const visibleAttrRows = summary.attributeRows.slice(0, attrBudget);
   const hiddenFkCount = Math.max(0, summary.fkRows.length - visibleFkRows.length);
@@ -132,36 +134,13 @@ function buildEntityNodeSpec(
   const showExpandRow = !externalAnchor && (hiddenAttrCount > 0 || (expanded && summary.attributeRows.length > 4));
   const showFooter = !externalAnchor;
 
-  let cursorY = ER_HEADER_HEIGHT + ER_SECTION_DIVIDER;
-  const pkCenterY = cursorY + ER_PK_ROW_HEIGHT / 2;
-  cursorY += ER_PK_ROW_HEIGHT;
-
-  const ports: ErCanvasNodeSpec["ports"] = [];
-  if (direction === "RIGHT") {
-    ports.push({ id: `${summary.type}::__pk`, side: "WEST", x: 0, y: Math.round(pkCenterY) });
-  } else {
-    ports.push({ id: `${summary.type}::__pk`, side: "NORTH", x: Math.round(ER_ENTITY_WIDTH / 2), y: 0 });
-  }
+  let cursorY = ER_HEADER_HEIGHT + ER_SECTION_DIVIDER + ER_PK_ROW_HEIGHT;
+  const portIds = new Set<string>(["__pk", "__out"]);
 
   if (visibleFkRows.length > 0) {
-    cursorY += ER_SECTION_DIVIDER;
-    visibleFkRows.forEach((fk, idx) => {
-      const rowCenterY = cursorY + ER_FK_ROW_HEIGHT / 2;
-      cursorY += ER_FK_ROW_HEIGHT;
-      if (direction === "RIGHT") {
-        ports.push({
-          id: `${summary.type}::fk:${fk.name}`,
-          side: "EAST",
-          x: ER_ENTITY_WIDTH,
-          y: Math.round(rowCenterY),
-        });
-      } else {
-        const spread = Math.round(((idx + 1) / (visibleFkRows.length + 1)) * ER_ENTITY_WIDTH);
-        ports.push({ id: `${summary.type}::fk:${fk.name}`, side: "SOUTH", x: spread, y: 0 });
-      }
-    });
+    cursorY += ER_SECTION_DIVIDER + visibleFkRows.length * ER_FK_ROW_HEIGHT;
+    for (const fk of visibleFkRows) portIds.add(`fk:${fk.name}`);
   }
-
   if (visibleAttrRows.length > 0) {
     cursorY += ER_SECTION_DIVIDER + visibleAttrRows.length * ER_ATTR_ROW_HEIGHT;
   }
@@ -169,25 +148,12 @@ function buildEntityNodeSpec(
   if (showFooter) cursorY += ER_SECTION_DIVIDER + ER_FOOTER_HEIGHT;
   else cursorY += 8;
 
-  const totalHeight = Math.max(externalAnchor ? 94 : 124, cursorY);
-  if (direction === "DOWN") {
-    for (const p of ports) {
-      if (p.side === "SOUTH") p.y = totalHeight;
-    }
-  }
-  ports.push({
-    id: `${summary.type}::__out`,
-    side: direction === "RIGHT" ? "EAST" : "SOUTH",
-    x: direction === "RIGHT" ? ER_ENTITY_WIDTH : Math.round(ER_ENTITY_WIDTH / 2),
-    y: direction === "RIGHT" ? Math.round(pkCenterY) : totalHeight,
-  });
-
   return {
     id: summary.type,
     kind: "entity",
     width: ER_ENTITY_WIDTH,
-    height: totalHeight,
-    ports,
+    height: Math.max(externalAnchor ? 94 : 124, cursorY),
+    portIds,
     summary,
     externalAnchor,
     focal,
@@ -198,6 +164,8 @@ function buildEntityNodeSpec(
     matchedQuery,
   };
 }
+
+const DOMAIN_PORT_SET: ReadonlySet<string> = new Set(["in", "out"]);
 
 export function buildGraphProjection(
   catalog: ErCatalog,
@@ -213,7 +181,7 @@ export function buildGraphProjection(
     direction: ErDirection;
   },
 ): { nodes: ErCanvasNodeSpec[]; edges: ErCanvasEdgeSpec[]; effectiveMode: ErViewMode } {
-  const { mode, domain, focusType, hops, query, density, showAnchors, expandedIds, direction } = params;
+  const { mode, domain, focusType, hops, query, density, showAnchors, expandedIds } = params;
   const trimmedQuery = query.trim();
 
   const effectiveMode: ErViewMode =
@@ -234,20 +202,7 @@ export function buildGraphProjection(
         kind: "domain",
         width: ER_DOMAIN_WIDTH,
         height,
-        ports: [
-          {
-            id: `domain:${dom.id}::in`,
-            side: direction === "RIGHT" ? "WEST" : "NORTH",
-            x: direction === "RIGHT" ? 0 : Math.round(ER_DOMAIN_WIDTH / 2),
-            y: direction === "RIGHT" ? 36 : 0,
-          },
-          {
-            id: `domain:${dom.id}::out`,
-            side: direction === "RIGHT" ? "EAST" : "SOUTH",
-            x: direction === "RIGHT" ? ER_DOMAIN_WIDTH : Math.round(ER_DOMAIN_WIDTH / 2),
-            y: direction === "RIGHT" ? 36 : height,
-          },
-        ],
+        portIds: DOMAIN_PORT_SET,
         domain: dom,
         hubSummaries,
         matchedCount: dom.entityTypes.length,
@@ -265,8 +220,6 @@ export function buildGraphProjection(
         target: `domain:${b.targetDomain}`,
         sourceHandle: "out",
         targetHandle: "in",
-        sourcePortId: `domain:${b.sourceDomain}::out`,
-        targetPortId: `domain:${b.targetDomain}::in`,
         kind: "domain_bundle",
         cardinality: `${b.count}`,
         label: t("{count} links").replace("{count}", String(b.count)),
@@ -360,40 +313,35 @@ export function buildGraphProjection(
 
   const allVisibleIds = new Set<string>([...primaryIds, ...anchorIds]);
   const nodeSpecs: ErCanvasNodeSpec[] = [];
+  const portLookup = new Map<string, ReadonlySet<string>>();
 
   for (const id of allVisibleIds) {
     const summary = catalog.entitiesByType.get(id);
     if (!summary) continue;
-    nodeSpecs.push(
-      buildEntityNodeSpec(summary, {
-        density,
-        expanded: expandedIds.has(id),
-        externalAnchor: anchorIds.has(id) && !primaryIds.has(id),
-        focal: effectiveMode === "focus" && id === focusType,
-        matchedQuery: Boolean(trimmedQuery) && matchesEntityQuery(summary, trimmedQuery),
-        visibleEntitySet: allVisibleIds,
-        direction,
-      }),
-    );
+    const spec = buildEntityNodeSpec(summary, {
+      density,
+      expanded: expandedIds.has(id),
+      externalAnchor: anchorIds.has(id) && !primaryIds.has(id),
+      focal: effectiveMode === "focus" && id === focusType,
+      matchedQuery: Boolean(trimmedQuery) && matchesEntityQuery(summary, trimmedQuery),
+      visibleEntitySet: allVisibleIds,
+    });
+    nodeSpecs.push(spec);
+    portLookup.set(spec.id, spec.portIds);
   }
-
-  const portLookup = new Map<string, Set<string>>();
-  for (const spec of nodeSpecs) portLookup.set(spec.id, new Set(spec.ports.map((p) => p.id)));
 
   const edgeSpecs: ErCanvasEdgeSpec[] = [];
   for (const rel of catalog.relations) {
     if (!allVisibleIds.has(rel.source) || !allVisibleIds.has(rel.target)) continue;
     if (anchorIds.has(rel.source) && anchorIds.has(rel.target)) continue;
-    const preferredPort = `${rel.source}::fk:${rel.fieldName}`;
-    const hasFieldPort = Boolean(portLookup.get(rel.source)?.has(preferredPort));
+    const preferredHandle = `fk:${rel.fieldName}`;
+    const hasFieldPort = Boolean(portLookup.get(rel.source)?.has(preferredHandle));
     edgeSpecs.push({
       id: rel.id,
       source: rel.source,
       target: rel.target,
-      sourceHandle: hasFieldPort ? `fk:${rel.fieldName}` : "__out",
+      sourceHandle: hasFieldPort ? preferredHandle : "__out",
       targetHandle: "__pk",
-      sourcePortId: hasFieldPort ? preferredPort : `${rel.source}::__out`,
-      targetPortId: `${rel.target}::__pk`,
       kind: rel.kind,
       cardinality: rel.cardinality,
       label: `${rel.fieldTitle} · ${rel.cardinality}`,
@@ -406,51 +354,61 @@ export function buildGraphProjection(
 }
 
 const elk = new ELK();
+const layoutCache = new Map<string, Map<string, { x: number; y: number }>>();
+
+export function getCachedErLayout(signature: string): Map<string, { x: number; y: number }> | undefined {
+  return layoutCache.get(signature);
+}
 
 export async function layoutErProjection(
   nodes: readonly ErCanvasNodeSpec[],
   edges: readonly ErCanvasEdgeSpec[],
   direction: ErDirection,
+  signature?: string,
 ): Promise<Map<string, { x: number; y: number }>> {
   if (nodes.length === 0) return new Map();
+  if (signature && layoutCache.has(signature)) {
+    return layoutCache.get(signature)!;
+  }
+
   const isGalaxy = nodes[0]?.kind === "domain";
+  const seenPairs = new Set<string>();
+  const dedupedEdges: { id: string; sources: string[]; targets: string[] }[] = [];
+  for (const edge of edges) {
+    const pairKey = `${edge.source}>${edge.target}`;
+    if (seenPairs.has(pairKey)) continue;
+    seenPairs.add(pairKey);
+    dedupedEdges.push({ id: edge.id, sources: [edge.source], targets: [edge.target] });
+  }
+
   const graph = await elk.layout({
     id: "er-root",
     layoutOptions: {
       "elk.algorithm": "layered",
       "elk.direction": direction,
-      "elk.edgeRouting": "ORTHOGONAL",
-      "elk.layered.spacing.nodeNodeBetweenLayers": isGalaxy ? "96" : "104",
-      "elk.spacing.nodeNode": isGalaxy ? "36" : "34",
-      "elk.layered.spacing.edgeNodeBetweenLayers": "32",
-      "elk.layered.spacing.edgeEdgeBetweenLayers": "18",
-      "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
+      "elk.layered.spacing.nodeNodeBetweenLayers": isGalaxy ? "92" : "96",
+      "elk.spacing.nodeNode": isGalaxy ? "32" : "30",
+      "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF",
       "elk.layered.crossingMinimization.strategy": "LAYER_SWEEP",
-      "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
       "elk.separateConnectedComponents": "true",
-      "elk.spacing.componentComponent": "64",
+      "elk.spacing.componentComponent": "56",
       "elk.aspectRatio": "1.65",
     },
     children: nodes.map((node) => ({
       id: node.id,
       width: node.width,
       height: node.height,
-      properties: { "org.eclipse.elk.portConstraints": "FIXED_POS" },
-      ports: node.ports.map((port) => ({
-        id: port.id,
-        x: port.x,
-        y: port.y,
-        width: 1,
-        height: 1,
-        properties: { "org.eclipse.elk.port.side": port.side },
-      })),
     })),
-    edges: edges.map((edge) => ({
-      id: edge.id,
-      sources: [edge.sourcePortId],
-      targets: [edge.targetPortId],
-    })),
+    edges: dedupedEdges,
   });
 
-  return new Map((graph.children ?? []).map((child) => [child.id, { x: child.x ?? 0, y: child.y ?? 0 }]));
+  const result = new Map((graph.children ?? []).map((child) => [child.id, { x: child.x ?? 0, y: child.y ?? 0 }]));
+  if (signature) {
+    if (layoutCache.size >= 32) {
+      const oldest = layoutCache.keys().next().value;
+      if (oldest) layoutCache.delete(oldest);
+    }
+    layoutCache.set(signature, result);
+  }
+  return result;
 }

@@ -3,8 +3,6 @@ import { Text } from "@astryxdesign/core/Text";
 import {
   borderVars,
   colorVars,
-  durationVars,
-  easeVars,
   radiusVars,
   shadowVars,
 } from "@astryxdesign/core/theme/tokens.stylex";
@@ -17,50 +15,49 @@ import {
   type Edge,
   type EdgeProps,
 } from "@xyflow/react";
+import { memo } from "react";
 import type { ErRelationKind } from "./erGraphModel";
 
 const styles = stylex.create({
   edgeBase: {
     "--xy-edge-stroke": colorVars["--color-border-emphasized"],
-    "--xy-edge-stroke-width": "1.35",
-    opacity: 0.78,
-    transitionProperty: "opacity, stroke, stroke-width",
-    transitionDuration: durationVars["--duration-fast"],
-    transitionTimingFunction: easeVars["--ease-standard"],
+    "--xy-edge-stroke-width": "1.3",
+    opacity: 0.76,
   },
   edgeComposition: {
     "--xy-edge-stroke": colorVars["--color-text-secondary"],
-    "--xy-edge-stroke-width": "1.85",
+    "--xy-edge-stroke-width": "1.8",
     opacity: 0.9,
   },
   edgeExtends: {
     "--xy-edge-stroke": colorVars["--color-border-purple"],
-    "--xy-edge-stroke-width": "1.6",
+    "--xy-edge-stroke-width": "1.55",
     strokeDasharray: "6 3",
-    opacity: 0.88,
+    opacity: 0.86,
   },
   edgeOptional: {
-    "--xy-edge-stroke-width": "1.15",
-    strokeDasharray: "4 4",
-    opacity: 0.62,
+    "--xy-edge-stroke": colorVars["--color-border-emphasized"],
+    "--xy-edge-stroke-width": "1.05",
+    opacity: 0.44,
   },
   edgeCrossDomain: {
-    strokeDasharray: "5 3",
-    opacity: 0.58,
+    "--xy-edge-stroke": colorVars["--color-border-emphasized"],
+    "--xy-edge-stroke-width": "1.1",
+    opacity: 0.48,
   },
   edgeBundleLight: {
     "--xy-edge-stroke": colorVars["--color-border-emphasized"],
-    "--xy-edge-stroke-width": "1.5",
+    "--xy-edge-stroke-width": "1.45",
     opacity: 0.72,
   },
   edgeBundleHeavy: {
     "--xy-edge-stroke": colorVars["--color-text-secondary"],
-    "--xy-edge-stroke-width": "2.2",
+    "--xy-edge-stroke-width": "2.1",
     opacity: 0.84,
   },
   edgeLit: {
     "--xy-edge-stroke": colorVars["--color-accent"],
-    "--xy-edge-stroke-width": "2.2",
+    "--xy-edge-stroke-width": "2.1",
     strokeDasharray: "none",
     opacity: 1,
   },
@@ -81,10 +78,10 @@ const styles = stylex.create({
     borderColor: colorVars["--color-border-emphasized"],
     borderRadius: radiusVars["--radius-full"],
     backgroundColor: colorVars["--color-background-popover"],
-    boxShadow: shadowVars["--shadow-low"],
   },
   edgePillLit: {
     borderColor: colorVars["--color-accent"],
+    boxShadow: shadowVars["--shadow-low"],
   },
 });
 
@@ -97,12 +94,12 @@ export type ErSemanticEdgeData = {
   crossDomain: boolean;
   lit: boolean;
   muted: boolean;
-  showRestingBadge: boolean;
+  showPill: boolean;
 };
 
 export type ErFlowEdge = Edge<ErSemanticEdgeData, "erEdge">;
 
-export function ErSemanticEdgeView({
+function ErSemanticEdgeInner({
   id,
   sourceX,
   sourceY,
@@ -120,14 +117,14 @@ export function ErSemanticEdgeView({
     targetX,
     targetY,
     targetPosition,
-    borderRadius: 10,
-    offset: 22,
+    borderRadius: 8,
+    offset: 20,
   });
 
   const kind = data?.kind ?? "required_ref";
   const lit = Boolean(data?.lit);
   const muted = Boolean(data?.muted);
-  const showPill = lit || (Boolean(data?.showRestingBadge) && !muted);
+  const showPill = Boolean(data?.showPill);
 
   return (
     <>
@@ -173,22 +170,56 @@ export function ErSemanticEdgeView({
   );
 }
 
+export const ErSemanticEdgeView = memo(
+  ErSemanticEdgeInner,
+  (prev, next) =>
+    prev.sourceX === next.sourceX &&
+    prev.sourceY === next.sourceY &&
+    prev.targetX === next.targetX &&
+    prev.targetY === next.targetY &&
+    prev.sourcePosition === next.sourcePosition &&
+    prev.targetPosition === next.targetPosition &&
+    prev.data?.lit === next.data?.lit &&
+    prev.data?.muted === next.data?.muted &&
+    prev.data?.showPill === next.data?.showPill &&
+    prev.data?.label === next.data?.label,
+);
+
 export const erEdgeTypes = {
   erEdge: ErSemanticEdgeView,
 };
 
+const MARKER_LIT = {
+  type: MarkerType.ArrowClosed,
+  width: 14,
+  height: 14,
+  color: colorVars["--color-accent"],
+};
+
+const MARKER_EXTENDS = {
+  type: MarkerType.ArrowClosed,
+  width: 14,
+  height: 14,
+  color: colorVars["--color-border-purple"],
+};
+
+const MARKER_COMPOSITION = {
+  type: MarkerType.ArrowClosed,
+  width: 14,
+  height: 14,
+  color: colorVars["--color-text-secondary"],
+};
+
+const MARKER_DEFAULT = {
+  type: MarkerType.ArrowClosed,
+  width: 14,
+  height: 14,
+  color: colorVars["--color-border-emphasized"],
+};
+
 export function buildEdgeMarker(lit: boolean, kind: ErSemanticEdgeData["kind"]) {
-  const color = lit
-    ? colorVars["--color-accent"]
-    : kind === "extends"
-      ? colorVars["--color-border-purple"]
-      : kind === "composition"
-        ? colorVars["--color-text-secondary"]
-        : colorVars["--color-border-emphasized"];
-  return {
-    type: MarkerType.ArrowClosed,
-    width: 14,
-    height: 14,
-    color,
-  };
+  if (lit) return MARKER_LIT;
+  if (kind === "extends") return MARKER_EXTENDS;
+  if (kind === "composition") return MARKER_COMPOSITION;
+  return MARKER_DEFAULT;
 }
