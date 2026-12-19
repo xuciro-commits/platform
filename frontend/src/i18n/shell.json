@@ -1851,5 +1851,19 @@
   "Geography & Regions": "地理与行政区划",
   "Countries, regions and administrative division master data.": "国家地区与多级行政区划标准参照主数据。",
   "Voice & Telephony": "语音与通信线路",
-  "Paired SIM lines, inbound/outbound call sessions and voice gateway logs.": "已配对双卡话机线路、呼入呼出通话记录与语音网关会话。"
+  "Paired SIM lines, inbound/outbound call sessions and voice gateway logs.": "已配对双卡话机线路、呼入呼出通话记录与语音网关会话。",
+  "Constraints & ledger": "约束与账本",
+  "Display field": "主显示字段",
+  "Edit draft": "编辑草稿",
+  "External input": "外部采集",
+  "Field contract": "读写与来源契约",
+  "Generated": "系统生成",
+  "Input parameters": "输入参数",
+  "Integrity constraints": "完整性约束",
+  "Lifecycle & actions": "状态与动作",
+  "No constraints declared on this object.": "该对象未声明额外的完整性约束或守恒账本契约。",
+  "No records of this object type have been created in this workspace yet.": "当前工作区尚未创建该对象类型的业务记录。",
+  "Optional": "选填",
+  "State transitions": "状态流转规则",
+  "User input": "人工录入"
 }

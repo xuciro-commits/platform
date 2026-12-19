@@ -116,9 +116,9 @@ export function ErGraphInspector({
     const EntityIcon = iconOf(entitySummary.icon, CubeIcon);
     const actions = catalog.actionsByTarget.get(entitySummary.type) ?? [];
     const lifecycle = entitySummary.entity.lifecycle;
-    const schemaHref = `/ontology/objects/${encodeURIComponent(entitySummary.type)}`;
+    const schemaHref = `/ontology/object-types/${encodeURIComponent(entitySummary.type)}`;
     const liveRecordsHref = recordHref(entitySummary.type);
-    const hasDistinctRecordsView = liveRecordsHref !== schemaHref;
+    const hasLiveRecordsView = !entitySummary.type.startsWith("build.");
     const isAlreadyFocused = effectiveMode === "focus" && focusType === entitySummary.type;
 
     return (
@@ -152,7 +152,7 @@ export function ErGraphInspector({
             {!isAlreadyFocused && (
               <Button label={t("Focus lineage")} variant="primary" size="sm" icon={<Icon icon={ArrowsPointingOutIcon} size="xsm" />} onClick={() => onFocusEntity(entitySummary.type)} />
             )}
-            {hasDistinctRecordsView && (
+            {hasLiveRecordsView && (
               <Button label={t("Open records")} variant={isAlreadyFocused ? "primary" : "secondary"} size="sm" icon={<Icon icon={ArrowTopRightOnSquareIcon} size="xsm" />} onClick={() => void navigate(liveRecordsHref)} />
             )}
             <Button label={t("Object schema")} variant="secondary" size="sm" onClick={() => void navigate(schemaHref)} />

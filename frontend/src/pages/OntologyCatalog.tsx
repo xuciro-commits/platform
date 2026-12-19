@@ -20,6 +20,7 @@ import {
   enrichExplicitRow,
   PROJECTED_ONTOLOGY_KINDS,
 } from "./ontologyProjection";
+import { ObjectDefinitionPage } from "./ObjectDefinitionPage";
 import { Records } from "./RecordList";
 
 type Directory = { resources: Api.ResourceEntry[] };
@@ -361,7 +362,7 @@ function CatalogList({
                         size="sm"
                         variant="secondary"
                         label={t(member.title)}
-                        href={`/ontology/objects/${encodeURIComponent(member.type)}`}
+                        href={`/ontology/object-types/${encodeURIComponent(member.type)}`}
                       />
                     ))}
                   </HStack>
@@ -377,7 +378,10 @@ function CatalogList({
       detail,
       rows: (answer) => answer,
       id: (row) => row.id,
-      link: (row) => (catalog.instances ? `${base}/${encodeURIComponent(row.ref.name)}` : (row.href ?? "")),
+      link: (row) =>
+        catalog.instances
+          ? `${base}/${encodeURIComponent(row.ref.name)}`
+          : (row.href ?? (catalog.kind === "object" ? `${base}/${encodeURIComponent(row.ref.name)}` : "")),
       columns,
       groups: [
         { key: "namespace", label: "Namespace", of: (row) => row.namespace },
@@ -453,6 +457,37 @@ function CatalogList({
   );
 }
 
+function ObjectDetailOrAuthorRoute({
+  author,
+  base,
+  rawId,
+  onCatalog,
+}: {
+  author: Declared;
+  base: string;
+  rawId: string;
+  onCatalog: () => void;
+}) {
+  const directory = useRead<Directory>("/v1/resources");
+  const decodedId = decodeURIComponent(rawId);
+  const fresh = (history.state as { fresh?: string } | null)?.fresh;
+  if (fresh !== decodedId && directory.status === "loading") return null;
+  const isDraft =
+    fresh === decodedId ||
+    (directory.status === "ready" && directory.data.resources.some((r) => r.type === author.type && r.draft === decodedId));
+  if (isDraft) {
+    return (
+      <Records
+        declared={author}
+        listPath={base}
+        id={rawId}
+        primaryExtra={<Button label={t("Resource catalog")} variant="secondary" onClick={onCatalog} />}
+      />
+    );
+  }
+  return <ObjectDefinitionPage typeName={decodedId} backHref={base} />;
+}
+
 export function ontologyCatalog(catalog: Catalog) {
   return Object.assign(
     function CatalogEntry() {
@@ -471,6 +506,9 @@ export function ontologyCatalog(catalog: Catalog) {
         if (next) query.set("mode", next);
         navigate(`${base}?${query}`);
       };
+      if (catalog.kind === "object" && !catalog.instances && catalog.author && id && mode !== "authoring" && params.get("definitions") !== "1") {
+        return <ObjectDetailOrAuthorRoute author={catalog.author} base={base} rawId={id} onCatalog={() => changeView("")} />;
+      }
       if (catalog.author && (id || mode === "authoring" || params.get("definitions") === "1")) {
         return (
           <Records

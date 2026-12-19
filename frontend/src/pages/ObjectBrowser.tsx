@@ -1,4 +1,6 @@
+import { Button } from "@astryxdesign/core/Button";
 import { useMemo } from "react";
+import { t } from "../i18n";
 import { usePath } from "../router";
 import { ontologyCatalog } from "./OntologyCatalog";
 import { Records } from "./RecordList";
@@ -9,7 +11,14 @@ export function objectBrowser(declared: Declared) {
   return function ObjectBrowserEntry() {
     const [, app, entry, type, id] = usePath().split("/");
     const base = `/${app}/${entry}`;
-    const records = useMemo(() => ({ type: decodeURIComponent(type ?? ""), about: declared.about }), [type]);
+    const decodedType = decodeURIComponent(type ?? "");
+    const records = useMemo(
+      () => ({
+        type: decodedType,
+        about: "No records of this object type have been created in this workspace yet.",
+      }),
+      [decodedType],
+    );
     if (!type) return <TypeIndex />;
     return (
       <Records
@@ -18,6 +27,13 @@ export function objectBrowser(declared: Declared) {
         listPath={`${base}/${type}`}
         id={id}
         back={{ href: base, label: declared.title }}
+        primaryExtra={
+          <Button
+            label={t("Object schema")}
+            variant="secondary"
+            href={`/ontology/object-types/${encodeURIComponent(decodedType)}`}
+          />
+        }
       />
     );
   };
